@@ -7,9 +7,11 @@ export type AppNotification = {
   title: string
   content: string | null
   imageUrl: string | null
+  key?: string | null
   link: string | null
   targetUrl: string | null
   actorName: string | null
+  actorUid: number | null
   actorAvatarUrl: string | null
   isRead: boolean
   readAt: string | null

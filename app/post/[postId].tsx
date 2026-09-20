@@ -13,6 +13,7 @@ import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { clearReplyDraft, getReplyDraft, setReplyDraft } from '@/src/lib/reply-drafts'
+import { profileRouteForUid } from '@/src/lib/user-identity'
 import type { PostDetail, PostReply } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
 
@@ -28,11 +29,11 @@ function updateReplyTree(replies: PostReply[], id: string, updater: (reply: Post
 
 function CommentRow({ reply, onReply, onLike }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void }) {
   const theme = useAppTheme()
+  const router = useRouter()
   return (
     <View style={[styles.comment, { borderColor: theme.colors.border }]}>
       <View style={styles.commentHead}>
-        <Avatar label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} />
-        <View style={styles.commentAuthor}><Text style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View>
+        <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View></Pressable>
         {reply.isPinned ? <Text style={[styles.pinned, { color: theme.colors.accent }]}>置顶</Text> : null}
       </View>
       <Text style={[styles.commentContent, { color: theme.colors.text }]}>{reply.content}</Text>
@@ -179,10 +180,10 @@ export default function PostDetailScreen() {
 
   const header = (
     <View style={styles.content}>
-      <View style={styles.authorRow}>
+      <Pressable disabled={!post.author.uid} onPress={() => { const route = profileRouteForUid(post.author.uid); if (route) router.push(route) }} style={styles.authorRow}>
         <Avatar label={post.author.nickname} size={46} uri={authorAvatar(post)} />
         <View style={styles.authorText}><Text style={[styles.author, { color: theme.colors.text }]}>{post.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(post.createdAt)} · {post.board.name}</Text></View>
-      </View>
+      </Pressable>
       <Text style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
       <View style={styles.topics}>{post.topics.map((topic) => <Text key={topic.id} style={[styles.topic, { color: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}>#{topic.name}</Text>)}</View>
       <RichTextRenderer content={post.richContent} fallbackText={post.content} />
@@ -256,6 +257,7 @@ const styles = StyleSheet.create({
   footer: { paddingVertical: 18 },
   comment: { marginHorizontal: 16, paddingVertical: 13, borderTopWidth: 1 },
   commentHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  commentIdentity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   commentAuthor: { flex: 1 },
   commentName: { fontSize: 13, fontWeight: '700' },
   pinned: { fontSize: 12, fontWeight: '700' },

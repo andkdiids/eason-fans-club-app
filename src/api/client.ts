@@ -12,6 +12,27 @@ export type ApiRequestOptions = {
   skipRefresh?: boolean
 }
 
+function isFormDataBody(value: unknown): value is FormData {
+  return typeof FormData !== 'undefined' && value instanceof FormData
+}
+
+function isDevelopmentBuild() {
+  return typeof __DEV__ !== 'undefined' && __DEV__
+}
+
+function safeDiagnosticText(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  return message
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/(authorization|cookie|password|token|secret)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+    .slice(0, 300)
+}
+
+function logDevelopmentDiagnostic(event: string, details: Record<string, unknown>) {
+  if (!isDevelopmentBuild()) return
+  console.log('[API]', { event, ...details })
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -106,16 +127,39 @@ export class ApiClient {
       ...options.headers,
     }
 
-    if (options.body !== undefined) headers['Content-Type'] = 'application/json'
+    const multipartBody = isFormDataBody(options.body) ? options.body : undefined
+    const multipart = Boolean(multipartBody)
+    const requestBody: BodyInit | undefined = multipartBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body))
+    if (options.body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+
+    const method = options.method || 'GET'
+    const bodyType = multipart ? 'FormData' : options.body === undefined ? 'none' : 'json'
+    const contentType = Object.entries(headers).find(([key]) => key.toLowerCase() === 'content-type')?.[1] || (multipart ? 'auto' : bodyType === 'json' ? 'application/json' : 'none')
+    const startedAt = Date.now()
+    const diagnostic = {
+      method,
+      path,
+      url,
+      contentType,
+      hasAuth: Boolean(accessToken),
+      bodyType,
+      timeoutMs,
+    }
+    logDevelopmentDiagnostic('REQUEST', diagnostic)
 
     try {
       const response = await fetch(url, {
-        method: options.method || 'GET',
+        method,
         headers,
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        body: requestBody,
         credentials: 'omit',
         signal: controller.signal,
+      })
+      logDevelopmentDiagnostic('HTTP RESPONSE', {
+        ...diagnostic,
+        status: response.status,
+        durationMs: Date.now() - startedAt,
       })
       const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
       const payload = parseJsonValue(await response.text())
@@ -124,7 +168,22 @@ export class ApiClient {
       return payload as T
     } catch (error) {
       if (error instanceof ApiError) throw error
-      if (controller.signal.aborted) throw new ApiError(0, 'TIMEOUT', '请求超时，请检查网络后重试')
+      const durationMs = Date.now() - startedAt
+      if (controller.signal.aborted) {
+        logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
+          ...diagnostic,
+          durationMs,
+          errorName: 'AbortError',
+          errorMessage: '请求超时',
+        })
+        throw new ApiError(0, 'TIMEOUT', '请求超时，请检查网络后重试')
+      }
+      logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
+        ...diagnostic,
+        durationMs,
+        errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
+        errorMessage: safeDiagnosticText(error),
+      })
       throw new ApiError(0, 'NETWORK_ERROR', '网络连接失败，请检查网络后重试')
     } finally {
       clearTimeout(timeoutId)
@@ -137,6 +196,18 @@ export class ApiClient {
 
   post<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) {
     return this.request<T>(path, { ...options, method: 'POST', body })
+  }
+
+  put<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) {
+    return this.request<T>(path, { ...options, method: 'PUT', body })
+  }
+
+  patch<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) {
+    return this.request<T>(path, { ...options, method: 'PATCH', body })
+  }
+
+  delete<T>(path: string, options?: Omit<ApiRequestOptions, 'method' | 'body'>) {
+    return this.request<T>(path, { ...options, method: 'DELETE' })
   }
 }
 

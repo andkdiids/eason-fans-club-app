@@ -3,7 +3,7 @@
 私家E院（EasonFansClub）真正的 React Native + Expo + TypeScript 移动端 App。
 
 - 项目路径：`E:\Eason\eason-fans-club-app`
-- 当前阶段：Phase 1～3 completed / Android first / iOS compatible
+- 当前阶段：Phase 1～4 completed locally / Android first / iOS compatible
 - Expo SDK：57
 - Android package：`fans.ecfc.app`
 - Scheme：`ecfc`
@@ -51,9 +51,18 @@ EXPO_PUBLIC_API_BASE_URL=https://example.com
 
 移动端只通过 HTTPS API 访问服务端，不包含 Prisma、MySQL 连接或数据库凭证。本项目不创建正式签名 keystore，不执行 EAS production build，不连接生产数据库，不写入生产业务数据。
 
+## Phase 4 已实现
+
+- 创建帖子：服务器 Board 选择、图片选择/预览/删除/重试、服务器上传、发布
+- 云端草稿：自动保存、手动保存、恢复、继续编辑与删除
+- 搜索：帖子/用户搜索、热词展示、防陈旧响应覆盖、结果导航
+- 个人主页：本人/他人公开资料、勋章、公开帖子分页、好友关系操作
+- 好友与通讯录：申请、接受、拒绝、删除、真实分组筛选与分组归属调整
+
+Phase 4 复用现有 Web API；移动端的 Phase 4 Web Bearer 兼容层仍需单独发布后，才能进行线上真机写入链路验证。
+
 ## 尚未实现
 
-- 发帖、图片上传、草稿云同步、搜索
-- 完整个人主页、好友与通讯录
 - 私信、Push、活动、贝多芬与我、娱乐天空
+- 好友分组创建/重命名/删除 UI
 - 正式 APK/AAB 构建与发布

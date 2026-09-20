@@ -36,6 +36,12 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="post/[postId]" />
         <Stack.Screen name="topic/[topicId]" />
+        <Stack.Screen name="create-post" />
+        <Stack.Screen name="drafts" />
+        <Stack.Screen name="search" />
+        <Stack.Screen name="user/[uid]" />
+        <Stack.Screen name="contacts" />
+        <Stack.Screen name="friend-requests" />
       </Stack>
     </>
   )

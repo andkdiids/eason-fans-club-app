@@ -105,8 +105,7 @@ export default function SquareScreen() {
   const listHeader = (
     <View>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.colors.text }]}>广场</Text>
-        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>发现 E 院里的新动态</Text>
+        <View style={styles.titleRow}><View><Text style={[styles.title, { color: theme.colors.text }]}>广场</Text><Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>发现 E 院里的新动态</Text></View><View style={styles.headerActions}><Pressable onPress={() => router.push('/search')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>搜索</Text></Pressable><Pressable onPress={() => router.push('/create-post')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>发帖</Text></Pressable></View></View>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
         <ChoiceChip active={selectedBoard === 'all'} label="全部" onPress={() => setSelectedBoard('all')} />
@@ -153,6 +152,9 @@ const styles = StyleSheet.create({
   list: { paddingBottom: 24 },
   emptyList: { flexGrow: 1, paddingBottom: 24 },
   header: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 10 },
+  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  headerActions: { flexDirection: 'row', gap: 12, paddingTop: 5 },
+  headerAction: { fontSize: 14, fontWeight: '700' },
   title: { fontSize: 26, fontWeight: '800' },
   subtitle: { marginTop: 4, fontSize: 13 },
   chipRow: { gap: 8, paddingHorizontal: 16, paddingVertical: 7 },

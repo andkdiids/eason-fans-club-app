@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
@@ -9,13 +9,15 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
+import {
+  isDuplicateNotificationNavigation,
+  navigateResolvedNotification,
+  notificationNavigationKey,
+  resolveNotificationRoute,
+  type NotificationNavigationStamp,
+} from '@/src/lib/notification-route'
 import type { AppNotification } from '@/src/types/notification'
 import { useAppTheme } from '@/src/theme'
-
-function notificationPostId(item: AppNotification) {
-  const link = item.targetUrl || item.link || ''
-  return link.match(/\/posts\/([^/?#]+)/)?.[1] || null
-}
 
 export default function NotificationsScreen() {
   const theme = useAppTheme()
@@ -28,6 +30,7 @@ export default function NotificationsScreen() {
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const lastNavigationRef = useRef<NotificationNavigationStamp | null>(null)
 
   const load = useCallback(async (nextPage: number, replace: boolean) => {
     if (replace) setRefreshing(true)
@@ -57,14 +60,29 @@ export default function NotificationsScreen() {
     if (status === 'authenticated') void load(1, true)
   }, [load, status])
 
-  const openNotification = async (item: AppNotification) => {
+  const openNotification = (item: AppNotification, eventTime: number) => {
+    const target = resolveNotificationRoute(item)
+    const navigationKey = notificationNavigationKey(item)
+    if (target.route && isDuplicateNotificationNavigation(lastNavigationRef.current, navigationKey, eventTime)) return
+    if (target.route) lastNavigationRef.current = { key: navigationKey, at: eventTime }
+
     if (!item.isRead) {
-      await notificationsApi.markRead(item.id, item.source).catch(() => undefined)
       setItems((current) => current.map((entry) => entry.id === item.id && entry.source === item.source ? { ...entry, isRead: true } : entry))
       setUnreadCount((value) => Math.max(0, value - 1))
     }
-    const postId = notificationPostId(item)
-    if (postId) router.push({ pathname: '/post/[postId]', params: { postId } })
+
+    if (__DEV__) {
+      console.log('[NOTIFICATION_NAV]', {
+        notificationType: item.type,
+        targetKind: target.targetKind,
+        resolvedRoute: target.resolvedRoute,
+        hasTarget: Boolean(target.route),
+      })
+    }
+    navigateResolvedNotification(target, {
+      markRead: item.isRead ? undefined : () => notificationsApi.markRead(item.id, item.source),
+      navigate: (route) => router.push(route),
+    })
   }
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看通知。" /></Screen>
@@ -84,7 +102,7 @@ export default function NotificationsScreen() {
         refreshing={refreshing}
         renderItem={({ item }) => {
           const body = item.replyPreview || item.content || item.title
-          return <Pressable onPress={() => { void openNotification(item) }} style={({ pressed }) => [styles.item, { backgroundColor: item.isRead ? theme.colors.background : theme.colors.surface, borderColor: theme.colors.border, opacity: pressed ? 0.75 : 1 }]}>
+          return <Pressable onPress={(event) => openNotification(item, event.timeStamp)} style={({ pressed }) => [styles.item, { backgroundColor: item.isRead ? theme.colors.background : theme.colors.surface, borderColor: theme.colors.border, opacity: pressed ? 0.75 : 1 }]}>
             <Avatar label={item.actorName || item.typeLabel || '通知'} size={40} uri={item.actorAvatarUrl} />
             <View style={styles.itemBody}><View style={styles.itemTop}><Text style={[styles.itemTitle, { color: theme.colors.text }]}>{item.title || item.typeLabel || '通知'}</Text>{!item.isRead ? <View style={[styles.dot, { backgroundColor: theme.colors.accent }]} /> : null}</View><Text numberOfLines={3} style={[styles.itemText, { color: theme.colors.textMuted }]}>{body}</Text><Text style={[styles.itemDate, { color: theme.colors.textMuted }]}>{formatServerDate(item.createdAt)}</Text></View>
           </Pressable>
