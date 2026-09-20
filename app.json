@@ -1,16 +1,18 @@
 {
   "expo": {
-    "name": "eason-fans-club-app",
-    "slug": "eason-fans-club-app",
+    "name": "私家E院",
+    "slug": "eason-fans-club",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "easonfansclubapp",
+    "scheme": "ecfc",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "fans.ecfc.app",
       "supportsTablet": true
     },
     "android": {
+      "package": "fans.ecfc.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -33,7 +35,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

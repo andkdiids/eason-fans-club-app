@@ -1,0 +1,114 @@
+export type PostTopic = {
+  id: string
+  name: string
+}
+
+export type PostBoard = {
+  name: string
+  slug: string
+}
+
+export type PostAuthorProfile = {
+  avatarUrl?: string | null
+  displayName?: string | null
+}
+
+export type PostAuthor = {
+  id: string
+  uid?: number
+  nickname: string
+  displayName?: string | null
+  avatarUrl?: string | null
+  profile?: PostAuthorProfile | null
+  Profile?: PostAuthorProfile | null
+}
+
+export type PostMedia = {
+  id: string
+  url: string
+  thumbnail?: string | null
+  width?: number | null
+  height?: number | null
+  sortOrder?: number
+}
+
+export type RichTextMark = {
+  type: string
+  attrs?: Record<string, unknown>
+}
+
+export type RichTextNode = {
+  type: string
+  text?: string
+  attrs?: Record<string, unknown>
+  marks?: RichTextMark[]
+  content?: RichTextNode[]
+}
+
+export type RichTextContent = {
+  type: 'doc'
+  content: RichTextNode[]
+}
+
+export type PostSummary = {
+  id: string
+  title: string
+  content: string
+  contentPreview?: string
+  createdAt: string
+  likeCount: number
+  replyCount: number
+  viewCount: number
+  favoriteCount?: number
+  likedByMe?: boolean
+  isPinned?: boolean
+  isFeatured?: boolean
+  topics: PostTopic[]
+  board: PostBoard
+  author: PostAuthor
+  stickerUrl?: string | null
+}
+
+export type PostReply = {
+  id: string
+  content: string
+  createdAt: string
+  updatedAt?: string
+  parentId?: string | null
+  isPinned?: boolean
+  likeCount: number
+  liked?: boolean
+  stickerUrl?: string | null
+  author: PostAuthor
+  replies?: PostReply[]
+}
+
+export type PostDetail = PostSummary & {
+  richContent?: RichTextContent | null
+  media: PostMedia[]
+  replies: PostReply[]
+  moderationStatus?: string
+  publishedAt?: string | null
+}
+
+export type PostListResponse = {
+  posts: PostSummary[]
+  page: number
+  hasMore: boolean
+}
+
+export type PostDetailResponse = {
+  post: PostDetail
+}
+
+export type PostReplyPageResponse = {
+  replies: PostReply[]
+  pinned: PostReply | null
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+  hasMore: boolean
+  sort: 'floor' | 'latest' | 'hot'
+  direction: 'asc' | 'desc'
+}

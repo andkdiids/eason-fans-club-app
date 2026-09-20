@@ -1,0 +1,29 @@
+export type AppNotification = {
+  id: string
+  source: 'personal' | 'system'
+  type: string
+  typeLabel: string
+  category: string
+  title: string
+  content: string | null
+  imageUrl: string | null
+  link: string | null
+  targetUrl: string | null
+  actorName: string | null
+  actorAvatarUrl: string | null
+  isRead: boolean
+  readAt: string | null
+  createdAt: string
+  replyPreview?: string | null
+}
+
+export type NotificationsResponse = {
+  notifications: AppNotification[]
+  items: AppNotification[]
+  unreadCount: number
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+  hasMore: boolean
+}

@@ -15,6 +15,7 @@ expo-env.d.ts
 *.jks
 *.p8
 *.p12
+*.cer
 *.key
 *.mobileprovision
 
@@ -31,6 +32,9 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
 
 # typescript
@@ -39,3 +43,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# signing and local credentials
+*.keystore
+credentials.json
+credentials.local.json
