@@ -6,6 +6,7 @@ import { ApiError } from '@/src/api/client'
 import { entertainmentApi } from '@/src/api/entertainment'
 import { Screen } from '@/src/components/Screen'
 import { ErrorView } from '@/src/components/ErrorView'
+import { pauseAudio, replaceAudioSource } from '@/src/lib/audio-player'
 import { useAppTheme } from '@/src/theme'
 import type { ListenAnswerResult, ListenSession } from '@/src/types/entertainment'
 
@@ -20,7 +21,7 @@ export default function ListenPlayScreen() {
   const [answerText, setAnswerText] = useState(''); const [candidates, setCandidates] = useState<Candidate[]>([]); const [searching, setSearching] = useState(false)
   const answerLock = useRef(false); const searchSerial = useRef(0); const previousQuestionId = useRef<string | null>(null)
 
-  const stopAudio = useCallback(() => { player.pause(); player.replace(null) }, [player])
+  const stopAudio = useCallback(() => { pauseAudio(player) }, [player])
   const reload = useCallback(async () => {
     if (!sessionId) { setError('缺少听听场次'); setLoading(false); return }
     try { setSession(await entertainmentApi.session(sessionId)); setError(null) }
@@ -47,9 +48,12 @@ export default function ListenPlayScreen() {
     setBusy(true); setAudioError(null)
     try {
       const playback = await entertainmentApi.play(session)
-      if (playback.cheatDetected || !playback.audioUrl) { await reload(); setError('本场状态异常，已从服务端刷新'); return }
+      if (playback.cheatDetected) { await reload(); setError('本场状态异常，已从服务端刷新'); return }
+      if (!playback.audioUrl) { await reload(); setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
       setSession((current) => current?.question ? { ...current, expiresAt: playback.expiresAt, totalPlayCount: current.totalPlayCount + 1, question: { ...current.question, playCount: playback.playCount, remainingPlayCount: playback.remainingPlayCount, answerDeadlineAt: playback.answerDeadlineAt, answerAvailableAt: playback.answerAvailableAt } } : current)
-      player.replace(entertainmentApi.audioSource(playback.audioUrl)); player.play()
+      const audioSource = entertainmentApi.audioSource(playback.audioUrl)
+      if (!replaceAudioSource(player, audioSource)) { setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
+      player.play()
     } catch (caught) { setAudioError(caught instanceof ApiError ? caught.message : '音频播放请求失败') }
     finally { setBusy(false) }
   }

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { ApiClient, ApiError } from '../src/api/client'
 import { buildAuthenticatedAudioSource, EntertainmentApi, unwrapEntertainmentResponse } from '../src/api/entertainment'
+import { pauseAudio, replaceAudioSource } from '../src/lib/audio-player'
 import type { ListenMode, ListenSession } from '../src/types/entertainment'
 
 const root = process.cwd()
@@ -92,6 +93,33 @@ test('audio source keeps bearer credentials in headers and never in the URL', ()
   assert.doesNotMatch(audio.uri, /memory-only-token/)
 })
 
+test('audio source guard replaces only valid sources and preserves bearer headers', () => {
+  const replaced: { uri: string; headers?: Record<string, string> }[] = []
+  const player = { replace: (source: { uri: string; headers?: Record<string, string> }) => replaced.push(source) }
+  const first = { uri: 'https://ecfc.example/audio-1', headers: { Authorization: 'Bearer memory-only-token' } }
+  const next = { uri: 'https://ecfc.example/audio-2', headers: { Authorization: 'Bearer memory-only-token' } }
+
+  assert.equal(replaceAudioSource(player, first), true)
+  assert.equal(replaceAudioSource(player, next), true)
+  assert.equal(replaced.length, 2)
+  assert.equal(replaced[0]?.uri, first.uri)
+  assert.equal(replaced[1]?.uri, next.uri)
+  assert.equal(replaced[1]?.headers?.Authorization, next.headers.Authorization)
+  assert.equal(replaceAudioSource(player, null), false)
+  assert.equal(replaceAudioSource(player, undefined), false)
+  assert.equal(replaceAudioSource(player, { uri: '' }), false)
+  assert.equal(replaced.length, 2)
+})
+
+test('audio cleanup pauses without passing a null source to the native player', () => {
+  let pauses = 0
+  pauseAudio({ pause: () => { pauses += 1 } })
+  assert.equal(pauses, 1)
+
+  const play = source('app/entertainment/listen/play.tsx')
+  assert.doesNotMatch(play, /player\.replace\(null\)/)
+})
+
 test('mistakes, rankings and expert search use only stable Phase 1 endpoints', () => {
   const api = source('src/api/entertainment.ts')
   assert.match(api, /\/api\/entertainment\/forget-lyrics/)
@@ -119,7 +147,8 @@ test('game UI prevents duplicate answers and recovers uncertain mutations from a
   assert.match(play, /answerLock\.current/)
   assert.match(play, /entertainmentApi\.session\(session\.id\)/)
   assert.match(play, /answerText: answerText\.trim\(\)/)
-  assert.match(play, /player\.replace\(entertainmentApi\.audioSource\(playback\.audioUrl\)\)/)
+  assert.match(play, /replaceAudioSource\(player, audioSource\)/)
+  assert.match(play, /if \(!playback\.audioUrl\)/)
   assert.match(play, /AppState\.addEventListener/)
 })
 
