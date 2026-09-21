@@ -1,3 +1,5 @@
+export const BETA_INVITE_CODE_MAX_LENGTH = 19
+
 export function formatBetaCode(value: string) {
   const compact = value.normalize('NFKC').toUpperCase().replace(/[^A-Z0-9]/g, '')
   const body = compact.startsWith('ECFC') ? compact.slice(4) : compact

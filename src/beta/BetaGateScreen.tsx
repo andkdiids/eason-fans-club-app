@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text
 import { Screen } from '@/src/components/Screen'
 import { useAppTheme } from '@/src/theme'
 import { useBetaAccess } from './BetaAccessProvider'
-import { formatBetaCode } from './code'
+import { BETA_INVITE_CODE_MAX_LENGTH, formatBetaCode } from './code'
 
 export function BetaGateScreen() {
   const theme = useAppTheme()
@@ -35,7 +35,7 @@ export function BetaGateScreen() {
                 autoCapitalize="characters"
                 autoCorrect={false}
                 editable={!submitting}
-                maxLength={17}
+                maxLength={BETA_INVITE_CODE_MAX_LENGTH}
                 onChangeText={(value) => setCode(formatBetaCode(value))}
                 placeholder="ECFC-____-____-____"
                 placeholderTextColor={theme.colors.textMuted}

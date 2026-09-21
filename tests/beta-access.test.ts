@@ -2,17 +2,24 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { formatBetaCode } from '../src/beta/code'
+import { BETA_INVITE_CODE_MAX_LENGTH, formatBetaCode } from '../src/beta/code'
 import { withinGrace } from '../src/beta/grace'
 import { BETA_CONFIG_CACHE_GRACE_MS } from '../src/beta/constants'
 
 const root = join(process.cwd())
 const source = (relativePath: string) => readFileSync(join(root, relativePath), 'utf8')
 
-test('内测码输入只做展示格式化，最终由服务端判定', () => {
-  assert.equal(formatBetaCode('ecfc7k4mp9dxq2wr'), 'ECFC-7K4M-P9DX-Q2WR')
-  assert.equal(formatBetaCode(' ECFC-7k4m p9dx-q2wr '), 'ECFC-7K4M-P9DX-Q2WR')
+test('内测码输入保留服务端完整格式并只截断超出长度的字符', () => {
+  const fullCode = 'ECFC-GJPC-HF7G-WZVV'
+  assert.equal(BETA_INVITE_CODE_MAX_LENGTH, 19)
+  assert.equal(formatBetaCode(fullCode), fullCode)
+  assert.equal(formatBetaCode(` ${fullCode} `), fullCode)
+  assert.equal(formatBetaCode('ecfc-gjpc-hf7g-wzvv'), fullCode)
+  assert.equal(formatBetaCode('ECFCGJPCHF7GWZVV'), fullCode)
+  assert.equal(formatBetaCode(`${fullCode}ZZ`), fullCode)
   assert.equal(formatBetaCode('7k4m'), 'ECFC-7K4M')
+  const screen = source('src/beta/BetaGateScreen.tsx')
+  assert.match(screen, /maxLength=\{BETA_INVITE_CODE_MAX_LENGTH\}/)
 })
 
 test('配置关闭只允许短暂缓存 grace，首次配置失败不能默认放行', () => {
