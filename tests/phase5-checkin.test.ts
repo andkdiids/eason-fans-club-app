@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { ApiError } from '../src/api/client'
-import { normalizeCheckinHistory, normalizeCheckinMutation, normalizeCheckinStatus, normalizePointsHistory, normalizePrescriptionHistory, normalizePrescriptionStatus } from '../src/lib/phase5-contracts'
+import { normalizeCheckinDetail, normalizeCheckinHistory, normalizeCheckinMutation, normalizeCheckinStatus, normalizePointsHistory, normalizePrescriptionHistory, normalizePrescriptionStatus } from '../src/lib/phase5-contracts'
 import { buildCalendarWeeks } from '../src/lib/calendar'
-import { CHECKIN_MOOD_OPTIONS, formatCheckinMood } from '../src/lib/checkin-mood'
+import { CHECKIN_CUSTOM_MOOD_EMOJIS, CHECKIN_MOOD_OPTIONS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, validateCustomMoodInput } from '../src/lib/checkin-mood'
+import { CHECKIN_MESSAGE_MAX_LENGTH } from '../src/lib/checkin-contract'
 import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMutationCompleted } from '../src/lib/mutation-recovery'
 
 const source = (relativePath: string) => readFileSync(join(process.cwd(), relativePath), 'utf8')
@@ -45,6 +46,33 @@ test('check-in mood options and display values follow the Web contract', () => {
   assert.deepEqual(CHECKIN_MOOD_OPTIONS.map((option) => option.key), ['happy', 'blessed', 'calm', 'crying', 'tired', 'annoyed', 'sick', 'missing', 'looping', 'fulfilled'])
   assert.equal(formatCheckinMood({ mood: 'happy', moodType: 'PRESET' }), '😀 开心')
   assert.equal(formatCheckinMood({ moodType: 'CUSTOM', moodEmoji: '🌙', moodText: '今晚很安静' }), '🌙 今晚很安静')
+})
+
+test('custom mood validation follows the Web emoji and grapheme contract', () => {
+  assert.equal(CHECKIN_CUSTOM_MOOD_EMOJIS.includes('🌙'), true)
+  assert.equal(CUSTOM_MOOD_MAX_GRAPHEMES, 7)
+  assert.equal(CHECKIN_MESSAGE_MAX_LENGTH, 300)
+  assert.deepEqual(validateCustomMoodInput('🌙', ' 今晚很安静 '), { ok: true, emoji: '🌙', text: '今晚很安静' })
+  assert.equal(validateCustomMoodInput('🦖', '心情').ok, false)
+  assert.equal(validateCustomMoodInput('🌙', '').ok, false)
+  assert.equal(validateCustomMoodInput('🌙', '一二三四五六七八').ok, false)
+  assert.equal(countCustomMoodGraphemes('今晚很安静'), 5)
+})
+
+test('check-in custom mood, message payload, and detail DTO preserve the Web fields', () => {
+  const api = source('src/api/checkin.ts')
+  const screen = source('app/checkin.tsx')
+  const detail = normalizeCheckinDetail({ record: { id: 'c1', dateKey: '2026-09-21', moodType: 'CUSTOM', moodEmoji: '🌙', moodText: '今晚很安静', message: '今天也要好好生活', points: 4 } })
+  assert.match(api, /moodType: input\.moodType/)
+  assert.match(api, /moodEmoji: input\.moodEmoji/)
+  assert.match(api, /moodText: input\.moodText/)
+  assert.match(api, /message: input\.message/)
+  assert.match(screen, /validateCustomMoodInput/)
+  assert.match(screen, /message: messageText/)
+  assert.match(screen, /const current = await checkinApi\.status\(\)/)
+  assert.equal(detail.record?.moodType, 'CUSTOM')
+  assert.equal(detail.record?.moodText, '今晚很安静')
+  assert.equal(detail.record?.message, '今天也要好好生活')
 })
 
 test('prescription envelope preserves server draw data without client randomness', () => {
@@ -102,7 +130,7 @@ test('Phase 5 adapters use the existing authenticated Bearer client and approved
   for (const endpoint of ['/api/checkin', '/api/checkin/history', '/api/entertainment/daily-draw', '/api/entertainment/daily-draw/history', '/api/points/today', '/api/points/history']) assert.match(`${checkin}${prescription}${points}`, new RegExp(endpoint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(screen, /checkinApi\.create\(\{/)
   assert.match(screen, /CHECKIN_MOOD_OPTIONS/)
-  assert.match(screen, /checkinMoodEnabled && !selectedMoodKey/)
+  assert.match(screen, /selectedMoodType === 'CUSTOM' \? applyCustomMood\(\) : null/)
   assert.match(checkin, /moodKey: input\.moodKey/)
   assert.match(checkin, /moodType: input\.moodType/)
   assert.match(screen, /prescriptionApi\.draw\(\)/)

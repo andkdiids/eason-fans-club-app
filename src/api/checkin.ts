@@ -7,6 +7,7 @@ export type CheckinMoodInput = {
   moodType: 'PRESET' | 'CUSTOM' | null
   moodEmoji?: string | null
   moodText?: string | null
+  message?: string | null
 }
 
 function query(values: Record<string, string | number | undefined>) {
@@ -22,6 +23,7 @@ export const checkinApi = {
     moodType: input.moodType,
     moodEmoji: input.moodEmoji ?? null,
     moodText: input.moodText ?? null,
+    message: input.message ?? '',
   }, { authenticated: true }).then(normalizeCheckinMutation),
   history: (year?: number, month?: number): Promise<CheckinHistory> => apiClient.get<unknown>(`/api/checkin/history${query({ year, month })}`, { authenticated: true }).then(normalizeCheckinHistory),
   detail: (dateKey: string): Promise<CheckinDetail> => apiClient.get<unknown>(`/api/checkin/history/${encodeURIComponent(dateKey)}`, { authenticated: true }).then(normalizeCheckinDetail),
