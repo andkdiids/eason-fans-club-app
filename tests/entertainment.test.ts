@@ -120,6 +120,30 @@ test('audio cleanup pauses without passing a null source to the native player', 
   assert.doesNotMatch(play, /player\.replace\(null\)/)
 })
 
+test('listen back cleanup leaves release ownership to expo audio and invalidates async work', () => {
+  const playScreen = source('app/entertainment/listen/play.tsx')
+  const entertainmentLayout = source('app/entertainment/_layout.tsx')
+
+  assert.match(playScreen, /useFocusEffect/)
+  assert.match(playScreen, /mountedRef/)
+  assert.match(playScreen, /focusedRef/)
+  assert.match(playScreen, /playRequestSerial/)
+  assert.match(playScreen, /isCurrentPlayRequest/)
+  assert.doesNotMatch(playScreen, /return stopAudio/)
+  assert.match(playScreen, /router\.replace\('\/entertainment\/listen'\)/)
+  assert.match(entertainmentLayout, /name="listen\/play"[\s\S]*gestureEnabled: false/)
+})
+
+test('audio player guards native calls that race with release', () => {
+  const releasedPlayer = {
+    pause: () => { throw new Error('released shared object') },
+    replace: () => { throw new Error('released shared object') },
+  }
+
+  assert.equal(pauseAudio(releasedPlayer), false)
+  assert.equal(replaceAudioSource(releasedPlayer, { uri: 'https://example.com/audio.mp3' }), false)
+})
+
 test('mistakes, rankings and expert search use only stable Phase 1 endpoints', () => {
   const api = source('src/api/entertainment.ts')
   assert.match(api, /\/api\/entertainment\/forget-lyrics/)

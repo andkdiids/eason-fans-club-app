@@ -18,10 +18,19 @@ export function replaceAudioSource(
   const uri = source?.uri
   if (typeof uri !== 'string' || uri.trim().length === 0) return false
 
-  player.replace({ ...source, uri })
-  return true
+  try {
+    player.replace({ ...source, uri })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function pauseAudio(player: AudioPlayerWithPause) {
-  player.pause()
+  try {
+    player.pause()
+    return true
+  } catch {
+    return false
+  }
 }

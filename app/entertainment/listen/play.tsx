@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { entertainmentApi } from '@/src/api/entertainment'
 import { Screen } from '@/src/components/Screen'
@@ -20,57 +20,83 @@ export default function ListenPlayScreen() {
   const [error, setError] = useState<string | null>(null); const [audioError, setAudioError] = useState<string | null>(null); const [result, setResult] = useState<ListenAnswerResult | null>(null)
   const [answerText, setAnswerText] = useState(''); const [candidates, setCandidates] = useState<Candidate[]>([]); const [searching, setSearching] = useState(false)
   const answerLock = useRef(false); const searchSerial = useRef(0); const previousQuestionId = useRef<string | null>(null)
+  const mountedRef = useRef(true); const focusedRef = useRef(true); const playRequestSerial = useRef(0)
+
+  const isScreenActive = useCallback(() => mountedRef.current && focusedRef.current, [])
+  const isCurrentPlayRequest = useCallback((requestSerial: number) => isScreenActive() && playRequestSerial.current === requestSerial, [isScreenActive])
+
+  useFocusEffect(useCallback(() => {
+    focusedRef.current = true
+    return () => { focusedRef.current = false; playRequestSerial.current += 1 }
+  }, []))
+
+  useEffect(() => () => { mountedRef.current = false; focusedRef.current = false; playRequestSerial.current += 1 }, [])
 
   const stopAudio = useCallback(() => { pauseAudio(player) }, [player])
   const reload = useCallback(async () => {
-    if (!sessionId) { setError('缺少听听场次'); setLoading(false); return }
-    try { setSession(await entertainmentApi.session(sessionId)); setError(null) }
-    catch (caught) { setError(caught instanceof ApiError ? caught.message : '无法读取听听场次') }
-    finally { setLoading(false) }
-  }, [sessionId])
+    if (!sessionId) { if (isScreenActive()) { setError('缺少听听场次'); setLoading(false) }; return }
+    try {
+      const next = await entertainmentApi.session(sessionId)
+      if (isScreenActive()) { setSession(next); setError(null) }
+    } catch (caught) {
+      if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '无法读取听听场次')
+    } finally {
+      if (isScreenActive()) setLoading(false)
+    }
+  }, [isScreenActive, sessionId])
 
-  useEffect(() => { void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }); void reload(); return stopAudio }, [reload, stopAudio])
-  useEffect(() => { const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active') player.pause() }); return () => subscription.remove() }, [player])
+  useEffect(() => { void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => undefined); void reload() }, [reload])
+  useEffect(() => { const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active' && isScreenActive()) pauseAudio(player) }); return () => subscription.remove() }, [isScreenActive, player])
   useEffect(() => {
     const questionId = session?.question?.publicId || null
-    if (previousQuestionId.current !== questionId) { previousQuestionId.current = questionId; stopAudio(); setAnswerText(''); setCandidates([]); setAudioError(null) }
+    if (previousQuestionId.current !== questionId) { previousQuestionId.current = questionId; playRequestSerial.current += 1; stopAudio(); setAnswerText(''); setCandidates([]); setAudioError(null) }
   }, [session?.question?.publicId, stopAudio])
 
   useEffect(() => {
     if (session?.mode !== 'EXPERT' || answerText.trim().length < 1) { setCandidates([]); setSearching(false); return }
     const serial = ++searchSerial.current; setSearching(true)
-    const timer = setTimeout(() => { entertainmentApi.search(answerText.trim()).then((data) => { if (serial === searchSerial.current) setCandidates(data.candidates) }).catch(() => { if (serial === searchSerial.current) setCandidates([]) }).finally(() => { if (serial === searchSerial.current) setSearching(false) }) }, 280)
+    const timer = setTimeout(() => { entertainmentApi.search(answerText.trim()).then((data) => { if (serial === searchSerial.current && isScreenActive()) setCandidates(data.candidates) }).catch(() => { if (serial === searchSerial.current && isScreenActive()) setCandidates([]) }).finally(() => { if (serial === searchSerial.current && isScreenActive()) setSearching(false) }) }, 280)
     return () => clearTimeout(timer)
-  }, [answerText, session?.mode])
+  }, [answerText, isScreenActive, session?.mode])
 
   const requestPlay = async () => {
     if (!session?.question || busy || result || session.status !== 'IN_PROGRESS') return
+    const requestSerial = playRequestSerial.current + 1
+    playRequestSerial.current = requestSerial
     setBusy(true); setAudioError(null)
     try {
       const playback = await entertainmentApi.play(session)
-      if (playback.cheatDetected) { await reload(); setError('本场状态异常，已从服务端刷新'); return }
-      if (!playback.audioUrl) { await reload(); setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
+      if (!isCurrentPlayRequest(requestSerial)) return
+      if (playback.cheatDetected) { await reload(); if (isCurrentPlayRequest(requestSerial)) setError('本场状态异常，已从服务端刷新'); return }
+      if (!playback.audioUrl) { await reload(); if (isCurrentPlayRequest(requestSerial)) setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
+      if (!isCurrentPlayRequest(requestSerial)) return
       setSession((current) => current?.question ? { ...current, expiresAt: playback.expiresAt, totalPlayCount: current.totalPlayCount + 1, question: { ...current.question, playCount: playback.playCount, remainingPlayCount: playback.remainingPlayCount, answerDeadlineAt: playback.answerDeadlineAt, answerAvailableAt: playback.answerAvailableAt } } : current)
       const audioSource = entertainmentApi.audioSource(playback.audioUrl)
-      if (!replaceAudioSource(player, audioSource)) { setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
+      if (!replaceAudioSource(player, audioSource)) { if (isCurrentPlayRequest(requestSerial)) setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
       player.play()
-    } catch (caught) { setAudioError(caught instanceof ApiError ? caught.message : '音频播放请求失败') }
-    finally { setBusy(false) }
+    } catch (caught) { if (isCurrentPlayRequest(requestSerial)) setAudioError(caught instanceof ApiError ? caught.message : '音频播放请求失败') }
+    finally { if (isCurrentPlayRequest(requestSerial)) setBusy(false) }
   }
 
   const submitAnswer = async (answer: { optionKey?: string; answerText?: string; skip?: boolean }) => {
     if (!session?.question || answerLock.current || result || session.status !== 'IN_PROGRESS') return
-    answerLock.current = true; setBusy(true); setError(null); player.pause()
-    try { const next = await entertainmentApi.answer(session, answer); setResult(next); setSession(next.session) }
+    answerLock.current = true; playRequestSerial.current += 1; setBusy(true); setError(null); pauseAudio(player)
+    try {
+      const next = await entertainmentApi.answer(session, answer)
+      if (!isScreenActive()) return
+      setResult(next); setSession(next.session)
+    }
     catch (caught) {
-      setError(caught instanceof ApiError ? caught.message : '答案提交结果未知，已重新同步场次')
-      try { setSession(await entertainmentApi.session(session.id)) } catch { /* Keep the original error and let the user retry snapshot. */ }
-    } finally { answerLock.current = false; setBusy(false) }
+      if (isScreenActive()) {
+        setError(caught instanceof ApiError ? caught.message : '答案提交结果未知，已重新同步场次')
+        try { const snapshot = await entertainmentApi.session(session.id); if (isScreenActive()) setSession(snapshot) } catch { /* Keep the original error and let the user retry snapshot. */ }
+      }
+    } finally { answerLock.current = false; if (isScreenActive()) setBusy(false) }
   }
 
-  const pauseSession = async () => { if (!session || busy) return; setBusy(true); player.pause(); try { setSession((await entertainmentApi.pause(session.id)).session) } catch (caught) { setError(caught instanceof ApiError ? caught.message : '暂停失败') } finally { setBusy(false) } }
-  const resumeSession = async () => { if (!session || busy) return; setBusy(true); try { setSession((await entertainmentApi.resume(session.id)).session) } catch (caught) { setError(caught instanceof ApiError ? caught.message : '恢复失败') } finally { setBusy(false) } }
-  const abandon = () => { if (!session || busy) return; Alert.alert('退出本场？', '退出后本场会由服务端标记为放弃。', [{ text: '继续游戏', style: 'cancel' }, { text: '退出', style: 'destructive', onPress: () => { setBusy(true); stopAudio(); entertainmentApi.abandon(session.id).then(() => router.replace('/entertainment/listen')).catch((caught) => setError(caught instanceof ApiError ? caught.message : '退出失败')).finally(() => setBusy(false)) } }]) }
+  const pauseSession = async () => { if (!session || busy) return; playRequestSerial.current += 1; setBusy(true); pauseAudio(player); try { const next = await entertainmentApi.pause(session.id); if (isScreenActive()) setSession(next.session) } catch (caught) { if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '暂停失败') } finally { if (isScreenActive()) setBusy(false) } }
+  const resumeSession = async () => { if (!session || busy) return; playRequestSerial.current += 1; setBusy(true); try { const next = await entertainmentApi.resume(session.id); if (isScreenActive()) setSession(next.session) } catch (caught) { if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '恢复失败') } finally { if (isScreenActive()) setBusy(false) } }
+  const abandon = () => { if (!session || busy) return; const currentSessionId = session.id; Alert.alert('退出本场？', '退出后本场会由服务端标记为放弃。', [{ text: '继续游戏', style: 'cancel' }, { text: '退出', style: 'destructive', onPress: () => { if (!isScreenActive()) return; playRequestSerial.current += 1; setBusy(true); stopAudio(); void (async () => { try { await entertainmentApi.abandon(currentSessionId); if (isScreenActive()) router.replace('/entertainment/listen') } catch (caught) { if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '退出失败') } finally { if (isScreenActive()) setBusy(false) } })() } }]) }
 
   if (loading) return <Screen edges={['bottom']}><ActivityIndicator color={theme.colors.accent} style={styles.loader} /></Screen>
   if (!session) return <Screen edges={['bottom']}><ErrorView message={error || '听听场次不存在'} onRetry={() => void reload()} /></Screen>
@@ -88,7 +114,7 @@ export default function ListenPlayScreen() {
     {session.status === 'IN_PROGRESS' && question ? <>
       <View style={styles.center}><Text style={[styles.question, { color: theme.colors.text }]}>第 {question.position} 题</Text><Text style={{ color: theme.colors.textMuted }}>{question.playbackDurationSeconds} 秒前奏 · 剩余播放 {question.remainingPlayCount}/{question.maxPlayCount}</Text>
         <ActionButton disabled={busy || Boolean(result) || question.remainingPlayCount <= 0} label={audioStatus.isBuffering ? '缓冲中…' : audioStatus.playing ? '重新播放' : '播放前奏'} onPress={() => void requestPlay()} />
-        {audioStatus.isLoaded ? <Pressable onPress={() => audioStatus.playing ? player.pause() : player.play()}><Text style={[styles.link, { color: theme.colors.accent }]}>{audioStatus.playing ? '暂停音频' : `继续音频 ${Math.round(audioStatus.currentTime)}s`}</Text></Pressable> : null}
+        {audioStatus.isLoaded ? <Pressable onPress={() => audioStatus.playing ? pauseAudio(player) : player.play()}><Text style={[styles.link, { color: theme.colors.accent }]}>{audioStatus.playing ? '暂停音频' : `继续音频 ${Math.round(audioStatus.currentTime)}s`}</Text></Pressable> : null}
         {audioError ? <Text style={[styles.errorText, { color: theme.colors.danger }]}>{audioError}</Text> : null}
       </View>
       {question.answerMode === 'CHOICE' ? <View style={styles.options}>{question.options.map((option) => <Pressable accessibilityRole="button" disabled={busy || Boolean(result)} key={option.key} onPress={() => void submitAnswer({ optionKey: option.key })} style={({ pressed }) => [styles.option, { borderColor: theme.colors.border, backgroundColor: pressed ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={[styles.optionText, { color: theme.colors.text }]}>{option.label}</Text></Pressable>)}</View> : <View style={styles.expert}>
