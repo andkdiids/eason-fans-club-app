@@ -10,6 +10,7 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
+import { CHECKIN_MOOD_OPTIONS, formatCheckinMood } from '@/src/lib/checkin-mood'
 import { isMutationRecoveryCandidate, checkinMutationCompleted, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
 import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
@@ -32,6 +33,7 @@ export default function CheckinScreen() {
   const [prescriptionError, setPrescriptionError] = useState<string | null>(null)
   const [checkinPending, setCheckinPending] = useState(false)
   const [prescriptionPending, setPrescriptionPending] = useState(false)
+  const [selectedMoodKey, setSelectedMoodKey] = useState<string | null>(null)
 
   const syncBalance = useCallback(async () => {
     try {
@@ -68,10 +70,17 @@ export default function CheckinScreen() {
 
   const createCheckin = async () => {
     if (checkinPending || checkin?.checkedToday) return
+    if (checkin?.checkinMoodEnabled && !selectedMoodKey) {
+      setCheckinError('请先选择今日心情。')
+      return
+    }
     setCheckinPending(true)
     setCheckinError(null)
     try {
-      const result = await checkinApi.create()
+      const result = await checkinApi.create({
+        moodKey: checkin?.checkinMoodEnabled ? selectedMoodKey : null,
+        moodType: checkin?.checkinMoodEnabled && selectedMoodKey ? 'PRESET' : null,
+      })
       setCheckin(result)
       await syncBalance()
     } catch (error) {
@@ -149,9 +158,29 @@ export default function CheckinScreen() {
             <Text style={[styles.status, { color: checkin.checkedToday ? theme.colors.success : theme.colors.text }]}>{checkin.checkedToday ? '今日已挂号' : '今日未挂号'}</Text>
             {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{checkin.todayCheckIn.points}</Text> : null}
             <Text style={[styles.detail, { color: theme.colors.textMuted }]}>连续记录：{checkin.currentStreak} 天 · 最长：{checkin.longestStreak} 天</Text>
+            {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日心情：{formatCheckinMood(checkin.todayCheckIn) || '无心情'}</Text> : null}
+            {!checkin.checkedToday && checkin.checkinMoodEnabled ? <View style={styles.moodSection}>
+              <Text style={[styles.moodTitle, { color: theme.colors.text }]}>选择今日心情</Text>
+              <Text style={[styles.moodHint, { color: theme.colors.textMuted }]}>请选择后再完成挂号</Text>
+              <View style={styles.moodGrid}>
+                {CHECKIN_MOOD_OPTIONS.map((option) => {
+                  const selected = selectedMoodKey === option.key
+                  return <Pressable
+                    key={option.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => { setSelectedMoodKey(option.key); setCheckinError(null) }}
+                    style={[styles.moodOption, { borderColor: selected ? theme.colors.accent : theme.colors.border, backgroundColor: selected ? theme.colors.accentSoft : theme.colors.background }]}
+                  >
+                    <Text style={styles.moodIcon}>{option.icon}</Text>
+                    <Text numberOfLines={1} style={[styles.moodLabel, { color: selected ? theme.colors.accent : theme.colors.text }]}>{option.label}</Text>
+                  </Pressable>
+                })}
+              </View>
+            </View> : null}
             {checkinError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{checkinError}</Text> : null}
-            <Pressable disabled={checkinPending || checkin.checkedToday} onPress={() => void createCheckin()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: checkinPending || checkin.checkedToday ? 0.55 : 1 }]}>
-              {checkinPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{checkin.checkedToday ? '今日已完成' : '今日挂号'}</Text>}
+            <Pressable disabled={checkinPending || checkin.checkedToday || (checkin.checkinMoodEnabled && !selectedMoodKey)} onPress={() => void createCheckin()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: checkinPending || checkin.checkedToday || (checkin.checkinMoodEnabled && !selectedMoodKey) ? 0.55 : 1 }]}>
+              {checkinPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{checkin.checkedToday ? '今日已完成' : checkin.checkinMoodEnabled && !selectedMoodKey ? '请选择心情' : '今日挂号'}</Text>}
             </Pressable>
           </> : <ErrorView message="挂号状态暂时无法加载" onRetry={() => void load()} />}
           <Pressable onPress={() => router.push('/checkin-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历 →</Text></Pressable>
@@ -201,6 +230,13 @@ const styles = StyleSheet.create({
   lyricBox: { marginTop: 12, padding: 12, borderRadius: 2 },
   lyric: { fontSize: 16, lineHeight: 25 },
   error: { marginTop: 10, fontSize: 13, lineHeight: 20 },
+  moodSection: { marginTop: 16 },
+  moodTitle: { fontSize: 15, fontWeight: '800' },
+  moodHint: { marginTop: 4, fontSize: 12 },
+  moodGrid: { marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  moodOption: { width: '31%', minHeight: 68, paddingHorizontal: 6, paddingVertical: 8, borderWidth: 1, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
+  moodIcon: { fontSize: 24 },
+  moodLabel: { marginTop: 4, fontSize: 11, fontWeight: '700', textAlign: 'center' },
   primaryButton: { minHeight: 42, marginTop: 15, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 2 },
   primaryText: { color: '#fff', fontWeight: '700' },
   link: { marginTop: 14, fontSize: 13, fontWeight: '600' },

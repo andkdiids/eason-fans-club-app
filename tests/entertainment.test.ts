@@ -102,6 +102,18 @@ test('mistakes, rankings and expert search use only stable Phase 1 endpoints', (
   assert.doesNotMatch(api, /want-listen|duel|undercover/i)
 })
 
+test('entertainment navigation uses normalized Expo Router index routes', () => {
+  const square = source('app/(tabs)/index.tsx')
+  const home = source('app/entertainment/index.tsx')
+  const listen = source('app/entertainment/listen/index.tsx')
+  const play = source('app/entertainment/listen/play.tsx')
+  assert.match(square, /router\.push\('\/entertainment'\)/)
+  assert.match(square, /router\.push\('\/checkin'\)/)
+  assert.match(home, /router\.push\('\/entertainment\/listen'\)/)
+  assert.match(play, /router\.replace\('\/entertainment\/listen'\)/)
+  assert.doesNotMatch(`${square}${home}${listen}${play}`, /\/entertainment\/index|\/entertainment\/listen\/index/)
+})
+
 test('game UI prevents duplicate answers and recovers uncertain mutations from a fresh snapshot', () => {
   const play = source('app/entertainment/listen/play.tsx')
   assert.match(play, /answerLock\.current/)

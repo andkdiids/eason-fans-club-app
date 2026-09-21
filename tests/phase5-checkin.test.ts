@@ -5,6 +5,7 @@ import test from 'node:test'
 import { ApiError } from '../src/api/client'
 import { normalizeCheckinHistory, normalizeCheckinMutation, normalizeCheckinStatus, normalizePointsHistory, normalizePrescriptionHistory, normalizePrescriptionStatus } from '../src/lib/phase5-contracts'
 import { buildCalendarWeeks } from '../src/lib/calendar'
+import { CHECKIN_MOOD_OPTIONS, formatCheckinMood } from '../src/lib/checkin-mood'
 import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMutationCompleted } from '../src/lib/mutation-recovery'
 
 const source = (relativePath: string) => readFileSync(join(process.cwd(), relativePath), 'utf8')
@@ -38,6 +39,12 @@ test('duplicate check-in mutation keeps the existing server record', () => {
   assert.equal(result.gainedPoints, 0)
   assert.equal(result.todayCheckIn?.points, 5)
   assert.equal(checkinMutationCompleted(result), true)
+})
+
+test('check-in mood options and display values follow the Web contract', () => {
+  assert.deepEqual(CHECKIN_MOOD_OPTIONS.map((option) => option.key), ['happy', 'blessed', 'calm', 'crying', 'tired', 'annoyed', 'sick', 'missing', 'looping', 'fulfilled'])
+  assert.equal(formatCheckinMood({ mood: 'happy', moodType: 'PRESET' }), '😀 开心')
+  assert.equal(formatCheckinMood({ moodType: 'CUSTOM', moodEmoji: '🌙', moodText: '今晚很安静' }), '🌙 今晚很安静')
 })
 
 test('prescription envelope preserves server draw data without client randomness', () => {
@@ -93,7 +100,11 @@ test('Phase 5 adapters use the existing authenticated Bearer client and approved
   const screen = source('app/checkin.tsx')
   for (const implementation of [checkin, prescription, points]) assert.match(implementation, /authenticated: true/)
   for (const endpoint of ['/api/checkin', '/api/checkin/history', '/api/entertainment/daily-draw', '/api/entertainment/daily-draw/history', '/api/points/today', '/api/points/history']) assert.match(`${checkin}${prescription}${points}`, new RegExp(endpoint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  assert.match(screen, /checkinApi\.create\(\)/)
+  assert.match(screen, /checkinApi\.create\(\{/)
+  assert.match(screen, /CHECKIN_MOOD_OPTIONS/)
+  assert.match(screen, /checkinMoodEnabled && !selectedMoodKey/)
+  assert.match(checkin, /moodKey: input\.moodKey/)
+  assert.match(checkin, /moodType: input\.moodType/)
   assert.match(screen, /prescriptionApi\.draw\(\)/)
   assert.match(screen, /checkinApi\.status\(\)/)
   assert.match(screen, /prescriptionApi\.status\(\)/)

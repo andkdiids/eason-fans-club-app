@@ -2,6 +2,13 @@ import { apiClient } from '@/src/api/client'
 import { normalizeCheckinDetail, normalizeCheckinHistory, normalizeCheckinMutation, normalizeCheckinStatus } from '@/src/lib/phase5-contracts'
 import type { CheckinDetail, CheckinHistory } from '@/src/types/phase5'
 
+export type CheckinMoodInput = {
+  moodKey: string | null
+  moodType: 'PRESET' | 'CUSTOM' | null
+  moodEmoji?: string | null
+  moodText?: string | null
+}
+
 function query(values: Record<string, string | number | undefined>) {
   const entries = Object.entries(values).filter(([, value]) => value !== undefined && value !== '')
   return entries.length ? `?${entries.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`).join('&')}` : ''
@@ -9,7 +16,13 @@ function query(values: Record<string, string | number | undefined>) {
 
 export const checkinApi = {
   status: () => apiClient.get<unknown>('/api/checkin', { authenticated: true }).then(normalizeCheckinStatus),
-  create: () => apiClient.post<unknown>('/api/checkin', undefined, { authenticated: true }).then(normalizeCheckinMutation),
+  create: (input: CheckinMoodInput) => apiClient.post<unknown>('/api/checkin', {
+    mood: input.moodKey,
+    moodKey: input.moodKey,
+    moodType: input.moodType,
+    moodEmoji: input.moodEmoji ?? null,
+    moodText: input.moodText ?? null,
+  }, { authenticated: true }).then(normalizeCheckinMutation),
   history: (year?: number, month?: number): Promise<CheckinHistory> => apiClient.get<unknown>(`/api/checkin/history${query({ year, month })}`, { authenticated: true }).then(normalizeCheckinHistory),
   detail: (dateKey: string): Promise<CheckinDetail> => apiClient.get<unknown>(`/api/checkin/history/${encodeURIComponent(dateKey)}`, { authenticated: true }).then(normalizeCheckinDetail),
 }
