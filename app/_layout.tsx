@@ -2,6 +2,8 @@ import { Stack, useRouter, useSegments } from 'expo-router'
 import { useEffect } from 'react'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/src/auth/AuthProvider'
+import { BetaAccessProvider, useBetaAccess } from '@/src/beta/BetaAccessProvider'
+import { BetaGateScreen } from '@/src/beta/BetaGateScreen'
 import { LoadingView } from '@/src/components/LoadingView'
 import { useAppTheme } from '@/src/theme'
 
@@ -54,12 +56,23 @@ function RootNavigator() {
   )
 }
 
+function BetaAwareRoot() {
+  const { status } = useBetaAccess()
+  if (status === 'booting') return <LoadingView label="正在检查 Android 内测资格…" />
+  if (status !== 'valid' && status !== 'bypassed') return <BetaGateScreen />
+  return (
+    <AuthProvider>
+      <RootNavigator />
+    </AuthProvider>
+  )
+}
+
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <AuthProvider>
-        <RootNavigator />
-      </AuthProvider>
+      <BetaAccessProvider>
+        <BetaAwareRoot />
+      </BetaAccessProvider>
     </SafeAreaProvider>
   )
 }

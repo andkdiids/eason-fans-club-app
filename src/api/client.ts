@@ -10,7 +10,23 @@ export type ApiRequestOptions = {
   accessToken?: string | null
   authenticated?: boolean
   skipRefresh?: boolean
+  betaToken?: string | null
+  betaInstallationId?: string | null
 }
+
+export type BetaAccessBridge = {
+  getCredential: () => string | null
+  getInstallationId: () => string | null
+  onBetaRequired?: (code: string) => void
+}
+
+const MOBILE_CLIENT_HEADER = 'X-ECFC-Client'
+const MOBILE_VERSION_HEADER = 'X-ECFC-App-Version'
+const BETA_TOKEN_HEADER = 'X-ECFC-Beta-Token'
+const BETA_INSTALLATION_HEADER = 'X-ECFC-Beta-Installation-Id'
+const MOBILE_CLIENT = 'android'
+const MOBILE_APP_VERSION = '1.0.0-beta.1'
+const BETA_FAILURE_CODES = new Set(['BETA_REQUIRED', 'BETA_REVOKED', 'BETA_EXPIRED', 'BETA_CREDENTIAL_INVALID'])
 
 function isFormDataBody(value: unknown): value is FormData {
   return typeof FormData !== 'undefined' && value instanceof FormData
@@ -82,11 +98,16 @@ function buildUrl(path: string, baseUrl: string | null) {
 
 export class ApiClient {
   private sessionManager: AuthSessionManager | null = null
+  private betaAccessBridge: BetaAccessBridge | null = null
 
   constructor(private readonly baseUrl: string | null = env.apiBaseUrl) {}
 
   configureAuthSession(bridge: AuthSessionBridge) {
     this.sessionManager = new AuthSessionManager(bridge)
+  }
+
+  configureBetaAccess(bridge: BetaAccessBridge) {
+    this.betaAccessBridge = bridge
   }
 
   setAccessToken(accessToken: string | null) {
@@ -124,8 +145,15 @@ export class ApiClient {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
     const headers: Record<string, string> = {
       Accept: 'application/json',
+      [MOBILE_CLIENT_HEADER]: MOBILE_CLIENT,
+      [MOBILE_VERSION_HEADER]: MOBILE_APP_VERSION,
       ...options.headers,
     }
+
+    const betaToken = options.betaToken !== undefined ? options.betaToken : this.betaAccessBridge?.getCredential() || null
+    const betaInstallationId = options.betaInstallationId !== undefined ? options.betaInstallationId : this.betaAccessBridge?.getInstallationId() || null
+    if (betaToken) headers[BETA_TOKEN_HEADER] = betaToken
+    if (betaInstallationId) headers[BETA_INSTALLATION_HEADER] = betaInstallationId
 
     const multipartBody = isFormDataBody(options.body) ? options.body : undefined
     const multipart = Boolean(multipartBody)
@@ -164,7 +192,11 @@ export class ApiClient {
       const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
       const payload = parseJsonValue(await response.text())
 
-      if (!response.ok) throw normalizeApiErrorPayload(response.status, payload, requestId)
+      if (!response.ok) {
+        const apiError = normalizeApiErrorPayload(response.status, payload, requestId)
+        if (BETA_FAILURE_CODES.has(apiError.code)) this.betaAccessBridge?.onBetaRequired?.(apiError.code)
+        throw apiError
+      }
       return payload as T
     } catch (error) {
       if (error instanceof ApiError) throw error
