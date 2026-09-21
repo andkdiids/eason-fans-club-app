@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
+import { badgesApi } from '@/src/api/badges'
 import { phase4Api, profileFromRecord } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
+import { BadgeImage } from '@/src/components/BadgeImage'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PostCard } from '@/src/components/PostCard'
@@ -13,6 +15,8 @@ import { formatPublicUid } from '@/src/lib/user-identity'
 import type { PostSummary } from '@/src/types/post'
 import type { MobileProfile } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
+
+type ProfileBadge = { id?: string; name?: string; description?: string | null; iconUrl?: string | null; imageUrl?: string | null }
 
 function normalizeProfilePost(input: Record<string, unknown>, profile: MobileProfile): PostSummary {
   const board = (input.board || input.Board || {}) as Record<string, unknown>
@@ -42,7 +46,7 @@ export function FullProfileView({ uid, showBack = false }: FullProfileViewProps)
   const [profilePage, setProfilePage] = useState(1)
   const [profileHasMore, setProfileHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [badges, setBadges] = useState<{ id?: string; name?: string; description?: string; iconUrl?: string | null; imageUrl?: string | null }[]>([])
+  const [badges, setBadges] = useState<ProfileBadge[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -67,16 +71,19 @@ export function FullProfileView({ uid, showBack = false }: FullProfileViewProps)
       }
       if (!raw) throw new ApiError(404, 'USER_NOT_FOUND', '用户不存在或不可见')
       const nextProfile = profileFromRecord(raw)
-      const modules = await phase4Api.publicModules(uid, 'posts')
+      const [modules, canonicalCollection] = await Promise.all([
+        phase4Api.publicModules(uid, 'posts'),
+        (isSelf ? badgesApi.collection() : badgesApi.publicCollection(uid)).catch(() => null),
+      ])
       const nextPosts = (modules.items || []).map((item) => normalizeProfilePost(item, nextProfile)).filter((item) => item.id)
-      let nextBadges = nextProfile.equippedBadges || []
-      if (!isSelf) {
+      let nextBadges: ProfileBadge[] = canonicalCollection?.equippedBadges.map((badge) => ({ id: badge.id, name: badge.name, description: badge.description, imageUrl: badge.imageUrl })) || []
+      if (!canonicalCollection && !isSelf) {
         const badgeResponse = await phase4Api.publicModules(uid, 'badges')
         nextBadges = badgeResponse.items.flatMap((item) => {
           const badge = item.badge
           return badge && typeof badge === 'object' ? [badge as NonNullable<MobileProfile['equippedBadges']>[number]] : []
         })
-      } else if (Array.isArray(selfProfile?.badges)) {
+      } else if (!canonicalCollection && Array.isArray(selfProfile?.badges)) {
         nextBadges = selfProfile.badges.flatMap((item) => {
           const badge = (item as Record<string, unknown>).badge
           return badge && typeof badge === 'object' ? [badge as NonNullable<MobileProfile['equippedBadges']>[number]] : []
@@ -156,8 +163,8 @@ export function FullProfileView({ uid, showBack = false }: FullProfileViewProps)
         {profile.relationshipStatus === 'FRIEND' ? <><Text style={[styles.statusText, { color: theme.colors.success }]}>已是好友</Text><Pressable onPress={removeFriend} style={[styles.secondaryButton, { borderColor: theme.colors.danger }]}><Text style={{ color: theme.colors.danger }}>删除好友</Text></Pressable></> : null}
       </View> : <View style={styles.relationActions}><Pressable onPress={() => router.push('/checkin')} style={[styles.secondaryButton, { borderColor: theme.colors.accent }]}><Text style={{ color: theme.colors.accent }}>每日处方 / 挂号</Text></Pressable><Pressable onPress={() => router.push('/contacts')} style={[styles.secondaryButton, { borderColor: theme.colors.accent }]}><Text style={{ color: theme.colors.accent }}>通讯录</Text></Pressable><Pressable onPress={() => void signOut()} style={[styles.secondaryButton, { borderColor: theme.colors.danger }]}><Text style={{ color: theme.colors.danger }}>退出登录</Text></Pressable></View>}
     </View>
-    <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章</Text><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{badges.length} 枚</Text></View>
-    {badges.length ? <View style={styles.badges}>{badges.slice(0, 12).map((badge) => <View key={badge.id || badge.iconUrl || badge.imageUrl || `badge:${badge.name || 'unknown'}`} style={[styles.badge, { backgroundColor: theme.colors.accentSoft }]}><Text style={{ color: theme.colors.accent }}>◆</Text><Text numberOfLines={1} style={{ color: theme.colors.text, flex: 1 }}>{badge.name || '勋章'}</Text></View>)}</View> : <Text style={[styles.muted, { color: theme.colors.textMuted }]}>暂无公开勋章</Text>}
+    <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章</Text><View style={styles.badgeHeaderActions}><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{badges.length} 枚</Text>{isSelf ? <Pressable accessibilityRole="button" onPress={() => router.push('/badges')}><Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: '700' }}>我的勋章 ›</Text></Pressable> : null}</View></View>
+    {badges.length ? <View style={styles.badges}>{badges.map((badge) => <View key={badge.id || badge.iconUrl || badge.imageUrl || `badge:${badge.name || 'unknown'}`} style={[styles.badge, { backgroundColor: theme.colors.accentSoft }]}><BadgeImage badge={{ name: badge.name || '勋章', imageUrl: badge.imageUrl || badge.iconUrl || null }} size={32} /><Text numberOfLines={1} style={{ color: theme.colors.text, flex: 1 }}>{badge.name || '勋章'}</Text></View>)}</View> : <Text style={[styles.muted, { color: theme.colors.textMuted }]}>暂无公开勋章</Text>}
     <Text style={[styles.sectionTitle, { color: theme.colors.text, marginTop: 18 }]}>发帖记录</Text>
   </View> : null, [badges, isSelf, profile, removeFriend, router, showBack, signOut, theme.colors])
 
@@ -202,6 +209,7 @@ const styles = StyleSheet.create({
   secondaryButton: { paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1, borderRadius: 2 },
   statusText: { fontSize: 13 },
   sectionHeader: { marginHorizontal: 16, marginTop: 4, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  badgeHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sectionTitle: { marginHorizontal: 16, fontSize: 17, fontWeight: '800' },
   badges: { marginHorizontal: 16, marginTop: 9, gap: 7 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10, paddingVertical: 8 },

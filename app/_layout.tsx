@@ -46,6 +46,9 @@ function RootNavigator() {
         <Stack.Screen name="checkin-history" />
         <Stack.Screen name="prescription-history" />
         <Stack.Screen name="points-history" />
+        <Stack.Screen name="badges" />
+        <Stack.Screen name="badges/[badgeId]" />
+        <Stack.Screen name="badge-series/[seriesId]" />
       </Stack>
     </>
   )

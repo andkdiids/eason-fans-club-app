@@ -1,0 +1,35 @@
+import type { Badge, BadgeProgress } from '@/src/types/badges'
+
+export type BadgeFilter = 'ALL' | 'OWNED' | 'UNOWNED'
+
+/** Filters only the states already privacy-filtered by the server. */
+export function filterBadges(items: Badge[], filter: BadgeFilter) {
+  if (filter === 'ALL') return items
+  if (filter === 'OWNED') return items.filter((badge) => badge.status === 'OBTAINED')
+  return items.filter((badge) => badge.status === 'NOT_OBTAINED' || badge.status === 'HIDDEN')
+}
+
+/** This is display gating only; ownership and wearable policy remain server-controlled. */
+export function canEquipBadge(badge: Badge) {
+  return badge.status === 'OBTAINED' && badge.isWearable && badge.isEnabled && !badge.isGrayed
+}
+
+export function swapBadgeIds(ids: string[], fromIndex: number, toIndex: number) {
+  if (fromIndex < 0 || toIndex < 0 || fromIndex >= ids.length || toIndex >= ids.length || fromIndex === toIndex) return ids
+  const next = [...ids]
+  const [moved] = next.splice(fromIndex, 1)
+  next.splice(toIndex, 0, moved)
+  return next
+}
+
+export function formatBadgeProgress(progress: BadgeProgress | null | undefined) {
+  if (!progress || progress.progressUnsupported) return null
+  const unit = progress.unitLabel ? ` ${progress.unitLabel}` : ''
+  return `${progress.current}/${progress.target}${unit}`
+}
+
+export function badgeStatusLabel(badge: Badge) {
+  if (badge.status === 'HIDDEN') return '???'
+  if (badge.status === 'OBTAINED') return badge.isGrayed ? '已获得 · 暂不可佩戴' : '已获得'
+  return '未获得'
+}
