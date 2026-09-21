@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { ApiError } from '../src/api/client'
+import { normalizeCheckinHistory, normalizeCheckinMutation, normalizeCheckinStatus, normalizePointsHistory, normalizePrescriptionHistory, normalizePrescriptionStatus } from '../src/lib/phase5-contracts'
+import { buildCalendarWeeks } from '../src/lib/calendar'
+import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMutationCompleted } from '../src/lib/mutation-recovery'
+
+const source = (relativePath: string) => readFileSync(join(process.cwd(), relativePath), 'utf8')
+
+test('check-in status preserves the server date, state, reward, and streak', () => {
+  const status = normalizeCheckinStatus({
+    checkedToday: true,
+    todayValue: '2026-09-21',
+    points: 88,
+    currentStreak: 4,
+    longestStreak: 12,
+    todayCheckIn: { id: 'checkin-1', checkDate: '2026-09-21', points: 5, streakDay: 4 },
+  })
+  assert.equal(status.checkedToday, true)
+  assert.equal(status.todayValue, '2026-09-21')
+  assert.equal(status.todayCheckIn?.points, 5)
+  assert.equal(status.currentStreak, 4)
+  assert.equal(status.points, 88)
+})
+
+test('duplicate check-in mutation keeps the existing server record', () => {
+  const result = normalizeCheckinMutation({
+    created: false,
+    checkedToday: true,
+    todayValue: '2026-09-21',
+    gainedPoints: 0,
+    points: 88,
+    todayCheckIn: { id: 'checkin-1', checkDate: '2026-09-21', points: 5 },
+  })
+  assert.equal(result.created, false)
+  assert.equal(result.gainedPoints, 0)
+  assert.equal(result.todayCheckIn?.points, 5)
+  assert.equal(checkinMutationCompleted(result), true)
+})
+
+test('prescription envelope preserves server draw data without client randomness', () => {
+  const status = normalizePrescriptionStatus({ ok: true, data: {
+    todayDateKey: '2026-09-21',
+    hasDrawn: true,
+    remainingCount: 0,
+    totalPoints: 31,
+    draw: { id: 'draw-1', dateKey: '2026-09-21', points: 7, totalPoints: 31, lyric: { id: 'lyric-1', text: '歌词', songTitle: '歌曲', albumTitle: '专辑' } },
+  }, error: null })
+  assert.equal(status.hasDrawn, true)
+  assert.equal(status.todayDateKey, '2026-09-21')
+  assert.equal(status.draw?.points, 7)
+  assert.equal(status.draw?.lyric?.songTitle, '歌曲')
+  assert.equal(prescriptionMutationCompleted(status), true)
+})
+
+test('history adapters preserve server pagination and date filters', () => {
+  const checkin = normalizeCheckinHistory({ year: 2026, month: 9, todayKey: '2026-09-21', currentYear: 2026, currentMonth: 9, earliestYear: 2025, records: [{ id: 'c1', dateKey: '2026-09-08', moodEmoji: '🙂' }] })
+  const prescription = normalizePrescriptionHistory({ ok: true, data: { records: [{ id: 'p1', dateKey: '2026-09-08', points: 6, lyric: { text: '歌词', songTitle: '歌曲' } }], query: '', dateKey: '2026-09-08', pagination: { page: 2, pageSize: 20, total: 21, totalPages: 2, hasPrevious: true, hasNext: false } } })
+  assert.equal(checkin.todayKey, '2026-09-21')
+  assert.equal(checkin.records[0]?.dateKey, '2026-09-08')
+  assert.equal(prescription.records[0]?.lyric?.songTitle, '歌曲')
+  assert.equal(prescription.pagination.page, 2)
+  assert.equal(prescription.pagination.hasNext, false)
+})
+
+test('points history preserves the authoritative balance and negative entries', () => {
+  const history = normalizePointsHistory({ ok: true, data: { currentBalance: 74, page: 1, pageSize: 20, total: 2, totalPages: 1, filter: { range: 'all', timezone: 'Asia/Shanghai' }, records: [{ id: 'fee-1', amount: -74, sourceLabel: '补签', description: '补签扣费' }] } })
+  assert.equal(history.currentBalance, 74)
+  assert.equal(history.records[0]?.amount, -74)
+  assert.equal(history.filter.timezone, 'Asia/Shanghai')
+})
+
+test('mutation recovery only re-reads after transient or duplicate failures', () => {
+  assert.equal(isMutationRecoveryCandidate(new ApiError(0, 'TIMEOUT', 'timeout')), true)
+  assert.equal(isMutationRecoveryCandidate(new ApiError(500, 'SERVER', 'server')), true)
+  assert.equal(isMutationRecoveryCandidate(new ApiError(401, 'UNAUTHORIZED', 'unauthorized')), false)
+  assert.equal(isMutationRecoveryCandidate(new Error('offline')), false)
+})
+
+test('calendar uses server year/month and stable date keys', () => {
+  const weeks = buildCalendarWeeks(2026, 9, [{ id: 'c1', dateKey: '2026-09-08', mood: null, moodType: null, moodEmoji: '🙂', moodText: null, type: 'NORMAL', hasMessage: false }])
+  const cells = weeks.flat()
+  assert.equal(cells.find((cell) => cell.dateKey === '2026-09-08')?.record?.id, 'c1')
+  assert.equal(cells.some((cell) => cell.dateKey === '2026-09-21' && cell.inMonth), true)
+})
+
+test('Phase 5 adapters use the existing authenticated Bearer client and approved endpoints', () => {
+  const checkin = source('src/api/checkin.ts')
+  const prescription = source('src/api/prescription.ts')
+  const points = source('src/api/points.ts')
+  const screen = source('app/checkin.tsx')
+  for (const implementation of [checkin, prescription, points]) assert.match(implementation, /authenticated: true/)
+  for (const endpoint of ['/api/checkin', '/api/checkin/history', '/api/entertainment/daily-draw', '/api/entertainment/daily-draw/history', '/api/points/today', '/api/points/history']) assert.match(`${checkin}${prescription}${points}`, new RegExp(endpoint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.match(screen, /checkinApi\.create\(\)/)
+  assert.match(screen, /prescriptionApi\.draw\(\)/)
+  assert.match(screen, /checkinApi\.status\(\)/)
+  assert.match(screen, /prescriptionApi\.status\(\)/)
+  assert.doesNotMatch(`${screen}${checkin}${prescription}${points}`, /Math\.random\(/)
+  assert.doesNotMatch(`${screen}${checkin}${prescription}${points}`, /AsyncStorage|PrismaClient|DATABASE_URL|COS_SECRET|SecretKey/)
+})

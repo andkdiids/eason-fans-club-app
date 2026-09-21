@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useRouter } from 'expo-router'
+import { ApiError } from '@/src/api/client'
+import { checkinApi } from '@/src/api/checkin'
+import { pointsApi } from '@/src/api/points'
+import { prescriptionApi } from '@/src/api/prescription'
+import { useAuth } from '@/src/auth/AuthProvider'
+import { EmptyView } from '@/src/components/EmptyView'
+import { ErrorView } from '@/src/components/ErrorView'
+import { LoadingView } from '@/src/components/LoadingView'
+import { Screen } from '@/src/components/Screen'
+import { isMutationRecoveryCandidate, checkinMutationCompleted, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
+import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types/phase5'
+import { useAppTheme } from '@/src/theme'
+
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof ApiError ? error.message : fallback
+}
+
+export default function CheckinScreen() {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const { status: authStatus } = useAuth()
+  const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
+  const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
+  const [balance, setBalance] = useState<PointsToday | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [checkinError, setCheckinError] = useState<string | null>(null)
+  const [prescriptionError, setPrescriptionError] = useState<string | null>(null)
+  const [checkinPending, setCheckinPending] = useState(false)
+  const [prescriptionPending, setPrescriptionPending] = useState(false)
+
+  const syncBalance = useCallback(async () => {
+    try {
+      setBalance(await pointsApi.today())
+    } catch {
+      // The check-in and prescription responses also contain the server balance.
+    }
+  }, [])
+
+  const load = useCallback(async (refresh = false) => {
+    if (refresh) setRefreshing(true)
+    else setLoading(true)
+    setLoadError(null)
+    const [checkinResult, prescriptionResult, balanceResult] = await Promise.allSettled([
+      checkinApi.status(),
+      prescriptionApi.status(),
+      pointsApi.today(),
+    ])
+    let failed = false
+    if (checkinResult.status === 'fulfilled') setCheckin(checkinResult.value)
+    else failed = true
+    if (prescriptionResult.status === 'fulfilled') setPrescription(prescriptionResult.value)
+    else failed = true
+    if (balanceResult.status === 'fulfilled') setBalance(balanceResult.value)
+    else failed = true
+    setLoadError(failed ? '部分服务暂时无法加载，请稍后重试。' : null)
+    setLoading(false)
+    setRefreshing(false)
+  }, [])
+
+  useEffect(() => {
+    if (authStatus === 'authenticated') void load()
+  }, [authStatus, load])
+
+  const createCheckin = async () => {
+    if (checkinPending || checkin?.checkedToday) return
+    setCheckinPending(true)
+    setCheckinError(null)
+    try {
+      const result = await checkinApi.create()
+      setCheckin(result)
+      await syncBalance()
+    } catch (error) {
+      let recovered = false
+      if (isMutationRecoveryCandidate(error)) {
+        try {
+          const current = await checkinApi.status()
+          setCheckin(current)
+          recovered = checkinMutationCompleted(current)
+          if (recovered) await syncBalance()
+        } catch {
+          recovered = false
+        }
+      }
+      if (!recovered) setCheckinError(errorMessage(error, '挂号未完成，请重新加载状态后再试。'))
+    } finally {
+      setCheckinPending(false)
+    }
+  }
+
+  const drawPrescription = async () => {
+    if (prescriptionPending || prescription?.hasDrawn) return
+    setPrescriptionPending(true)
+    setPrescriptionError(null)
+    try {
+      const result = await prescriptionApi.draw()
+      setPrescription(result)
+      await syncBalance()
+    } catch (error) {
+      let recovered = false
+      if (isMutationRecoveryCandidate(error)) {
+        try {
+          const current = await prescriptionApi.status()
+          setPrescription(current)
+          recovered = prescriptionMutationCompleted(current)
+          if (recovered) await syncBalance()
+        } catch {
+          recovered = false
+        }
+      }
+      if (!recovered) setPrescriptionError(errorMessage(error, '今日处方未完成，请重新加载状态后再试。'))
+    } finally {
+      setPrescriptionPending(false)
+    }
+  }
+
+  if (authStatus !== 'authenticated') return <LoadingView />
+  if (loading && !checkin && !prescription) return <LoadingView label="正在读取今日状态…" />
+
+  const currentBalance = balance?.currentBalance ?? checkin?.points ?? prescription?.totalPoints ?? null
+  return (
+    <Screen>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
+      >
+        <View style={styles.topBar}>
+          <Pressable onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
+          <Text style={[styles.title, { color: theme.colors.text }]}>每日处方</Text>
+          <View style={styles.topSpacer} />
+        </View>
+        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>挂号与处方是两个独立操作，状态均以服务端为准。</Text>
+
+        {loadError ? <ErrorView message={loadError} onRetry={() => void load()} /> : null}
+
+        <View style={[styles.balanceCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>当前医保余额</Text>
+          {currentBalance === null ? <ActivityIndicator color={theme.colors.accent} /> : <Text style={[styles.balance, { color: theme.colors.text }]}>{currentBalance}</Text>}
+          <Text style={[styles.caption, { color: theme.colors.textMuted }]}>服务端 User.points · 不在客户端累加流水</Text>
+        </View>
+
+        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日挂号</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{checkin?.todayValue || '服务端日期'}</Text></View>
+          {checkin ? <>
+            <Text style={[styles.status, { color: checkin.checkedToday ? theme.colors.success : theme.colors.text }]}>{checkin.checkedToday ? '今日已挂号' : '今日未挂号'}</Text>
+            {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{checkin.todayCheckIn.points}</Text> : null}
+            <Text style={[styles.detail, { color: theme.colors.textMuted }]}>连续记录：{checkin.currentStreak} 天 · 最长：{checkin.longestStreak} 天</Text>
+            {checkinError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{checkinError}</Text> : null}
+            <Pressable disabled={checkinPending || checkin.checkedToday} onPress={() => void createCheckin()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: checkinPending || checkin.checkedToday ? 0.55 : 1 }]}>
+              {checkinPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{checkin.checkedToday ? '今日已完成' : '今日挂号'}</Text>}
+            </Pressable>
+          </> : <ErrorView message="挂号状态暂时无法加载" onRetry={() => void load()} />}
+          <Pressable onPress={() => router.push('/checkin-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历 →</Text></Pressable>
+        </View>
+
+        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日处方</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{prescription?.todayDateKey || '服务端日期'}</Text></View>
+          {prescription ? <>
+            <Text style={[styles.status, { color: prescription.hasDrawn ? theme.colors.success : theme.colors.text }]}>{prescription.hasDrawn ? '今日处方已领取' : '今日未领取处方'}</Text>
+            {prescription.draw?.lyric ? <View style={[styles.lyricBox, { backgroundColor: theme.colors.background }]}><Text style={[styles.lyric, { color: theme.colors.text }]}>{prescription.draw.lyric.text}</Text><Text style={[styles.detail, { color: theme.colors.textMuted }]}>{prescription.draw.lyric.songTitle}{prescription.draw.lyric.albumTitle ? ` · ${prescription.draw.lyric.albumTitle}` : ''}</Text></View> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
+            {prescription.hasDrawn && prescription.draw ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{prescription.draw.points} · 累计：{prescription.draw.totalPoints}</Text> : null}
+            {prescriptionError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}
+            <Pressable disabled={prescriptionPending || prescription.hasDrawn} onPress={() => void drawPrescription()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: prescriptionPending || prescription.hasDrawn ? 0.55 : 1 }]}>
+              {prescriptionPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{prescription.hasDrawn ? '今日已领取' : '获取今日处方'}</Text>}
+            </Pressable>
+          </> : <ErrorView message="处方状态暂时无法加载" onRetry={() => void load()} />}
+          <Pressable onPress={() => router.push('/prescription-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看历史处方 →</Text></Pressable>
+        </View>
+
+        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>挂号费流水</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{balance?.dateKey || checkin?.todayValue || ''}</Text></View>
+          <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日收入：{balance?.todayEarned ?? '—'} · 当前余额：{balance?.currentBalance ?? currentBalance ?? '—'}</Text>
+          <Pressable onPress={() => router.push('/points-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看余额流水 →</Text></Pressable>
+        </View>
+      </ScrollView>
+    </Screen>
+  )
+}
+
+const styles = StyleSheet.create({
+  content: { paddingBottom: 30 },
+  topBar: { minHeight: 52, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  back: { fontSize: 15, fontWeight: '600' },
+  topSpacer: { width: 48 },
+  title: { fontSize: 18, fontWeight: '800' },
+  subtitle: { marginHorizontal: 16, marginBottom: 12, fontSize: 13, lineHeight: 20 },
+  balanceCard: { marginHorizontal: 16, marginBottom: 12, padding: 16, borderWidth: 1, borderRadius: 2 },
+  eyebrow: { fontSize: 12 },
+  balance: { marginTop: 5, fontSize: 29, fontWeight: '800' },
+  caption: { marginTop: 5, fontSize: 12 },
+  card: { marginHorizontal: 16, marginBottom: 12, padding: 16, borderWidth: 1, borderRadius: 2 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  cardTitle: { fontSize: 18, fontWeight: '800' },
+  serverDate: { fontSize: 12 },
+  status: { marginTop: 14, fontSize: 16, fontWeight: '700' },
+  detail: { marginTop: 8, fontSize: 13, lineHeight: 20 },
+  lyricBox: { marginTop: 12, padding: 12, borderRadius: 2 },
+  lyric: { fontSize: 16, lineHeight: 25 },
+  error: { marginTop: 10, fontSize: 13, lineHeight: 20 },
+  primaryButton: { minHeight: 42, marginTop: 15, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 2 },
+  primaryText: { color: '#fff', fontWeight: '700' },
+  link: { marginTop: 14, fontSize: 13, fontWeight: '600' },
+})

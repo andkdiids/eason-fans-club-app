@@ -42,6 +42,10 @@ function RootNavigator() {
         <Stack.Screen name="user/[uid]" />
         <Stack.Screen name="contacts" />
         <Stack.Screen name="friend-requests" />
+        <Stack.Screen name="checkin" />
+        <Stack.Screen name="checkin-history" />
+        <Stack.Screen name="prescription-history" />
+        <Stack.Screen name="points-history" />
       </Stack>
     </>
   )
