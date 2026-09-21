@@ -31,6 +31,9 @@ export const CHECKIN_CUSTOM_MOOD_EMOJIS = [
   '🥳', '🤩', '😆', '😅', '🤣', '🥲', '😇', '😜', '😝', '🤗', '🤓', '🧐', '🤪', '😏', '😬', '🫠', '🫥', '🫤', '🥺', '😤', '🤯', '🥶', '🥵', '🤤', '🤫', '🫨', '💀', '👻', '👽', '🤖', '💩', '🌈', '☀️', '☁️', '🍀',
 ] as const
 
+// Small convenience shortcuts only; validation still uses the Web allowlist.
+export const CHECKIN_QUICK_MOOD_EMOJIS = ['😀', '😭', '🥹', '😴', '😡'] as const
+
 export const CUSTOM_MOOD_MAX_GRAPHEMES = 7
 
 type GraphemeSegmenter = {

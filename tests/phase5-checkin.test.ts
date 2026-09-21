@@ -5,7 +5,7 @@ import test from 'node:test'
 import { ApiError } from '../src/api/client'
 import { normalizeCheckinDetail, normalizeCheckinHistory, normalizeCheckinMutation, normalizeCheckinStatus, normalizePointsHistory, normalizePrescriptionHistory, normalizePrescriptionStatus } from '../src/lib/phase5-contracts'
 import { buildCalendarWeeks } from '../src/lib/calendar'
-import { CHECKIN_CUSTOM_MOOD_EMOJIS, CHECKIN_MOOD_OPTIONS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, validateCustomMoodInput } from '../src/lib/checkin-mood'
+import { CHECKIN_CUSTOM_MOOD_EMOJIS, CHECKIN_MOOD_OPTIONS, CHECKIN_QUICK_MOOD_EMOJIS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, validateCustomMoodInput } from '../src/lib/checkin-mood'
 import { CHECKIN_MESSAGE_MAX_LENGTH } from '../src/lib/checkin-contract'
 import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMutationCompleted } from '../src/lib/mutation-recovery'
 
@@ -25,6 +25,19 @@ test('check-in status preserves the server date, state, reward, and streak', () 
   assert.equal(status.todayCheckIn?.points, 5)
   assert.equal(status.currentStreak, 4)
   assert.equal(status.points, 88)
+})
+
+test('checked-in status keeps the server message and hides the local form', () => {
+  const status = normalizeCheckinStatus({
+    checkedToday: true,
+    todayCheckIn: { id: 'checkin-1', mood: 'happy', moodType: 'PRESET', message: '今天也要开心', points: 5 },
+  })
+  const screen = source('app/checkin.tsx')
+  assert.equal(status.todayCheckIn?.message, '今天也要开心')
+  assert.match(screen, /checkin\.checkedToday && checkin\.todayCheckIn \? <View style=\{\[styles\.completedMessage/)
+  assert.match(screen, /checkin\.todayCheckIn\.message\?\.trim\(\) \|\| '今天没有留下留言'/)
+  assert.match(screen, /!checkin\.checkedToday \? <>/)
+  assert.doesNotMatch(screen, /disabled=\{checkinPending \|\| checkin\.checkedToday\}/)
 })
 
 test('duplicate check-in mutation keeps the existing server record', () => {
@@ -57,6 +70,7 @@ test('custom mood validation follows the Web emoji and grapheme contract', () =>
   assert.equal(validateCustomMoodInput('🌙', '').ok, false)
   assert.equal(validateCustomMoodInput('🌙', '一二三四五六七八').ok, false)
   assert.equal(countCustomMoodGraphemes('今晚很安静'), 5)
+  assert.deepEqual([...CHECKIN_QUICK_MOOD_EMOJIS], ['😀', '😭', '🥹', '😴', '😡'])
 })
 
 test('check-in custom mood, message payload, and detail DTO preserve the Web fields', () => {
@@ -70,6 +84,11 @@ test('check-in custom mood, message payload, and detail DTO preserve the Web fie
   assert.match(screen, /validateCustomMoodInput/)
   assert.match(screen, /message: messageText/)
   assert.match(screen, /const current = await checkinApi\.status\(\)/)
+  assert.match(screen, /value=\{customMoodEmoji \?\? ''\}/)
+  assert.match(screen, /truncateCustomMoodText\(value, 1\)/)
+  assert.match(screen, /CHECKIN_QUICK_MOOD_EMOJIS\.map/)
+  assert.doesNotMatch(screen, /CHECKIN_CUSTOM_MOOD_EMOJIS\.map/)
+  assert.match(screen, /selectedMoodType === 'PRESET' \? selectedMoodKey : null/)
   assert.equal(detail.record?.moodType, 'CUSTOM')
   assert.equal(detail.record?.moodText, '今晚很安静')
   assert.equal(detail.record?.message, '今天也要好好生活')

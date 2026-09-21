@@ -10,7 +10,7 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
-import { CHECKIN_CUSTOM_MOOD_EMOJIS, CHECKIN_MOOD_OPTIONS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, truncateCustomMoodText, validateCustomMoodInput } from '@/src/lib/checkin-mood'
+import { CHECKIN_MOOD_OPTIONS, CHECKIN_QUICK_MOOD_EMOJIS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, truncateCustomMoodText, validateCustomMoodInput } from '@/src/lib/checkin-mood'
 import { CHECKIN_MESSAGE_MAX_LENGTH } from '@/src/lib/checkin-contract'
 import { isMutationRecoveryCandidate, checkinMutationCompleted, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
 import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types/phase5'
@@ -75,6 +75,19 @@ export default function CheckinScreen() {
   useEffect(() => {
     if (authStatus === 'authenticated') void load()
   }, [authStatus, load])
+
+  useEffect(() => {
+    if (!checkin?.checkedToday) return
+    // A completed check-in is a server-owned result, never an editable local draft.
+    setSelectedMoodKey(null)
+    setSelectedMoodType(null)
+    setCustomMoodOpen(false)
+    setCustomMoodEmoji(null)
+    setCustomMoodText('')
+    setCustomMoodError(null)
+    setMessageText('')
+    setCheckinError(null)
+  }, [checkin?.checkedToday])
 
   const selectPresetMood = (key: string) => {
     if (selectedMoodType === 'PRESET' && selectedMoodKey === key) {
@@ -227,7 +240,12 @@ export default function CheckinScreen() {
             {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{checkin.todayCheckIn.points}</Text> : null}
             <Text style={[styles.detail, { color: theme.colors.textMuted }]}>连续记录：{checkin.currentStreak} 天 · 最长：{checkin.longestStreak} 天</Text>
             {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日心情：{formatCheckinMood(checkin.todayCheckIn) || '无心情'}</Text> : null}
-            {!checkin.checkedToday && checkin.checkinMoodEnabled ? <View style={styles.moodSection}>
+            {checkin.checkedToday && checkin.todayCheckIn ? <View style={[styles.completedMessage, { borderTopColor: theme.colors.border }]}>
+              <Text style={[styles.messageLabel, { color: theme.colors.text }]}>今日留言</Text>
+              <Text style={[styles.completedMessageValue, { color: theme.colors.textMuted }]}>{checkin.todayCheckIn.message?.trim() || '今天没有留下留言'}</Text>
+            </View> : null}
+            {!checkin.checkedToday ? <>
+              {checkin.checkinMoodEnabled ? <View style={styles.moodSection}>
               <Text style={[styles.moodTitle, { color: theme.colors.text }]}>选择今日心情</Text>
               <Text style={[styles.moodHint, { color: theme.colors.textMuted }]}>可选择预设或自定义，也可以留空</Text>
               <View style={styles.moodGrid}>
@@ -256,10 +274,20 @@ export default function CheckinScreen() {
               </View>
               {customMoodOpen ? <View style={[styles.customMoodPanel, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
                 <Text style={[styles.moodTitle, { color: theme.colors.text }]}>自定义心情</Text>
-                <Text style={[styles.moodHint, { color: theme.colors.textMuted }]}>选择系统 Emoji，并填写 1～{CUSTOM_MOOD_MAX_GRAPHEMES} 个字</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.emojiRow}>
-                  {CHECKIN_CUSTOM_MOOD_EMOJIS.map((emoji, index) => <Pressable key={`${emoji}-${index}`} accessibilityRole="button" accessibilityState={{ selected: customMoodEmoji === emoji }} onPress={() => { setCustomMoodEmoji(emoji); setCustomMoodError(null) }} style={[styles.emojiOption, { borderColor: customMoodEmoji === emoji ? theme.colors.accent : theme.colors.border, backgroundColor: customMoodEmoji === emoji ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={styles.emojiText}>{emoji}</Text></Pressable>)}
-                </ScrollView>
+                <Text style={[styles.moodHint, { color: theme.colors.textMuted }]}>输入一个 Web 允许的系统 Emoji，并填写 1～{CUSTOM_MOOD_MAX_GRAPHEMES} 个字</Text>
+                <View style={styles.quickEmojiRow}>
+                  {CHECKIN_QUICK_MOOD_EMOJIS.map((emoji) => <Pressable key={emoji} accessibilityRole="button" accessibilityState={{ selected: customMoodEmoji === emoji }} onPress={() => { setCustomMoodEmoji(emoji); setCustomMoodError(null) }} style={[styles.emojiOption, { borderColor: customMoodEmoji === emoji ? theme.colors.accent : theme.colors.border, backgroundColor: customMoodEmoji === emoji ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={styles.emojiText}>{emoji}</Text></Pressable>)}
+                </View>
+                <Text style={[styles.inputLabel, { color: theme.colors.text }]}>自定义 Emoji</Text>
+                <TextInput
+                  value={customMoodEmoji ?? ''}
+                    onChangeText={(value) => { setCustomMoodEmoji(truncateCustomMoodText(value, 1) || null); setCustomMoodError(null) }}
+                  placeholder="例如 🥹"
+                  placeholderTextColor={theme.colors.textMuted}
+                  autoCorrect={false}
+                  style={[styles.customMoodInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}
+                />
+                <Text style={[styles.inputLabel, { color: theme.colors.text }]}>心情文字</Text>
                 <TextInput
                   value={customMoodText}
                   onChangeText={(value) => { setCustomMoodText(truncateCustomMoodText(value)); setCustomMoodError(null) }}
@@ -285,9 +313,10 @@ export default function CheckinScreen() {
             />
             <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{messageText.length} / {CHECKIN_MESSAGE_MAX_LENGTH}</Text>
             {checkinError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{checkinError}</Text> : null}
-            <Pressable disabled={checkinPending || checkin.checkedToday} onPress={() => void createCheckin()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: checkinPending || checkin.checkedToday ? 0.55 : 1 }]}>
-              {checkinPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{checkin.checkedToday ? '今日已完成' : '今日挂号'}</Text>}
+            <Pressable disabled={checkinPending} onPress={() => void createCheckin()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: checkinPending ? 0.55 : 1 }]}>
+              {checkinPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>今日挂号</Text>}
             </Pressable>
+            </> : null}
           </> : <ErrorView message="挂号状态暂时无法加载" onRetry={() => void load()} />}
           <Pressable onPress={() => router.push('/checkin-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历 →</Text></Pressable>
         </View>
@@ -345,14 +374,17 @@ const styles = StyleSheet.create({
   moodIcon: { fontSize: 24 },
   moodLabel: { marginTop: 4, fontSize: 11, fontWeight: '700', textAlign: 'center' },
   customMoodPanel: { marginTop: 10, padding: 12, borderWidth: 1, borderRadius: 2 },
-  emojiRow: { gap: 8, paddingVertical: 10 },
+  quickEmojiRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 10 },
   emojiOption: { width: 44, height: 44, borderWidth: 1, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
   emojiText: { fontSize: 22 },
+  inputLabel: { marginTop: 8, fontSize: 12, fontWeight: '700' },
   customMoodInput: { minHeight: 44, marginTop: 4, paddingHorizontal: 10, borderWidth: 1, borderRadius: 2, fontSize: 16 },
   counter: { marginTop: 4, fontSize: 12, textAlign: 'right' },
   customMoodActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 10 },
   secondaryButton: { minHeight: 38, paddingHorizontal: 14, borderWidth: 1, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
   messageLabel: { marginTop: 16, fontSize: 15, fontWeight: '700' },
+  completedMessage: { marginTop: 14, paddingTop: 12, borderTopWidth: 1 },
+  completedMessageValue: { marginTop: 6, fontSize: 13, lineHeight: 20 },
   messageInput: { minHeight: 96, marginTop: 8, padding: 10, borderWidth: 1, borderRadius: 2, fontSize: 15, textAlignVertical: 'top' },
   primaryButton: { minHeight: 42, marginTop: 15, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 2 },
   primaryText: { color: '#fff', fontWeight: '700' },
