@@ -105,7 +105,7 @@ export default function SquareScreen() {
   const listHeader = (
     <View>
       <View style={styles.header}>
-        <View style={styles.titleRow}><View><Text style={[styles.title, { color: theme.colors.text }]}>广场</Text><Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>发现 E 院里的新动态</Text></View><View style={styles.headerActions}><Pressable onPress={() => router.push('/search')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>搜索</Text></Pressable><Pressable onPress={() => router.push('/create-post')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>发帖</Text></Pressable></View></View>
+        <View style={styles.titleRow}><View><Text style={[styles.title, { color: theme.colors.text }]}>广场</Text><Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>发现 E 院里的新动态</Text></View><View style={styles.headerActions}><Pressable onPress={() => router.push('/entertainment')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>娱乐</Text></Pressable><Pressable onPress={() => router.push('/search')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>搜索</Text></Pressable><Pressable onPress={() => router.push('/create-post')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>发帖</Text></Pressable></View></View>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
         <ChoiceChip active={selectedBoard === 'all'} label="全部" onPress={() => setSelectedBoard('all')} />
