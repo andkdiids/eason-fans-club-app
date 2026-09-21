@@ -66,7 +66,7 @@ export default function ListenPlayScreen() {
 
   const pauseSession = async () => { if (!session || busy) return; setBusy(true); player.pause(); try { setSession((await entertainmentApi.pause(session.id)).session) } catch (caught) { setError(caught instanceof ApiError ? caught.message : '暂停失败') } finally { setBusy(false) } }
   const resumeSession = async () => { if (!session || busy) return; setBusy(true); try { setSession((await entertainmentApi.resume(session.id)).session) } catch (caught) { setError(caught instanceof ApiError ? caught.message : '恢复失败') } finally { setBusy(false) } }
-  const abandon = () => { if (!session || busy) return; Alert.alert('退出本场？', '退出后本场会由服务端标记为放弃。', [{ text: '继续游戏', style: 'cancel' }, { text: '退出', style: 'destructive', onPress: () => { setBusy(true); stopAudio(); entertainmentApi.abandon(session.id).then(() => router.replace('/entertainment/listen')).catch((caught) => setError(caught instanceof ApiError ? caught.message : '退出失败')).finally(() => setBusy(false)) } }]) }
+  const abandon = () => { if (!session || busy) return; Alert.alert('退出本场？', '退出后本场会由服务端标记为放弃。', [{ text: '继续游戏', style: 'cancel' }, { text: '退出', style: 'destructive', onPress: () => { setBusy(true); stopAudio(); entertainmentApi.abandon(session.id).then(() => router.replace('/entertainment/listen/index')).catch((caught) => setError(caught instanceof ApiError ? caught.message : '退出失败')).finally(() => setBusy(false)) } }]) }
 
   if (loading) return <Screen edges={['bottom']}><ActivityIndicator color={theme.colors.accent} style={styles.loader} /></Screen>
   if (!session) return <Screen edges={['bottom']}><ErrorView message={error || '听听场次不存在'} onRetry={() => void reload()} /></Screen>
@@ -79,7 +79,7 @@ export default function ListenPlayScreen() {
       <Text style={[styles.stats, { color: theme.colors.textMuted }]}>正确 {session.correctCount}　错误 {session.wrongCount}　第 {session.currentPosition} 题</Text>
     </View>
     {error ? <ErrorView message={error} onRetry={() => void reload()} /> : null}
-    {ended ? <View style={styles.center}><Text style={[styles.ended, { color: theme.colors.text }]}>本场已结束</Text><Text style={{ color: theme.colors.textMuted }}>最终得分 {session.score} · 最高连击 {session.maxStreak}</Text><ActionButton label="返回听听" onPress={() => router.replace('/entertainment/listen')} /></View> : null}
+    {ended ? <View style={styles.center}><Text style={[styles.ended, { color: theme.colors.text }]}>本场已结束</Text><Text style={{ color: theme.colors.textMuted }}>最终得分 {session.score} · 最高连击 {session.maxStreak}</Text><ActionButton label="返回听听" onPress={() => router.replace('/entertainment/listen/index')} /></View> : null}
     {session.status === 'PAUSED' ? <View style={styles.center}><Text style={[styles.ended, { color: theme.colors.text }]}>本场已暂停</Text><ActionButton disabled={busy} label="恢复游戏" onPress={() => void resumeSession()} /></View> : null}
     {session.status === 'IN_PROGRESS' && question ? <>
       <View style={styles.center}><Text style={[styles.question, { color: theme.colors.text }]}>第 {question.position} 题</Text><Text style={{ color: theme.colors.textMuted }}>{question.playbackDurationSeconds} 秒前奏 · 剩余播放 {question.remainingPlayCount}/{question.maxPlayCount}</Text>
