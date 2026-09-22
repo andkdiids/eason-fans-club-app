@@ -100,12 +100,6 @@ export default function HomeScreen() {
         <StatCell label="每日处方" value={prescriptionValue} detail={prescriptionDetail} onPress={() => router.push('/prescription-history')} testID="home-stat-prescription" />
       </View>
 
-      <View style={[styles.module, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="home-recent-update">
-        <Text style={[styles.moduleTitle, { color: theme.colors.text }]}>私家E院近期更新</Text>
-        <Text style={[styles.moduleBody, { color: theme.colors.textMuted }]}>移动端近期更新内容暂未开放稳定读取接口。</Text>
-        <Text style={[styles.deferred, { color: theme.colors.textMuted }]}>DEFERRED</Text>
-      </View>
-
       <View style={[styles.module, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="home-anywhere-door">
         <View style={styles.moduleHeader}><Text style={[styles.moduleTitle, { color: theme.colors.text }]}>随意门</Text><Text style={[styles.moduleHint, { color: theme.colors.textMuted }]}>最新公开动态</Text></View>
         {snapshot?.anywhereDoor ? <View><Text style={[styles.feedAccount, { color: theme.colors.accent }]}>@{snapshot.anywhereDoor.authorUsername || '随意门'}</Text><Text style={[styles.feedTitle, { color: theme.colors.text }]}>{snapshot.anywhereDoor.title}</Text><Text style={[styles.feedDate, { color: theme.colors.textMuted }]}>{snapshot.anywhereDoor.publishedAt || '最新'}</Text></View> : <Text style={[styles.moduleBody, { color: theme.colors.textMuted }]}>暂时没有最新更新。</Text>}

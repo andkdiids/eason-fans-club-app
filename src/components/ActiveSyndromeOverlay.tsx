@@ -11,6 +11,7 @@ import {
   type DimensionValue,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { growthApi } from '@/src/api/growth'
 import { ErrorView } from '@/src/components/ErrorView'
 import {
   activeTaskStatusLabel,
@@ -64,10 +65,16 @@ function TaskRow({
   colors,
   task,
   onPress,
+  action,
 }: {
   colors: OverlayColors
   task: ActiveSyndromeTask
   onPress?: (task: ActiveSyndromeTask) => void
+  action?: {
+    label: string
+    onPress: () => void
+    disabled?: boolean
+  }
 }) {
   const status = activeTaskStatusLabel(task)
   const mark = task.completed ? '✓' : (task.progress || 0) > 0 ? '◐' : '○'
@@ -79,6 +86,17 @@ function TaskRow({
         <Text style={[styles.taskStatus, { color: task.completed ? colors.success : colors.textMuted }]}>{status}</Text>
       </View>
       <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
+      {action ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={action.label}
+          disabled={action.disabled}
+          onPress={action.onPress}
+          style={[styles.taskAction, { borderColor: colors.border, backgroundColor: colors.accentSoft, opacity: action.disabled ? 0.55 : 1 }]}
+        >
+          <Text style={[styles.taskActionText, { color: colors.accent }]}>{action.disabled ? '处理中' : action.label}</Text>
+        </Pressable>
+      ) : null}
     </>
   )
 
@@ -107,7 +125,7 @@ function EmptySection({ colors, message }: { colors: OverlayColors; message: str
 }
 
 export function ActiveSyndromeOverlay({
-  dataSource,
+  dataSource = growthApi,
   bottomOffset = 76,
   onTaskPress,
 }: ActiveSyndromeOverlayProps) {
@@ -119,16 +137,12 @@ export function ActiveSyndromeOverlay({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
+  const [claimingTaskCode, setClaimingTaskCode] = useState<string | null>(null)
   const requestSerial = useRef(0)
 
   const reload = useCallback(async () => {
     const serial = requestSerial.current + 1
     requestSerial.current = serial
-    if (!dataSource) {
-      setLoading(false)
-      setError('移动端活跃症接口尚未开放，当前不显示模拟进度。')
-      return
-    }
     setLoading(true)
     setError(null)
     try {
@@ -146,6 +160,21 @@ export function ActiveSyndromeOverlay({
   }, [open, reload])
 
   const close = useCallback(() => setOpen(false), [])
+  const claimNewLifeTask = useCallback(async (taskCode: string) => {
+    if (!dataSource.claimNewLifeTask || claimingTaskCode) return
+    setClaimingTaskCode(taskCode)
+    setError(null)
+    try {
+      await dataSource.claimNewLifeTask(taskCode)
+      // The claim endpoint returns an overview, but the follow-up GET keeps
+      // the displayed state on the same read contract as opening the sheet.
+      await reload()
+    } catch (nextError) {
+      setError(getErrorMessage(nextError))
+    } finally {
+      setClaimingTaskCode(null)
+    }
+  }, [claimingTaskCode, dataSource, reload])
   const todayPercent = overview ? serverProgressPercent(overview.today.completed, overview.today.total) : 0
 
   return (
@@ -232,7 +261,19 @@ export function ActiveSyndromeOverlay({
                   <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                     <SectionTitle colors={colors}>新生活</SectionTitle>
                     <Text style={[styles.weekCount, { color: colors.text }]}>{overview.newLife.completedCount + '/' + overview.newLife.total + ' 项已完成'}</Text>
-                    {overview.newLife.items.length ? overview.newLife.items.map((task) => <TaskRow key={task.code} colors={colors} task={task} onPress={onTaskPress} />) : <EmptySection colors={colors} message="暂无新生活项目" />}
+                    {overview.newLife.items.length ? overview.newLife.items.map((task) => (
+                      <TaskRow
+                        key={task.code}
+                        colors={colors}
+                        task={task}
+                        onPress={onTaskPress}
+                        action={task.completed && task.claimed === false && dataSource.claimNewLifeTask ? {
+                          label: '领取',
+                          disabled: claimingTaskCode !== null,
+                          onPress: () => void claimNewLifeTask(task.code),
+                        } : undefined}
+                      />
+                    )) : <EmptySection colors={colors} message="暂无新生活项目" />}
                   </View>
 
                   <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -301,6 +342,8 @@ const styles = StyleSheet.create({
   taskTitle: { fontSize: 14, fontWeight: '700' },
   taskStatus: { fontSize: 11, marginTop: 3 },
   taskProgress: { fontSize: 12, fontWeight: '700' },
+  taskAction: { minWidth: 48, minHeight: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderRadius: 6 },
+  taskActionText: { fontSize: 12, fontWeight: '800' },
   emptyText: { fontSize: 13, paddingVertical: 12 },
   weekCount: { fontSize: 14, fontWeight: '700', marginTop: 7 },
   milestones: { gap: 8, marginTop: 12 },

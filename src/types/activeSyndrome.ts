@@ -72,4 +72,5 @@ export type ActiveSyndromeOverview = Readonly<{
 
 export type ActiveSyndromeDataSource = {
   getOverview: () => Promise<ActiveSyndromeOverview>
+  claimNewLifeTask?: (taskCode: string) => Promise<void>
 }

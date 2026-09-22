@@ -8,6 +8,8 @@ import { isAuthRestoring, shouldRedirectToLogin } from '@/src/auth/lifecycle'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
+import { ActiveSyndromeOverlay } from '@/src/components/ActiveSyndromeOverlay'
+import { growthApi } from '@/src/api/growth'
 import { useAppTheme } from '@/src/theme'
 
 function NavigationGuard() {
@@ -58,6 +60,7 @@ function RootNavigator() {
         <Stack.Screen name="badges/[badgeId]" />
         <Stack.Screen name="badge-series/[seriesId]" />
       </Stack>
+      {status === 'authenticated' ? <ActiveSyndromeOverlay dataSource={growthApi} /> : null}
     </>
   )
 }
