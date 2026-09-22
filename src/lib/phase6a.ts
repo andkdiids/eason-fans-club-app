@@ -5,6 +5,11 @@ export type MobileEcenterFeature = {
   label: string
   href: string
   icon?: string
+  title?: string
+  sortOrder?: number
+  defaultSortOrder?: number
+  editable?: boolean
+  hideable?: boolean
   isEnabled?: boolean
   showInCenter?: boolean
   hidden?: boolean

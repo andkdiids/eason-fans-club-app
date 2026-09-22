@@ -18,6 +18,11 @@ function normalizeFeature(value: unknown): MobileEcenterFeature | null {
     label: value.label,
     href: typeof value.href === 'string' ? value.href : '',
     icon: typeof value.icon === 'string' ? value.icon : undefined,
+    title: typeof value.title === 'string' ? value.title : undefined,
+    sortOrder: typeof value.sortOrder === 'number' ? value.sortOrder : undefined,
+    defaultSortOrder: typeof value.defaultSortOrder === 'number' ? value.defaultSortOrder : undefined,
+    editable: value.editable === true,
+    hideable: value.hideable === true,
     isEnabled: value.isEnabled !== false,
     showInCenter: value.showInCenter !== false,
     hidden: value.hidden === true,
@@ -31,6 +36,24 @@ export const ecenterApi = {
     const payload = unwrap(await apiClient.get<unknown>('/api/users/me/e-center-preferences', { authenticated: true }))
     const root = isRecord(payload) ? payload : {}
     const rows = Array.isArray(root.features) ? root.features : Array.isArray(payload) ? payload : []
+    return rows.flatMap((row) => {
+      const feature = normalizeFeature(row)
+      return feature ? [feature] : []
+    })
+  },
+  update: async (preferences: { itemKey: string; sortOrder: number; hidden: boolean }[]): Promise<MobileEcenterFeature[]> => {
+    const payload = unwrap(await apiClient.patch<unknown>('/api/users/me/e-center-preferences', { preferences }, { authenticated: true }))
+    const root = isRecord(payload) ? payload : {}
+    const rows = Array.isArray(root.features) ? root.features : []
+    return rows.flatMap((row) => {
+      const feature = normalizeFeature(row)
+      return feature ? [feature] : []
+    })
+  },
+  reset: async (): Promise<MobileEcenterFeature[]> => {
+    const payload = unwrap(await apiClient.patch<unknown>('/api/users/me/e-center-preferences', { reset: true }, { authenticated: true }))
+    const root = isRecord(payload) ? payload : {}
+    const rows = Array.isArray(root.features) ? root.features : []
     return rows.flatMap((row) => {
       const feature = normalizeFeature(row)
       return feature ? [feature] : []

@@ -26,7 +26,7 @@ function StatCell({ label, value, detail, onPress, testID }: { label: string; va
     <Text style={[styles.statValue, { color: theme.colors.text }]}>{value}</Text>
     {detail ? <Text style={[styles.statDetail, { color: theme.colors.accent }]}>{detail}</Text> : null}
   </View>
-  return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}>{body}</Pressable> : body
+  return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.statPressable, { opacity: pressed ? 0.72 : 1 }]}>{body}</Pressable> : <View style={styles.statPressable}>{body}</View>
 }
 
 export default function HomeScreen() {
@@ -93,11 +93,15 @@ export default function HomeScreen() {
       </View>
 
       <View style={styles.sectionHeading}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>E院数据</Text><Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>服务端实时读取</Text></View>
-      <View style={styles.statsGrid}>
-        <StatCell label="E院人数" value={formatNumber(snapshot?.memberCount ?? null)} testID="home-stat-members" />
-        <StatCell label="今日挂号" value={formatNumber(checkinCount)} detail={checkinDetail} onPress={() => router.push('/checkin')} testID="home-stat-checkin" />
-        <StatCell label="今日生日" value={formatNumber(snapshot?.todayBirthdays ?? null)} testID="home-stat-birthdays" />
-        <StatCell label="每日处方" value={prescriptionValue} detail={prescriptionDetail} onPress={() => router.push('/prescription-history')} testID="home-stat-prescription" />
+      <View style={styles.statsGrid} testID="home-stats-grid">
+        <View style={styles.statsRow} testID="home-stats-row-1">
+          <StatCell label="E院人数" value={formatNumber(snapshot?.memberCount ?? null)} testID="home-stat-members" />
+          <StatCell label="今日挂号" value={formatNumber(checkinCount)} detail={checkinDetail} onPress={() => router.push('/checkin')} testID="home-stat-checkin" />
+        </View>
+        <View style={styles.statsRow} testID="home-stats-row-2">
+          <StatCell label="今日生日" value={formatNumber(snapshot?.todayBirthdays ?? null)} testID="home-stat-birthdays" />
+          <StatCell label="每日处方" value={prescriptionValue} detail={prescriptionDetail} onPress={() => router.push('/prescription-history')} testID="home-stat-prescription" />
+        </View>
       </View>
 
       <View style={[styles.module, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="home-anywhere-door">
@@ -124,8 +128,10 @@ const styles = StyleSheet.create({
   sectionHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 22, marginBottom: 9 },
   sectionTitle: { fontSize: 17, fontWeight: '800' },
   sectionHint: { fontSize: 11 },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  statCell: { width: '48.5%', minHeight: 94, borderWidth: 1, padding: 12 },
+  statsGrid: { gap: 8 },
+  statsRow: { flexDirection: 'row', gap: 8 },
+  statPressable: { flex: 1, minWidth: 0 },
+  statCell: { flex: 1, minWidth: 0, minHeight: 94, borderWidth: 1, padding: 12 },
   statLabel: { fontSize: 12, fontWeight: '600' },
   statValue: { fontSize: 21, fontWeight: '800', marginTop: 8 },
   statDetail: { fontSize: 11, fontWeight: '700', marginTop: 4 },
