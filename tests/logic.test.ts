@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ApiClient, ApiError, normalizeApiErrorPayload } from '../src/api/client'
 import { AuthSessionManager, type RefreshAuthResponse } from '../src/api/session'
-import { normalizeBaseUrl } from '../src/config/env'
+import { DEFAULT_PUBLIC_API_BASE_URL, normalizeBaseUrl, resolveApiBaseUrl } from '../src/config/env'
 import { createAuthStorage } from '../src/auth/storage-adapter'
 import { resolveMediaUrl } from '../src/lib/media-url'
 
@@ -10,6 +10,9 @@ test('normalizes public API base URLs', () => {
   assert.equal(normalizeBaseUrl('https://example.com/'), 'https://example.com')
   assert.equal(normalizeBaseUrl('ftp://example.com'), null)
   assert.equal(normalizeBaseUrl('not a URL'), null)
+  assert.equal(DEFAULT_PUBLIC_API_BASE_URL, 'https://ecfc.fans')
+  assert.equal(resolveApiBaseUrl(undefined), 'https://ecfc.fans')
+  assert.equal(resolveApiBaseUrl('https://staging.example.com/'), 'https://staging.example.com')
 })
 
 test('resolves absolute and site-relative media URLs without unsafe schemes', () => {

@@ -15,8 +15,9 @@
       "package": "fans.ecfc.app",
       "adaptiveIcon": {
         "backgroundColor": "#01131C",
-        "foregroundImage": "./assets/images/icon.png",
-        "monochromeImage": "./assets/images/icon.png"
+        "backgroundImage": "./assets/images/android-icon-background-full.png",
+        "foregroundImage": "./assets/images/android-icon-foreground-safe-overlay.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
