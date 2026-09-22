@@ -47,5 +47,5 @@ test('Root mounts exactly one global Active Syndrome overlay only after authenti
   const root = read('app/_layout.tsx')
   assert.equal((root.match(/<ActiveSyndromeOverlay/g) || []).length, 1)
   assert.match(root, /status === 'authenticated' \? <ActiveSyndromeOverlay dataSource=\{growthApi\} \/> : null/)
-  assert.match(root, /<BetaAccessProvider>[\s\S]*<BetaAwareRoot \/>[\s\S]*<\/BetaAccessProvider>/)
+  assert.match(root, /<BetaAccessProvider>[\s\S]*<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} \/>[\s\S]*<\/BetaAccessProvider>/)
 })
