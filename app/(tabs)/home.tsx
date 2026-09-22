@@ -6,6 +6,7 @@ import { checkinApi } from '@/src/api/checkin'
 import { homeApi } from '@/src/api/home'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { canLoadAuthenticatedData } from '@/src/auth/lifecycle'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
 import type { CheckinStatus, PrescriptionStatus } from '@/src/types/phase5'
@@ -31,7 +32,7 @@ function StatCell({ label, value, detail, onPress, testID }: { label: string; va
 export default function HomeScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status, signOut } = useAuth()
+  const { status, authReady } = useAuth()
   const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(null)
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
@@ -40,6 +41,11 @@ export default function HomeScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const load = useCallback(async (refresh = false) => {
+    if (!canLoadAuthenticatedData(status, authReady)) {
+      setLoading(false)
+      setRefreshing(false)
+      return
+    }
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setErrorMessage(null)
@@ -48,24 +54,21 @@ export default function HomeScreen() {
       checkinApi.status(),
       prescriptionApi.status(),
     ])
-    const unauthorized = [homeResult, checkinResult, prescriptionResult].some((result) => result.status === 'rejected' && result.reason instanceof ApiError && result.reason.status === 401)
-    if (unauthorized) {
-      await signOut()
-      return
-    }
     if (homeResult.status === 'fulfilled') setSnapshot(homeResult.value)
     if (checkinResult.status === 'fulfilled') setCheckin(checkinResult.value)
     if (prescriptionResult.status === 'fulfilled') setPrescription(prescriptionResult.value)
     if (homeResult.status === 'rejected' && checkinResult.status === 'rejected' && prescriptionResult.status === 'rejected') {
-      setErrorMessage(homeResult.reason instanceof ApiError ? homeResult.reason.message : '首页数据暂时无法加载')
+      const firstError = [homeResult, checkinResult, prescriptionResult].find((result) => result.status === 'rejected')
+      const reason = firstError && firstError.status === 'rejected' ? firstError.reason : null
+      setErrorMessage(reason instanceof ApiError && reason.status === 401 ? '首页数据暂时无法读取，请稍后重试。' : reason instanceof ApiError ? reason.message : '首页数据暂时无法加载')
     }
     setLoading(false)
     setRefreshing(false)
-  }, [signOut])
+  }, [authReady, status])
 
   useEffect(() => {
-    if (status === 'authenticated') void load()
-  }, [load, status])
+    if (canLoadAuthenticatedData(status, authReady)) void load()
+  }, [authReady, load, status])
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看首页。" /></Screen>
 

@@ -4,31 +4,37 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/src/auth/AuthProvider'
 import { BetaAccessProvider, useBetaAccess } from '@/src/beta/BetaAccessProvider'
 import { BetaGateScreen } from '@/src/beta/BetaGateScreen'
+import { isAuthRestoring, shouldRedirectToLogin } from '@/src/auth/lifecycle'
+import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
+import { Screen } from '@/src/components/Screen'
 import { useAppTheme } from '@/src/theme'
 
 function NavigationGuard() {
   const router = useRouter()
   const segments = useSegments()
-  const { status } = useAuth()
+  const { status, authReady } = useAuth()
   const inAuthGroup = segments[0] === '(auth)'
 
   useEffect(() => {
-    if (status === 'booting') return
+    if (!authReady || isAuthRestoring(status) || status === 'network-error') return
     if (status === 'authenticated' && inAuthGroup) {
       router.replace('/(tabs)')
       return
     }
-    if (status !== 'authenticated' && !inAuthGroup) router.replace('/(auth)/login')
-  }, [inAuthGroup, router, status])
+    if (shouldRedirectToLogin(status) && !inAuthGroup) router.replace('/(auth)/login')
+  }, [authReady, inAuthGroup, router, status])
 
   return null
 }
 
 function RootNavigator() {
   const theme = useAppTheme()
-  const { status } = useAuth()
-  if (status === 'booting') return <LoadingView />
+  const { status, authReady, errorMessage, retryRestore } = useAuth()
+  if (!authReady || isAuthRestoring(status)) return <LoadingView label="正在恢复登录状态…" />
+  if (status === 'network-error') {
+    return <Screen><ErrorView title="登录状态暂时无法恢复" message={errorMessage || '暂时无法连接认证服务，请稍后重试。'} onRetry={() => void retryRestore()} /></Screen>
+  }
 
   return (
     <>

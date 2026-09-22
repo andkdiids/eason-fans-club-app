@@ -1,15 +1,15 @@
 export const lightColors = {
-  background: '#F5FAFF',
+  background: '#FAFBFC',
   surface: '#FFFFFF',
-  surfaceMuted: '#EAF5FF',
-  text: '#16324F',
-  textMuted: '#66809A',
-  border: '#CFE3F5',
+  surfaceMuted: '#F2F4F7',
+  text: '#17202A',
+  textMuted: '#667085',
+  border: '#D0D5DD',
   accent: '#2F80C8',
-  accentSoft: '#DFF1FF',
+  accentSoft: '#EAF4FD',
   danger: '#B33A3A',
   success: '#3C795B',
-  overlay: 'rgba(22, 50, 79, 0.12)',
+  overlay: 'rgba(17, 24, 39, 0.14)',
 } as const
 
 export const darkColors = {

@@ -20,11 +20,14 @@ export default function TabLayout() {
         tabBarActiveTintColor: theme.colors.accent,
         tabBarInactiveTintColor: theme.colors.textMuted,
         tabBarStyle: { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, minHeight: 62 },
+        tabBarItemStyle: { flex: 1, minWidth: 0, paddingVertical: 0 },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '700', lineHeight: 14, marginTop: 0 },
+        tabBarIconStyle: { height: 24, marginBottom: 2 },
       }}
     >
       <Tabs.Screen name="home" options={{ title: '首页', tabBarLabel: '首页', tabBarIcon: ({ color, size }) => tabIcon('home', color, size) }} />
       <Tabs.Screen name="index" options={{ title: 'E院广场', tabBarLabel: 'E院广场', tabBarIcon: ({ color, size }) => tabIcon('forum', color, size) }} />
-      <Tabs.Screen name="center" options={{ title: 'E院中心', tabBarLabel: 'E院中心', tabBarButton: (props) => <EcenterTabButton onLongPress={props.onLongPress || undefined} testID={props.testID} /> }} />
+      <Tabs.Screen name="center" options={{ title: 'E院中心', tabBarLabel: 'E院中心', tabBarButton: (props) => <EcenterTabButton onLongPress={props.onLongPress || undefined} style={props.style} testID={props.testID} /> }} />
       <Tabs.Screen name="easmusic" options={{ title: 'EasMusic', tabBarLabel: 'EasMusic', tabBarIcon: ({ color, size }) => tabIcon('music', color, size) }} />
       <Tabs.Screen name="profile" options={{ title: '我的', tabBarLabel: '我的', tabBarIcon: ({ color, size }) => tabIcon('person', color, size) }} />
       <Tabs.Screen name="notifications" options={{ href: null, title: '通知', tabBarLabel: '通知' }} />
