@@ -2,7 +2,8 @@ import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, ActivityIndicator, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import Animated, { cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { BRAND_COPY, canFinishLaunch, launchDurationMs, LAUNCH_TIMINGS, shouldShowLaunchLoading } from '@/src/lib/branded-launch'
 import { LaunchParticles } from '@/src/components/LaunchParticles'
 
@@ -15,15 +16,12 @@ type BrandedLaunchScreenProps = {
   onHidden: () => void
 }
 
-function clamp01(value: number) {
-  return Math.max(0, Math.min(1, value))
-}
-
 export function BrandedLaunchScreen({ bootstrapReady, onAnimationComplete, onHidden }: BrandedLaunchScreenProps) {
   const insets = useSafeAreaInsets()
   const [reduceMotion, setReduceMotion] = useState(false)
   const [animationComplete, setAnimationComplete] = useState(false)
   const hasStartedFade = useRef(false)
+  const hasReportedAnimationComplete = useRef(false)
   const animationProgress = useSharedValue(0)
   const opacity = useSharedValue(1)
 
@@ -40,6 +38,8 @@ export function BrandedLaunchScreen({ bootstrapReady, onAnimationComplete, onHid
   }, [])
 
   const reportAnimationComplete = useCallback(() => {
+    if (hasReportedAnimationComplete.current) return
+    hasReportedAnimationComplete.current = true
     setAnimationComplete(true)
     onAnimationComplete?.()
   }, [onAnimationComplete])
@@ -47,7 +47,7 @@ export function BrandedLaunchScreen({ bootstrapReady, onAnimationComplete, onHid
   useEffect(() => {
     animationProgress.value = 0
     animationProgress.value = withTiming(1, { duration: launchDurationMs(reduceMotion) }, (finished) => {
-      if (finished) runOnJS(reportAnimationComplete)()
+      if (finished) scheduleOnRN(reportAnimationComplete)
     })
     return () => cancelAnimation(animationProgress)
   }, [animationProgress, reduceMotion, reportAnimationComplete])
@@ -60,22 +60,22 @@ export function BrandedLaunchScreen({ bootstrapReady, onAnimationComplete, onHid
     if (!canFinishLaunch({ bootstrapReady, animationComplete }) || hasStartedFade.current) return
     hasStartedFade.current = true
     opacity.value = withTiming(0, { duration: reduceMotion ? LAUNCH_TIMINGS.reducedMotionFadeMs : LAUNCH_TIMINGS.fadeDurationMs }, (finished) => {
-      if (finished) runOnJS(finish)()
+      if (finished) scheduleOnRN(finish)
     })
   }, [animationComplete, bootstrapReady, finish, opacity, reduceMotion])
 
   const overlayStyle = useAnimatedStyle(() => ({ opacity: opacity.value }))
   const titleStyle = useAnimatedStyle(() => {
     const value = animationProgress.value
-    const reveal = clamp01(value / 0.36)
+    const reveal = Math.max(0, Math.min(1, value / 0.36))
     return { opacity: reveal, transform: [{ translateY: 8 * (1 - reveal) }, { scale: 0.97 + reveal * 0.03 }] }
   })
   const acronymStyle = useAnimatedStyle(() => {
-    const reveal = clamp01((animationProgress.value - 0.28) / 0.26)
+    const reveal = Math.max(0, Math.min(1, (animationProgress.value - 0.28) / 0.26))
     return { opacity: reveal, transform: [{ translateY: 6 * (1 - reveal) }] }
   })
   const sloganStyle = useAnimatedStyle(() => {
-    const reveal = clamp01((animationProgress.value - 0.48) / 0.24)
+    const reveal = Math.max(0, Math.min(1, (animationProgress.value - 0.48) / 0.24))
     return { opacity: reveal, transform: [{ translateY: 5 * (1 - reveal) }] }
   })
 

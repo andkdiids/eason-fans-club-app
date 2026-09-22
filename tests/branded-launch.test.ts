@@ -41,6 +41,20 @@ test('reduced motion is explicitly supported by the branded screen', () => {
   assert.match(source, /ActivityIndicator/)
 })
 
+test('launch UI worklets do not call captured JS helpers and schedule callbacks on RN', () => {
+  const source = fs.readFileSync(path.join(root, 'src/components/BrandedLaunchScreen.tsx'), 'utf8')
+  const worklets = [...source.matchAll(/useAnimatedStyle\(\(\) => \{([\s\S]*?)\n  \}\)/g)].map((match) => match[1])
+  assert.equal(worklets.length, 3)
+  for (const worklet of worklets) {
+    const directCalls = [...worklet.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)].map((match) => match[1])
+    assert.deepEqual(directCalls, [])
+  }
+  assert.match(source, /import \{ scheduleOnRN \} from 'react-native-worklets'/)
+  assert.equal([...source.matchAll(/scheduleOnRN\(/g)].length, 2)
+  assert.doesNotMatch(source, /\b(runOnJS|clamp01)\b/)
+  assert.match(source, /hasReportedAnimationComplete/)
+})
+
 test('root owns native splash and preserves beta/auth bootstrap order', () => {
   const source = fs.readFileSync(path.join(root, 'app/_layout.tsx'), 'utf8')
   assert.match(source, /preventAutoHideAsync/)
