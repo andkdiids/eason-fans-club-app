@@ -1,11 +1,16 @@
 import { Stack, useRouter, useSegments } from 'expo-router'
-import { useEffect } from 'react'
+import * as SplashScreen from 'expo-splash-screen'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/src/auth/AuthProvider'
 import { BetaAccessProvider, useBetaAccess } from '@/src/beta/BetaAccessProvider'
 import { BetaGateScreen } from '@/src/beta/BetaGateScreen'
+import { BrandedLaunchScreen } from '@/src/components/BrandedLaunchScreen'
 import { LoadingView } from '@/src/components/LoadingView'
 import { useAppTheme } from '@/src/theme'
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 function NavigationGuard() {
   const router = useRouter()
@@ -25,9 +30,14 @@ function NavigationGuard() {
   return null
 }
 
-function RootNavigator() {
+function RootNavigator({ onBootstrapReady }: { onBootstrapReady: () => void }) {
   const theme = useAppTheme()
   const { status } = useAuth()
+
+  useEffect(() => {
+    if (status !== 'booting') onBootstrapReady()
+  }, [onBootstrapReady, status])
+
   if (status === 'booting') return <LoadingView />
 
   return (
@@ -56,23 +66,50 @@ function RootNavigator() {
   )
 }
 
-function BetaAwareRoot() {
+function BetaAwareRoot({ onBootstrapReady }: { onBootstrapReady: () => void }) {
   const { status } = useBetaAccess()
+
+  useEffect(() => {
+    if (status !== 'booting' && status !== 'valid' && status !== 'bypassed') onBootstrapReady()
+  }, [onBootstrapReady, status])
+
   if (status === 'booting') return <LoadingView label="正在检查 Android 内测资格…" />
   if (status !== 'valid' && status !== 'bypassed') return <BetaGateScreen />
   return (
     <AuthProvider>
-      <RootNavigator />
+      <RootNavigator onBootstrapReady={onBootstrapReady} />
     </AuthProvider>
   )
 }
 
 export default function RootLayout() {
+  const [bootstrapReady, setBootstrapReady] = useState(false)
+  const [launchHidden, setLaunchHidden] = useState(false)
+  const nativeSplashHidden = useRef(false)
+  const markBootstrapReady = useCallback(() => setBootstrapReady(true), [])
+  const hideBrandedLaunch = useCallback(() => setLaunchHidden(true), [])
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (nativeSplashHidden.current) return
+      nativeSplashHidden.current = true
+      void SplashScreen.hideAsync().catch(() => undefined)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
   return (
     <SafeAreaProvider>
       <BetaAccessProvider>
-        <BetaAwareRoot />
+        <View style={styles.root}>
+          <BetaAwareRoot onBootstrapReady={markBootstrapReady} />
+          {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
+        </View>
       </BetaAccessProvider>
     </SafeAreaProvider>
   )
 }
+
+const styles = {
+  root: { flex: 1 },
+} as const
