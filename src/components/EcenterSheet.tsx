@@ -37,6 +37,7 @@ export function EcenterTabButton({ onLongPress, style, testID }: { onLongPress?:
 const iconNames: Record<string, { ios: string; android: string }> = {
   archive: { ios: 'archivebox', android: 'inventory_2' },
   bell: { ios: 'bell', android: 'notifications' },
+  calendar: { ios: 'calendar', android: 'calendar_month' },
   camera: { ios: 'camera', android: 'photo_camera' },
   chart: { ios: 'chart.bar', android: 'insert_chart' },
   check: { ios: 'checkmark.square', android: 'task_alt' },

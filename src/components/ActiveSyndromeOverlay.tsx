@@ -106,7 +106,7 @@ export function ActiveSyndromeOverlay({ dataSource = growthApi, bottomOffset = 7
 
   const reload = useCallback(async () => { await Promise.all([reloadGrowth(), reloadSocial()]) }, [reloadGrowth, reloadSocial])
   useEffect(() => { if (open) void reload() }, [open, reload])
-  const close = useCallback(() => setOpen(false), [])
+  const close = useCallback(() => { setOpen(false); setActiveTab('friends') }, [])
 
   const claimNewLifeTask = useCallback(async (taskCode: string) => {
     if (!dataSource.claimNewLifeTask || claimingTaskRef.current) return
