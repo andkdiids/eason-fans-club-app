@@ -138,6 +138,7 @@ export function ActiveSyndromeOverlay({
   const [error, setError] = useState<string | null>(null)
   const [rulesOpen, setRulesOpen] = useState(false)
   const [claimingTaskCode, setClaimingTaskCode] = useState<string | null>(null)
+  const claimingTaskRef = useRef<string | null>(null)
   const requestSerial = useRef(0)
 
   const reload = useCallback(async () => {
@@ -161,7 +162,8 @@ export function ActiveSyndromeOverlay({
 
   const close = useCallback(() => setOpen(false), [])
   const claimNewLifeTask = useCallback(async (taskCode: string) => {
-    if (!dataSource.claimNewLifeTask || claimingTaskCode) return
+    if (!dataSource.claimNewLifeTask || claimingTaskRef.current) return
+    claimingTaskRef.current = taskCode
     setClaimingTaskCode(taskCode)
     setError(null)
     try {
@@ -172,9 +174,10 @@ export function ActiveSyndromeOverlay({
     } catch (nextError) {
       setError(getErrorMessage(nextError))
     } finally {
+      claimingTaskRef.current = null
       setClaimingTaskCode(null)
     }
-  }, [claimingTaskCode, dataSource, reload])
+  }, [dataSource, reload])
   const todayPercent = overview ? serverProgressPercent(overview.today.completed, overview.today.total) : 0
 
   return (

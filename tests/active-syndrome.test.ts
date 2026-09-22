@@ -86,6 +86,7 @@ test('overlay is an isolated safe-area sheet with no local progress or reward ca
   assert.match(overlay, /dataSource\.getOverview/)
   assert.match(overlay, /dataSource = growthApi/)
   assert.match(overlay, /claimNewLifeTask/)
+  assert.match(overlay, /claimingTaskRef\.current/)
   assert.match(overlay, /await reload\(\)/)
   assert.doesNotMatch(overlay, /weekly.*claim|领取.*本周|本周.*领取/i)
   assert.doesNotMatch(overlay, /Math\.random/)
