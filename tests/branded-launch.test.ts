@@ -72,5 +72,6 @@ test('native splash uses a white background asset instead of the placeholder art
   const splashPlugin = config.expo.plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-splash-screen') as [string, Record<string, unknown>] | undefined
   assert.ok(splashPlugin)
   assert.equal(splashPlugin[1].image, './assets/images/splash-background.png')
+  assert.equal(splashPlugin[1].imageWidth, 1)
   assert.equal(splashPlugin[1].backgroundColor, '#FFFFFF')
 })

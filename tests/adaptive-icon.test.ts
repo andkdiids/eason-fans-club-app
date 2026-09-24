@@ -12,7 +12,7 @@ test('Android adaptive icon uses full background and safe-zone foreground layers
   assert.equal(adaptiveIcon.backgroundImage, './assets/images/android-icon-background-full.png')
   assert.equal(adaptiveIcon.foregroundImage, './assets/images/android-icon-foreground-safe-overlay.png')
   assert.notEqual(adaptiveIcon.foregroundImage, './assets/images/icon.png')
-  assert.equal(adaptiveIcon.monochromeImage, './assets/images/android-icon-monochrome.png')
+  assert.equal(adaptiveIcon.monochromeImage, undefined)
 })
 
 test('Android adaptive icon layers are checked-in artwork assets', () => {

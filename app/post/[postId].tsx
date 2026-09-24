@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, FlatList, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
+import Svg, { Path } from 'react-native-svg'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ApiError, apiClient } from '@/src/api/client'
 import { postsApi } from '@/src/api/posts'
 import { repliesApi, type ReplySort } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
+import { DetailActionItem } from '@/src/components/DetailActionItem'
+import { DETAIL_ACTION_ICON_SIZE } from '@/src/lib/detail-action-layout'
+import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { RichTextRenderer } from '@/src/components/RichTextRenderer'
@@ -13,9 +19,14 @@ import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { clearReplyDraft, getReplyDraft, setReplyDraft } from '@/src/lib/reply-drafts'
+import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot, subscribePostLikeSnapshots, togglePostLikeSnapshot } from '@/src/lib/post-like-state'
 import { profileRouteForUid } from '@/src/lib/user-identity'
+import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import type { PostDetail, PostReply } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
+
+const DETAIL_STAR_PATH = 'M12 2.75 14.9 8.6l6.45.94-4.68 4.56 1.1 6.43L12 17.5l-5.77 3.03 1.1-6.43-4.68-4.56 6.45-.94L12 2.75Z'
+const DETAIL_COMMENT_PATH = 'M20.25 11.5a7.75 7.75 0 0 1-7.75 7.75H6l-3.25 2v-6A7.75 7.75 0 1 1 20.25 11.5Z'
 
 function authorAvatar(post: PostDetail) {
   return post.author.avatarUrl || post.author.profile?.avatarUrl || post.author.Profile?.avatarUrl || null
@@ -38,7 +49,10 @@ function CommentRow({ reply, onReply, onLike }: { reply: PostReply; onReply: (re
       </View>
       <Text style={[styles.commentContent, { color: theme.colors.text }]}>{reply.content}</Text>
       <View style={styles.commentActions}>
-        <Pressable onPress={() => onLike(reply)}><Text style={[styles.actionText, { color: reply.liked ? theme.colors.accent : theme.colors.textMuted }]}>♥ {reply.likeCount || 0}</Text></Pressable>
+        <Pressable onPress={() => onLike(reply)} style={styles.commentLike} accessibilityRole="button" accessibilityState={{ selected: Boolean(reply.liked) }}>
+          <SymbolView name={{ ios: reply.liked ? 'heart.fill' : 'heart', android: reply.liked ? 'favorite' : 'favorite_border', web: reply.liked ? 'favorite' : 'favorite_border' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={reply.liked ? theme.colors.accent : theme.colors.textMuted} size={14} />
+          <Text style={[styles.actionText, { color: theme.colors.textMuted }]}>{reply.likeCount || 0}</Text>
+        </Pressable>
         <Pressable onPress={() => onReply(reply)}><Text style={[styles.actionText, { color: theme.colors.textMuted }]}>回复</Text></Pressable>
       </View>
       {reply.replies?.length ? <View style={[styles.children, { borderLeftColor: theme.colors.border }]}>{reply.replies.map((child) => <CommentRow key={child.id} reply={child} onReply={onReply} onLike={onLike} />)}</View> : null}
@@ -48,9 +62,10 @@ function CommentRow({ reply, onReply, onLike }: { reply: PostReply; onReply: (re
 
 export default function PostDetailScreen() {
   const theme = useAppTheme()
+  const insets = useSafeAreaInsets()
   const router = useRouter()
   const { postId } = useLocalSearchParams<{ postId: string }>()
-  const { status, signOut } = useAuth()
+  const { status, authReady, user, signOut } = useAuth()
   const [post, setPost] = useState<PostDetail | null>(null)
   const [replies, setReplies] = useState<PostReply[]>([])
   const [pinned, setPinned] = useState<PostReply | null>(null)
@@ -63,9 +78,13 @@ export default function PostDetailScreen() {
   const [sending, setSending] = useState(false)
   const [liking, setLiking] = useState(false)
   const [content, setContent] = useState(() => postId ? getReplyDraft(postId) : '')
+  const [composerExpanded, setComposerExpanded] = useState(false)
   const [replyingTo, setReplyingTo] = useState<PostReply | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
+  const postLikeGuard = useRef(new PostLikeMutationGuard())
+  const repliesListRef = useRef<FlatList<PostReply>>(null)
+  const commentsAnchorY = useRef(0)
 
   const handleAuthError = useCallback(async (error: unknown) => {
     if (error instanceof ApiError && error.status === 401) {
@@ -114,21 +133,30 @@ export default function PostDetailScreen() {
     if (status === 'authenticated') void load()
   }, [load, status])
 
+  useEffect(() => subscribePostLikeSnapshots((changedPostId, snapshot) => {
+    if (changedPostId === postId) setPost((current) => current ? { ...current, ...snapshot } : current)
+  }), [postId])
+
   const commentRows = useMemo(() => pinned ? [pinned, ...replies] : replies, [pinned, replies])
 
   const togglePostLike = async () => {
-    if (!post || liking) return
+    if (!authReady || status !== 'authenticated' || !user || !post || !postLikeGuard.current.begin(post.id)) return
     setLiking(true)
-    const nextLiked = !post.likedByMe
-    setPost({ ...post, likedByMe: nextLiked, likeCount: Math.max(0, post.likeCount + (nextLiked ? 1 : -1)) })
+    const before = { likedByMe: Boolean(post.likedByMe), likeCount: post.likeCount }
+    const optimistic = togglePostLikeSnapshot(before)
+    setPost((current) => current ? { ...current, ...optimistic } : current)
+    publishPostLikeSnapshot(post.id, optimistic)
     try {
-      const response = nextLiked ? await repliesApi.likePost(post.id) : await repliesApi.unlikePost(post.id)
-      setPost((current) => current ? { ...current, likedByMe: response.isLiked, likeCount: response.likeCount } : current)
+      const response = optimistic.likedByMe ? await repliesApi.likePost(post.id) : await repliesApi.unlikePost(post.id)
+      const confirmed = confirmPostLikeSnapshot(response)
+      setPost((current) => current ? { ...current, ...confirmed } : current)
+      publishPostLikeSnapshot(post.id, confirmed)
     } catch (error) {
-      setPost((current) => current ? { ...current, likedByMe: !nextLiked, likeCount: Math.max(0, current.likeCount + (nextLiked ? -1 : 1)) } : current)
-      if (await handleAuthError(error)) return
-      setErrorMessage(error instanceof ApiError ? error.message : '点赞失败，请稍后重试')
+      setPost((current) => current ? { ...current, ...before } : current)
+      publishPostLikeSnapshot(post.id, before)
+      setErrorMessage(postLikeErrorMessage(error, status === 'authenticated', Boolean(apiClient.getAccessToken())))
     } finally {
+      postLikeGuard.current.end(post.id)
       setLiking(false)
     }
   }
@@ -143,7 +171,6 @@ export default function PostDetailScreen() {
       if (pinned?.id === reply.id) setPinned((current) => current ? { ...current, liked: response.isLiked, likeCount: response.likeCount } : current)
     } catch (error) {
       setReplies((current) => updateReplyTree(current, reply.id, (item) => ({ ...item, liked: !nextLiked, likeCount: Math.max(0, item.likeCount + (nextLiked ? -1 : 1)) })))
-      if (await handleAuthError(error)) return
       setErrorMessage(error instanceof ApiError ? error.message : '点赞失败，请稍后重试')
     }
   }
@@ -156,6 +183,8 @@ export default function PostDetailScreen() {
       const parentId = replyingTo ? replyingTo.parentId || replyingTo.id : undefined
       await repliesApi.create(post.id, text, parentId)
       setContent('')
+      setComposerExpanded(false)
+      Keyboard.dismiss()
       clearReplyDraft(post.id)
       setReplyingTo(null)
       setPost((current) => current ? { ...current, replyCount: current.replyCount + 1 } : current)
@@ -170,6 +199,11 @@ export default function PostDetailScreen() {
   const changeReplySort = (sort: ReplySort) => {
     if (sort === replySort) return
     setReplySort(sort)
+  }
+
+  const scrollToComments = () => {
+    Keyboard.dismiss()
+    repliesListRef.current?.scrollToOffset({ offset: Math.max(0, commentsAnchorY.current), animated: true })
   }
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看帖子详情。" /></Screen>
@@ -188,8 +222,8 @@ export default function PostDetailScreen() {
       <View style={styles.topics}>{post.topics.map((topic) => <Text key={topic.id} style={[styles.topic, { color: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}>#{topic.name}</Text>)}</View>
       <RichTextRenderer content={post.richContent} fallbackText={post.content} />
       {post.media.length ? <View style={styles.media}>{post.media.map((media) => { const uri = resolveMediaUrl(media.url); if (!uri) return null; const aspectRatio = media.width && media.height ? media.width / media.height : 1.5; return <Image key={media.id} accessibilityLabel="帖子图片" resizeMode="contain" source={{ uri }} style={[styles.mediaImage, { aspectRatio }]} /> })}</View> : null}
-      <View style={[styles.stats, { borderColor: theme.colors.border }]}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {post.replyCount}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>浏览 {post.viewCount}</Text><Pressable onPress={() => void togglePostLike()}><Text style={[styles.likeButton, { color: post.likedByMe ? theme.colors.accent : theme.colors.textMuted }]}>♥ {post.likeCount}</Text></Pressable></View>
-      <View style={styles.replyHeader}><Text style={[styles.replyHeading, { color: theme.colors.text }]}>评论</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{post.replyCount} 条</Text></View>
+      <View style={[styles.stats, { borderColor: theme.colors.border }]}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {post.replyCount}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>浏览 {post.viewCount}</Text></View>
+      <View onLayout={(event) => { commentsAnchorY.current = event.nativeEvent.layout.y }} style={styles.replyHeader} testID="post-comments-anchor"><Text style={[styles.replyHeading, { color: theme.colors.text }]}>评论</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{post.replyCount} 条</Text></View>
       <View style={styles.sortRow}>
         {([['floor', '楼层'], ['latest', '最新'], ['hot', '热门']] as const).map(([sort, label]) => (
           <Pressable key={sort} onPress={() => changeReplySort(sort)} style={[styles.sortChip, { borderColor: replySort === sort ? theme.colors.accent : theme.colors.border, backgroundColor: replySort === sort ? theme.colors.accentSoft : theme.colors.surface }]}>
@@ -202,10 +236,11 @@ export default function PostDetailScreen() {
   )
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topSpacer} /></View>
+    <Screen edges={['top']}>
+      <View style={[styles.topBar, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topSpacer} /></View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
+          ref={repliesListRef}
           contentContainerStyle={commentRows.length ? styles.list : styles.emptyList}
           data={commentRows}
           keyExtractor={(item) => item.id}
@@ -218,9 +253,50 @@ export default function PostDetailScreen() {
           refreshing={refreshing}
           renderItem={({ item }) => <CommentRow reply={item} onReply={setReplyingTo} onLike={(reply) => { void toggleReplyLike(reply) }} />}
         />
-        <View style={[styles.composer, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border }]}>
+        <View style={[styles.composer, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
           {replyingTo ? <View style={styles.replyingRow}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {replyingTo.author.nickname}</Text><Pressable onPress={() => setReplyingTo(null)}><Text style={{ color: theme.colors.accent }}>取消</Text></Pressable></View> : null}
-          <View style={styles.inputRow}><TextInput accessibilityLabel="评论内容" editable={!sending} multiline maxLength={5000} onChangeText={(value) => { setContent(value); if (postId) setReplyDraft(postId, value) }} placeholder="写下你的回复…" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { borderColor: theme.colors.border, color: theme.colors.text }]} value={content} /><Pressable disabled={sending || content.trim().length < 2} onPress={() => void submitReply()} style={[styles.sendButton, { backgroundColor: sending || content.trim().length < 2 ? theme.colors.surfaceMuted : theme.colors.accent }]}><Text style={{ color: sending || content.trim().length < 2 ? theme.colors.textMuted : '#FFFFFF', fontWeight: '700' }}>{sending ? '…' : '发送'}</Text></Pressable></View>
+          <View style={styles.actionBar} testID="post-detail-bottom-action-bar">
+            <View style={[styles.replyTriggerArea, { backgroundColor: theme.colors.surfaceMuted }]}>
+              {composerExpanded ? <>
+                <TextInput autoFocus accessibilityLabel="评论内容" editable={!sending} multiline maxLength={5000} onChangeText={(value) => { setContent(value); if (postId) setReplyDraft(postId, value) }} placeholder="说点什么..." placeholderTextColor={theme.colors.textMuted} style={[styles.replyInput, { color: theme.colors.text }]} value={content} />
+                {content.trim().length >= 2 ? <Pressable accessibilityRole="button" disabled={sending} onPress={() => void submitReply()} style={styles.inlineSend}>
+                  <Text style={{ color: sending ? theme.colors.textMuted : theme.colors.accent, fontSize: 12, fontWeight: '600' }}>{sending ? '…' : '发送'}</Text>
+                </Pressable> : null}
+              </> : <Pressable accessibilityRole="button" onPress={() => setComposerExpanded(true)} style={styles.replyTrigger} testID="post-detail-reply-trigger">
+                <Text numberOfLines={1} style={{ color: theme.colors.textMuted, fontSize: 13 }}>说点什么...</Text>
+              </Pressable>}
+            </View>
+            <DetailActionItem testID="post-detail-like-item">
+              <PostLikeButton
+                liked={Boolean(post.likedByMe)}
+                count={post.likeCount}
+                pending={liking}
+                disabled={!authReady || status !== 'authenticated' || !user}
+                size={DETAIL_ACTION_ICON_SIZE}
+                iconSlotSize={28}
+                countFontSize={15}
+                countLineHeight={20}
+                emptyLabel="点赞"
+                onPress={() => void togglePostLike()}
+              />
+            </DetailActionItem>
+            <DetailActionItem
+              accessibilityLabel="收藏，暂未开放"
+              disabled
+              icon={<Svg width={DETAIL_ACTION_ICON_SIZE} height={DETAIL_ACTION_ICON_SIZE} viewBox="0 0 24 24" accessible={false}><Path d={DETAIL_STAR_PATH} fill="none" stroke={theme.colors.textMuted} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>}
+              label="收藏"
+              count={post.favoriteCount}
+              testID="post-detail-favorite-disabled"
+            />
+            <DetailActionItem
+              accessibilityLabel={post.replyCount > 0 ? `查看评论，${post.replyCount} 条` : '查看评论'}
+              icon={<Svg width={DETAIL_ACTION_ICON_SIZE} height={DETAIL_ACTION_ICON_SIZE} viewBox="0 0 24 24" accessible={false}><Path d={DETAIL_COMMENT_PATH} fill="none" stroke={theme.colors.textMuted} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>}
+              label="评论"
+              count={post.replyCount}
+              onPress={scrollToComments}
+              testID="post-detail-comment-action"
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Screen>
@@ -229,22 +305,21 @@ export default function PostDetailScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 16 },
-  back: { fontSize: 15, fontWeight: '600' },
-  topTitle: { fontSize: 16, fontWeight: '700' },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  back: { fontSize: 14, fontWeight: '600' },
+  topTitle: { fontSize: 15, fontWeight: '600' },
   topSpacer: { width: 48 },
   content: { paddingHorizontal: 16, paddingBottom: 8 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   authorText: { flex: 1 },
   author: { fontSize: 14, fontWeight: '700' },
   meta: { fontSize: 12 },
-  title: { marginTop: 20, fontSize: 24, lineHeight: 32, fontWeight: '800' },
+  title: { marginTop: 18, fontSize: 23, lineHeight: 31, fontWeight: '700' },
   topics: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 12 },
   topic: { paddingHorizontal: 7, paddingVertical: 4, fontSize: 12 },
   media: { gap: 10, marginTop: 10 },
   mediaImage: { width: '100%', maxHeight: 420, backgroundColor: '#00000008' },
   stats: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 20, paddingTop: 14, borderTopWidth: 1 },
-  likeButton: { fontSize: 13, fontWeight: '700' },
   replyHeader: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 26, marginBottom: 4 },
   replyHeading: { fontSize: 18, fontWeight: '700' },
   sortRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
@@ -264,10 +339,13 @@ const styles = StyleSheet.create({
   commentContent: { marginTop: 8, fontSize: 14, lineHeight: 22 },
   commentActions: { flexDirection: 'row', gap: 18, marginTop: 8 },
   actionText: { fontSize: 12 },
+  commentLike: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 },
   children: { marginTop: 10, marginLeft: 16, paddingLeft: 10, borderLeftWidth: 1 },
-  composer: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1 },
+  composer: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6, borderTopWidth: 1 },
   replyingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4, paddingBottom: 6 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  input: { flex: 1, minHeight: 42, maxHeight: 110, paddingHorizontal: 11, paddingTop: 10, paddingBottom: 9, borderWidth: 1, borderRadius: 2, fontSize: 14 },
-  sendButton: { justifyContent: 'center', alignItems: 'center', minWidth: 58, minHeight: 42, paddingHorizontal: 10, borderRadius: 2 },
+  actionBar: { width: '100%', height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 0 },
+  replyTriggerArea: { flex: 1, minWidth: 0, height: 44, borderRadius: 8, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 11 },
+  replyTrigger: { flex: 1, minWidth: 0, height: 44, justifyContent: 'center' },
+  replyInput: { flex: 1, minWidth: 0, height: 40, maxHeight: 40, paddingVertical: 7, fontSize: 13, lineHeight: 18 },
+  inlineSend: { minHeight: 34, justifyContent: 'center', paddingLeft: 5 },
 })

@@ -43,9 +43,12 @@ test('Growth overview parser preserves server progress, passive rows, weekly aut
   assert.equal(overview.newLife.items[0]?.claimed, false)
 })
 
-test('Root mounts exactly one global Active Syndrome overlay only after authentication', () => {
+test('Active Syndrome is a real tab route instead of a global floating overlay', () => {
   const root = read('app/_layout.tsx')
-  assert.equal((root.match(/<ActiveSyndromeOverlay/g) || []).length, 1)
-  assert.match(root, /status === 'authenticated' \? <ActiveSyndromeOverlay dataSource=\{growthApi\} \/> : null/)
+  const tabs = read('app/(tabs)/_layout.tsx')
+  const route = read('app/(tabs)/active-syndrome.tsx')
+  assert.doesNotMatch(root, /ActiveSyndromeOverlay|growthApi/)
+  assert.match(tabs, /<Tabs\.Screen name="active-syndrome"/)
+  assert.match(route, /ActiveSyndromeScreen as default/)
   assert.match(root, /<BetaAccessProvider>[\s\S]*<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} \/>[\s\S]*<\/BetaAccessProvider>/)
 })

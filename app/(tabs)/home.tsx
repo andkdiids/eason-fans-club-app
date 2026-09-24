@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
@@ -8,7 +8,12 @@ import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { canLoadAuthenticatedData } from '@/src/auth/lifecycle'
 import { ErrorView } from '@/src/components/ErrorView'
+import { AppHeader } from '@/src/components/AppHeader'
+import { Avatar } from '@/src/components/Avatar'
+import { SectionHeader } from '@/src/components/SectionHeader'
 import { Screen } from '@/src/components/Screen'
+import { useTabInteraction } from '@/src/components/TabInteractionContext'
+import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import type { CheckinStatus, PrescriptionStatus } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
 import type { HomeReadOnlySnapshot } from '@/src/lib/phase6a'
@@ -32,13 +37,21 @@ function StatCell({ label, value, detail, onPress, testID }: { label: string; va
 export default function HomeScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status, authReady } = useAuth()
+  const { status, authReady, user } = useAuth()
+  const { register } = useTabInteraction()
+  const reduceMotion = useReduceMotion()
+  const scrollRef = useRef<ScrollView>(null)
   const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(null)
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  const scrollToTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion }), [reduceMotion])
+  const tabHandlers = useMemo(() => ({ reselect: scrollToTop }), [scrollToTop])
+
+  useEffect(() => register('home', tabHandlers), [register, tabHandlers])
 
   const load = useCallback(async (refresh = false) => {
     if (!canLoadAuthenticatedData(status, authReady)) {
@@ -79,20 +92,20 @@ export default function HomeScreen() {
 
   return <Screen edges={['top']}>
     <ScrollView
+      ref={scrollRef}
       contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
     >
       <View style={styles.header}>
-        <View><Text style={[styles.kicker, { color: theme.colors.accent }]}>EASON FANS CLUB</Text><Text style={[styles.title, { color: theme.colors.text }]}>私家E院</Text><Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>听见 Eason，也听见自己</Text></View>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/profile')} testID="home-profile-link"><Text style={[styles.profileLink, { color: theme.colors.accent }]}>我的</Text></Pressable>
+        <AppHeader title="私家E院" subtitle="ECFC · 听见 Eason，也听见自己" horizontalPadding={0} actions={<Pressable accessibilityRole="button" accessibilityLabel="打开我的资料" onPress={() => router.push('/profile')} testID="home-profile-link"><View style={styles.headerAvatar}><Avatar uri={user?.avatarUrl} label={user?.nickname} size={30} /></View></Pressable>} />
       </View>
 
-      <View style={[styles.brandBanner, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.border }]} testID="home-brand-banner">
+      <View style={[styles.brandBanner, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.border, borderRadius: theme.radius.image }]} testID="home-brand-banner">
         <Text style={[styles.bannerTitle, { color: theme.colors.text }]}>欢迎回到私家E院</Text>
         <Text style={[styles.bannerBody, { color: theme.colors.textMuted }]}>在歌声、日常与院友动态之间，找到今天的片刻。</Text>
       </View>
 
-      <View style={styles.sectionHeading}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>E院数据</Text><Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>服务端实时读取</Text></View>
+      <View style={styles.sectionHeading}><SectionHeader title="E院数据" detail="服务端实时读取" /></View>
       <View style={styles.statsGrid} testID="home-stats-grid">
         <View style={styles.statsRow} testID="home-stats-row-1">
           <StatCell label="E院人数" value={formatNumber(snapshot?.memberCount ?? null)} testID="home-stat-members" />
@@ -117,17 +130,12 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 30 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingTop: 10, paddingBottom: 18 },
-  kicker: { fontSize: 10, fontWeight: '800', letterSpacing: 1.15 },
-  title: { fontSize: 29, fontWeight: '800', marginTop: 4 },
-  subtitle: { fontSize: 13, marginTop: 4 },
-  profileLink: { fontSize: 13, fontWeight: '700', paddingTop: 6 },
+  header: { paddingTop: 4, paddingBottom: 16 },
+  headerAvatar: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   brandBanner: { borderWidth: 1, padding: 15 },
   bannerTitle: { fontSize: 17, fontWeight: '800' },
   bannerBody: { fontSize: 13, lineHeight: 19, marginTop: 5 },
-  sectionHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: 22, marginBottom: 9 },
-  sectionTitle: { fontSize: 17, fontWeight: '800' },
-  sectionHint: { fontSize: 11 },
+  sectionHeading: { marginTop: 22, marginBottom: 9 },
   statsGrid: { gap: 8 },
   statsRow: { flexDirection: 'row', gap: 8 },
   statPressable: { flex: 1, minWidth: 0 },

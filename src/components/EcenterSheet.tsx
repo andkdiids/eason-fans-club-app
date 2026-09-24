@@ -1,37 +1,91 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, { cancelAnimation, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import { useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { ecenterApi } from '@/src/api/ecenter'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { canLoadAuthenticatedData, isAuthRestoring } from '@/src/auth/lifecycle'
+import { isAuthRestoring } from '@/src/auth/lifecycle'
 import { classifyEcenterFeature, getEcenterRoute, type EcenterEntryKind, type MobileEcenterFeature } from '@/src/lib/phase6a'
-import { Screen } from '@/src/components/Screen'
 import { useAppTheme } from '@/src/theme'
+import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 
-type EcenterContextValue = { open: () => void; close: () => void; isOpen: boolean }
+export type EcenterSnap = 'closed' | 'half' | 'full'
+type EcenterContextValue = {
+  open: () => void
+  close: () => void
+  isOpen: boolean
+  snap: EcenterSnap
+  translationY: SharedValue<number>
+  isDragging: SharedValue<boolean>
+  availableHeight: number
+  halfOffset: number
+  prepareGestureOpen: () => void
+  setSnapFromGesture: (snap: EcenterSnap) => void
+  hideFromGesture: () => void
+}
 const EcenterContext = createContext<EcenterContextValue | null>(null)
 
 export function EcenterProvider({ children }: PropsWithChildren) {
-  const [isOpen, setIsOpen] = useState(false)
-  const value = useMemo<EcenterContextValue>(() => ({ open: () => setIsOpen(true), close: () => setIsOpen(false), isOpen }), [isOpen])
-  return <EcenterContext.Provider value={value}>{children}<EcenterSheet /></EcenterContext.Provider>
-}
-
-function useEcenter() {
-  const value = useContext(EcenterContext)
-  if (!value) throw new Error('useEcenter must be used within EcenterProvider')
-  return value
-}
-
-export function EcenterTabButton({ onLongPress, style, testID }: { onLongPress?: (event: GestureResponderEvent) => void; style?: StyleProp<ViewStyle>; testID?: string }) {
   const theme = useAppTheme()
-  const { open, isOpen } = useEcenter()
-  return <Pressable accessibilityRole="button" accessibilityLabel="E院中心" accessibilityState={{ expanded: isOpen }} onLongPress={onLongPress} onPress={open} testID={testID || 'tab-e-center'} style={({ pressed }) => [styles.tabButton, style, { opacity: pressed ? 0.7 : 1 }]}>
-    <View style={styles.tabIconSlot}><SymbolView name={{ ios: 'square.grid.2x2', android: 'apps', web: 'apps' }} tintColor={isOpen ? theme.colors.accent : theme.colors.textMuted} size={21} fallback={<View style={[styles.iconFallback, { borderColor: isOpen ? theme.colors.accent : theme.colors.textMuted }]} />} /></View>
-    <Text style={[styles.tabLabel, { color: isOpen ? theme.colors.accent : theme.colors.textMuted }]}>E院中心</Text>
-  </Pressable>
+  const insets = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
+  const reduceMotion = useReduceMotion()
+  const [isOpen, setIsOpen] = useState(false)
+  const [snap, setSnap] = useState<EcenterSnap>('closed')
+  const availableHeight = Math.max(1, height - insets.top - insets.bottom - theme.spacing.tabContentHeight)
+  const halfOffset = availableHeight * 0.4
+  const translationY = useSharedValue(availableHeight)
+  const isDragging = useSharedValue(false)
+
+  const hideFromGesture = useCallback(() => setIsOpen(false), [])
+  const prepareGestureOpen = useCallback(() => setIsOpen(true), [])
+  const setSnapFromGesture = useCallback((nextSnap: EcenterSnap) => setSnap(nextSnap), [])
+  const open = useCallback(() => {
+    cancelAnimation(translationY)
+    setIsOpen(true)
+    setSnap('half')
+    // eslint-disable-next-line react-hooks/immutability -- Reanimated shared value owns the interactive sheet position.
+    translationY.value = reduceMotion ? withTiming(halfOffset, { duration: 110 }) : withSpring(halfOffset, { damping: 30, stiffness: 260, overshootClamping: true })
+  }, [halfOffset, reduceMotion, translationY])
+  const close = useCallback(() => {
+    setSnap('closed')
+    const onClosed = (finished: boolean | undefined) => {
+      'worklet'
+      if (finished) scheduleOnRN(hideFromGesture)
+    }
+    // eslint-disable-next-line react-hooks/immutability -- Reanimated shared value owns the interactive sheet position.
+    translationY.value = reduceMotion
+      ? withTiming(availableHeight, { duration: 110 }, onClosed)
+      : withSpring(availableHeight, { damping: 32, stiffness: 270, overshootClamping: true }, onClosed)
+  }, [availableHeight, hideFromGesture, reduceMotion, translationY])
+
+  const lastHeight = useRef(availableHeight)
+  useEffect(() => {
+    if (lastHeight.current === availableHeight) return
+    lastHeight.current = availableHeight
+    // A dimensions/safe-area update must never take ownership from an active UI-thread pan.
+    if (isDragging.value) return
+    const target = !isOpen || snap === 'closed' ? availableHeight : snap === 'full' ? 0 : halfOffset
+    // eslint-disable-next-line react-hooks/immutability -- Responsive snap point is applied on the UI thread.
+    translationY.value = reduceMotion ? withTiming(target, { duration: 110 }) : withSpring(target, { damping: 30, stiffness: 260, overshootClamping: true })
+  }, [availableHeight, halfOffset, isDragging, isOpen, reduceMotion, snap, translationY])
+
+  const value = useMemo<EcenterContextValue>(() => ({
+    open, close, isOpen, snap, translationY, isDragging, availableHeight, halfOffset,
+    prepareGestureOpen, setSnapFromGesture, hideFromGesture,
+  }), [availableHeight, close, halfOffset, hideFromGesture, isDragging, isOpen, open, prepareGestureOpen, setSnapFromGesture, snap, translationY])
+  return <EcenterContext.Provider value={value}><View style={styles.provider}>{children}<EcenterSheet /></View></EcenterContext.Provider>
+}
+
+export function useEcenterCenter() {
+  const value = useContext(EcenterContext)
+  if (!value) throw new Error('useEcenterCenter must be used within EcenterProvider')
+  return value
 }
 
 const iconNames: Record<string, { ios: string; android: string }> = {
@@ -73,9 +127,9 @@ function EcenterEntry({ feature, editing, onNavigate, onMove, onToggleHidden }: 
   const kind = classifyEcenterFeature(feature)
   const status = entryStatus(kind)
   const enabled = Boolean(getEcenterRoute(feature)) && feature.isEnabled !== false && !feature.hidden
-  return <View testID={`ecenter-entry-${feature.featureKey}`} style={[styles.entry, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, opacity: enabled || editing ? 1 : 0.58 }]}>
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !enabled }} disabled={!enabled} onPress={() => onNavigate(feature)} style={styles.entryPress}>
-      <View style={[styles.entryIcon, { backgroundColor: theme.colors.accentSoft }]}><FeatureIcon icon={feature.icon} color={theme.colors.accent} size={22} /></View>
+  return <View testID={`ecenter-entry-${feature.featureKey}`} style={[styles.entry, { opacity: enabled || editing ? 1 : 0.58 }]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: !enabled }} disabled={!enabled} onPress={() => onNavigate(feature)} style={({ pressed }) => [styles.entryPress, pressed && { backgroundColor: theme.colors.surfaceMuted }]}>
+      <View style={styles.entryIcon}><FeatureIcon icon={feature.icon} color={theme.colors.accent} size={27} /></View>
       <View style={styles.entryCopy}><Text style={[styles.entryLabel, { color: theme.colors.text }]} numberOfLines={2}>{feature.label}</Text>{status ? <Text style={[styles.entryStatus, { color: theme.colors.textMuted }]}>{status}</Text> : null}</View>
     </Pressable>
     {editing && feature.editable !== false ? <View style={styles.editActions}><Pressable accessibilityLabel={`上移${feature.label}`} onPress={() => onMove(feature.featureKey, -1)}><Text style={{ color: theme.colors.accent }}>↑</Text></Pressable><Pressable accessibilityLabel={`下移${feature.label}`} onPress={() => onMove(feature.featureKey, 1)}><Text style={{ color: theme.colors.accent }}>↓</Text></Pressable>{feature.hideable ? <Pressable accessibilityLabel={`${feature.hidden ? '显示' : '隐藏'}${feature.label}`} onPress={() => onToggleHidden(feature.featureKey)}><Text style={{ color: theme.colors.accent }}>{feature.hidden ? '显示' : '隐藏'}</Text></Pressable> : null}</View> : null}
@@ -85,23 +139,132 @@ function EcenterEntry({ feature, editing, onNavigate, onMove, onToggleHidden }: 
 function EcenterSheet() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { isOpen, close } = useEcenter()
-  const { status, authReady } = useAuth()
+  const insets = useSafeAreaInsets()
+  const { isOpen, close, snap, translationY, isDragging, availableHeight, halfOffset, setSnapFromGesture, hideFromGesture } = useEcenterCenter()
+  const reduceMotion = useReduceMotion()
+  const { status, authReady, user, errorMessage: authError, retryRestore } = useAuth()
   const [features, setFeatures] = useState<MobileEcenterFeature[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
+  const scrollOffset = useSharedValue(0)
+  const dragOrigin = useSharedValue(0)
+  const handoffTranslation = useSharedValue(0)
+  const sheetMoved = useSharedValue(false)
 
   const load = useCallback(async () => {
-    if (isAuthRestoring(status) || !authReady) return
-    if (!canLoadAuthenticatedData(status, authReady)) { setErrorMessage('请先登录'); return }
+    if (isAuthRestoring(status) || !authReady) {
+      setLoading(true)
+      setErrorMessage(null)
+      return
+    }
+    if (status === 'unauthenticated') {
+      setLoading(false)
+      setErrorMessage('请先登录')
+      return
+    }
+    if (!user) {
+      setLoading(false)
+      setErrorMessage(status === 'network-error'
+        ? authError || '登录状态暂时无法确认，请检查网络后重试'
+        : '登录状态暂时无法确认，请重试')
+      return
+    }
     setLoading(true); setErrorMessage(null)
-    try { setFeatures(await ecenterApi.list()) } catch (error: unknown) { setErrorMessage(error instanceof ApiError ? error.message : 'E院中心暂时无法读取') } finally { setLoading(false) }
-  }, [authReady, status])
+    try {
+      setFeatures(await ecenterApi.list())
+    } catch (error: unknown) {
+      setErrorMessage(error instanceof ApiError && error.status !== 401
+        ? error.message
+        : 'E院中心加载失败，请重试')
+    } finally {
+      setLoading(false)
+    }
+  }, [authError, authReady, status, user])
 
   useEffect(() => { if (isOpen) void load() }, [isOpen, load])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      close()
+      return true
+    })
+    return () => subscription.remove()
+  }, [close, isOpen])
+
+  const panGesture = useMemo(() => Gesture.Pan()
+    .enabled(isOpen)
+    .activeOffsetY([-10, 10])
+    .failOffsetX([-24, 24])
+    .onStart(() => {
+      cancelAnimation(translationY)
+      // eslint-disable-next-line react-hooks/immutability -- Pan ownership is tracked on the UI thread.
+      isDragging.value = true
+      // eslint-disable-next-line react-hooks/immutability -- UI-thread pan bookkeeping uses Reanimated shared values.
+      dragOrigin.value = translationY.value
+      // eslint-disable-next-line react-hooks/immutability -- UI-thread pan bookkeeping uses Reanimated shared values.
+      handoffTranslation.value = 0
+      // eslint-disable-next-line react-hooks/immutability -- UI-thread pan bookkeeping uses Reanimated shared values.
+      sheetMoved.value = false
+    })
+    .onUpdate((event) => {
+      // At FULL, let an already-scrolled content view consume downward motion until it reaches
+      // the top. Keep recording the consumed translation so the sheet can take over continuously.
+      if (scrollOffset.value > 1 && event.translationY > 0) {
+        // eslint-disable-next-line react-hooks/immutability -- UI-thread pan bookkeeping uses Reanimated shared values.
+        handoffTranslation.value = event.translationY
+        return
+      }
+      const delta = event.translationY - handoffTranslation.value
+      // eslint-disable-next-line react-hooks/immutability -- UI-thread pan keeps the sheet 1:1 with the finger.
+      translationY.value = Math.max(0, Math.min(availableHeight, dragOrigin.value + delta))
+      // eslint-disable-next-line react-hooks/immutability -- UI-thread pan bookkeeping uses Reanimated shared values.
+      if (Math.abs(delta) > 1) sheetMoved.value = true
+    })
+    .onEnd((event) => {
+      if (!sheetMoved.value) {
+        // eslint-disable-next-line react-hooks/immutability -- End UI-thread pan ownership without a React update.
+        isDragging.value = false
+        return
+      }
+      const projected = Math.max(0, Math.min(availableHeight, translationY.value + event.velocityY * 0.18))
+      const points = [0, halfOffset, availableHeight]
+      let targetIndex = 0
+      for (let index = 1; index < points.length; index += 1) {
+        if (Math.abs(points[index] - projected) < Math.abs(points[targetIndex] - projected)) targetIndex = index
+      }
+      const targetSnap: EcenterSnap = targetIndex === 0 ? 'full' : targetIndex === 1 ? 'half' : 'closed'
+      const onSnapComplete = (finished: boolean | undefined) => {
+        'worklet'
+        // The semantic snap state changes only after the position animation completes, avoiding
+        // a React/layout pass while the sheet is settling and keeping the content scroll disabled.
+        isDragging.value = false
+        if (!finished) return
+        scheduleOnRN(setSnapFromGesture, targetSnap)
+        if (targetSnap === 'closed') scheduleOnRN(hideFromGesture)
+      }
+      if (reduceMotion) {
+        // eslint-disable-next-line react-hooks/immutability -- UI-thread snap animation follows the pan release.
+        translationY.value = withTiming(points[targetIndex], { duration: 110 }, onSnapComplete)
+      } else {
+        translationY.value = withSpring(points[targetIndex], { damping: 30, stiffness: 260, overshootClamping: true }, onSnapComplete)
+      }
+    })
+    .onFinalize((_event, success) => {
+      if (success) return
+      // eslint-disable-next-line react-hooks/immutability -- Reset shared ownership after a cancelled pan.
+      isDragging.value = false
+    }), [availableHeight, dragOrigin, halfOffset, handoffTranslation, hideFromGesture, isDragging, isOpen, reduceMotion, scrollOffset, setSnapFromGesture, sheetMoved, translationY])
+  const scrollGesture = useMemo(() => Gesture.Native().simultaneousWithExternalGesture(panGesture), [panGesture])
+  // eslint-disable-next-line react-hooks/immutability -- Native scroll position is mirrored into a UI-thread shared value.
+  const scrollHandler = useAnimatedScrollHandler({ onScroll: (event) => { scrollOffset.value = event.contentOffset.y } })
+  const sheetAnimatedStyle = useAnimatedStyle(() => ({ transform: [{ translateY: translationY.value }] }))
+  const backdropAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(0.42, ((availableHeight - translationY.value) / Math.max(halfOffset, 1)) * 0.42)),
+  }))
 
   const visibleFeatures = features.filter((feature) => feature.showInCenter !== false && feature.isEnabled !== false && (!feature.hidden || editing))
   const chunks: MobileEcenterFeature[][] = []
@@ -143,15 +306,41 @@ function EcenterSheet() {
     try { setFeatures(await ecenterApi.reset()); setSaveMessage('已恢复默认顺序') } catch (error: unknown) { setSaveMessage(error instanceof ApiError ? error.message : '恢复默认设置失败') } finally { setSaving(false) }
   }
 
-  return <Modal visible={isOpen} transparent animationType="slide" onRequestClose={close} statusBarTranslucent><Screen edges={['top', 'bottom']} style={styles.modalScreen}><Pressable accessibilityLabel="关闭 E院中心" onPress={close} style={styles.backdrop} /><View style={[styles.sheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="e-center-sheet">
-    <View style={styles.handleRow}><View style={[styles.handle, { backgroundColor: theme.colors.border }]} /></View>
-    <View style={styles.header}><View><Text style={[styles.kicker, { color: theme.colors.accent }]}>EASON FANS CLUB</Text><Text style={[styles.title, { color: theme.colors.text }]}>E院中心</Text></View><View style={styles.headerActions}><Pressable accessibilityRole="button" accessibilityLabel={editing ? '完成编辑 E院中心' : '编辑 E院中心'} onPress={() => { if (editing) void save(); else setEditing(true) }} disabled={saving} testID="e-center-edit"><Text style={[styles.edit, { color: theme.colors.accent }]}>{editing ? (saving ? '保存中…' : '完成') : '编辑'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="关闭 E院中心" onPress={close} testID="e-center-close"><Text style={[styles.close, { color: theme.colors.textMuted }]}>×</Text></Pressable></View></View>
-    {saveMessage ? <Text style={[styles.saveMessage, { color: theme.colors.textMuted }]}>{saveMessage}</Text> : null}
-    <ScrollView contentContainerStyle={styles.gridScroll} showsVerticalScrollIndicator={false}>{loading ? <ActivityIndicator color={theme.colors.accent} style={styles.loading} /> : null}{errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}{!loading && !errorMessage ? chunks.map((chunk, rowIndex) => <View key={`row-${rowIndex}`} style={styles.gridRow}>{chunk.map((feature) => <EcenterEntry key={feature.featureKey} feature={feature} editing={editing} onNavigate={navigate} onMove={move} onToggleHidden={toggleHidden} />)}{chunk.length < 3 ? Array.from({ length: 3 - chunk.length }).map((_, index) => <View key={`empty-${index}`} style={styles.gridSpacer} />) : null}</View>) : null}{!loading && !errorMessage && features.length === 0 ? <Text style={[styles.empty, { color: theme.colors.textMuted }]}>暂无可用入口</Text> : null}{editing ? <Pressable accessibilityRole="button" onPress={() => void reset()} disabled={saving} style={styles.resetButton}><Text style={{ color: theme.colors.accent }}>恢复默认顺序</Text></Pressable> : null}</ScrollView>
-  </View></Screen></Modal>
+  return <View pointerEvents={isOpen ? 'box-none' : 'none'} style={StyleSheet.absoluteFill}>
+    <Animated.View pointerEvents={isOpen ? 'auto' : 'none'} style={[styles.backdropArea, { bottom: insets.bottom + theme.spacing.tabContentHeight }, backdropAnimatedStyle]}>
+      <Pressable accessibilityLabel="关闭 E院中心" onPress={close} style={styles.backdrop} />
+    </Animated.View>
+    <GestureDetector gesture={panGesture}>
+      <Animated.View
+        pointerEvents={isOpen ? 'auto' : 'none'}
+        accessibilityViewIsModal={isOpen}
+        accessibilityState={{ expanded: snap !== 'closed' }}
+        style={[styles.sheet, { top: insets.top, bottom: insets.bottom + theme.spacing.tabContentHeight, backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, sheetAnimatedStyle]}
+        testID="e-center-sheet"
+      >
+        <View style={styles.handleRow} accessibilityLabel="拖动展开或关闭 E院中心"><View style={[styles.handle, { backgroundColor: theme.colors.border }]} /></View>
+        <View style={styles.header}><View><Text style={[styles.kicker, { color: theme.colors.accent }]}>EASON FANS CLUB</Text><Text style={[styles.title, { color: theme.colors.text }]}>E院中心</Text></View><View style={styles.headerActions}><Pressable accessibilityRole="button" accessibilityLabel={editing ? '完成编辑 E院中心' : '编辑 E院中心'} onPress={() => { if (editing) void save(); else setEditing(true) }} disabled={saving} testID="e-center-edit"><Text style={[styles.edit, { color: theme.colors.accent }]}>{editing ? (saving ? '保存中…' : '完成') : '编辑'}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="关闭 E院中心" onPress={close} testID="e-center-close"><Text style={[styles.close, { color: theme.colors.textMuted }]}>×</Text></Pressable></View></View>
+        {saveMessage ? <Text style={[styles.saveMessage, { color: theme.colors.textMuted }]}>{saveMessage}</Text> : null}
+        <GestureDetector gesture={scrollGesture}>
+          <Animated.ScrollView contentContainerStyle={styles.gridScroll} showsVerticalScrollIndicator={false} scrollEventThrottle={16} onScroll={scrollHandler} scrollEnabled={snap === 'full'} bounces={false}>
+            {loading ? <ActivityIndicator color={theme.colors.accent} style={styles.loading} /> : null}
+            {errorMessage ? <View style={{ alignItems: 'center', paddingVertical: 10 }}>
+              <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text>
+              {status !== 'unauthenticated' ? <Pressable accessibilityRole="button" onPress={() => {
+                if (status === 'network-error' && !user) void retryRestore()
+                else void load()
+              }} testID="e-center-retry"><Text style={{ color: theme.colors.accent, fontSize: 13, fontWeight: '700', padding: 8 }}>重试</Text></Pressable> : null}
+            </View> : null}
+            {!loading && !errorMessage ? chunks.map((chunk, rowIndex) => <View key={`row-${rowIndex}`} style={styles.gridRow}>{chunk.map((feature) => <EcenterEntry key={feature.featureKey} feature={feature} editing={editing} onNavigate={navigate} onMove={move} onToggleHidden={toggleHidden} />)}{chunk.length < 3 ? Array.from({ length: 3 - chunk.length }).map((_, index) => <View key={`empty-${index}`} style={styles.gridSpacer} />) : null}</View>) : null}
+            {!loading && !errorMessage && features.length === 0 ? <Text style={[styles.empty, { color: theme.colors.textMuted }]}>暂无可用入口</Text> : null}
+            {editing ? <Pressable accessibilityRole="button" onPress={() => void reset()} disabled={saving} style={styles.resetButton}><Text style={{ color: theme.colors.accent }}>恢复默认顺序</Text></Pressable> : null}
+          </Animated.ScrollView>
+        </GestureDetector>
+      </Animated.View>
+    </GestureDetector>
+  </View>
 }
 
 const styles = StyleSheet.create({
-  tabButton: { alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: 62, paddingVertical: 2 }, tabIconSlot: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center', marginBottom: 2 }, tabLabel: { fontSize: 11, fontWeight: '700', lineHeight: 14 }, iconFallback: { width: 17, height: 17, borderWidth: 2, borderRadius: 4 },
-  modalScreen: { justifyContent: 'flex-end', backgroundColor: 'transparent' }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8, 31, 51, 0.42)' }, sheet: { height: '92%', borderTopWidth: 1, paddingHorizontal: 13, paddingBottom: 6 }, handleRow: { alignItems: 'center', paddingVertical: 8 }, handle: { width: 42, height: 4, borderRadius: 2 }, header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 3, paddingBottom: 11 }, headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 }, kicker: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }, title: { fontSize: 23, fontWeight: '800', marginTop: 2 }, edit: { fontSize: 13, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 8 }, close: { fontSize: 30, lineHeight: 32, paddingHorizontal: 4 }, saveMessage: { fontSize: 11, paddingHorizontal: 3, paddingBottom: 7 }, gridScroll: { paddingBottom: 24 }, loading: { paddingVertical: 24 }, error: { paddingVertical: 16, fontSize: 13, lineHeight: 20 }, empty: { paddingVertical: 20, fontSize: 13, textAlign: 'center' }, gridRow: { flexDirection: 'row', gap: 8, marginBottom: 8 }, gridSpacer: { flex: 1, minWidth: 0 }, entry: { flex: 1, minWidth: 0, minHeight: 116, borderWidth: 1, padding: 8 }, entryPress: { flex: 1, alignItems: 'center', justifyContent: 'center', minWidth: 0 }, entryIcon: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', marginBottom: 8, borderRadius: 12 }, entryCopy: { minWidth: 0, alignItems: 'center' }, entryLabel: { fontSize: 12, fontWeight: '800', textAlign: 'center' }, entryStatus: { fontSize: 10, marginTop: 4, textAlign: 'center' }, editActions: { minHeight: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, resetButton: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 16 },
+  provider: { flex: 1 }, backdropArea: { position: 'absolute', top: 0, left: 0, right: 0 }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(17, 24, 39, 0.32)' }, sheet: { position: 'absolute', left: 0, right: 0, overflow: 'hidden', borderTopWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 13, paddingBottom: 6 }, handleRow: { alignItems: 'center', paddingVertical: 8 }, handle: { width: 42, height: 4, borderRadius: 2 }, header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 3, paddingBottom: 11 }, headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 }, kicker: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }, title: { fontSize: 23, fontWeight: '800', marginTop: 2 }, edit: { fontSize: 13, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 8 }, close: { fontSize: 30, lineHeight: 32, paddingHorizontal: 4 }, saveMessage: { fontSize: 11, paddingHorizontal: 3, paddingBottom: 7 }, gridScroll: { paddingBottom: 24, flexGrow: 1 }, loading: { paddingVertical: 24 }, error: { paddingVertical: 16, fontSize: 13, lineHeight: 20 }, empty: { paddingVertical: 20, fontSize: 13, textAlign: 'center' }, gridRow: { flexDirection: 'row', gap: 8, marginBottom: 6 }, gridSpacer: { flex: 1, minWidth: 0 }, entry: { flex: 1, minWidth: 0, paddingVertical: 4 }, entryPress: { minHeight: 76, paddingVertical: 7, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', minWidth: 0, borderRadius: 8 }, entryIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 3 }, entryCopy: { minWidth: 0, alignItems: 'center' }, entryLabel: { fontSize: 12, lineHeight: 17, fontWeight: '600', textAlign: 'center' }, entryStatus: { fontSize: 10, lineHeight: 14, marginTop: 2, textAlign: 'center' }, editActions: { minHeight: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, resetButton: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 16 }, iconFallback: { width: 22, height: 22, borderWidth: 1.5, borderRadius: 6 },
 })

@@ -53,15 +53,20 @@ test('Square to Home keeps one auth source and the tab shell does not bootstrap 
 test('E院中心 consumes AuthProvider without creating a second session', () => {
   const center = source('src/components/EcenterSheet.tsx')
   assert.match(center, /useAuth\(\)/)
-  assert.match(center, /canLoadAuthenticatedData\(status, authReady\)/)
+  assert.match(center, /status === 'unauthenticated'/)
+  assert.match(center, /if \(!user\)/)
+  assert.match(center, /E院中心加载失败，请重试/)
   assert.doesNotMatch(center, /<AuthProvider|SecureStore|authStorage|refresh\(/)
   assert.doesNotMatch(center, /signOut\(/)
 })
 
 test('E院中心 open and close cannot clear the shared session', () => {
   const center = source('src/components/EcenterSheet.tsx')
-  assert.match(center, /onRequestClose=\{close\}/)
+  assert.match(center, /BackHandler\.addEventListener\('hardwareBackPress'/)
+  assert.match(center, /<GestureDetector gesture=\{panGesture\}>/)
+  assert.match(center, /testID="e-center-sheet"/)
   assert.match(center, /setIsOpen\(true\)/)
+  assert.doesNotMatch(center, /<Modal/)
   assert.doesNotMatch(center, /deleteRefreshToken|clearAccessToken|logout\(/)
 })
 
@@ -118,6 +123,40 @@ test('an expired access token refreshes once and retries the original request', 
     assert.deepEqual(await client.get('/home', { authenticated: true }), { ok: true })
     assert.equal(refreshCalls, 1)
     assert.equal(requestCount, 2)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('post like POST and unlike DELETE use the same authenticated endpoint and DELETE options are not a body', async () => {
+  const client = new ApiClient('https://api.example.test')
+  let refreshCalls = 0
+  client.configureAuthSession({
+    getRefreshToken: async () => 'refresh-valid',
+    saveRefreshToken: async () => undefined,
+    clearRefreshToken: async () => undefined,
+    refresh: async () => { refreshCalls += 1; return tokenPair('like-retry') },
+  })
+  client.setAccessToken('access-valid')
+  const originalFetch = globalThis.fetch
+  const requests: { method?: string; authorization?: string; credentials?: RequestCredentials; body?: BodyInit | null }[] = []
+  let deleteAttempts = 0
+  globalThis.fetch = async (_input, init) => {
+    requests.push({ method: init?.method, authorization: new Headers(init?.headers).get('authorization') || undefined, credentials: init?.credentials, body: init?.body })
+    if (init?.method === 'DELETE' && deleteAttempts++ === 0) return new Response(JSON.stringify({ code: 'UNAUTHENTICATED' }), { status: 401 })
+    return new Response(JSON.stringify({ isLiked: init?.method === 'POST', likeCount: 1 }), { status: 200 })
+  }
+  try {
+    await client.post('/api/posts/post-1/like', undefined, { authenticated: true })
+    await client.delete('/api/posts/post-1/like', { authenticated: true })
+    assert.deepEqual(requests.map((request) => request.method), ['POST', 'DELETE', 'DELETE'])
+    assert.equal(requests[0].authorization, 'Bearer access-valid')
+    assert.equal(requests[1].authorization, 'Bearer access-valid')
+    assert.equal(requests[2].authorization, 'Bearer access-like-retry')
+    assert.ok(requests.every((request) => request.credentials === 'omit'))
+    assert.equal(requests[1].body, undefined)
+    assert.equal(refreshCalls, 1)
+    assert.equal(client.getAccessToken(), 'access-like-retry')
   } finally {
     globalThis.fetch = originalFetch
   }

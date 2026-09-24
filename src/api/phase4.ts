@@ -62,11 +62,15 @@ export function profileFromRecord(record: Record<string, unknown>): MobileProfil
   }
 }
 
-export function normalizeSearchPost(input: PostSummary | Record<string, unknown>): PostSummary {
+export function normalizeSearchPost(input: PostSummary | Record<string, unknown>): PostSummary & { coverUrl?: string | null } {
   const value = input as Record<string, unknown>
   const author = (value.author || value.User || {}) as Record<string, unknown>
   const profile = (author.profile || author.Profile || {}) as Record<string, unknown>
   const board = (value.board || value.Board || {}) as Record<string, unknown>
+  const cover = (value.cover || value.coverMedia || {}) as Record<string, unknown>
+  const media = Array.isArray(value.media) ? value.media as Record<string, unknown>[] : []
+  const firstImage = media.find((item) => item.type === 'image')
+  const contentImages = Array.isArray(value.contentImages) ? value.contentImages : []
   return {
     id: String(value.id || ''),
     title: String(value.title || ''),
@@ -76,6 +80,7 @@ export function normalizeSearchPost(input: PostSummary | Record<string, unknown>
     likeCount: Number(value.likeCount || 0),
     replyCount: Number(value.replyCount || 0),
     viewCount: Number(value.viewCount || 0),
+    coverUrl: typeof cover.url === 'string' ? cover.url : typeof firstImage?.thumbnail === 'string' ? firstImage.thumbnail : typeof firstImage?.url === 'string' ? firstImage.url : typeof contentImages[0] === 'string' ? contentImages[0] : null,
     topics: Array.isArray(value.topics) ? value.topics as PostSummary['topics'] : [],
     board: { name: String(board.name || '广场'), slug: String(board.slug || '') },
     author: { id: String(author.id || ''), uid: typeof author.uid === 'number' ? author.uid : undefined, nickname: String(author.nickname || author.displayName || '院友'), avatarUrl: typeof author.avatarUrl === 'string' ? author.avatarUrl : typeof profile.avatarUrl === 'string' ? profile.avatarUrl : null },

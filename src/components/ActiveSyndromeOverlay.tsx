@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,21 +10,21 @@ import {
   View,
   type DimensionValue,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApiError } from '@/src/api/client'
 import { growthApi } from '@/src/api/growth'
 import { notificationsApi } from '@/src/api/notifications'
 import { phase4Api } from '@/src/api/phase4'
 import { Avatar } from '@/src/components/Avatar'
 import { ErrorView } from '@/src/components/ErrorView'
+import { Screen } from '@/src/components/Screen'
 import { activeTaskStatusLabel, formatActiveTaskProgress, serverProgressPercent } from '@/src/lib/active-syndrome'
 import type { ActiveSyndromeDataSource, ActiveSyndromeOverview, ActiveSyndromeTask } from '@/src/types/activeSyndrome'
 import type { Friend } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
 
-type ActiveSyndromeOverlayProps = { dataSource?: ActiveSyndromeDataSource; bottomOffset?: number; onTaskPress?: (task: ActiveSyndromeTask) => void }
+type ActiveSyndromeScreenProps = { dataSource?: ActiveSyndromeDataSource; onTaskPress?: (task: ActiveSyndromeTask) => void }
 type ActiveTab = 'friends' | 'contacts' | 'today' | 'new-life'
 const tabs: { key: ActiveTab; label: string }[] = [
   { key: 'friends', label: '好友' },
@@ -64,12 +63,10 @@ function FriendRow({ friend, onPress, colors }: { friend: Friend; onPress: () =>
   </Pressable>
 }
 
-export function ActiveSyndromeOverlay({ dataSource = growthApi, bottomOffset = 76, onTaskPress }: ActiveSyndromeOverlayProps) {
+export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: ActiveSyndromeScreenProps) {
   const theme = useAppTheme()
   const colors = (theme.isDark ? darkOverlayColors : lightOverlayColors) as OverlayColors
-  const insets = useSafeAreaInsets()
   const router = useRouter()
-  const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<ActiveTab>('friends')
   const [overview, setOverview] = useState<ActiveSyndromeOverview | null>(null)
   const [friends, setFriends] = useState<Friend[]>([])
@@ -105,8 +102,7 @@ export function ActiveSyndromeOverlay({ dataSource = growthApi, bottomOffset = 7
   }, [])
 
   const reload = useCallback(async () => { await Promise.all([reloadGrowth(), reloadSocial()]) }, [reloadGrowth, reloadSocial])
-  useEffect(() => { if (open) void reload() }, [open, reload])
-  const close = useCallback(() => { setOpen(false); setActiveTab('friends') }, [])
+  useFocusEffect(useCallback(() => { void reload() }, [reload]))
 
   const claimNewLifeTask = useCallback(async (taskCode: string) => {
     if (!dataSource.claimNewLifeTask || claimingTaskRef.current) return
@@ -148,17 +144,30 @@ export function ActiveSyndromeOverlay({ dataSource = growthApi, bottomOffset = 7
 
   const renderContacts = () => <><View style={styles.socialHeader}><View><Text style={[styles.sectionTitle, { color: colors.text }]}>通讯录</Text><Text style={[styles.socialHint, { color: colors.textMuted }]}>搜索、分组与用户资料</Text></View><Pressable accessibilityRole="button" onPress={() => router.push('/contacts')}><Text style={{ color: colors.accent, fontWeight: '700' }}>完整通讯录 ›</Text></Pressable></View><TextInput value={contactQuery} onChangeText={setContactQuery} placeholder="搜索好友" placeholderTextColor={colors.textMuted} style={[styles.searchInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.surface }]} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.groupRow}><Pressable onPress={() => setSelectedGroup(null)} style={[styles.groupChip, { borderColor: selectedGroup === null ? colors.accent : colors.border }]}><Text style={{ color: selectedGroup === null ? colors.accent : colors.textMuted }}>全部</Text></Pressable><Pressable onPress={() => setSelectedGroup('__ungrouped__')} style={[styles.groupChip, { borderColor: selectedGroup === '__ungrouped__' ? colors.accent : colors.border }]}><Text style={{ color: selectedGroup === '__ungrouped__' ? colors.accent : colors.textMuted }}>未分组</Text></Pressable>{groups.map((group) => <Pressable key={group.id} onPress={() => setSelectedGroup(group.id)} style={[styles.groupChip, { borderColor: selectedGroup === group.id ? colors.accent : colors.border }]}><Text style={{ color: selectedGroup === group.id ? colors.accent : colors.textMuted }}>{group.name}</Text></Pressable>)}</ScrollView>{friendsError ? <ErrorView message={friendsError} onRetry={() => void reloadSocial()} /> : null}{filteredContacts.map((friend) => <FriendRow key={friend.id} friend={friend} colors={colors} onPress={() => { if (friend.uid) router.push(`/user/${friend.uid}`) }} />)}{!socialLoading && !friendsError && !filteredContacts.length ? <EmptySection colors={colors} message={contactQuery ? '没有找到好友' : '还没有好友'} /> : null}</>
 
-  return <>
-    {!open ? <View pointerEvents="box-none" style={StyleSheet.absoluteFill}><Pressable accessibilityRole="button" accessibilityLabel="打开活跃症" onPress={() => setOpen(true)} style={[styles.floatingButton, { bottom: insets.bottom + bottomOffset, backgroundColor: colors.surface, borderColor: colors.border }]}><Text style={[styles.floatingTitle, { color: colors.accent }]}>活跃症</Text>{overview ? <Text style={[styles.floatingProgress, { color: colors.textMuted }]}>{overview.today.completed + '/' + overview.today.total}</Text> : null}</Pressable></View> : null}
-    <Modal visible={open} transparent animationType="slide" onRequestClose={close} statusBarTranslucent><View style={styles.modalRoot}><Pressable accessibilityLabel="关闭活跃症" onPress={close} style={[styles.scrim, { backgroundColor: colors.overlay }]} /><View style={[styles.sheet, { backgroundColor: colors.background, paddingBottom: Math.max(insets.bottom, 12) }]}><View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}><View><Text style={[styles.sheetTitle, { color: colors.text }]}>活跃症</Text><Text style={[styles.sheetSubtitle, { color: colors.textMuted }]}>{friends.length ? `${friends.length} 位好友` : '社交与每日生活'}</Text></View><View style={styles.headerActions}><Pressable accessibilityRole="button" accessibilityLabel="通知中心" onPress={() => router.push('/(tabs)/notifications')} style={styles.notificationButton}><SymbolView name={{ ios: 'bell', android: 'notifications', web: 'notifications' }} tintColor={colors.accent} size={18} /><Text style={[styles.notificationLabel, { color: colors.accent }]}>通知中心</Text>{unreadCount && unreadCount > 0 ? <Text style={[styles.badge, { backgroundColor: colors.accent }]}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}</Pressable><Pressable accessibilityRole="button" accessibilityLabel="关闭活跃症" onPress={close} style={styles.closeButton}><Text style={[styles.closeText, { color: colors.accent }]}>×</Text></Pressable></View></View><View style={[styles.tabBar, { borderBottomColor: colors.border }]}>{tabs.map((tab) => <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab.key }} testID={`active-syndrome-tab-${tab.key}`} onPress={() => setActiveTab(tab.key)} style={[styles.tab, activeTab === tab.key && { borderBottomColor: colors.accent }]}><Text style={[styles.tabText, { color: activeTab === tab.key ? colors.accent : colors.textMuted }]}>{tab.label}</Text></Pressable>)}</View><ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={(loading || socialLoading) && Boolean(overview)} onRefresh={() => void reload()} tintColor={colors.accent} />}>{activeTab === 'friends' ? renderFriends() : activeTab === 'contacts' ? renderContacts() : activeTab === 'today' ? (loading && !overview ? <ActivityIndicator color={colors.accent} style={styles.initialLoading} /> : error ? <ErrorView message={error} onRetry={() => void reloadGrowth()} /> : renderToday()) : activeTab === 'new-life' ? (loading && !overview ? <ActivityIndicator color={colors.accent} style={styles.initialLoading} /> : error ? <ErrorView message={error} onRetry={() => void reloadGrowth()} /> : renderNewLife()) : null}{notificationsError && activeTab !== 'friends' ? <Text style={[styles.sectionNotice, { color: colors.textMuted }]}>{notificationsError}</Text> : null}</ScrollView></View></View></Modal>
-  </>
+  return <Screen edges={['top']}>
+    <View style={[styles.page, { backgroundColor: colors.background }]} testID="active-syndrome-screen">
+      <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
+        <View><Text style={[styles.sheetTitle, { color: colors.text }]}>活跃症</Text><Text style={[styles.sheetSubtitle, { color: colors.textMuted }]}>{friends.length ? `${friends.length} 位好友` : '社交与每日生活'}</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="通知中心" onPress={() => router.push('/(tabs)/notifications')} style={styles.notificationButton}>
+          <SymbolView name={{ ios: 'bell', android: 'notifications', web: 'notifications' }} tintColor={colors.accent} size={18} />
+          <Text style={[styles.notificationLabel, { color: colors.accent }]}>通知中心</Text>
+          {unreadCount && unreadCount > 0 ? <Text style={[styles.badge, { backgroundColor: colors.accent }]}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
+        </Pressable>
+      </View>
+      <View style={[styles.tabBar, { borderBottomColor: colors.border }]}>
+        {tabs.map((tab) => <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab.key }} testID={`active-syndrome-tab-${tab.key}`} onPress={() => setActiveTab(tab.key)} style={[styles.tab, activeTab === tab.key && { borderBottomColor: colors.accent }]}><Text style={[styles.tabText, { color: activeTab === tab.key ? colors.accent : colors.textMuted }]}>{tab.label}</Text></Pressable>)}
+      </View>
+      <ScrollView style={styles.body} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={(loading || socialLoading) && Boolean(overview)} onRefresh={() => void reload()} tintColor={colors.accent} />}>
+        {activeTab === 'friends' ? renderFriends() : activeTab === 'contacts' ? renderContacts() : activeTab === 'today' ? (loading && !overview ? <ActivityIndicator color={colors.accent} style={styles.initialLoading} /> : error ? <ErrorView message={error} onRetry={() => void reloadGrowth()} /> : renderToday()) : activeTab === 'new-life' ? (loading && !overview ? <ActivityIndicator color={colors.accent} style={styles.initialLoading} /> : error ? <ErrorView message={error} onRetry={() => void reloadGrowth()} /> : renderNewLife()) : null}
+        {notificationsError && activeTab !== 'friends' ? <Text style={[styles.sectionNotice, { color: colors.textMuted }]}>{notificationsError}</Text> : null}
+      </ScrollView>
+    </View>
+  </Screen>
 }
 
 const styles = StyleSheet.create({
-  floatingButton: { position: 'absolute', right: 12, minWidth: 66, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderRadius: 8, shadowColor: '#1D3347', shadowOpacity: 0.08, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  floatingTitle: { fontSize: 13, fontWeight: '800', textAlign: 'center' }, floatingProgress: { fontSize: 11, marginTop: 2, textAlign: 'center' },
-  modalRoot: { flex: 1, justifyContent: 'flex-end' }, scrim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }, sheet: { height: '94%', borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden' },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingTop: 15, paddingBottom: 12, borderBottomWidth: 1 }, sheetTitle: { fontSize: 21, fontWeight: '800' }, sheetSubtitle: { fontSize: 12, marginTop: 3 }, headerActions: { flexDirection: 'row', alignItems: 'center', gap: 5 }, notificationButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, position: 'relative' }, bell: { fontSize: 19, fontWeight: '700' }, notificationLabel: { fontSize: 11, fontWeight: '700' }, badge: { minWidth: 17, paddingHorizontal: 4, borderRadius: 10, color: '#fff', fontSize: 9, fontWeight: '800', textAlign: 'center' }, closeButton: { minWidth: 38, minHeight: 38, alignItems: 'center', justifyContent: 'center' }, closeText: { fontSize: 29, fontWeight: '300', lineHeight: 32 },
+  page: { flex: 1 }, body: { flex: 1 },
+  sheetHeader: { minHeight: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 7, paddingBottom: 9, borderBottomWidth: 1 }, sheetTitle: { fontSize: 21, fontWeight: '800' }, sheetSubtitle: { fontSize: 12, marginTop: 3 }, notificationButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, position: 'relative' }, notificationLabel: { fontSize: 11, fontWeight: '700' }, badge: { minWidth: 17, paddingHorizontal: 4, borderRadius: 10, color: '#fff', fontSize: 9, fontWeight: '800', textAlign: 'center' },
   tabBar: { flexDirection: 'row', borderBottomWidth: 1, paddingHorizontal: 8 }, tab: { flex: 1, minHeight: 47, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent', paddingHorizontal: 2 }, tabText: { fontSize: 12, fontWeight: '800', textAlign: 'center' }, content: { padding: 14, paddingBottom: 24, gap: 10 }, initialLoading: { marginVertical: 28 },
   socialHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 5 }, socialHint: { fontSize: 11, marginTop: 3 }, secondaryButton: { minHeight: 34, justifyContent: 'center', borderWidth: 1, paddingHorizontal: 10 }, friendRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9 }, friendCopy: { flex: 1, minWidth: 0 }, friendName: { fontSize: 14, fontWeight: '800' }, friendMeta: { fontSize: 11, marginTop: 3 }, friendArrow: { fontSize: 22, fontWeight: '400', paddingLeft: 5 }, chatNote: { fontSize: 11, lineHeight: 17, paddingVertical: 6 }, searchInput: { minHeight: 42, borderWidth: 1, paddingHorizontal: 11, fontSize: 14 }, groupRow: { gap: 7, paddingVertical: 6 }, groupChip: { paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1 },
   todayCard: { padding: 15, borderWidth: 1, borderRadius: 8 }, todayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }, todayLabel: { fontSize: 13, fontWeight: '700' }, todayCount: { fontSize: 28, fontWeight: '900', marginTop: 2 }, points: { fontSize: 12, fontWeight: '800' }, progressTrack: { height: 8, borderRadius: 4, overflow: 'hidden', marginTop: 14 }, progressFill: { height: '100%', borderRadius: 4 }, dateText: { fontSize: 11, marginTop: 10 }, sectionCard: { padding: 13, borderWidth: 1, borderRadius: 8 }, sectionTitle: { fontSize: 16, fontWeight: '800' }, taskRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth }, taskMark: { width: 20, fontSize: 18, textAlign: 'center' }, taskCopy: { flex: 1, minWidth: 0 }, taskTitle: { fontSize: 14, fontWeight: '700' }, taskStatus: { fontSize: 11, marginTop: 3 }, taskProgress: { fontSize: 12, fontWeight: '700' }, taskAction: { minWidth: 48, minHeight: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderRadius: 6 }, taskActionText: { fontSize: 12, fontWeight: '800' }, emptyText: { fontSize: 13, paddingVertical: 12 }, weekCount: { fontSize: 14, fontWeight: '700', marginTop: 7 }, milestones: { gap: 8, marginTop: 12 }, milestone: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderWidth: 1, borderRadius: 6 }, milestoneMark: { fontSize: 16, width: 18, textAlign: 'center' }, milestoneText: { flex: 1, fontSize: 13, fontWeight: '700' }, milestoneStatus: { fontSize: 11 }, rulesHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, rulesToggle: { fontSize: 12, fontWeight: '700' }, ruleGroup: { marginTop: 13, gap: 5 }, ruleGroupTitle: { fontSize: 13, fontWeight: '800' }, ruleDescription: { fontSize: 11, lineHeight: 17 }, ruleItem: { fontSize: 12, lineHeight: 19 }, sectionNotice: { fontSize: 11, lineHeight: 17, paddingTop: 4 },

@@ -9,8 +9,10 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
+import { TextCardEditor } from '@/src/components/TextCardEditor'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { DEFAULT_TEXT_CARD_TEMPLATE_ID } from '@/src/lib/text-card-templates'
 import type { CloudDraft, Phase4Board } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
 
@@ -47,6 +49,10 @@ export default function CreatePostScreen() {
   const [boardId, setBoardId] = useState('')
   const [title, setTitle] = useState('')
   const [content, setContent] = useState('')
+  const [textCardText, setTextCardText] = useState('')
+  const [textCardTextEdited, setTextCardTextEdited] = useState(false)
+  const [textCardTemplateId, setTextCardTemplateId] = useState(DEFAULT_TEXT_CARD_TEMPLATE_ID)
+  const [textCardEditorOpen, setTextCardEditorOpen] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [draftVersion, setDraftVersion] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
@@ -110,6 +116,10 @@ export default function CreatePostScreen() {
   }, [load, status])
 
   useEffect(() => {
+    if (!textCardTextEdited) setTextCardText(title)
+  }, [textCardTextEdited, title])
+
+  useEffect(() => {
     if (!hydrated.current || !boardId) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => { void saveRef.current() }, 1000)
@@ -165,6 +175,35 @@ export default function CreatePostScreen() {
     }
   }
 
+  const addAndUploadTextCard = async (uri: string, filename: string) => {
+    const existingTextCard = attachments.find((item) => item.name.startsWith('ecfc-text-card-v1-'))
+    const nonTextCardCount = attachments.filter((item) => !item.name.startsWith('ecfc-text-card-v1-')).length
+    if (!existingTextCard && nonTextCardCount >= MAX_IMAGES) throw new ApiError(400, 'TOO_MANY_IMAGES', '图片数量已达上限，请先移除一张图片')
+    const attachment: Attachment = {
+      id: `text-card-${Date.now()}`,
+      uri,
+      name: filename,
+      type: 'image/png',
+      state: 'ready',
+    }
+    setAttachments((current) => [...current.filter((item) => !item.name.startsWith('ecfc-text-card-v1-')), attachment])
+    setErrorMessage(null)
+    await uploadOne(attachment)
+    setNotice('文字卡片已生成并上传')
+  }
+
+  const retryTextCardUpload = async () => {
+    const attachment = attachments.find((item) => item.name.startsWith('ecfc-text-card-v1-'))
+    if (!attachment) return false
+    try {
+      await uploadOne(attachment)
+      setNotice('文字卡片已上传')
+      return true
+    } catch {
+      return false
+    }
+  }
+
   const publish = async () => {
     if (publishing) return
     const cleanTitle = title.trim()
@@ -192,6 +231,16 @@ export default function CreatePostScreen() {
   if (errorMessage && !boards.length) return <Screen><ErrorView message={errorMessage} onRetry={() => void load()} /></Screen>
   if (!boards.length) return <Screen><EmptyView message="暂无可发布分区" /></Screen>
 
+  if (textCardEditorOpen) return <TextCardEditor
+    text={textCardText}
+    templateId={textCardTemplateId}
+    onTextChange={(value) => { setTextCardText(value); setTextCardTextEdited(true) }}
+    onTemplateChange={setTextCardTemplateId}
+    onBack={() => setTextCardEditorOpen(false)}
+    onGenerated={addAndUploadTextCard}
+    onRetryUpload={retryTextCardUpload}
+  />
+
   return (
     <Screen edges={['top']}>
       <View style={styles.topBar}>
@@ -209,7 +258,13 @@ export default function CreatePostScreen() {
           <TextInput maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>正文</Text>
           <TextInput multiline maxLength={20000} onChangeText={setContent} placeholder="写下你想分享的内容" placeholderTextColor={theme.colors.textMuted} style={[styles.editor, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} textAlignVertical="top" value={content} />
-          <View style={styles.sectionHeader}><Text style={[styles.label, { color: theme.colors.textMuted }]}>图片 {attachments.length}/{MAX_IMAGES}</Text><Pressable disabled={attachments.length >= MAX_IMAGES} onPress={() => void pickImages()}><Text style={{ color: attachments.length >= MAX_IMAGES ? theme.colors.textMuted : theme.colors.accent }}>从相册选择</Text></Pressable></View>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.label, { color: theme.colors.textMuted }]}>图片 {attachments.length}/{MAX_IMAGES}</Text>
+            <View style={styles.attachmentActions}>
+              <Pressable disabled={attachments.length >= MAX_IMAGES} onPress={() => void pickImages()}><Text style={{ color: attachments.length >= MAX_IMAGES ? theme.colors.textMuted : theme.colors.accent }}>从相册选择</Text></Pressable>
+              <Pressable disabled={attachments.length >= MAX_IMAGES && !attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-'))} onPress={() => { if (!textCardText.trim()) setTextCardText(title); setTextCardEditorOpen(true) }}><Text style={{ color: attachments.length >= MAX_IMAGES && !attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-')) ? theme.colors.textMuted : theme.colors.accent }}>{attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-')) ? '编辑文字卡片' : '文字卡片'}</Text></Pressable>
+            </View>
+          </View>
           <View style={styles.imageGrid}>
             {attachments.map((item) => <View key={item.id} style={styles.imageCell}>
               <Image source={{ uri: resolveMediaUrl(item.uri) || item.uri }} style={styles.preview} />
@@ -244,6 +299,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 46, paddingHorizontal: 12, borderWidth: 1, borderRadius: 2, fontSize: 16 },
   editor: { minHeight: 180, padding: 12, borderWidth: 1, borderRadius: 2, fontSize: 15, lineHeight: 23 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  attachmentActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   imageCell: { width: '31%', aspectRatio: 1, position: 'relative' },
   preview: { width: '100%', height: '100%', backgroundColor: '#777' },

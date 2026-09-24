@@ -1,4 +1,4 @@
-export const PHASE6A_TAB_ORDER = ['首页', 'E院广场', 'E院中心', 'EasMusic', '我的'] as const
+export const PHASE6A_TAB_ORDER = ['EasMusic', 'E院广场', '首页', '活跃症', '我的'] as const
 
 export type MobileEcenterFeature = {
   featureKey: string

@@ -2,6 +2,7 @@ import { Stack, useRouter, useSegments } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/src/auth/AuthProvider'
 import { BetaAccessProvider, useBetaAccess } from '@/src/beta/BetaAccessProvider'
@@ -11,8 +12,6 @@ import { BrandedLaunchScreen } from '@/src/components/BrandedLaunchScreen'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
-import { ActiveSyndromeOverlay } from '@/src/components/ActiveSyndromeOverlay'
-import { growthApi } from '@/src/api/growth'
 import { useAppTheme } from '@/src/theme'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
@@ -70,7 +69,6 @@ function RootNavigator({ onBootstrapReady }: { onBootstrapReady: () => void }) {
         <Stack.Screen name="badges/[badgeId]" />
         <Stack.Screen name="badge-series/[seriesId]" />
       </Stack>
-      {status === 'authenticated' ? <ActiveSyndromeOverlay dataSource={growthApi} /> : null}
     </>
   )
 }
@@ -108,14 +106,16 @@ export default function RootLayout() {
   }, [])
 
   return (
-    <SafeAreaProvider>
-      <BetaAccessProvider>
-        <View style={styles.root}>
-          <BetaAwareRoot onBootstrapReady={markBootstrapReady} />
-          {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
-        </View>
-      </BetaAccessProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <SafeAreaProvider>
+        <BetaAccessProvider>
+          <View style={styles.root}>
+            <BetaAwareRoot onBootstrapReady={markBootstrapReady} />
+            {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
+          </View>
+        </BetaAccessProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   )
 }
 

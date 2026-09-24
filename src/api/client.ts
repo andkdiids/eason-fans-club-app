@@ -1,5 +1,6 @@
 import { env } from '@/src/config/env'
 import { AuthSessionManager, type AuthSessionBridge } from '@/src/api/session'
+import { isQaDiagnosticsEnabled, logQaDiagnostic } from '@/src/lib/qa-diagnostics'
 import type { ApiErrorPayload } from '@/src/types/api'
 
 export type ApiRequestOptions = {
@@ -44,6 +45,18 @@ function safeDiagnosticText(error: unknown) {
     .slice(0, 300)
 }
 
+function isPostLikeEndpoint(path: string) {
+  return /\/api\/posts\/[^/?]+\/like(?:\?|$)/.test(path)
+}
+
+function safeResponseText(value: unknown) {
+  if (typeof value !== 'string') return undefined
+  return value
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/(authorization|cookie|password|token|secret)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+    .slice(0, 240)
+}
+
 function logDevelopmentDiagnostic(event: string, details: Record<string, unknown>) {
   if (!isDevelopmentBuild()) return
   console.log('[API]', { event, ...details })
@@ -72,8 +85,18 @@ function parseJsonValue(text: string): unknown {
   try {
     return JSON.parse(text) as unknown
   } catch {
-    return { message: text.slice(0, 300) }
+    return { __ecfcJsonParseError: true, message: text.slice(0, 300) }
   }
+}
+
+function isEcenterPreferencesRequest(path: string) {
+  return path.split('?', 1)[0] === '/api/users/me/e-center-preferences'
+}
+
+function ecenterHttpCategory(status: number) {
+  if (status === 401 || status === 403) return 'AUTH_ERROR'
+  if (status >= 500) return 'SERVER_ERROR'
+  return status >= 200 && status < 300 ? 'SUCCESS' : 'UNKNOWN'
 }
 
 export function normalizeApiErrorPayload(status: number, payload: unknown, requestId?: string) {
@@ -132,8 +155,28 @@ export class ApiClient {
       return await this.requestOnce<T>(path, options, accessToken)
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401 || !requiresAuth || options.skipRefresh) throw error
-      const refreshedAccessToken = await this.sessionManager?.refreshIfNeeded(accessToken)
-      if (!refreshedAccessToken) throw error
+      const likeEndpoint = isPostLikeEndpoint(path)
+      if (likeEndpoint && isQaDiagnosticsEnabled()) {
+        logQaDiagnostic('POST LIKE AUTH REFRESH START', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: error.status, responseCode: error.code, responseMessage: safeResponseText(error.message), requestId: error.requestId })
+      }
+      let refreshedAccessToken: string | null | undefined
+      try {
+        refreshedAccessToken = await this.sessionManager?.refreshIfNeeded(accessToken)
+      } catch (refreshError) {
+        if (likeEndpoint && isQaDiagnosticsEnabled()) {
+          logQaDiagnostic('POST LIKE AUTH REFRESH FAILED', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: refreshError instanceof ApiError ? refreshError.status : undefined, responseCode: refreshError instanceof ApiError ? refreshError.code : undefined, responseMessage: safeResponseText(refreshError instanceof Error ? refreshError.message : undefined), requestId: refreshError instanceof ApiError ? refreshError.requestId : undefined })
+        }
+        throw refreshError
+      }
+      if (!refreshedAccessToken) {
+        if (likeEndpoint && isQaDiagnosticsEnabled()) {
+          logQaDiagnostic('POST LIKE AUTH REFRESH EMPTY', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: error.status, responseCode: error.code, responseMessage: safeResponseText(error.message), requestId: error.requestId })
+        }
+        throw error
+      }
+      if (likeEndpoint && isQaDiagnosticsEnabled()) {
+        logQaDiagnostic('POST LIKE AUTH RETRY', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: true, tokenLength: refreshedAccessToken.length, refreshAttempted: true, retryAttempted: true })
+      }
       return this.requestOnce<T>(path, { ...options, skipRefresh: true }, refreshedAccessToken)
     }
   }
@@ -161,46 +204,103 @@ export class ApiClient {
     if (options.body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`
 
+    // Inspect and send the exact normalized header collection Fetch receives.
+    const requestHeaders = new Headers(headers)
+    if (accessToken) requestHeaders.set('Authorization', `Bearer ${accessToken}`)
+
     const method = options.method || 'GET'
     const bodyType = multipart ? 'FormData' : options.body === undefined ? 'none' : 'json'
-    const contentType = Object.entries(headers).find(([key]) => key.toLowerCase() === 'content-type')?.[1] || (multipart ? 'auto' : bodyType === 'json' ? 'application/json' : 'none')
+    const contentType = requestHeaders.get('content-type') || (multipart ? 'auto' : bodyType === 'json' ? 'application/json' : 'none')
+    const authorization = requestHeaders.get('authorization')
     const startedAt = Date.now()
     const diagnostic = {
       method,
       path,
       url,
+      endpoint: url,
+      authenticated: options.authenticated === true || options.accessToken !== undefined,
+      tokenPresent: Boolean(accessToken),
+      retryAfterRefresh: options.skipRefresh === true,
       contentType,
       hasAuth: Boolean(accessToken),
       bodyType,
       timeoutMs,
     }
     logDevelopmentDiagnostic('REQUEST', diagnostic)
+    const likeDiagnostic = {
+      method,
+      endpoint: url,
+      authenticated: diagnostic.authenticated,
+      accessTokenPresent: Boolean(accessToken),
+      tokenLength: accessToken?.length ?? 0,
+      authorizationHeaderPresent: Boolean(authorization),
+      authorizationScheme: authorization?.split(/\s+/, 1)[0] || null,
+      refreshAttempted: options.skipRefresh === true,
+      retryAttempted: options.skipRefresh === true,
+    }
+    if (isPostLikeEndpoint(path) && isQaDiagnosticsEnabled()) logQaDiagnostic('POST LIKE WIRE REQUEST', likeDiagnostic)
 
     try {
       const response = await fetch(url, {
         method,
-        headers,
+        headers: requestHeaders,
         body: requestBody,
         credentials: 'omit',
         signal: controller.signal,
       })
+      const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
+      const payload = parseJsonValue(await response.text())
+      const ecenterRequest = isEcenterPreferencesRequest(path)
+      const parseFailed = isRecord(payload) && payload.__ecfcJsonParseError === true
+      if (ecenterRequest) {
+        logQaDiagnostic(options.method === 'GET' || !options.method ? 'ECENTER LOAD' : 'ECENTER PREFERENCE UPDATE', {
+          endpoint: '/api/users/me/e-center-preferences',
+          method,
+          status: response.status,
+          authMode: authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE',
+          responseCategory: response.ok ? (parseFailed ? 'PARSE_ERROR' : 'SUCCESS') : ecenterHttpCategory(response.status),
+          durationMs: Date.now() - startedAt,
+        })
+      }
       logDevelopmentDiagnostic('HTTP RESPONSE', {
         ...diagnostic,
         status: response.status,
         durationMs: Date.now() - startedAt,
       })
-      const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
-      const payload = parseJsonValue(await response.text())
+      if (isPostLikeEndpoint(path) && isQaDiagnosticsEnabled()) {
+        const body = isRecord(payload) ? payload : {}
+        logQaDiagnostic('POST LIKE WIRE RESPONSE', {
+          ...likeDiagnostic,
+          status: response.status,
+          responseCode: typeof body.code === 'string' ? safeResponseText(body.code) : undefined,
+          responseMessage: safeResponseText(typeof body.message === 'string' ? body.message : undefined),
+          requestId: requestId || (typeof body.requestId === 'string' ? safeResponseText(body.requestId) : undefined),
+          durationMs: Date.now() - startedAt,
+        })
+      }
 
       if (!response.ok) {
         const apiError = normalizeApiErrorPayload(response.status, payload, requestId)
         if (BETA_FAILURE_CODES.has(apiError.code)) this.betaAccessBridge?.onBetaRequired?.(apiError.code)
         throw apiError
       }
+      if (ecenterRequest && parseFailed) {
+        throw new ApiError(502, 'PARSE_ERROR', 'E院中心接口返回内容无法解析', requestId)
+      }
       return payload as T
     } catch (error) {
       if (error instanceof ApiError) throw error
       const durationMs = Date.now() - startedAt
+      if (isEcenterPreferencesRequest(path)) {
+        logQaDiagnostic(options.method === 'GET' || !options.method ? 'ECENTER LOAD' : 'ECENTER PREFERENCE UPDATE', {
+          endpoint: '/api/users/me/e-center-preferences',
+          method,
+          authMode: authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE',
+          responseCategory: 'NETWORK_ERROR',
+          durationMs,
+          errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
+        })
+      }
       if (controller.signal.aborted) {
         logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
           ...diagnostic,

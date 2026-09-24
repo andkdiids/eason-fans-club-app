@@ -16,8 +16,7 @@
       "adaptiveIcon": {
         "backgroundColor": "#01131C",
         "backgroundImage": "./assets/images/android-icon-background-full.png",
-        "foregroundImage": "./assets/images/android-icon-foreground-safe-overlay.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/android-icon-foreground-safe-overlay.png"
       },
       "predictiveBackGestureEnabled": false
     },

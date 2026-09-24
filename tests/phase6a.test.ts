@@ -9,7 +9,7 @@ import {
 } from '@/src/lib/phase6a'
 
 test('Phase 6A bottom navigation has the fixed five-item order', () => {
-  assert.deepEqual([...PHASE6A_TAB_ORDER], ['首页', 'E院广场', 'E院中心', 'EasMusic', '我的'])
+  assert.deepEqual([...PHASE6A_TAB_ORDER], ['EasMusic', 'E院广场', '首页', '活跃症', '我的'])
 })
 
 test('E院中心 classifies native, route-correction, deferred and admin entries', () => {
@@ -42,9 +42,13 @@ test('home surface only declares read-only data requests', async () => {
   assert.doesNotMatch(source, /checkinApi\.create|prescriptionApi\.draw|\.post\(/)
 })
 
-test('center is a sheet action and supports Android back close', async () => {
+test('center is an interactive pan sheet and supports Android back close', async () => {
   const source = await readFile('src/components/EcenterSheet.tsx', 'utf8')
-  assert.match(source, /<Modal[^>]+onRequestClose=\{close\}/)
+  assert.match(source, /export type EcenterSnap = 'closed' \| 'half' \| 'full'/)
+  assert.match(source, /BackHandler\.addEventListener\('hardwareBackPress'/)
+  assert.match(source, /Gesture\.Pan\(\)/)
+  assert.match(source, /translationY\.value = withSpring/)
+  assert.doesNotMatch(source, /<Modal/)
   assert.match(source, /testID="e-center-close"/)
   assert.match(source, /testID="e-center-sheet"/)
 })
