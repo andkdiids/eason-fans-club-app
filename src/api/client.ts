@@ -15,6 +15,13 @@ export type ApiRequestOptions = {
   betaInstallationId?: string | null
 }
 
+export type ApiAuthRetryDiagnostic = {
+  initialStatus: number
+  refreshAttempted: true
+  retryTokenPresent: boolean
+  retryStatus?: number
+}
+
 export type BetaAccessBridge = {
   getCredential: () => string | null
   getInstallationId: () => string | null
@@ -66,6 +73,8 @@ export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly requestId?: string
+  requestTokenPresent?: boolean
+  authRetryDiagnostic?: ApiAuthRetryDiagnostic
 
   constructor(status: number, code: string, message: string, requestId?: string) {
     super(message)
@@ -91,6 +100,17 @@ function parseJsonValue(text: string): unknown {
 
 function isEcenterPreferencesRequest(path: string) {
   return path.split('?', 1)[0] === '/api/users/me/e-center-preferences'
+}
+
+function isGrowthOverviewRequest(path: string, method: string) {
+  return method === 'GET' && path.split('?', 1)[0] === '/api/growth'
+}
+
+function growthHttpErrorClass(status: number, parseFailed: boolean) {
+  if (parseFailed) return 'PARSE_ERROR'
+  if (status === 401 || status === 403) return 'AUTH_ERROR'
+  if (status >= 500) return 'SERVER_ERROR'
+  return 'UNKNOWN_ERROR'
 }
 
 function ecenterHttpCategory(status: number) {
@@ -154,6 +174,7 @@ export class ApiClient {
     try {
       return await this.requestOnce<T>(path, options, accessToken)
     } catch (error) {
+      if (error instanceof ApiError) error.requestTokenPresent = Boolean(accessToken)
       if (!(error instanceof ApiError) || error.status !== 401 || !requiresAuth || options.skipRefresh) throw error
       const likeEndpoint = isPostLikeEndpoint(path)
       if (likeEndpoint && isQaDiagnosticsEnabled()) {
@@ -163,12 +184,25 @@ export class ApiClient {
       try {
         refreshedAccessToken = await this.sessionManager?.refreshIfNeeded(accessToken)
       } catch (refreshError) {
+        if (refreshError instanceof ApiError) {
+          refreshError.requestTokenPresent = Boolean(accessToken)
+          refreshError.authRetryDiagnostic = {
+            initialStatus: error.status,
+            refreshAttempted: true,
+            retryTokenPresent: false,
+          }
+        }
         if (likeEndpoint && isQaDiagnosticsEnabled()) {
           logQaDiagnostic('POST LIKE AUTH REFRESH FAILED', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: refreshError instanceof ApiError ? refreshError.status : undefined, responseCode: refreshError instanceof ApiError ? refreshError.code : undefined, responseMessage: safeResponseText(refreshError instanceof Error ? refreshError.message : undefined), requestId: refreshError instanceof ApiError ? refreshError.requestId : undefined })
         }
         throw refreshError
       }
       if (!refreshedAccessToken) {
+        error.authRetryDiagnostic = {
+          initialStatus: error.status,
+          refreshAttempted: true,
+          retryTokenPresent: false,
+        }
         if (likeEndpoint && isQaDiagnosticsEnabled()) {
           logQaDiagnostic('POST LIKE AUTH REFRESH EMPTY', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: error.status, responseCode: error.code, responseMessage: safeResponseText(error.message), requestId: error.requestId })
         }
@@ -177,7 +211,20 @@ export class ApiClient {
       if (likeEndpoint && isQaDiagnosticsEnabled()) {
         logQaDiagnostic('POST LIKE AUTH RETRY', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: true, tokenLength: refreshedAccessToken.length, refreshAttempted: true, retryAttempted: true })
       }
-      return this.requestOnce<T>(path, { ...options, skipRefresh: true }, refreshedAccessToken)
+      try {
+        return await this.requestOnce<T>(path, { ...options, skipRefresh: true }, refreshedAccessToken)
+      } catch (retryError) {
+        if (retryError instanceof ApiError) {
+          retryError.requestTokenPresent = Boolean(accessToken)
+          retryError.authRetryDiagnostic = {
+            initialStatus: error.status,
+            refreshAttempted: true,
+            retryTokenPresent: true,
+            retryStatus: retryError.status,
+          }
+        }
+        throw retryError
+      }
     }
   }
 
@@ -212,6 +259,8 @@ export class ApiClient {
     const bodyType = multipart ? 'FormData' : options.body === undefined ? 'none' : 'json'
     const contentType = requestHeaders.get('content-type') || (multipart ? 'auto' : bodyType === 'json' ? 'application/json' : 'none')
     const authorization = requestHeaders.get('authorization')
+    const authMode = authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE'
+    const growthOverviewRequest = isGrowthOverviewRequest(path, method)
     const startedAt = Date.now()
     const diagnostic = {
       method,
@@ -239,6 +288,14 @@ export class ApiClient {
       retryAttempted: options.skipRefresh === true,
     }
     if (isPostLikeEndpoint(path) && isQaDiagnosticsEnabled()) logQaDiagnostic('POST LIKE WIRE REQUEST', likeDiagnostic)
+    if (growthOverviewRequest) logQaDiagnostic('ACTIVE LOAD REQUEST', {
+      endpoint: '/api/growth',
+      method,
+      authMode,
+      authTokenPresent: Boolean(accessToken),
+      retryAfterRefresh: options.skipRefresh === true,
+      credentialsMode: 'OMIT',
+    })
 
     try {
       const response = await fetch(url, {
@@ -257,11 +314,23 @@ export class ApiClient {
           endpoint: '/api/users/me/e-center-preferences',
           method,
           status: response.status,
-          authMode: authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE',
+          authMode,
+          authTokenPresent: Boolean(accessToken),
+          credentialsMode: 'OMIT',
           responseCategory: response.ok ? (parseFailed ? 'PARSE_ERROR' : 'SUCCESS') : ecenterHttpCategory(response.status),
           durationMs: Date.now() - startedAt,
         })
       }
+      if (growthOverviewRequest) logQaDiagnostic('ACTIVE LOAD RESPONSE', {
+        endpoint: '/api/growth',
+        method,
+        status: response.status,
+        authMode,
+        authTokenPresent: Boolean(accessToken),
+        retryAfterRefresh: options.skipRefresh === true,
+        errorClass: response.ok ? (parseFailed ? 'PARSE_ERROR' : 'NONE') : growthHttpErrorClass(response.status, parseFailed),
+        durationMs: Date.now() - startedAt,
+      })
       logDevelopmentDiagnostic('HTTP RESPONSE', {
         ...diagnostic,
         status: response.status,
@@ -295,12 +364,25 @@ export class ApiClient {
         logQaDiagnostic(options.method === 'GET' || !options.method ? 'ECENTER LOAD' : 'ECENTER PREFERENCE UPDATE', {
           endpoint: '/api/users/me/e-center-preferences',
           method,
-          authMode: authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE',
+          authMode,
+          authTokenPresent: Boolean(accessToken),
+          credentialsMode: 'OMIT',
           responseCategory: 'NETWORK_ERROR',
           durationMs,
           errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
         })
       }
+      if (growthOverviewRequest) logQaDiagnostic('ACTIVE LOAD RESPONSE', {
+        endpoint: '/api/growth',
+        method,
+        status: 0,
+        authMode,
+        authTokenPresent: Boolean(accessToken),
+        retryAfterRefresh: options.skipRefresh === true,
+        errorClass: 'NETWORK_ERROR',
+        durationMs,
+        errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
+      })
       if (controller.signal.aborted) {
         logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
           ...diagnostic,

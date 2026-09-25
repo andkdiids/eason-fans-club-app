@@ -1,174 +1,398 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
-  type DimensionValue,
 } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
-import { ApiError } from '@/src/api/client'
+import { apiClient } from '@/src/api/client'
 import { growthApi } from '@/src/api/growth'
 import { notificationsApi } from '@/src/api/notifications'
-import { phase4Api } from '@/src/api/phase4'
-import { Avatar } from '@/src/components/Avatar'
-import { ErrorView } from '@/src/components/ErrorView'
+import { formatQaRequestFailure, getQaRequestFailureDetails, isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { Screen } from '@/src/components/Screen'
-import { activeTaskStatusLabel, formatActiveTaskProgress, serverProgressPercent } from '@/src/lib/active-syndrome'
+import { useAuth } from '@/src/auth/AuthProvider'
+import {
+  activeTaskStatusLabel,
+  formatActiveTaskProgress,
+  serverProgressPercent,
+} from '@/src/lib/active-syndrome'
+import {
+  getActiveQuickAccessItems,
+  getActiveLoadErrorCopy,
+  getDailyDuelTask,
+  getMobileTaskRoute,
+  getNextWeeklyMilestone,
+  getPendingNewLifeClaims,
+  isNewLifeComplete,
+  splitTodayTasks,
+  type ActiveQuickAccessKey,
+} from '@/src/lib/active-ui'
 import type { ActiveSyndromeDataSource, ActiveSyndromeOverview, ActiveSyndromeTask } from '@/src/types/activeSyndrome'
-import type { Friend } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
 
-type ActiveSyndromeScreenProps = { dataSource?: ActiveSyndromeDataSource; onTaskPress?: (task: ActiveSyndromeTask) => void }
-type ActiveTab = 'friends' | 'contacts' | 'today' | 'new-life'
-const tabs: { key: ActiveTab; label: string }[] = [
-  { key: 'friends', label: '好友' },
-  { key: 'contacts', label: '通讯录' },
-  { key: 'today', label: '今天只做一件事' },
-  { key: 'new-life', label: '新生活' },
-]
-
-const lightOverlayColors = { background: '#F7FAFC', surface: '#FFFFFF', border: '#D9E1E8', accent: '#2F78B7', accentSoft: '#EAF4FD', text: '#1D3347', textMuted: '#6E8496', success: '#2E8A5A', overlay: 'rgba(20, 50, 75, 0.30)' } as const
-const darkOverlayColors = { background: '#16232D', surface: '#20323F', border: '#3C586A', accent: '#8BC8EF', accentSoft: '#29465A', text: '#F0F7FB', textMuted: '#B7CBD8', success: '#8FD2A9', overlay: 'rgba(0, 0, 0, 0.56)' } as const
-type OverlayColors = typeof lightOverlayColors
-
-function getErrorMessage(error: unknown, fallback: string) { return error instanceof ApiError ? error.message : error instanceof Error ? error.message : fallback }
-
-function TaskRow({ colors, task, onPress, action }: { colors: OverlayColors; task: ActiveSyndromeTask; onPress?: (task: ActiveSyndromeTask) => void; action?: { label: string; onPress: () => void; disabled?: boolean } }) {
-  const status = activeTaskStatusLabel(task)
-  const mark = task.completed ? '✓' : (task.progress || 0) > 0 ? '◐' : '○'
-  const content = <>
-    <Text style={[styles.taskMark, { color: task.completed ? colors.success : colors.accent }]}>{mark}</Text>
-    <View style={styles.taskCopy}><Text style={[styles.taskTitle, { color: colors.text }]} numberOfLines={2}>{task.title}</Text><Text style={[styles.taskStatus, { color: task.completed ? colors.success : colors.textMuted }]}>{status}</Text></View>
-    <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
-    {action ? <Pressable accessibilityRole="button" accessibilityLabel={action.label} disabled={action.disabled} onPress={action.onPress} style={[styles.taskAction, { borderColor: colors.border, backgroundColor: colors.accentSoft, opacity: action.disabled ? 0.55 : 1 }]}><Text style={[styles.taskActionText, { color: colors.accent }]}>{action.disabled ? '处理中' : action.label}</Text></Pressable> : null}
-  </>
-  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={task.title + '，' + status} onPress={() => onPress(task)} style={[styles.taskRow, { borderBottomColor: colors.border }]}>{content}</Pressable> : <View accessibilityLabel={task.title + '，' + status} style={[styles.taskRow, { borderBottomColor: colors.border }]}>{content}</View>
+type ActiveSyndromeScreenProps = {
+  dataSource?: ActiveSyndromeDataSource
+  onTaskPress?: (task: ActiveSyndromeTask) => void
 }
 
-function SectionTitle({ colors, children }: { colors: OverlayColors; children: string }) { return <Text style={[styles.sectionTitle, { color: colors.text }]}>{children}</Text> }
-function EmptySection({ colors, message }: { colors: OverlayColors; message: string }) { return <Text style={[styles.emptyText, { color: colors.textMuted }]}>{message}</Text> }
+function SectionHeading({ title, trailing }: { title: string; trailing?: string }) {
+  const { colors } = useAppTheme()
+  return <View style={styles.sectionHeading}>
+    <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+    {trailing ? <Text style={[styles.sectionTrailing, { color: colors.textMuted }]}>{trailing}</Text> : null}
+  </View>
+}
 
-function FriendRow({ friend, onPress, colors }: { friend: Friend; onPress: () => void; colors: OverlayColors }) {
-  const badge = friend.equippedBadge?.name || friend.equippedBadges?.[0]?.name
-  return <Pressable accessibilityRole="button" accessibilityLabel={`查看${friend.displayName || friend.nickname}资料`} onPress={onPress} style={[styles.friendRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-    <Avatar label={friend.nickname} uri={friend.avatarUrl || friend.profile?.avatarUrl} size={42} />
-    <View style={styles.friendCopy}><Text style={[styles.friendName, { color: colors.text }]} numberOfLines={1}>{friend.displayName || friend.nickname}</Text><Text style={[styles.friendMeta, { color: colors.textMuted }]} numberOfLines={1}>UID {friend.uid}{badge ? ` · ${badge}` : ''}</Text></View>
-    <Text style={[styles.friendArrow, { color: colors.accent }]}>›</Text>
-  </Pressable>
+function TaskCell({ task, completed = false, onPress }: { task: ActiveSyndromeTask; completed?: boolean; onPress?: () => void }) {
+  const { colors } = useAppTheme()
+  const content = <>
+    <Text style={[styles.taskMark, { color: completed ? colors.success : colors.accent }]}>{completed ? '✓' : '○'}</Text>
+    <Text numberOfLines={2} style={[styles.taskTitle, { color: colors.text }, completed && styles.completedTask]}>{task.title}</Text>
+    <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
+  </>
+  const cellStyle = [styles.taskCell, { borderBottomColor: colors.border }]
+  return onPress
+    ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={cellStyle}>{content}</Pressable>
+    : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} style={cellStyle}>{content}</View>
+}
+
+function TaskGrid({ tasks, onTaskPress, completed = false }: {
+  tasks: readonly ActiveSyndromeTask[]
+  onTaskPress?: (task: ActiveSyndromeTask) => void
+  completed?: boolean
+}) {
+  const rows: (readonly [ActiveSyndromeTask, ActiveSyndromeTask?])[] = []
+  for (let index = 0; index < tasks.length; index += 2) rows.push([tasks[index], tasks[index + 1]])
+  return <View style={styles.taskGrid}>
+    {rows.map(([first, second]) => <View key={first.code} style={styles.taskGridRow}>
+      <TaskCell task={first} completed={completed} onPress={onTaskPress && getMobileTaskRoute(first.code) ? () => onTaskPress(first) : undefined} />
+      {second
+        ? <TaskCell task={second} completed={completed} onPress={onTaskPress && getMobileTaskRoute(second.code) ? () => onTaskPress(second) : undefined} />
+        : <View style={styles.taskCell} />}
+    </View>)}
+  </View>
+}
+
+function CompactTaskRow({ task, onPress, onClaim, claiming = false }: {
+  task: ActiveSyndromeTask
+  onPress?: () => void
+  onClaim?: () => void
+  claiming?: boolean
+}) {
+  const { colors } = useAppTheme()
+  const row = <>
+    <Text style={[styles.taskMark, { color: task.completed ? colors.success : colors.accent }]}>{task.completed ? '✓' : '○'}</Text>
+    <View style={styles.compactTaskCopy}>
+      <Text style={[styles.compactTaskTitle, { color: colors.text }]}>{task.title}</Text>
+      <Text style={[styles.compactTaskMeta, { color: colors.textMuted }]}>{activeTaskStatusLabel(task)}{task.reward !== undefined ? ` · ${task.displayReward || `${task.reward} 积分`}` : ''}</Text>
+    </View>
+    {task.progress !== undefined && task.cap !== undefined
+      ? <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
+      : null}
+    {onClaim ? <Pressable accessibilityRole="button" accessibilityLabel="领取" disabled={claiming} onPress={onClaim} style={[styles.claimButton, { backgroundColor: colors.accentSoft, opacity: claiming ? 0.55 : 1 }]}>
+      <Text style={[styles.claimLabel, { color: colors.accent }]}>{claiming ? '处理中' : '领取'}</Text>
+    </Pressable> : null}
+  </>
+  const style = [styles.compactTaskRow, { borderBottomColor: colors.border }]
+  return onPress
+    ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={style}>{row}</Pressable>
+    : <View style={style}>{row}</View>
 }
 
 export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: ActiveSyndromeScreenProps) {
-  const theme = useAppTheme()
-  const colors = (theme.isDark ? darkOverlayColors : lightOverlayColors) as OverlayColors
+  const { colors } = useAppTheme()
+  const { status: authStatus } = useAuth()
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<ActiveTab>('friends')
   const [overview, setOverview] = useState<ActiveSyndromeOverview | null>(null)
-  const [friends, setFriends] = useState<Friend[]>([])
-  const [groups, setGroups] = useState<{ id: string; name: string; count?: number }[]>([])
-  const [selectedGroup, setSelectedGroup] = useState<string | null>(null)
-  const [contactQuery, setContactQuery] = useState('')
   const [unreadCount, setUnreadCount] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
-  const [socialLoading, setSocialLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [friendsError, setFriendsError] = useState<string | null>(null)
-  const [notificationsError, setNotificationsError] = useState<string | null>(null)
-  const [rulesOpen, setRulesOpen] = useState(false)
+  const [error, setError] = useState<unknown | null>(null)
+  const [completedExpanded, setCompletedExpanded] = useState(false)
+  const [newLifeExpanded, setNewLifeExpanded] = useState(false)
+  const [newLifeCompletedExpanded, setNewLifeCompletedExpanded] = useState(false)
   const [claimingTaskCode, setClaimingTaskCode] = useState<string | null>(null)
   const claimingTaskRef = useRef<string | null>(null)
   const requestSerial = useRef(0)
+  const scrollRef = useRef<ScrollView>(null)
+  const todayY = useRef(0)
+  const newLifeY = useRef(0)
 
-  const reloadGrowth = useCallback(async () => {
+  const reload = useCallback(async () => {
     const serial = ++requestSerial.current
-    setLoading(true); setError(null)
-    try { const next = await dataSource.getOverview(); if (serial === requestSerial.current) setOverview(next) }
-    catch (nextError) { if (serial === requestSerial.current) setError(getErrorMessage(nextError, '活跃症数据暂时无法加载')) }
-    finally { if (serial === requestSerial.current) setLoading(false) }
+    setLoading(true)
+    setError(null)
+    const [growthResult, unreadResult] = await Promise.allSettled([
+      dataSource.getOverview(),
+      notificationsApi.unreadCount(),
+    ])
+    if (serial !== requestSerial.current) return
+    if (growthResult.status === 'fulfilled') setOverview(growthResult.value)
+    else setError(growthResult.reason)
+    if (unreadResult.status === 'fulfilled') setUnreadCount(Math.max(0, Number(unreadResult.value.count) || 0))
+    setLoading(false)
   }, [dataSource])
 
-  const reloadSocial = useCallback(async () => {
-    setSocialLoading(true); setFriendsError(null); setNotificationsError(null)
-    const [friendsResult, groupsResult, unreadResult] = await Promise.allSettled([phase4Api.friends(), phase4Api.friendGroups(), notificationsApi.unreadCount()])
-    if (friendsResult.status === 'fulfilled') { setFriends(friendsResult.value.friends); setGroups(friendsResult.value.groups) } else setFriendsError(getErrorMessage(friendsResult.reason, '好友数据暂时无法加载'))
-    if (groupsResult.status === 'fulfilled') setGroups(groupsResult.value.groups)
-    if (unreadResult.status === 'fulfilled') setUnreadCount(Math.max(0, Number(unreadResult.value.count) || 0)); else setNotificationsError(getErrorMessage(unreadResult.reason, '通知未读数暂时无法读取'))
-    setSocialLoading(false)
-  }, [])
-
-  const reload = useCallback(async () => { await Promise.all([reloadGrowth(), reloadSocial()]) }, [reloadGrowth, reloadSocial])
-  useFocusEffect(useCallback(() => { void reload() }, [reload]))
+  useFocusEffect(useCallback(() => {
+    void reload()
+  }, [reload]))
 
   const claimNewLifeTask = useCallback(async (taskCode: string) => {
     if (!dataSource.claimNewLifeTask || claimingTaskRef.current) return
-    claimingTaskRef.current = taskCode; setClaimingTaskCode(taskCode); setError(null)
-    try { await dataSource.claimNewLifeTask(taskCode); await reload() }
-    catch (nextError) { setError(getErrorMessage(nextError, '新生活奖励暂时无法领取')) }
-    finally { claimingTaskRef.current = null; setClaimingTaskCode(null) }
+    claimingTaskRef.current = taskCode
+    setClaimingTaskCode(taskCode)
+    setError(null)
+    try {
+      await dataSource.claimNewLifeTask(taskCode)
+      await reload()
+    } catch (caught) {
+      setError(caught)
+    } finally {
+      claimingTaskRef.current = null
+      setClaimingTaskCode(null)
+    }
   }, [dataSource, reload])
 
-  const filteredContacts = useMemo(() => {
-    const query = contactQuery.trim().toLocaleLowerCase()
-    return friends.filter((friend) => {
-      if (selectedGroup && (friend.groupId || '__ungrouped__') !== selectedGroup) return false
-      if (!query) return true
-      return `${friend.displayName || ''} ${friend.nickname} ${friend.uid}`.toLocaleLowerCase().includes(query)
-    })
-  }, [contactQuery, friends, selectedGroup])
-  const todayPercent = overview ? serverProgressPercent(overview.today.completed, overview.today.total) : 0
+  const todayTasks = useMemo(() => overview ? splitTodayTasks(overview.today.items) : null, [overview])
+  const pendingClaims = useMemo(() => getPendingNewLifeClaims(overview), [overview])
+  const loadErrorCopy = getActiveLoadErrorCopy(error, authStatus, Boolean(apiClient.getAccessToken()))
+  const qaFailureDetails = useMemo(() => error ? getQaRequestFailureDetails(error, Boolean(apiClient.getAccessToken())) : null, [error])
+  const completedNewLifeTasks = useMemo(() => overview?.newLife.items.filter((task) => task.completed && task.claimed !== false) || [], [overview])
+  const unfinishedNewLifeTasks = useMemo(() => overview?.newLife.items.filter((task) => !task.completed) || [], [overview])
+  const weeklyMilestone = getNextWeeklyMilestone(overview)
+  const quickActions = getActiveQuickAccessItems(overview)
 
-  const renderToday = () => overview ? <>
-    <View style={[styles.todayCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={styles.todayHeader}><View><Text style={[styles.todayLabel, { color: colors.textMuted }]}>今天只做一件事</Text><Text style={[styles.todayCount, { color: colors.text }]}>{overview.today.completed + ' / ' + overview.today.total}</Text></View><Text style={[styles.points, { color: colors.accent }]}>医保余额 {overview.points}</Text></View><View style={[styles.progressTrack, { backgroundColor: colors.accentSoft }]}><View style={[styles.progressFill, { backgroundColor: colors.accent, width: (String(todayPercent) + '%') as DimensionValue }]} /></View><Text style={[styles.dateText, { color: colors.textMuted }]}>{overview.today.dateKey + ' · ' + overview.timezone}</Text></View>
-    <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><SectionTitle colors={colors}>今日任务</SectionTitle>{overview.today.items.length ? overview.today.items.map((task) => <TaskRow key={task.code} colors={colors} task={task} onPress={onTaskPress} />) : <EmptySection colors={colors} message="今日暂无任务" />}</View>
-    <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><SectionTitle colors={colors}>本周进度</SectionTitle>
-      <Text style={[styles.weekCount, { color: colors.text }]}>完成 {overview.week.completedDays + '/' + overview.week.totalDays} 天</Text><View style={styles.milestones}>{overview.week.milestones.map((milestone) => <View key={milestone.days} style={[styles.milestone, { borderColor: milestone.claimed ? colors.success : colors.border, backgroundColor: milestone.claimed ? colors.accentSoft : colors.background }]}><Text style={[styles.milestoneMark, { color: milestone.claimed ? colors.success : colors.textMuted }]}>{milestone.claimed ? '✓' : '○'}</Text><Text style={[styles.milestoneText, { color: colors.text }]}>{`${milestone.days} 天 +${milestone.reward}`}</Text><Text style={[styles.milestoneStatus, { color: milestone.claimed ? colors.success : colors.textMuted }]}>{milestone.claimed ? '已领取' : milestone.claimable ? '已达成' : '未达成'}</Text></View>)}</View></View>
-    <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><SectionTitle colors={colors}>支线</SectionTitle>{overview.passive.items.length ? overview.passive.items.map((task) => <TaskRow key={task.code} colors={colors} task={task} onPress={onTaskPress} />) : <EmptySection colors={colors} message="暂无支线进度" />}</View>
-    <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Pressable accessibilityRole="button" onPress={() => setRulesOpen((value) => !value)} style={styles.rulesHeader}><SectionTitle colors={colors}>奖励规则</SectionTitle><Text style={[styles.rulesToggle, { color: colors.accent }]}>{rulesOpen ? '收起' : '展开'}</Text></Pressable>
-      {rulesOpen ? overview.rewardRules.length ? overview.rewardRules.map((group) => <View key={group.key} style={styles.ruleGroup}>
-        <Text style={[styles.ruleGroupTitle, { color: colors.text }]}>{group.title}</Text>
-        {group.description ? <Text style={[styles.ruleDescription, { color: colors.textMuted }]}>{group.description}</Text> : null}
-        {group.items.map((rule) => <Text key={rule.code} style={[styles.ruleItem, { color: colors.textMuted }]}>{rule.title + '：' + rule.amountLabel + (rule.detail ? ' · ' + rule.detail : '')}</Text>)}
-      </View>) : <EmptySection colors={colors} message="服务端暂未提供规则说明" /> : null}
+  const goToTask = useCallback((task: ActiveSyndromeTask) => {
+    if (onTaskPress) {
+      onTaskPress(task)
+      return
+    }
+    const route = getMobileTaskRoute(task.code)
+    if (route) router.push(route as never)
+  }, [onTaskPress, router])
+
+  const handleQuickAccess = useCallback((key: ActiveQuickAccessKey) => {
+    if (key === 'chat') {
+      Alert.alert('聊天', 'App 内私信入口尚未接入，目前不能在这里发送消息。')
+      return
+    }
+    if (key === 'friends') {
+      router.push('/contacts')
+      return
+    }
+    if (key === 'today') {
+      scrollRef.current?.scrollTo({ y: todayY.current, animated: true })
+      return
+    }
+    setNewLifeExpanded(true)
+    scrollRef.current?.scrollTo({ y: newLifeY.current, animated: true })
+  }, [router])
+
+  const renderTaskRows = (tasks: readonly ActiveSyndromeTask[]) => tasks.map((task) => <CompactTaskRow
+    key={task.code}
+    task={task}
+    onPress={!task.completed && getMobileTaskRoute(task.code) ? () => goToTask(task) : undefined}
+    onClaim={task.completed && task.claimed === false && dataSource.claimNewLifeTask ? () => void claimNewLifeTask(task.code) : undefined}
+    claiming={claimingTaskCode !== null}
+  />)
+
+  const renderToday = () => {
+    if (!overview || !todayTasks) return <View onLayout={(event) => { todayY.current = event.nativeEvent.layout.y }} style={styles.section} testID="active-today-section">
+      <SectionHeading title="今天" />
+      {loading || !error
+        ? <ActivityIndicator size="small" color={colors.accent} style={styles.loading} />
+        : <>
+          <View style={styles.loadErrorRow} testID="active-load-error">
+            <Text style={[styles.loadErrorText, { color: colors.textMuted }]}>{loadErrorCopy}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="重试活跃症数据" testID="active-load-retry" onPress={() => void reload()} style={styles.loadRetryButton}>
+              <Text style={[styles.loadRetryLabel, { color: colors.accent }]}>重试</Text>
+            </Pressable>
+          </View>
+          {isQaDiagnosticBuildEnabled() && qaFailureDetails ? <Text testID="active-qa-diagnostic" style={[styles.qaDiagnostic, { color: colors.textMuted }]}>{formatQaRequestFailure(qaFailureDetails)}</Text> : null}
+        </>}
     </View>
-  </> : <ActivityIndicator color={colors.accent} style={styles.initialLoading} />
+    const { unfinished, completed } = todayTasks
+    return <View onLayout={(event) => { todayY.current = event.nativeEvent.layout.y }} style={styles.section} testID="active-today-section">
+      <SectionHeading title="今天" trailing={`${overview.today.completed} / ${overview.today.total}`} />
+      <Text style={[styles.sectionHint, { color: colors.textMuted }]}>{overview.today.complete ? '今天完成了' : overview.today.total === 0 ? '今天暂无任务' : `还差 ${Math.max(0, overview.today.total - overview.today.completed)} 项`}</Text>
+      {overview.today.items.length === 0
+        ? <Text style={[styles.emptyText, { color: colors.textMuted }]}>{overview.today.total === 0 ? '今天暂无任务' : '今日任务明细暂不可用'}</Text>
+        : <>
+          <TaskGrid tasks={unfinished} onTaskPress={goToTask} />
+          {completed.length ? <>
+            <Pressable accessibilityRole="button" accessibilityLabel={`已完成 ${completed.length} 项`} accessibilityState={{ expanded: completedExpanded }} testID="active-completed-toggle" onPress={() => setCompletedExpanded((value) => !value)} style={[styles.completedToggle, { borderTopColor: colors.border }]}>
+              <Text style={[styles.completedLabel, { color: colors.textMuted }]}>已完成 {completed.length} 项</Text>
+              <Text style={[styles.expandLabel, { color: colors.accent }]}>{completedExpanded ? '收起' : '展开'}</Text>
+            </Pressable>
+            {completedExpanded ? <TaskGrid tasks={completed} completed /> : null}
+          </> : null}
+        </>}
+    </View>
+  }
 
-  const renderNewLife = () => overview ? <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><SectionTitle colors={colors}>新生活</SectionTitle><Text style={[styles.weekCount, { color: colors.text }]}>{overview.newLife.completedCount + '/' + overview.newLife.total + ' 项已完成'}</Text>{overview.newLife.items.length ? overview.newLife.items.map((task) => <TaskRow key={task.code} colors={colors} task={task} onPress={onTaskPress} action={task.completed && task.claimed === false && dataSource.claimNewLifeTask ? { label: '领取', disabled: claimingTaskCode !== null, onPress: () => void claimNewLifeTask(task.code) } : undefined} />) : <EmptySection colors={colors} message="暂无新生活项目" />}</View> : <ActivityIndicator color={colors.accent} style={styles.initialLoading} />
+  const renderWeekly = () => {
+    if (!overview) return <View style={styles.section}><SectionHeading title="本周" /><Text style={[styles.emptyText, { color: colors.textMuted }]}>周进度暂不可用</Text></View>
+    const percent = serverProgressPercent(overview.week.completedDays, overview.week.totalDays)
+    return <View style={styles.section} testID="active-week-section">
+      <SectionHeading title="本周" trailing={`${overview.week.completedDays} / ${overview.week.totalDays} 天`} />
+      <View accessibilityRole="progressbar" accessibilityLabel={`本周完成 ${overview.week.completedDays} 天，共 ${overview.week.totalDays} 天`} style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
+        <View style={[styles.progressFill, { width: `${percent}%`, backgroundColor: colors.accent }]} />
+      </View>
+      <Text style={[styles.sectionHint, { color: colors.textMuted }]}>{weeklyMilestone ? `下一档 · 再完成 ${Math.max(0, weeklyMilestone.days - overview.week.completedDays)} 天 · +${weeklyMilestone.reward}` : '本周里程碑已全部达成'}</Text>
+    </View>
+  }
 
-  const renderFriends = () => <><View style={styles.socialHeader}><View><Text style={[styles.sectionTitle, { color: colors.text }]}>好友</Text><Text style={[styles.socialHint, { color: colors.textMuted }]}>{friends.length ? `${friends.length} 位好友` : '服务端好友列表'}</Text></View><Pressable accessibilityRole="button" onPress={() => router.push('/friend-requests')} style={[styles.secondaryButton, { borderColor: colors.border }]}><Text style={{ color: colors.accent }}>新的朋友</Text></Pressable></View>{friendsError ? <ErrorView message={friendsError} onRetry={() => void reloadSocial()} /> : null}{socialLoading && !friends.length ? <ActivityIndicator color={colors.accent} style={styles.initialLoading} /> : null}{!socialLoading && !friendsError && !friends.length ? <EmptySection colors={colors} message="还没有好友" /> : null}{friends.map((friend) => <FriendRow key={friend.id} friend={friend} colors={colors} onPress={() => { if (friend.uid) router.push(`/user/${friend.uid}`) }} />)}<Text style={[styles.chatNote, { color: colors.textMuted }]}>私信暂未开放 Mobile Bearer，好友资料与关系功能仍可使用。</Text></>
+  const renderDuel = () => {
+    if (!overview) return <View style={styles.section}><SectionHeading title="1v1" /><Text style={[styles.emptyText, { color: colors.textMuted }]}>个人记录暂不可用</Text></View>
+    const task = getDailyDuelTask(overview)
+    return <View style={styles.section} testID="active-duel-section">
+      <SectionHeading title="1v1" trailing="我的记录" />
+      {task ? <View style={styles.duelRecord}>
+        <View style={styles.duelCopy}>
+          <Text style={[styles.duelTitle, { color: colors.text }]}>{task.title}</Text>
+          <Text style={[styles.sectionHint, { color: colors.textMuted }]}>{activeTaskStatusLabel(task)}</Text>
+        </View>
+        <Text style={[styles.duelProgress, { color: colors.text }]}>{formatActiveTaskProgress(task)}</Text>
+      </View> : <Text style={[styles.emptyText, { color: colors.textMuted }]}>暂无 1v1 个人记录</Text>}
+    </View>
+  }
 
-  const renderContacts = () => <><View style={styles.socialHeader}><View><Text style={[styles.sectionTitle, { color: colors.text }]}>通讯录</Text><Text style={[styles.socialHint, { color: colors.textMuted }]}>搜索、分组与用户资料</Text></View><Pressable accessibilityRole="button" onPress={() => router.push('/contacts')}><Text style={{ color: colors.accent, fontWeight: '700' }}>完整通讯录 ›</Text></Pressable></View><TextInput value={contactQuery} onChangeText={setContactQuery} placeholder="搜索好友" placeholderTextColor={colors.textMuted} style={[styles.searchInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.surface }]} /><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.groupRow}><Pressable onPress={() => setSelectedGroup(null)} style={[styles.groupChip, { borderColor: selectedGroup === null ? colors.accent : colors.border }]}><Text style={{ color: selectedGroup === null ? colors.accent : colors.textMuted }}>全部</Text></Pressable><Pressable onPress={() => setSelectedGroup('__ungrouped__')} style={[styles.groupChip, { borderColor: selectedGroup === '__ungrouped__' ? colors.accent : colors.border }]}><Text style={{ color: selectedGroup === '__ungrouped__' ? colors.accent : colors.textMuted }}>未分组</Text></Pressable>{groups.map((group) => <Pressable key={group.id} onPress={() => setSelectedGroup(group.id)} style={[styles.groupChip, { borderColor: selectedGroup === group.id ? colors.accent : colors.border }]}><Text style={{ color: selectedGroup === group.id ? colors.accent : colors.textMuted }}>{group.name}</Text></Pressable>)}</ScrollView>{friendsError ? <ErrorView message={friendsError} onRetry={() => void reloadSocial()} /> : null}{filteredContacts.map((friend) => <FriendRow key={friend.id} friend={friend} colors={colors} onPress={() => { if (friend.uid) router.push(`/user/${friend.uid}`) }} />)}{!socialLoading && !friendsError && !filteredContacts.length ? <EmptySection colors={colors} message={contactQuery ? '没有找到好友' : '还没有好友'} /> : null}</>
+  const renderNewLife = () => {
+    if (!overview || isNewLifeComplete(overview)) return null
+    return <View onLayout={(event) => { newLifeY.current = event.nativeEvent.layout.y }} style={styles.section} testID="active-new-life-section">
+      <View style={styles.sectionHeading}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>新生活</Text>
+        <View style={styles.sectionHeadingRight}>
+          <Text style={[styles.sectionTrailing, { color: colors.textMuted }]}>{overview.newLife.completedCount} / {overview.newLife.total}</Text>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: newLifeExpanded }} accessibilityLabel={newLifeExpanded ? '收起新生活任务' : '展开新生活任务'} onPress={() => setNewLifeExpanded((value) => !value)} style={styles.expandButton}>
+            <Text style={[styles.expandLabel, { color: colors.accent }]}>{newLifeExpanded ? '收起' : '查看'}</Text>
+          </Pressable>
+        </View>
+      </View>
+      {newLifeExpanded
+        ? <>
+          {unfinishedNewLifeTasks.length ? renderTaskRows(unfinishedNewLifeTasks) : <Text style={[styles.emptyText, { color: colors.textMuted }]}>任务已完成</Text>}
+          {completedNewLifeTasks.length ? <>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: newLifeCompletedExpanded }} onPress={() => setNewLifeCompletedExpanded((value) => !value)} style={[styles.completedToggle, { borderTopColor: colors.border }]}>
+              <Text style={[styles.completedLabel, { color: colors.textMuted }]}>已完成 {completedNewLifeTasks.length} 项</Text>
+              <Text style={[styles.expandLabel, { color: colors.accent }]}>{newLifeCompletedExpanded ? '收起' : '展开'}</Text>
+            </Pressable>
+            {newLifeCompletedExpanded ? renderTaskRows(completedNewLifeTasks) : null}
+          </> : null}
+        </>
+        : <Text style={[styles.sectionHint, { color: colors.textMuted }]}>{unfinishedNewLifeTasks.length ? '一次性任务 · 未完成项优先显示' : '所有任务已完成'}</Text>}
+    </View>
+  }
+
+  const renderPendingClaims = () => pendingClaims.length ? <View style={styles.section} testID="active-pending-claims">
+    <SectionHeading title="待领取" trailing={String(pendingClaims.length)} />
+    <Text style={[styles.sectionHint, { color: colors.textMuted }]}>奖励状态由服务端确认</Text>
+    {renderTaskRows(pendingClaims)}
+  </View> : null
+
+  const quickAccessIcon = (key: ActiveQuickAccessKey) => {
+    switch (key) {
+      case 'chat': return { ios: 'bubble.left', android: 'chat_bubble_outline', web: 'chat_bubble_outline' } as const
+      case 'friends': return { ios: 'person.2', android: 'people_outline', web: 'people_outline' } as const
+      case 'today': return { ios: 'checkmark.circle', android: 'task_alt', web: 'task_alt' } as const
+      case 'new-life': return { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' } as const
+    }
+  }
 
   return <Screen edges={['top']}>
     <View style={[styles.page, { backgroundColor: colors.background }]} testID="active-syndrome-screen">
-      <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-        <View><Text style={[styles.sheetTitle, { color: colors.text }]}>活跃症</Text><Text style={[styles.sheetSubtitle, { color: colors.textMuted }]}>{friends.length ? `${friends.length} 位好友` : '社交与每日生活'}</Text></View>
+      <View style={[styles.header, { borderBottomColor: colors.border }]}>
+        <View>
+          <Text style={[styles.pageTitle, { color: colors.text }]}>活跃症</Text>
+          <Text style={[styles.pageSubtitle, { color: colors.textMuted }]}>每天一点点，慢慢变好</Text>
+        </View>
         <Pressable accessibilityRole="button" accessibilityLabel="通知中心" onPress={() => router.push('/(tabs)/notifications')} style={styles.notificationButton}>
-          <SymbolView name={{ ios: 'bell', android: 'notifications', web: 'notifications' }} tintColor={colors.accent} size={18} />
-          <Text style={[styles.notificationLabel, { color: colors.accent }]}>通知中心</Text>
-          {unreadCount && unreadCount > 0 ? <Text style={[styles.badge, { backgroundColor: colors.accent }]}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
+          <SymbolView name={{ ios: 'bell', android: 'notifications', web: 'notifications' }} tintColor={colors.accent} size={20} />
+          {unreadCount !== null && unreadCount > 0 ? <Text style={[styles.notificationBadge, { backgroundColor: colors.accent }]}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
         </Pressable>
       </View>
-      <View style={[styles.tabBar, { borderBottomColor: colors.border }]}>
-        {tabs.map((tab) => <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab.key }} testID={`active-syndrome-tab-${tab.key}`} onPress={() => setActiveTab(tab.key)} style={[styles.tab, activeTab === tab.key && { borderBottomColor: colors.accent }]}><Text style={[styles.tabText, { color: activeTab === tab.key ? colors.accent : colors.textMuted }]}>{tab.label}</Text></Pressable>)}
+      <View style={styles.quickAccess}>
+        {quickActions.map((item) => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.key === 'chat' ? '聊天，暂未开放' : item.label} testID={`active-quick-${item.key}`} onPress={() => handleQuickAccess(item.key)} style={styles.quickAction}>
+          <View style={styles.quickIconSlot}><SymbolView name={quickAccessIcon(item.key)} tintColor={item.key === 'today' ? colors.accent : colors.textMuted} size={20} /></View>
+          <Text numberOfLines={1} style={[styles.quickLabel, { color: item.unavailable ? colors.textMuted : colors.text }]}>{item.label}</Text>
+        </Pressable>)}
       </View>
-      <ScrollView style={styles.body} contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={(loading || socialLoading) && Boolean(overview)} onRefresh={() => void reload()} tintColor={colors.accent} />}>
-        {activeTab === 'friends' ? renderFriends() : activeTab === 'contacts' ? renderContacts() : activeTab === 'today' ? (loading && !overview ? <ActivityIndicator color={colors.accent} style={styles.initialLoading} /> : error ? <ErrorView message={error} onRetry={() => void reloadGrowth()} /> : renderToday()) : activeTab === 'new-life' ? (loading && !overview ? <ActivityIndicator color={colors.accent} style={styles.initialLoading} /> : error ? <ErrorView message={error} onRetry={() => void reloadGrowth()} /> : renderNewLife()) : null}
-        {notificationsError && activeTab !== 'friends' ? <Text style={[styles.sectionNotice, { color: colors.textMuted }]}>{notificationsError}</Text> : null}
+      {error && overview ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: colors.danger }]}>刷新失败，当前显示上次加载的数据</Text><Pressable onPress={() => void reload()}><Text style={{ color: colors.accent }}>重试</Text></Pressable></View> : null}
+      <ScrollView
+        ref={scrollRef}
+        style={styles.body}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={loading && Boolean(overview)} onRefresh={() => void reload()} tintColor={colors.accent} />}
+        showsVerticalScrollIndicator={false}
+      >
+        {renderToday()}
+        {renderWeekly()}
+        {renderDuel()}
+        {overview?.passive.items.some((task) => task.code !== 'LISTEN_DUEL_BRANCH') ? <View style={styles.section} testID="active-passive-section">
+          <SectionHeading title="其他支线" />
+          {overview.passive.items.filter((task) => task.code !== 'LISTEN_DUEL_BRANCH').map((task) => <CompactTaskRow key={task.code} task={task} />)}
+        </View> : null}
+        {renderNewLife()}
+        {renderPendingClaims()}
       </ScrollView>
     </View>
   </Screen>
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 }, body: { flex: 1 },
-  sheetHeader: { minHeight: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 7, paddingBottom: 9, borderBottomWidth: 1 }, sheetTitle: { fontSize: 21, fontWeight: '800' }, sheetSubtitle: { fontSize: 12, marginTop: 3 }, notificationButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, position: 'relative' }, notificationLabel: { fontSize: 11, fontWeight: '700' }, badge: { minWidth: 17, paddingHorizontal: 4, borderRadius: 10, color: '#fff', fontSize: 9, fontWeight: '800', textAlign: 'center' },
-  tabBar: { flexDirection: 'row', borderBottomWidth: 1, paddingHorizontal: 8 }, tab: { flex: 1, minHeight: 47, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent', paddingHorizontal: 2 }, tabText: { fontSize: 12, fontWeight: '800', textAlign: 'center' }, content: { padding: 14, paddingBottom: 24, gap: 10 }, initialLoading: { marginVertical: 28 },
-  socialHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 5 }, socialHint: { fontSize: 11, marginTop: 3 }, secondaryButton: { minHeight: 34, justifyContent: 'center', borderWidth: 1, paddingHorizontal: 10 }, friendRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9 }, friendCopy: { flex: 1, minWidth: 0 }, friendName: { fontSize: 14, fontWeight: '800' }, friendMeta: { fontSize: 11, marginTop: 3 }, friendArrow: { fontSize: 22, fontWeight: '400', paddingLeft: 5 }, chatNote: { fontSize: 11, lineHeight: 17, paddingVertical: 6 }, searchInput: { minHeight: 42, borderWidth: 1, paddingHorizontal: 11, fontSize: 14 }, groupRow: { gap: 7, paddingVertical: 6 }, groupChip: { paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1 },
-  todayCard: { padding: 15, borderWidth: 1, borderRadius: 8 }, todayHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }, todayLabel: { fontSize: 13, fontWeight: '700' }, todayCount: { fontSize: 28, fontWeight: '900', marginTop: 2 }, points: { fontSize: 12, fontWeight: '800' }, progressTrack: { height: 8, borderRadius: 4, overflow: 'hidden', marginTop: 14 }, progressFill: { height: '100%', borderRadius: 4 }, dateText: { fontSize: 11, marginTop: 10 }, sectionCard: { padding: 13, borderWidth: 1, borderRadius: 8 }, sectionTitle: { fontSize: 16, fontWeight: '800' }, taskRow: { minHeight: 55, flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth }, taskMark: { width: 20, fontSize: 18, textAlign: 'center' }, taskCopy: { flex: 1, minWidth: 0 }, taskTitle: { fontSize: 14, fontWeight: '700' }, taskStatus: { fontSize: 11, marginTop: 3 }, taskProgress: { fontSize: 12, fontWeight: '700' }, taskAction: { minWidth: 48, minHeight: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderWidth: 1, borderRadius: 6 }, taskActionText: { fontSize: 12, fontWeight: '800' }, emptyText: { fontSize: 13, paddingVertical: 12 }, weekCount: { fontSize: 14, fontWeight: '700', marginTop: 7 }, milestones: { gap: 8, marginTop: 12 }, milestone: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderWidth: 1, borderRadius: 6 }, milestoneMark: { fontSize: 16, width: 18, textAlign: 'center' }, milestoneText: { flex: 1, fontSize: 13, fontWeight: '700' }, milestoneStatus: { fontSize: 11 }, rulesHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, rulesToggle: { fontSize: 12, fontWeight: '700' }, ruleGroup: { marginTop: 13, gap: 5 }, ruleGroupTitle: { fontSize: 13, fontWeight: '800' }, ruleDescription: { fontSize: 11, lineHeight: 17 }, ruleItem: { fontSize: 12, lineHeight: 19 }, sectionNotice: { fontSize: 11, lineHeight: 17, paddingTop: 4 },
+  page: { flex: 1 },
+  header: { minHeight: 58, paddingHorizontal: 16, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth },
+  pageTitle: { fontSize: 20, lineHeight: 25, fontWeight: '800' },
+  pageSubtitle: { fontSize: 11, lineHeight: 16, marginTop: 1 },
+  notificationButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  notificationBadge: { position: 'absolute', top: 3, right: 1, minWidth: 17, paddingHorizontal: 4, overflow: 'hidden', borderRadius: 10, color: '#fff', fontSize: 9, lineHeight: 16, fontWeight: '800', textAlign: 'center' },
+  quickAccess: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 4 },
+  quickAction: { flex: 1, minWidth: 0, minHeight: 52, paddingHorizontal: 2, paddingVertical: 3, alignItems: 'center', justifyContent: 'center' },
+  quickIconSlot: { width: 26, height: 25, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
+  quickLabel: { fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  body: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 28 },
+  section: { paddingTop: 10, paddingBottom: 9 },
+  sectionHeading: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  sectionHeadingRight: { flexDirection: 'row', alignItems: 'center' },
+  sectionTitle: { fontSize: 16, lineHeight: 22, fontWeight: '800' },
+  sectionTrailing: { fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
+  sectionHint: { fontSize: 11, lineHeight: 16, marginTop: 2, marginBottom: 4 },
+  emptyText: { fontSize: 12, lineHeight: 18, paddingVertical: 7 },
+  taskGrid: { marginTop: 1 },
+  taskGridRow: { minHeight: 44, flexDirection: 'row', alignItems: 'stretch' },
+  taskCell: { flex: 1, minWidth: 0, minHeight: 44, paddingRight: 5, flexDirection: 'row', alignItems: 'center', gap: 5, borderBottomWidth: StyleSheet.hairlineWidth },
+  taskMark: { width: 17, fontSize: 15, lineHeight: 20, textAlign: 'center', fontWeight: '700' },
+  taskTitle: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17 },
+  completedTask: { opacity: 0.74 },
+  taskProgress: { minWidth: 27, fontSize: 11, lineHeight: 16, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  completedToggle: { minHeight: 39, marginTop: 2, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: StyleSheet.hairlineWidth },
+  completedLabel: { fontSize: 12, lineHeight: 18 },
+  expandLabel: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  expandButton: { minWidth: 48, minHeight: 38, justifyContent: 'center', alignItems: 'flex-end' },
+  progressTrack: { height: 4, marginTop: 6, borderRadius: 2, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 2 },
+  duelRecord: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  duelCopy: { flex: 1, minWidth: 0 },
+  duelTitle: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  duelProgress: { fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  compactTaskRow: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  compactTaskCopy: { flex: 1, minWidth: 0, paddingVertical: 5 },
+  compactTaskTitle: { fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  compactTaskMeta: { fontSize: 10, lineHeight: 15, marginTop: 1 },
+  claimButton: { minWidth: 52, minHeight: 36, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderRadius: 6 },
+  claimLabel: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  inlineError: { minHeight: 36, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  inlineErrorText: { flex: 1, fontSize: 11, lineHeight: 16 },
+  loadErrorRow: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  loadErrorText: { flex: 1, fontSize: 12, lineHeight: 18 },
+  loadRetryButton: { minWidth: 48, minHeight: 34, justifyContent: 'center', alignItems: 'flex-end' },
+  loadRetryLabel: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  qaDiagnostic: { fontSize: 9, lineHeight: 13, paddingTop: 2 },
+  loading: { marginVertical: 8 },
 })

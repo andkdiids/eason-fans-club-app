@@ -9,26 +9,28 @@ const centerApi = read('src/api/ecenter.ts')
 const phase6a = read('src/lib/phase6a.ts')
 const home = read('app/(tabs)/home.tsx')
 
-test('Active Syndrome restores the Web four-tab IA with Friends as the default', () => {
-  assert.match(active, /type ActiveTab = 'friends' \| 'contacts' \| 'today' \| 'new-life'/)
-  assert.match(active, /useState<ActiveTab>\('friends'\)/)
-  assert.match(active, /label: '好友'/)
-  assert.match(active, /label: '通讯录'/)
-  assert.match(active, /label: '今天只做一件事'/)
-  assert.match(active, /label: '新生活'/)
+test('Active Syndrome keeps the Phase 6 tab and uses scoped quick access without fake chat or Contacts shortcut', () => {
+  assert.match(active, /export function ActiveSyndromeScreen/)
+  assert.match(active, /getActiveQuickAccessItems\(overview\)/)
+  assert.match(active, /router\.push\('\/contacts'\)/)
+  assert.match(active, /Alert\.alert\('聊天'/)
   assert.match(active, /notificationsApi\.unreadCount\(\)/)
-  assert.match(active, /phase4Api\.friends\(\)/)
+  assert.doesNotMatch(active, /phase4Api\.friends\(\)/)
+  assert.doesNotMatch(active, /通讯录.{0,30}quick|quick.{0,30}通讯录/)
   assert.doesNotMatch(active, /direct-conversations/)
   assert.doesNotMatch(active, /signOut\(/)
 })
 
-test('Growth is rendered only inside Today and New Life tabs', () => {
-  assert.match(active, /activeTab === 'today'/)
-  assert.match(active, /activeTab === 'new-life'/)
-  assert.match(active, /renderToday/)
-  assert.match(active, /renderNewLife/)
+test('Growth sections use server progress and retain New Life server claims on the tab page', () => {
+  assert.match(active, /testID="active-today-section"/)
+  assert.match(active, /testID="active-week-section"/)
+  assert.match(active, /testID="active-duel-section"/)
+  assert.match(active, /renderPendingClaims/)
+  assert.match(active, /isNewLifeComplete\(overview\)/)
   assert.match(active, /task\.completed && task\.claimed === false/)
   assert.match(active, /await reload\(\)/)
+  assert.match(active, /LISTEN_DUEL_BRANCH/)
+  assert.doesNotMatch(active, /weekday|周一|周二|已领取本周|领取周奖励/)
 })
 
 test('E院中心 uses a native three-column grid, semantic icons and the server preferences contract', () => {
@@ -56,8 +58,8 @@ test('E院中心 keeps only real Mobile native routes actionable', () => {
 
 test('social and center failures stay local and never clear the shared session', () => {
   assert.match(active, /Promise\.allSettled/)
-  assert.match(active, /setFriendsError/)
-  assert.match(active, /setNotificationsError/)
+  assert.match(active, /setError\(/)
+  assert.match(active, /setUnreadCount/)
   assert.doesNotMatch(active, /signOut\(/)
   assert.match(center, /setErrorMessage/)
   assert.match(center, /setSaveMessage/)

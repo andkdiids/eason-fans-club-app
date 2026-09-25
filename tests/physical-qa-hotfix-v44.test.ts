@@ -127,7 +127,9 @@ test('Ecenter distinguishes confirmed anonymous from API failure and uses the ro
   assert.doesNotMatch(sheet, /canLoadAuthenticatedData\(status, authReady\)|<AuthProvider|signOut\(/)
   const client = read('src/api/client.ts')
   assert.match(client, /ECENTER LOAD/)
-  assert.match(client, /authMode: authorization\?\.toLowerCase\(\)\.startsWith\('bearer '\) \? 'BEARER' : 'NONE'/)
+  assert.match(client, /const authMode = authorization\?\.toLowerCase\(\)\.startsWith\('bearer '\) \? 'BEARER' : 'NONE'/)
+  assert.match(client, /authTokenPresent: Boolean\(accessToken\)/)
+  assert.match(client, /credentialsMode: 'OMIT'/)
   for (const category of ['AUTH_ERROR', 'NETWORK_ERROR', 'SERVER_ERROR', 'PARSE_ERROR', 'UNKNOWN']) {
     assert.ok(client.includes(category), `missing Ecenter diagnostic category ${category}`)
   }

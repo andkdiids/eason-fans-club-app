@@ -13,6 +13,12 @@ test('Growth adapter uses the production GET and authenticated shared API client
   assert.match(source, /authenticated: true/)
   assert.match(source, /parseActiveSyndromeOverview/)
   assert.doesNotMatch(source, /Math\.random|setTimeout|awardedAmount|points\s*\+/)
+  const client = read('src/api/client.ts')
+  assert.match(client, /ACTIVE LOAD REQUEST/)
+  assert.match(client, /ACTIVE LOAD RESPONSE/)
+  assert.match(client, /authTokenPresent: Boolean\(accessToken\)/)
+  assert.match(client, /credentialsMode: 'OMIT'/)
+  assert.doesNotMatch(client, /ACTIVE LOAD[^\n]*accessToken:/)
 })
 
 test('Growth claim follows the Web taskCode contract and never claims weekly milestones from Mobile UI', () => {
@@ -20,7 +26,8 @@ test('Growth claim follows the Web taskCode contract and never claims weekly mil
   const overlay = read('src/components/ActiveSyndromeOverlay.tsx')
   assert.match(api, /apiClient\.post<unknown>\('\/api\/growth\/claim', \{ taskCode \}/)
   assert.match(overlay, /task\.completed && task\.claimed === false/)
-  assert.match(overlay, /label: '领取'/)
+  assert.match(overlay, /accessibilityLabel="领取"/)
+  assert.match(overlay, /dataSource\.claimNewLifeTask/)
   assert.doesNotMatch(overlay, /apiClient\.post/)
   assert.doesNotMatch(overlay, /milestone\.days[\s\S]{0,200}onPress/)
 })

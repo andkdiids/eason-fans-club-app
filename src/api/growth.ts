@@ -1,4 +1,5 @@
 import { ApiError, apiClient } from '@/src/api/client'
+import { logQaDiagnostic } from '@/src/lib/qa-diagnostics'
 import { parseActiveSyndromeOverview } from '@/src/lib/active-syndrome'
 import type { ActiveSyndromeOverview } from '@/src/types/activeSyndrome'
 
@@ -15,7 +16,19 @@ function unwrapGrowthPayload(payload: unknown): unknown {
 }
 
 function parseOverview(payload: unknown): ActiveSyndromeOverview {
-  return parseActiveSyndromeOverview(unwrapGrowthPayload(payload))
+  try {
+    return parseActiveSyndromeOverview(unwrapGrowthPayload(payload))
+  } catch (error) {
+    if (error instanceof ApiError) throw error
+    logQaDiagnostic('ACTIVE LOAD RESULT', {
+      endpoint: '/api/growth',
+      method: 'GET',
+      status: 200,
+      authTokenPresent: Boolean(apiClient.getAccessToken()),
+      errorClass: 'PARSE_ERROR',
+    })
+    throw new ApiError(502, 'PARSE_ERROR', '活跃信息暂时无法解析')
+  }
 }
 
 /**

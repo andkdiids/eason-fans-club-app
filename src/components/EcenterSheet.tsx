@@ -6,10 +6,11 @@ import Animated, { cancelAnimation, useAnimatedScrollHandler, useAnimatedStyle, 
 import { scheduleOnRN } from 'react-native-worklets'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { ApiError, apiClient } from '@/src/api/client'
 import { ecenterApi } from '@/src/api/ecenter'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { isAuthRestoring } from '@/src/auth/lifecycle'
+import { formatQaRequestFailure, getQaRequestFailureDetails, isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { classifyEcenterFeature, getEcenterRoute, type EcenterEntryKind, type MobileEcenterFeature } from '@/src/lib/phase6a'
 import { useAppTheme } from '@/src/theme'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
@@ -148,6 +149,7 @@ function EcenterSheet() {
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<unknown | null>(null)
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
   const scrollOffset = useSharedValue(0)
   const dragOrigin = useSharedValue(0)
@@ -158,11 +160,13 @@ function EcenterSheet() {
     if (isAuthRestoring(status) || !authReady) {
       setLoading(true)
       setErrorMessage(null)
+      setLoadError(null)
       return
     }
     if (status === 'unauthenticated') {
       setLoading(false)
       setErrorMessage('请先登录')
+      setLoadError(null)
       return
     }
     if (!user) {
@@ -170,12 +174,14 @@ function EcenterSheet() {
       setErrorMessage(status === 'network-error'
         ? authError || '登录状态暂时无法确认，请检查网络后重试'
         : '登录状态暂时无法确认，请重试')
+      setLoadError(null)
       return
     }
-    setLoading(true); setErrorMessage(null)
+    setLoading(true); setErrorMessage(null); setLoadError(null)
     try {
       setFeatures(await ecenterApi.list())
     } catch (error: unknown) {
+      setLoadError(error)
       setErrorMessage(error instanceof ApiError && error.status !== 401
         ? error.message
         : 'E院中心加载失败，请重试')
@@ -183,6 +189,8 @@ function EcenterSheet() {
       setLoading(false)
     }
   }, [authError, authReady, status, user])
+
+  const qaLoadFailure = loadError ? getQaRequestFailureDetails(loadError, Boolean(apiClient.getAccessToken())) : null
 
   useEffect(() => { if (isOpen) void load() }, [isOpen, load])
 
@@ -326,6 +334,7 @@ function EcenterSheet() {
             {loading ? <ActivityIndicator color={theme.colors.accent} style={styles.loading} /> : null}
             {errorMessage ? <View style={{ alignItems: 'center', paddingVertical: 10 }}>
               <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text>
+              {isQaDiagnosticBuildEnabled() && qaLoadFailure ? <Text testID="e-center-qa-diagnostic" style={[styles.qaDiagnostic, { color: theme.colors.textMuted }]}>{formatQaRequestFailure(qaLoadFailure)}</Text> : null}
               {status !== 'unauthenticated' ? <Pressable accessibilityRole="button" onPress={() => {
                 if (status === 'network-error' && !user) void retryRestore()
                 else void load()
@@ -342,5 +351,5 @@ function EcenterSheet() {
 }
 
 const styles = StyleSheet.create({
-  provider: { flex: 1 }, backdropArea: { position: 'absolute', top: 0, left: 0, right: 0 }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(17, 24, 39, 0.32)' }, sheet: { position: 'absolute', left: 0, right: 0, overflow: 'hidden', borderTopWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 13, paddingBottom: 6 }, handleRow: { alignItems: 'center', paddingVertical: 8 }, handle: { width: 42, height: 4, borderRadius: 2 }, header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 3, paddingBottom: 11 }, headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 }, kicker: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }, title: { fontSize: 23, fontWeight: '800', marginTop: 2 }, edit: { fontSize: 13, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 8 }, close: { fontSize: 30, lineHeight: 32, paddingHorizontal: 4 }, saveMessage: { fontSize: 11, paddingHorizontal: 3, paddingBottom: 7 }, gridScroll: { paddingBottom: 24, flexGrow: 1 }, loading: { paddingVertical: 24 }, error: { paddingVertical: 16, fontSize: 13, lineHeight: 20 }, empty: { paddingVertical: 20, fontSize: 13, textAlign: 'center' }, gridRow: { flexDirection: 'row', gap: 8, marginBottom: 6 }, gridSpacer: { flex: 1, minWidth: 0 }, entry: { flex: 1, minWidth: 0, paddingVertical: 4 }, entryPress: { minHeight: 76, paddingVertical: 7, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', minWidth: 0, borderRadius: 8 }, entryIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 3 }, entryCopy: { minWidth: 0, alignItems: 'center' }, entryLabel: { fontSize: 12, lineHeight: 17, fontWeight: '600', textAlign: 'center' }, entryStatus: { fontSize: 10, lineHeight: 14, marginTop: 2, textAlign: 'center' }, editActions: { minHeight: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, resetButton: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 16 }, iconFallback: { width: 22, height: 22, borderWidth: 1.5, borderRadius: 6 },
+  provider: { flex: 1 }, backdropArea: { position: 'absolute', top: 0, left: 0, right: 0 }, backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(17, 24, 39, 0.32)' }, sheet: { position: 'absolute', left: 0, right: 0, overflow: 'hidden', borderTopWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 13, paddingBottom: 6 }, handleRow: { alignItems: 'center', paddingVertical: 8 }, handle: { width: 42, height: 4, borderRadius: 2 }, header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 3, paddingBottom: 11 }, headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 }, kicker: { fontSize: 10, fontWeight: '800', letterSpacing: 1.2 }, title: { fontSize: 23, fontWeight: '800', marginTop: 2 }, edit: { fontSize: 13, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 8 }, close: { fontSize: 30, lineHeight: 32, paddingHorizontal: 4 }, saveMessage: { fontSize: 11, paddingHorizontal: 3, paddingBottom: 7 }, gridScroll: { paddingBottom: 24, flexGrow: 1 }, loading: { paddingVertical: 24 }, error: { paddingVertical: 16, fontSize: 13, lineHeight: 20 }, qaDiagnostic: { fontSize: 9, lineHeight: 13, textAlign: 'center', paddingBottom: 4 }, empty: { paddingVertical: 20, fontSize: 13, textAlign: 'center' }, gridRow: { flexDirection: 'row', gap: 8, marginBottom: 6 }, gridSpacer: { flex: 1, minWidth: 0 }, entry: { flex: 1, minWidth: 0, paddingVertical: 4 }, entryPress: { minHeight: 76, paddingVertical: 7, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', minWidth: 0, borderRadius: 8 }, entryIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 3 }, entryCopy: { minWidth: 0, alignItems: 'center' }, entryLabel: { fontSize: 12, lineHeight: 17, fontWeight: '600', textAlign: 'center' }, entryStatus: { fontSize: 10, lineHeight: 14, marginTop: 2, textAlign: 'center' }, editActions: { minHeight: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }, resetButton: { alignSelf: 'center', paddingVertical: 12, paddingHorizontal: 16 }, iconFallback: { width: 22, height: 22, borderWidth: 1.5, borderRadius: 6 },
 })
