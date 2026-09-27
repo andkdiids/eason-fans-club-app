@@ -5,6 +5,7 @@ import { ApiError, apiClient } from '@/src/api/client'
 import { forumApi } from '@/src/api/forum'
 import { repliesApi } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { CategoryTabs } from '@/src/components/CategoryTabs'
 import { Divider } from '@/src/components/Divider'
 import { EmptyView } from '@/src/components/EmptyView'
@@ -138,7 +139,7 @@ export default function SquareScreen() {
   }, [primaryMode, mode, selectedBoard, status])
 
   const onOpenPost = useCallback((post: PlazaDisplayPost) => {
-    router.push({ pathname: '/post/[postId]', params: { postId: post.id } })
+    router.push(postDetailRoute(post.id, post.author.uid))
   }, [router])
   const onRefresh = useCallback(() => { void loadFeed('refresh') }, [loadFeed])
   const onLoadMore = useCallback(() => { void loadFeed('more') }, [loadFeed])

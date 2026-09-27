@@ -11,6 +11,7 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
 import { profileRouteForUid, userIdentityKey } from '@/src/lib/user-identity'
+import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { clearSearchHistory, normalizeSearchHistory, readSearchHistory, saveSearchHistory } from '@/src/lib/search-history'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import type { PostSummary } from '@/src/types/post'
@@ -186,7 +187,7 @@ export default function SearchScreen() {
       }).catch((error: unknown) => setErrorMessage(error instanceof ApiError ? error.message : '搜索暂时无法完成')).finally(() => setLoading(false))
     }}
     onEndReachedThreshold={0.45}
-    renderItem={({ item }) => <SearchPostRow post={item} onPress={() => router.push({ pathname: '/post/[postId]', params: { postId: item.id } })} />}
+    renderItem={({ item }) => <SearchPostRow post={item} onPress={() => router.push(postDetailRoute(item.id, item.author.uid))} />}
     showsVerticalScrollIndicator={false}
   />
   const users = data?.users || []

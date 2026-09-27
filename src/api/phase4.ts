@@ -1,6 +1,7 @@
 import { apiClient } from '@/src/api/client'
 import type { PostSummary } from '@/src/types/post'
 import { formatPublicUid } from '@/src/lib/user-identity'
+import { coarseProfileIpRegion } from '@/src/lib/profile-ip-region'
 import type {
   DraftResponse,
   DraftWriteResponse,
@@ -52,6 +53,7 @@ export function profileFromRecord(record: Record<string, unknown>): MobileProfil
     avatarUrl: typeof record.avatarUrl === 'string' ? record.avatarUrl : typeof profile.avatarUrl === 'string' ? profile.avatarUrl : null,
     displayName: typeof record.displayName === 'string' ? record.displayName : typeof profile.displayName === 'string' ? profile.displayName : null,
     bio: typeof record.bio === 'string' ? record.bio : typeof profile.bio === 'string' ? profile.bio : null,
+    ipRegion: coarseProfileIpRegion(record.ipRegion),
     gender: typeof record.gender === 'string' ? record.gender : null,
     customGender: typeof record.customGender === 'string' ? record.customGender : null,
     level: typeof record.level === 'number' ? record.level : null,

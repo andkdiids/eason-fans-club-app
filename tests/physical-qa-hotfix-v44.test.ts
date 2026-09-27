@@ -99,7 +99,7 @@ test('Detail uses a shared heart plus fixed four-zone action bar and outline sta
   assert.match(detail, /DETAIL_STAR_PATH/)
   assert.match(detail, /DETAIL_COMMENT_PATH/)
   assert.match(detail, /viewBox="0 0 24 24"/)
-  assert.match(detail, /label="收藏"[\s\S]*count=\{post\.favoriteCount\}[\s\S]*disabled/)
+  assert.match(detail, /accessibilityLabel=\{post\.favoritedByMe \? '取消收藏' : '收藏'\}[\s\S]*disabled=\{favoriting \|\| !authReady \|\| status !== 'authenticated' \|\| !user\}[\s\S]*label="收藏"[\s\S]*count=\{post\.favoriteCount\}[\s\S]*onPress=\{\(\) => void togglePostFavorite\(\)\}/)
   assert.match(detail, /label="评论"[\s\S]*count=\{post\.replyCount\}[\s\S]*onPress=\{scrollToComments\}/)
   assert.match(detail, /actionBar: \{ width: '100%', height: 56/)
   assert.match(detail, /replyTriggerArea: \{ flex: 1, minWidth: 0, height: 44/)

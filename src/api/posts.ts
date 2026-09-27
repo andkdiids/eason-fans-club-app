@@ -18,4 +18,7 @@ export const postsApi = {
     return apiClient.get<PostListResponse>(`/api/posts?${params.toString()}`, { accessToken: options.accessToken, authenticated: true })
   },
   get: (postId: string, accessToken?: string | null) => apiClient.get<PostDetailResponse>(`/api/posts/${encodeURIComponent(postId)}`, { accessToken, authenticated: true }),
+  setFavorite: (postId: string, isFavorited: boolean) => apiClient.post<{ isFavorited: boolean; favoriteCount: number }>(
+    `/api/posts/${encodeURIComponent(postId)}/favorite`, { isFavorited }, { authenticated: true },
+  ),
 }

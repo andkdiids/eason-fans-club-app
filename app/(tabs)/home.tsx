@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
+import Svg, { Circle, Path } from 'react-native-svg'
 import { ApiError } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { homeApi } from '@/src/api/home'
@@ -15,13 +16,28 @@ import { Screen } from '@/src/components/Screen'
 import { useTabInteraction } from '@/src/components/TabInteractionContext'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import type { CheckinStatus, PrescriptionStatus } from '@/src/types/phase5'
-import { useAppTheme } from '@/src/theme'
+import { useAppTheme, useAppearancePreference } from '@/src/theme'
 import type { HomeReadOnlySnapshot } from '@/src/lib/phase6a'
 
 const numberFormat = new Intl.NumberFormat('zh-CN')
 
 function formatNumber(value: number | null) {
   return value === null ? '—' : numberFormat.format(value)
+}
+
+function ThemeToggleGlyph({ isDark, color }: { isDark: boolean; color: string }) {
+  return (
+    <Svg accessibilityElementsHidden width={24} height={24} viewBox="0 0 24 24">
+      {isDark ? (
+        <>
+          <Circle cx={12} cy={12} r={4.1} fill="none" stroke={color} strokeWidth={1.7} />
+          <Path d="M12 2.5v2.1M12 19.4v2.1M2.5 12h2.1M19.4 12h2.1M5.28 5.28l1.49 1.49m10.46 10.46 1.49 1.49m0-13.44-1.49 1.49M6.77 17.23l-1.49 1.49" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" />
+        </>
+      ) : (
+        <Path d="M20.15 14.05A8.5 8.5 0 0 1 9.95 3.85 8.75 8.75 0 1 0 20.15 14.05Z" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </Svg>
+  )
 }
 
 function StatCell({ label, value, detail, onPress, testID }: { label: string; value: string; detail?: string; onPress?: () => void; testID: string }) {
@@ -38,9 +54,12 @@ export default function HomeScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { status, authReady, user } = useAuth()
+  const { toggleResolvedAppearanceAt } = useAppearancePreference()
   const { register } = useTabInteraction()
   const reduceMotion = useReduceMotion()
   const scrollRef = useRef<ScrollView>(null)
+  const themeButtonRef = useRef<View>(null)
+  const themeOriginRef = useRef<{ x: number; y: number } | null>(null)
   const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(null)
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
@@ -50,6 +69,18 @@ export default function HomeScreen() {
 
   const scrollToTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion }), [reduceMotion])
   const tabHandlers = useMemo(() => ({ reselect: scrollToTop }), [scrollToTop])
+
+  const measureThemeOrigin = useCallback(() => {
+    themeButtonRef.current?.measureInWindow((x, y, width, height) => {
+      if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) {
+        themeOriginRef.current = { x: x + width / 2, y: y + height / 2 }
+      }
+    })
+  }, [])
+  const toggleTheme = useCallback(() => {
+    // Theme state changes now; measurement and persistence never delay the tap.
+    void toggleResolvedAppearanceAt(themeOriginRef.current || undefined)
+  }, [toggleResolvedAppearanceAt])
 
   useEffect(() => register('home', tabHandlers), [register, tabHandlers])
 
@@ -89,7 +120,6 @@ export default function HomeScreen() {
   const checkinDetail = checkin ? (checkin.checkedToday ? '今日已挂号' : '去挂号 →') : undefined
   const prescriptionValue = prescription?.hasDrawn ? `+${formatNumber(prescription.draw?.points ?? null)}` : prescription ? '待领取' : '—'
   const prescriptionDetail = prescription?.hasDrawn ? '查看处方 →' : prescription ? '去领取 →' : undefined
-
   return <Screen edges={['top']}>
     <ScrollView
       ref={scrollRef}
@@ -97,7 +127,25 @@ export default function HomeScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
     >
       <View style={styles.header}>
-        <AppHeader title="私家E院" subtitle="ECFC · 听见 Eason，也听见自己" horizontalPadding={0} actions={<Pressable accessibilityRole="button" accessibilityLabel="打开我的资料" onPress={() => router.push('/profile')} testID="home-profile-link"><View style={styles.headerAvatar}><Avatar uri={user?.avatarUrl} label={user?.nickname} size={30} /></View></Pressable>} />
+        <AppHeader title="私家E院" subtitle="ECFC · 听见 Eason，也听见自己" horizontalPadding={0} actions={
+          <View style={styles.headerActions}>
+            <Pressable
+              ref={themeButtonRef}
+              accessibilityRole="button"
+              accessibilityLabel={theme.isDark ? '切换为浅色模式' : '切换为深色模式'}
+              onLayout={measureThemeOrigin}
+              onPressIn={measureThemeOrigin}
+              onPress={toggleTheme}
+              style={({ pressed }) => [styles.headerActionButton, { opacity: pressed ? 0.74 : 1 }]}
+              testID="home-theme-toggle"
+            >
+              <View style={styles.themeIconSlot}><ThemeToggleGlyph isDark={theme.isDark} color={theme.colors.textMuted} /></View>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="打开我的资料" onPress={() => router.push('/profile')} style={styles.headerAvatar} testID="home-profile-link">
+              <Avatar uri={user?.avatarUrl} label={user?.nickname} size={30} />
+            </Pressable>
+          </View>
+        } />
       </View>
 
       <View style={[styles.brandBanner, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.border, borderRadius: theme.radius.image }]} testID="home-brand-banner">
@@ -131,7 +179,10 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 30 },
   header: { paddingTop: 4, paddingBottom: 16 },
-  headerAvatar: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  headerActionButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  themeIconSlot: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  headerAvatar: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   brandBanner: { borderWidth: 1, padding: 15 },
   bannerTitle: { fontSize: 17, fontWeight: '800' },
   bannerBody: { fontSize: 13, lineHeight: 19, marginTop: 5 },

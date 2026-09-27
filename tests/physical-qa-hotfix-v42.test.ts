@@ -77,12 +77,14 @@ test('unlike is sent by the same API client with normalized final Authorization 
   assert.match(client, /accessTokenPresent: Boolean\(accessToken\)/)
 })
 
-test('detail bottom bar has reply, shared like, non-fabricated favorite, and real comment navigation', () => {
+test('detail bottom bar has reply, shared like, server-backed favorite, and real comment navigation', () => {
   const detail = read('app/post/[postId].tsx')
   assert.match(detail, /testID="post-detail-bottom-action-bar"/)
   assert.match(detail, /说点什么\.\.\./)
   assert.match(detail, /<PostLikeButton[\s\S]*liked=/)
-  assert.match(detail, /testID="post-detail-favorite-disabled"/)
+  assert.match(detail, /testID="post-detail-favorite-item"/)
+  assert.match(detail, /postsApi\.setFavorite\(post\.id, !Boolean\(post\.favoritedByMe\)\)/)
+  assert.match(detail, /disabled=\{favoriting \|\| !authReady \|\| status !== 'authenticated' \|\| !user\}/)
   assert.match(detail, /onPress=\{scrollToComments\}/)
   assert.match(detail, /回复 \{post\.replyCount\}/)
   assert.match(detail, /DETAIL_STAR_PATH/)
@@ -92,7 +94,7 @@ test('detail bottom bar has reply, shared like, non-fabricated favorite, and rea
   assert.match(detail, /useSafeAreaInsets/)
   assert.match(detail, /paddingBottom: Math\.max\(insets\.bottom, 6\)/)
   assert.doesNotMatch(detail, /detailLike|styles\.sendButton/)
-  assert.doesNotMatch(read('src/api/posts.ts') + read('src/api/phase4.ts'), /favoritePost|bookmarkPost|\/favorite|\/collect/)
+  assert.match(read('src/api/posts.ts'), /\/api\/posts\/\$\{encodeURIComponent\(postId\)\}\/favorite/)
 })
 
 test('text-card editor uses eight fixed templates and deterministic font fitting for mixed scripts', () => {

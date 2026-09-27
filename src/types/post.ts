@@ -60,6 +60,7 @@ export type PostSummary = {
   replyCount: number
   viewCount: number
   favoriteCount?: number
+  favoritedByMe?: boolean
   likedByMe?: boolean
   isPinned?: boolean
   isFeatured?: boolean

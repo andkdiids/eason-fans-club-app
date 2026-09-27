@@ -1,5 +1,6 @@
 import { Stack, useRouter, useSegments } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -12,7 +13,8 @@ import { BrandedLaunchScreen } from '@/src/components/BrandedLaunchScreen'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
-import { useAppTheme } from '@/src/theme'
+import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
+import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -49,6 +51,7 @@ function RootNavigator({ onBootstrapReady }: { onBootstrapReady: () => void }) {
 
   return (
     <>
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <NavigationGuard />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.background } }}>
         <Stack.Screen name="(auth)" />
@@ -68,6 +71,10 @@ function RootNavigator({ onBootstrapReady }: { onBootstrapReady: () => void }) {
         <Stack.Screen name="badges" />
         <Stack.Screen name="badges/[badgeId]" />
         <Stack.Screen name="badge-series/[seriesId]" />
+        <Stack.Screen name="profile-history" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+        <Stack.Screen name="profile-settings" />
+        <Stack.Screen name="profile-privacy" />
+        <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
       </Stack>
     </>
   )
@@ -107,14 +114,18 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
-        <BetaAccessProvider>
-          <View style={styles.root}>
-            <BetaAwareRoot onBootstrapReady={markBootstrapReady} />
-            {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
-          </View>
-        </BetaAccessProvider>
-      </SafeAreaProvider>
+      <ThemePreferenceProvider>
+        <SafeAreaProvider>
+          <BetaAccessProvider>
+            <RootOverlayPortalProvider>
+              <View style={styles.root}>
+                <BetaAwareRoot onBootstrapReady={markBootstrapReady} />
+                {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
+              </View>
+            </RootOverlayPortalProvider>
+          </BetaAccessProvider>
+        </SafeAreaProvider>
+      </ThemePreferenceProvider>
     </GestureHandlerRootView>
   )
 }

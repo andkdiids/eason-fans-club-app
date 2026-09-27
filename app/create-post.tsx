@@ -12,6 +12,7 @@ import { Screen } from '@/src/components/Screen'
 import { TextCardEditor } from '@/src/components/TextCardEditor'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { DEFAULT_TEXT_CARD_TEMPLATE_ID } from '@/src/lib/text-card-templates'
 import type { CloudDraft, Phase4Board } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
@@ -44,7 +45,7 @@ function draftAttachments(draft: CloudDraft | null): Attachment[] {
 export default function CreatePostScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status } = useAuth()
+  const { status, user } = useAuth()
   const [boards, setBoards] = useState<Phase4Board[]>([])
   const [boardId, setBoardId] = useState('')
   const [title, setTitle] = useState('')
@@ -218,7 +219,7 @@ export default function CreatePostScreen() {
       for (const item of attachments) urls.push(await uploadOne(item))
       const response = await phase4Api.createPost({ boardId, title: cleanTitle, content: cleanContent, imageUrls: urls })
       await phase4Api.deleteDraft().catch(() => undefined)
-      router.replace({ pathname: '/post/[postId]', params: { postId: response.post.id } })
+      router.replace(postDetailRoute(response.post.id, user?.uid))
     } catch (error) {
       setErrorMessage(error instanceof ApiError ? error.message : '发布失败，当前内容已保留')
     } finally {

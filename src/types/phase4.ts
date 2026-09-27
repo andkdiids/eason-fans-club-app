@@ -86,6 +86,7 @@ export type MobileProfile = {
   avatarUrl: string | null
   backgroundUrl?: string | null
   bio?: string | null
+  ipRegion?: string | null
   displayName?: string | null
   gender?: string | null
   customGender?: string | null

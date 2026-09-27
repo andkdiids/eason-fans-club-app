@@ -8,6 +8,7 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PostCard } from '@/src/components/PostCard'
 import { Screen } from '@/src/components/Screen'
+import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import type { PostSummary } from '@/src/types/post'
 import type { TopicSummary } from '@/src/types/topic'
 import { useAppTheme } from '@/src/theme'
@@ -110,7 +111,7 @@ export default function TopicDetailScreen() {
         onEndReachedThreshold={0.45}
         onRefresh={() => void load(1, true)}
         refreshing={refreshing}
-        renderItem={({ item }) => <PostCard post={item} onPress={() => router.push({ pathname: '/post/[postId]', params: { postId: item.id } })} />}
+        renderItem={({ item }) => <PostCard post={item} onPress={() => router.push(postDetailRoute(item.id, item.author.uid))} />}
       />
     </Screen>
   )

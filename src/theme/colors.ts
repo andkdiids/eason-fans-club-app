@@ -10,6 +10,9 @@ export const lightColors = {
   danger: '#B33A3A',
   success: '#3C795B',
   overlay: 'rgba(17, 24, 39, 0.14)',
+  modalScrim: 'rgba(0, 0, 0, 0.16)',
+  mediaOverlayText: '#FFFFFF',
+  mediaOverlayMuted: 'rgba(255, 255, 255, 0.88)',
 } as const
 
 export const darkColors = {
@@ -24,6 +27,9 @@ export const darkColors = {
   danger: '#F08B8B',
   success: '#8DCEA9',
   overlay: 'rgba(245, 240, 232, 0.10)',
+  modalScrim: 'rgba(0, 0, 0, 0.16)',
+  mediaOverlayText: '#FFFFFF',
+  mediaOverlayMuted: 'rgba(255, 255, 255, 0.88)',
 } as const
 
 export type AppColors = Record<keyof typeof lightColors, string>

@@ -10,12 +10,14 @@ import type {
 export class BadgesApi {
   constructor(private readonly client: ApiClient = apiClient) {}
 
-  collection() {
-    return this.client.get<BadgeCollection>('/api/users/me/badges', { authenticated: true })
+  collection(options: { preview?: boolean } = {}) {
+    const suffix = options.preview ? '?preview=1' : ''
+    return this.client.get<BadgeCollection>(`/api/users/me/badges${suffix}`, { authenticated: true })
   }
 
-  publicCollection(uid: number) {
-    return this.client.get<BadgeCollection>(`/api/users/${encodeURIComponent(formatPublicUid(uid))}/badges`, { authenticated: true })
+  publicCollection(uid: number, options: { preview?: boolean } = {}) {
+    const suffix = options.preview ? '?preview=1' : ''
+    return this.client.get<BadgeCollection>(`/api/users/${encodeURIComponent(formatPublicUid(uid))}/badges${suffix}`, { authenticated: true })
   }
 
   detail(badgeId: string) {

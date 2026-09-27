@@ -54,46 +54,51 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
     setImageFailed(false)
   }, [post.id, rawCover])
 
-  return <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={`打开帖子：${post.title}`}
-    onPress={onPress}
+  return <View
     onLayout={(event) => onLayoutHeight?.(event.nativeEvent.layout.height)}
-    style={({ pressed }) => [styles.card, { backgroundColor: theme.colors.surface, borderRadius: theme.radius.card }, { opacity: pressed ? 0.9 : 1 }]}
+    style={[styles.card, { backgroundColor: theme.colors.surface, borderRadius: theme.radius.card }]}
   >
-    {hasMedia ? imageFailed ? (
-      <View style={[styles.imageFallback, { aspectRatio: ratio, backgroundColor: theme.colors.surfaceMuted }]}>
-        <Text style={[styles.imageFallbackText, { color: theme.colors.textMuted }]}>图片暂不可用</Text>
-      </View>
-    ) : (
-      <View style={[styles.imageFrame, { aspectRatio: ratio, backgroundColor: theme.colors.surfaceMuted }]}>
-        <Image
-          accessibilityLabel="帖子图片"
-          source={{ uri: imageUri as string }}
-          resizeMode="cover"
-          onError={() => setImageFailed(true)}
-          style={styles.image}
-        />
-      </View>
-    ) : (
-      <View testID="plaza-text-content-area" style={[styles.textContentArea, { height: textAreaHeight, backgroundColor: theme.colors.surfaceMuted }]}>
-        <Text numberOfLines={3} ellipsizeMode="tail" style={[styles.legacyTextTitle, { color: theme.colors.text }]}>{post.title}</Text>
-      </View>
-    )}
-    {hasMedia && !generatedTextCard ? <View style={styles.imageCopy}>
-      {post.board?.name ? <Text numberOfLines={1} style={[styles.board, { color: theme.colors.textMuted }]}>{post.board.name}</Text> : null}
-      <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
-    </View> : null}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`打开帖子：${post.title}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.postBody, { opacity: pressed ? 0.9 : 1 }]}
+      testID={`plaza-post-body-${post.id}`}
+    >
+      {hasMedia ? imageFailed ? (
+        <View style={[styles.imageFallback, { aspectRatio: ratio, backgroundColor: theme.colors.surfaceMuted }]}>
+          <Text style={[styles.imageFallbackText, { color: theme.colors.textMuted }]}>图片暂不可用</Text>
+        </View>
+      ) : (
+        <View style={[styles.imageFrame, { aspectRatio: ratio, backgroundColor: theme.colors.surfaceMuted }]}>
+          <Image
+            accessibilityLabel="帖子图片"
+            source={{ uri: imageUri as string }}
+            resizeMode="cover"
+            onError={() => setImageFailed(true)}
+            style={styles.image}
+          />
+        </View>
+      ) : (
+        <View testID="plaza-text-content-area" style={[styles.textContentArea, { height: textAreaHeight, backgroundColor: theme.colors.surfaceMuted }]}>
+          <Text numberOfLines={3} ellipsizeMode="tail" style={[styles.legacyTextTitle, { color: theme.colors.text }]}>{post.title}</Text>
+        </View>
+      )}
+      {hasMedia && !generatedTextCard ? <View style={styles.imageCopy}>
+        {post.board?.name ? <Text numberOfLines={1} style={[styles.board, { color: theme.colors.textMuted }]}>{post.board.name}</Text> : null}
+        <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
+      </View> : null}
+    </Pressable>
     <View style={styles.footer}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`查看${displayName}的个人主页`}
         disabled={!post.author.uid}
-        onPress={(event) => {
-          event.stopPropagation()
+        onPress={() => {
           const route = profileRouteForUid(post.author.uid)
           if (route) router.push(route)
         }}
+        testID={`plaza-author-${post.id}`}
         style={styles.author}
       >
         <Avatar label={displayName} size={18} uri={post.author.avatarUrl || post.author.profile?.avatarUrl || post.author.Profile?.avatarUrl} />
@@ -103,11 +108,12 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
         <PostLikeButton liked={Boolean(post.likedByMe)} count={post.likeCount} pending={likePending} size={14} onPress={() => onLike?.()} />
       </View>
     </View>
-  </Pressable>
+  </View>
 })
 
 const styles = StyleSheet.create({
   card: { width: '100%', minWidth: 0, overflow: 'hidden' },
+  postBody: { width: '100%' },
   imageFrame: { width: '100%', overflow: 'hidden' },
   image: { width: '100%', height: '100%' },
   imageFallback: { width: '100%', alignItems: 'center', justifyContent: 'center' },

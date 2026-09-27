@@ -6,12 +6,14 @@ import Svg, { Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApiError, apiClient } from '@/src/api/client'
 import { postsApi } from '@/src/api/posts'
+import { profileApi } from '@/src/api/profile'
 import { repliesApi, type ReplySort } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { DetailActionItem } from '@/src/components/DetailActionItem'
 import { DETAIL_ACTION_ICON_SIZE } from '@/src/lib/detail-action-layout'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
+import { PostCollectionActions } from '@/src/components/PostCollectionActions'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { RichTextRenderer } from '@/src/components/RichTextRenderer'
@@ -21,6 +23,8 @@ import { resolveMediaUrl } from '@/src/lib/media-url'
 import { clearReplyDraft, getReplyDraft, setReplyDraft } from '@/src/lib/reply-drafts'
 import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot, subscribePostLikeSnapshots, togglePostLikeSnapshot } from '@/src/lib/post-like-state'
 import { profileRouteForUid } from '@/src/lib/user-identity'
+import { navigateToPostAuthorProfile } from '@/src/lib/post-author-navigation'
+import { publicAuthorUidFromRoute } from '@/src/lib/post-detail-navigation'
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import type { PostDetail, PostReply } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
@@ -64,7 +68,7 @@ export default function PostDetailScreen() {
   const theme = useAppTheme()
   const insets = useSafeAreaInsets()
   const router = useRouter()
-  const { postId } = useLocalSearchParams<{ postId: string }>()
+  const { postId, authorUid: authorUidParam } = useLocalSearchParams<{ postId: string; authorUid?: string | string[] }>()
   const { status, authReady, user, signOut } = useAuth()
   const [post, setPost] = useState<PostDetail | null>(null)
   const [replies, setReplies] = useState<PostReply[]>([])
@@ -77,12 +81,15 @@ export default function PostDetailScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [sending, setSending] = useState(false)
   const [liking, setLiking] = useState(false)
+  const [favoriting, setFavoriting] = useState(false)
+  const [collectionKind, setCollectionKind] = useState<'OWN_POSTS' | 'FAVORITES' | null>(null)
   const [content, setContent] = useState(() => postId ? getReplyDraft(postId) : '')
   const [composerExpanded, setComposerExpanded] = useState(false)
   const [replyingTo, setReplyingTo] = useState<PostReply | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
   const postLikeGuard = useRef(new PostLikeMutationGuard())
+  const favoriteMutationLock = useRef(false)
   const repliesListRef = useRef<FlatList<PostReply>>(null)
   const commentsAnchorY = useRef(0)
 
@@ -133,11 +140,24 @@ export default function PostDetailScreen() {
     if (status === 'authenticated') void load()
   }, [load, status])
 
+  useEffect(() => {
+    if (status !== 'authenticated' || !post?.id) return
+    // View history is best-effort and owner-private; it must never affect auth
+    // state or the otherwise working post detail experience.
+    void profileApi.recordView('POST', post.id).catch(() => undefined)
+  }, [post?.id, status])
+
   useEffect(() => subscribePostLikeSnapshots((changedPostId, snapshot) => {
     if (changedPostId === postId) setPost((current) => current ? { ...current, ...snapshot } : current)
   }), [postId])
 
   const commentRows = useMemo(() => pinned ? [pinned, ...replies] : replies, [pinned, replies])
+  const authorPublicUid = post?.author.uid ?? publicAuthorUidFromRoute(authorUidParam)
+  const authorProfileRoute = profileRouteForUid(authorPublicUid)
+  const openPostAuthorProfile = useCallback(() => {
+    if (!authorPublicUid || !authorProfileRoute) return
+    navigateToPostAuthorProfile(authorPublicUid, (route) => router.push(route))
+  }, [authorProfileRoute, authorPublicUid, router])
 
   const togglePostLike = async () => {
     if (!authReady || status !== 'authenticated' || !user || !post || !postLikeGuard.current.begin(post.id)) return
@@ -201,6 +221,21 @@ export default function PostDetailScreen() {
     setReplySort(sort)
   }
 
+  const togglePostFavorite = async () => {
+    if (!authReady || status !== 'authenticated' || !user || !post || favoriteMutationLock.current) return
+    favoriteMutationLock.current = true
+    setFavoriting(true)
+    try {
+      const result = await postsApi.setFavorite(post.id, !Boolean(post.favoritedByMe))
+      setPost((current) => current ? { ...current, favoritedByMe: result.isFavorited, favoriteCount: result.favoriteCount } : current)
+    } catch (error) {
+      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '收藏操作暂时失败，请稍后重试')
+    } finally {
+      favoriteMutationLock.current = false
+      setFavoriting(false)
+    }
+  }
+
   const scrollToComments = () => {
     Keyboard.dismiss()
     repliesListRef.current?.scrollToOffset({ offset: Math.max(0, commentsAnchorY.current), animated: true })
@@ -214,10 +249,37 @@ export default function PostDetailScreen() {
 
   const header = (
     <View style={styles.content}>
-      <Pressable disabled={!post.author.uid} onPress={() => { const route = profileRouteForUid(post.author.uid); if (route) router.push(route) }} style={styles.authorRow}>
-        <Avatar label={post.author.nickname} size={46} uri={authorAvatar(post)} />
-        <View style={styles.authorText}><Text style={[styles.author, { color: theme.colors.text }]}>{post.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(post.createdAt)} · {post.board.name}</Text></View>
-      </Pressable>
+      <View style={styles.authorRow} testID="post-detail-author-identity">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`查看${post.author.nickname}的头像和个人主页`}
+          disabled={!authorProfileRoute}
+          hitSlop={4}
+          onPress={openPostAuthorProfile}
+          style={styles.authorAvatarTarget}
+          testID="post-detail-author-avatar"
+        >
+          <Avatar label={post.author.nickname} size={46} uri={authorAvatar(post)} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`查看${post.author.nickname}的个人主页`}
+          disabled={!authorProfileRoute}
+          hitSlop={4}
+          onPress={openPostAuthorProfile}
+          style={styles.authorTextTarget}
+          testID="post-detail-author-name"
+        >
+          <Text numberOfLines={1} style={[styles.author, { color: theme.colors.text }]}>{post.author.nickname}</Text>
+          <Text numberOfLines={1} style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(post.createdAt)} · {post.board.name}</Text>
+        </Pressable>
+      </View>
+      {(post.author.id === user?.id || post.favoritedByMe) ? (
+        <View style={styles.collectionActionRow}>
+          {post.author.id === user?.id ? <Pressable accessibilityRole="button" accessibilityLabel="加入合集" hitSlop={6} onPress={() => setCollectionKind('OWN_POSTS')} style={[styles.collectionAction, { borderColor: theme.colors.border }]} testID="post-detail-add-own-collection"><Text style={{ color: theme.colors.text, fontSize: 12 }}>加入合集</Text></Pressable> : null}
+          {post.favoritedByMe ? <Pressable accessibilityRole="button" accessibilityLabel="加入收藏合集" hitSlop={6} onPress={() => setCollectionKind('FAVORITES')} style={[styles.collectionAction, { borderColor: theme.colors.border }]} testID="post-detail-add-favorite-collection"><Text style={{ color: theme.colors.text, fontSize: 12 }}>加入收藏合集</Text></Pressable> : null}
+        </View>
+      ) : null}
       <Text style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
       <View style={styles.topics}>{post.topics.map((topic) => <Text key={topic.id} style={[styles.topic, { color: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}>#{topic.name}</Text>)}</View>
       <RichTextRenderer content={post.richContent} fallbackText={post.content} />
@@ -237,7 +299,7 @@ export default function PostDetailScreen() {
 
   return (
     <Screen edges={['top']}>
-      <View style={[styles.topBar, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topSpacer} /></View>
+      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View pointerEvents="none" style={styles.topSpacer} /></View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
           ref={repliesListRef}
@@ -281,12 +343,13 @@ export default function PostDetailScreen() {
               />
             </DetailActionItem>
             <DetailActionItem
-              accessibilityLabel="收藏，暂未开放"
-              disabled
-              icon={<Svg width={DETAIL_ACTION_ICON_SIZE} height={DETAIL_ACTION_ICON_SIZE} viewBox="0 0 24 24" accessible={false}><Path d={DETAIL_STAR_PATH} fill="none" stroke={theme.colors.textMuted} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>}
+              accessibilityLabel={post.favoritedByMe ? '取消收藏' : '收藏'}
+              disabled={favoriting || !authReady || status !== 'authenticated' || !user}
+              icon={<Svg width={DETAIL_ACTION_ICON_SIZE} height={DETAIL_ACTION_ICON_SIZE} viewBox="0 0 24 24" accessible={false}><Path d={DETAIL_STAR_PATH} fill={post.favoritedByMe ? theme.colors.accent : 'none'} stroke={post.favoritedByMe ? theme.colors.accent : theme.colors.textMuted} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>}
               label="收藏"
               count={post.favoriteCount}
-              testID="post-detail-favorite-disabled"
+              onPress={() => void togglePostFavorite()}
+              testID="post-detail-favorite-item"
             />
             <DetailActionItem
               accessibilityLabel={post.replyCount > 0 ? `查看评论，${post.replyCount} 条` : '查看评论'}
@@ -299,6 +362,7 @@ export default function PostDetailScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      <PostCollectionActions visible={collectionKind !== null} postId={post.id} kind={collectionKind} onClose={() => setCollectionKind(null)} />
     </Screen>
   )
 }
@@ -309,9 +373,12 @@ const styles = StyleSheet.create({
   back: { fontSize: 14, fontWeight: '600' },
   topTitle: { fontSize: 15, fontWeight: '600' },
   topSpacer: { width: 48 },
-  content: { paddingHorizontal: 16, paddingBottom: 8 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  authorText: { flex: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 1 },
+  authorAvatarTarget: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  authorTextTarget: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', paddingVertical: 4 },
+  collectionActionRow: { flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 2 },
+  collectionAction: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6 },
   author: { fontSize: 14, fontWeight: '700' },
   meta: { fontSize: 12 },
   title: { marginTop: 18, fontSize: 23, lineHeight: 31, fontWeight: '700' },

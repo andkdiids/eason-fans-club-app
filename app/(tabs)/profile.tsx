@@ -1,6 +1,6 @@
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
-import { FullProfileView } from '@/src/components/FullProfileView'
+import { FullProfileView } from '@/src/components/FullProfileV7View'
 import { Screen } from '@/src/components/Screen'
 
 export default function ProfileScreen() {
