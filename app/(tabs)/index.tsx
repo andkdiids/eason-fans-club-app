@@ -18,13 +18,14 @@ import { Screen } from '@/src/components/Screen'
 import { useTabInteraction } from '@/src/components/TabInteractionContext'
 import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot, subscribePostLikeSnapshots, togglePostLikeSnapshot } from '@/src/lib/post-like-state'
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
+import { normalizePlazaPost } from '@/src/lib/plaza-card-layout'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import type { DiscoveryMode, ForumBoard, TrendingTopic } from '@/src/types/forum'
 import type { PostSummary } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
 
 function normalizePost(post: PostSummary): PlazaDisplayPost {
-  return { ...post, content: post.content || post.contentPreview || '' }
+  return normalizePlazaPost(post)
 }
 
 export default function SquareScreen() {

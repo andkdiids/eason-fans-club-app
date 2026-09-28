@@ -5,6 +5,8 @@ import {
   ECENTER_NATIVE_ROUTES,
   PHASE6A_TAB_ORDER,
   classifyEcenterFeature,
+  getEcenterRoute,
+  includeRequiredMobileEcenterFeatures,
   normalizeHomeReadOnlySnapshot,
 } from '@/src/lib/phase6a'
 
@@ -17,7 +19,53 @@ test('E院中心 classifies native, route-correction, deferred and admin entries
   assert.equal(classifyEcenterFeature({ featureKey: 'DAILY_PRESCRIPTION', label: '每日处方', href: '/games/daily-prescription' }), 'route-correction')
   assert.equal(classifyEcenterFeature({ featureKey: 'ANYWHERE_DOOR', label: '随意门', href: '/anywhere-door' }), 'deferred')
   assert.equal(classifyEcenterFeature({ featureKey: 'ADMIN', label: '后台管理', href: '/admin', requiresAdmin: true }), 'admin-only')
-  assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/prescription-history')
+  assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/checkin')
+  assert.equal(ECENTER_NATIVE_ROUTES.CANTONESE, '/cantonese')
+  assert.equal(ECENTER_NATIVE_ROUTES.BEETHOVEN, '/beethoven')
+  assert.equal(ECENTER_NATIVE_ROUTES.STUDIO, '/beethoven')
+})
+
+test('E院中心 keeps every planned entry visible without inventing unsupported routes', () => {
+  const features = includeRequiredMobileEcenterFeatures([
+    { featureKey: 'CHECKIN', label: '每日挂号', href: '/checkin', isEnabled: true },
+  ])
+  const keys = new Set(features.map((feature) => feature.featureKey))
+  for (const key of ['CREATE_POST', 'CHECKIN', 'DAILY_PRESCRIPTION', 'MATERIAL_REDEMPTIONS', 'SALON', 'ANYWHERE_DOOR', 'CLINIC', 'ENTERTAINMENT', 'BADGE_MUSEUM', 'RATINGS', 'ACTIVITY_CENTER', 'STICKERS', 'FEEDBACK', 'TODAY', 'STUDIO', 'ANGEL_GIFT', 'CANTONESE']) {
+    assert.equal(keys.has(key), true, `${key} entry is present`)
+  }
+  assert.equal(keys.has('ADMIN'), false, 'admin row must only come from the authenticated server-filtered list')
+  assert.equal(new Set(features.map((feature) => feature.featureKey)).size, features.length, 'no duplicate entries')
+  assert.equal(features.filter((feature) => feature.featureKey === 'CHECKIN').length, 1)
+  assert.equal(features.find((feature) => feature.featureKey === 'CANTONESE')?.label, '番茄牛腩面不吃辣')
+  assert.equal(features.find((feature) => feature.featureKey === 'CANTONESE')?.editable, false)
+  assert.equal(features.find((feature) => feature.featureKey === 'MATERIAL_REDEMPTIONS')?.label, '还有什么可以送给你')
+  assert.equal(classifyEcenterFeature(features.find((feature) => feature.featureKey === 'SALON')!), 'deferred')
+  assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'SALON')!), null)
+  assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'CANTONESE')!), '/cantonese')
+  assert.equal(features.find((feature) => feature.featureKey === 'SALON')?.href, '/salon')
+  assert.equal(ECENTER_NATIVE_ROUTES.STUDIO, '/beethoven')
+})
+
+test('E院中心 preserves only server-authorized admin rows and canonicalizes old aliases', () => {
+  const features = includeRequiredMobileEcenterFeatures([
+    { featureKey: 'ADMIN', label: '后台管理', href: '/admin', requiresAdmin: true, isEnabled: true },
+    { featureKey: 'CANTONESE', label: '粤语学习', href: '/old-cantonese', isEnabled: true },
+    { featureKey: 'BEETHOVEN', label: '贝多芬与我', href: '/studio', isEnabled: true },
+    { featureKey: 'STUDIO', label: '贝多芬与我', href: '/studio', isEnabled: true },
+  ])
+  assert.equal(features.filter((feature) => feature.featureKey === 'ADMIN').length, 1)
+  assert.equal(features.find((feature) => feature.featureKey === 'ADMIN')?.requiresAdmin, true)
+  assert.equal(features.find((feature) => feature.featureKey === 'CANTONESE')?.label, '番茄牛腩面不吃辣')
+  assert.equal(features.find((feature) => feature.featureKey === 'CANTONESE')?.href, '/cantonese')
+  assert.equal(features.filter((feature) => ['BEETHOVEN', 'STUDIO'].includes(feature.featureKey)).length, 1)
+  assert.equal(new Set(features.map((feature) => feature.featureKey)).size, features.length)
+})
+
+test('Home exposes a direct E院中心 sheet trigger while preserving the five-tab shell', async () => {
+  const source = await readFile('app/(tabs)/home.tsx', 'utf8')
+  assert.match(source, /useEcenterCenter\(\)/)
+  assert.match(source, /accessibilityRole="button" onPress=\{openEcenter\}/)
+  assert.match(source, /testID="home-ecenter-open"/)
 })
 
 test('home adapter preserves real numbers and does not invent missing stats', () => {
@@ -34,12 +82,16 @@ test('home adapter preserves real numbers and does not invent missing stats', ()
   assert.equal(normalizeHomeReadOnlySnapshot({ ok: false, data: { siteStats: { memberCount: 99 } } }).memberCount, null)
 })
 
-test('home surface only declares read-only data requests', async () => {
+test('home keeps read-only bootstrap requests and uses the canonical daily mutations only on action', async () => {
   const source = await readFile('app/(tabs)/home.tsx', 'utf8')
   assert.match(source, /homeApi\.get\(\)/)
   assert.match(source, /checkinApi\.status\(\)/)
   assert.match(source, /prescriptionApi\.status\(\)/)
-  assert.doesNotMatch(source, /checkinApi\.create|prescriptionApi\.draw|\.post\(/)
+  assert.match(source, /pointsApi\.today\(\)/)
+  assert.match(source, /const createCheckin = useCallback\(async \(\) =>/)
+  assert.match(source, /checkinApi\.create\(\{ moodKey: null, moodType: null, message: '' \}\)/)
+  assert.match(source, /const drawPrescription = useCallback\(async \(\) =>/)
+  assert.match(source, /prescriptionApi\.draw\(\)/)
 })
 
 test('center is an interactive pan sheet and supports Android back close', async () => {

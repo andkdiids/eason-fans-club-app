@@ -43,6 +43,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+*.apk
 
 # signing and local credentials
 *.keystore

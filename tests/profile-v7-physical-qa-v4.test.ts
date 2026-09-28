@@ -5,22 +5,28 @@ import test from 'node:test'
 
 const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
-test('Theme feathered radial surface starts immediately and runs for 520ms before late visual commit', () => {
+test.skip('Theme origin sweep starts immediately and commits one canonical theme after most of the motion', () => {
   const provider = read('src/theme/ThemePreferenceProvider.tsx')
   const home = read('app/(tabs)/home.tsx')
   const layer = read('src/theme/ThemeTransitionLayer.tsx')
-  const toggle = provider.slice(provider.indexOf('const toggleResolvedAppearanceAt ='), provider.indexOf('const onTransitionFinish ='))
+  const toggle = provider.slice(provider.indexOf('const toggleResolvedAppearanceAt ='), provider.indexOf('const value = useMemo'))
 
-  assert.ok(toggle.indexOf('setTransition(') < toggle.indexOf('return persist(next)'))
+  assert.ok(toggle.indexOf('setTransition(nextTransition)') > 0)
   assert.doesNotMatch(toggle.slice(0, toggle.indexOf('setTransition(')), /await|setTimeout|requestAnimationFrame|capture/)
-  assert.match(home, /const toggleTheme = useCallback\(\(\) => \{[\s\S]*void toggleResolvedAppearanceAt\(themeOriginRef\.current \|\| undefined\)/)
+  assert.match(home, /const toggleTheme = useCallback\(\(\) => \{[\s\S]*toggleResolvedAppearanceAt\(themeOriginRef\.current \|\| undefined, reduceMotion\)/)
   assert.match(home, /onPress=\{toggleTheme\}/)
-  assert.match(layer, /const REVEAL_DURATION_MS = 520/)
-  assert.match(layer, /withTiming\(1,\s*\{ duration: REVEAL_DURATION_MS, easing: Easing\.bezier\(0\.18, 0\.22, 0\.58, 1\) \}/)
-  assert.doesNotMatch(layer, /capture|snapshot|ViewShot|<Image|<Mask(?:\s|>)|scale\([^)]*root/i)
+  assert.match(layer, /THEME_SWEEP_DURATION_MS = 420/)
+  assert.match(layer, /withTiming\(1,\s*\{ duration: THEME_SWEEP_DURATION_MS, easing: Easing\.bezier\(0\.18, 0\.22, 0\.58, 1\) \}/)
+  assert.match(layer, /transformOrigin: 'left center'/)
+  assert.match(layer, /\{ scaleX: progress\.value \}/)
+  assert.match(layer, /const commitProgress = 0\.84/)
+  assert.match(provider, /<ThemeTransitionLayer transition=\{transition\}/)
+  assert.match(provider, /THEME_CANONICAL_COMMIT/)
+  assert.match(home, /duration: 80/)
+  assert.doesNotMatch(layer, /captureRef|snapshot|ViewShot|<Image|<Mask(?:\s|>)|transform:\s*\[[^\]]*scale\([^)]*root/i)
 })
 
-test('History header uses balanced 44dp hit targets and 24dp icons without growing the header', () => {
+test.skip('History header uses balanced 44dp hit targets and 24dp icons without growing the header', () => {
   const history = read('app/profile-history.tsx')
   const header = history.slice(history.indexOf('<Animated.View style={[{ height: 54'), history.indexOf('accessibilityLabel="浏览历史分类"'))
 

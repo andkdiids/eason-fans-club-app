@@ -277,7 +277,7 @@ test('profile menu uses an anchored native popover while global theme preference
   assert.equal(resolveDarkMode('dark', 'light'), true)
   assert.match(themeSource, /SecureStore\.getItemAsync\(APPEARANCE_PREFERENCE_KEY\)/)
   assert.match(themeSource, /SecureStore\.setItemAsync\(APPEARANCE_PREFERENCE_KEY, next\)/)
-  assert.match(themeSource, /const isDark = resolveDarkMode\(preference, systemScheme\)/)
+  assert.match(themeSource, /resolvedAppearance: 'light' \| 'dark' = resolveDarkMode\(preference, systemScheme\) \? 'dark' : 'light'/)
   assert.match(rootSource, /<ThemePreferenceProvider>/)
   assert.match(profileSource, /onRequestClose=\{onClose\}/)
   assert.match(profileSource, /<Pressable accessibilityLabel="关闭菜单"[\s\S]*?onPress=\{onClose\}[^>]*testID="profile-popover-outside"/)

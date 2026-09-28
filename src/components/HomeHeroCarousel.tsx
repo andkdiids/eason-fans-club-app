@@ -1,0 +1,107 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { FlatList, Image, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, View } from 'react-native'
+import { useFocusEffect } from 'expo-router'
+import type { HomeHeroSlide } from '@/src/lib/home-hero'
+
+const WEB_HERO_AUTOPLAY_MS = 6000
+
+export function HomeHeroCarousel({
+  slides,
+  fallbackSource,
+  showFallback,
+  onImageLoad,
+  onImageError,
+}: {
+  slides: readonly HomeHeroSlide[]
+  fallbackSource: number
+  showFallback: boolean
+  onImageLoad: (imageUrl: string) => void
+  onImageError: (imageUrl: string) => void
+}) {
+  const listRef = useRef<FlatList<HomeHeroSlide>>(null)
+  const pageRef = useRef(0)
+  const [page, setPage] = useState(0)
+  const [width, setWidth] = useState(0)
+  const slidesKey = slides.map((slide) => slide.imageUrl).join('\u0000')
+
+  useEffect(() => {
+    pageRef.current = 0
+    setPage(0)
+    listRef.current?.scrollToOffset({ offset: 0, animated: false })
+  }, [slidesKey])
+
+  const measure = useCallback((event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width
+    setWidth((current) => Math.abs(current - nextWidth) < 1 ? current : nextWidth)
+  }, [])
+
+  const onPageSettled = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (width <= 0) return
+    const nextPage = Math.max(0, Math.min(slides.length - 1, Math.round(event.nativeEvent.contentOffset.x / width)))
+    pageRef.current = nextPage
+    setPage(nextPage)
+  }, [slides.length, width])
+
+  useFocusEffect(useCallback(() => {
+    if (slides.length <= 1 || width <= 0) return
+    const timer = setInterval(() => {
+      const nextPage = (pageRef.current + 1) % slides.length
+      listRef.current?.scrollToOffset({ offset: width * nextPage, animated: true })
+    }, WEB_HERO_AUTOPLAY_MS)
+    return () => clearInterval(timer)
+  }, [slides.length, width]))
+
+  return <View onLayout={measure} style={styles.frame} testID="home-brand-banner">
+    {slides.length === 0 && showFallback ? (
+      <Image source={fallbackSource} resizeMode="cover" accessibilityLabel="私家E院首页展示图" style={styles.image} testID="home-brand-banner-fallback" />
+    ) : slides.length === 0 ? (
+      <View pointerEvents="none" style={styles.emptyPlaceholder} testID="home-brand-banner-neutral-placeholder" />
+    ) : (
+      <>
+        <FlatList
+          ref={listRef}
+          data={slides as HomeHeroSlide[]}
+          extraData={width}
+          horizontal
+          pagingEnabled
+          snapToInterval={width || undefined}
+          decelerationRate="fast"
+          showsHorizontalScrollIndicator={false}
+          bounces={false}
+          scrollEnabled={slides.length > 1}
+          initialNumToRender={1}
+          maxToRenderPerBatch={2}
+          windowSize={3}
+          removeClippedSubviews
+          keyExtractor={(item, index) => `${item.imageUrl}:${index}`}
+          getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
+          onMomentumScrollEnd={onPageSettled}
+          renderItem={({ item, index }) => <Image
+            source={{ uri: item.imageUrl, cache: 'force-cache' }}
+            resizeMode="cover"
+            accessibilityLabel={`私家E院首页展示图，第 ${index + 1} 张，共 ${slides.length} 张`}
+            onLoad={() => onImageLoad(item.imageUrl)}
+            onError={() => onImageError(item.imageUrl)}
+            style={{ width: width || '100%', height: '100%' }}
+            testID={`home-brand-banner-slide-${index}`}
+          />}
+          style={styles.list}
+          testID="home-brand-banner-pager"
+        />
+        {slides.length > 1 ? <View pointerEvents="none" style={styles.pagination} testID="home-brand-banner-pagination">
+          {slides.map((slide, index) => <View key={`${slide.imageUrl}:${index}`} style={[styles.dot, index === page && styles.activeDot]} />)}
+        </View> : null}
+      </>
+    )}
+  </View>
+}
+
+const styles = StyleSheet.create({
+  frame: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12, overflow: 'hidden', backgroundColor: 'transparent' },
+  emptyPlaceholder: { width: '100%', height: '100%', backgroundColor: 'transparent' },
+  list: { width: '100%', height: '100%' },
+  image: { width: '100%', height: '100%' },
+  pagination: { position: 'absolute', left: 0, right: 0, bottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.62)' },
+  activeDot: { width: 12, backgroundColor: '#FFFFFF' },
+})

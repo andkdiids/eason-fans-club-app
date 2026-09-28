@@ -73,7 +73,7 @@ test('touch-down press feedback is independent of the delayed active-tab action'
 })
 
 test('sheet drag updates only the UI-thread shared position and never snaps at HALF mid-gesture', () => {
-  const sheet = read('src/components/EcenterSheet.tsx')
+  const sheet = read('src/components/EcenterSheet.tsx').replace(/\r\n/g, '\n')
   const update = sheet.match(/\.onUpdate\(\(event\) => \{([\s\S]*?)\n    \}\)\n    \.onEnd/)?.[1]
   assert.ok(update)
   assert.match(update, /translationY\.value = Math\.max\(0, Math\.min\(availableHeight, dragOrigin\.value \+ delta\)\)/)

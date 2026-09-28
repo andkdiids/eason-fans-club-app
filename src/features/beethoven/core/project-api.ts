@@ -1,0 +1,34 @@
+import { apiClient } from '@/src/api/client'
+import type { BeadProjectData } from './types'
+
+export type StudioProjectSummary = {
+  id: string
+  toolSlug: string
+  title: string
+  description: string | null
+  version: number
+  thumbnailUrl: string | null
+  physicalCoverImage: string | null
+  visibility: string
+  reviewStatus: string
+  createdAt: string
+  updatedAt: string
+  lastOpenedAt: string | null
+  metadata?: { width?: number; height?: number; totalBeads?: number; colorCount?: number }
+}
+
+export type StudioProject = StudioProjectSummary & { data: unknown }
+
+export const beethovenProjectApi = {
+  list: () => apiClient.get<{ projects: StudioProjectSummary[] }>('/api/studio/projects', { authenticated: true }),
+  get: (id: string) => apiClient.get<{ ok: boolean; project: StudioProject }>(
+    '/api/studio/projects/' + encodeURIComponent(id),
+    { authenticated: true },
+  ),
+  save: (input: { projectId?: string; title: string; data: BeadProjectData; thumbnailUrl?: string }) =>
+    apiClient.post<{ ok: boolean; project: StudioProject; previewSaved?: boolean }>(
+      '/api/studio/projects',
+      { ...input, toolSlug: 'beads', description: null },
+      { authenticated: true, timeoutMs: 30_000 },
+    ),
+}

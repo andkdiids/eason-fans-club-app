@@ -9,6 +9,7 @@ export function isQaDiagnosticBuildEnabled() {
 export type QaHttpStatus = number | 'NETWORK_ERROR' | 'UNKNOWN' | 'N/A'
 
 export type QaRequestFailureDetails = {
+  code: string | null
   tokenPresent: boolean
   initialStatus: QaHttpStatus
   errorClass: 'AUTH_ERROR' | 'NETWORK_ERROR' | 'SERVER_ERROR' | 'PARSE_ERROR' | 'UNKNOWN_ERROR'
@@ -53,6 +54,7 @@ export function getQaRequestFailureDetails(error: unknown, fallbackTokenPresent:
       : value
 
   return {
+    code: /^[A-Z][A-Z0-9_]{0,63}$/.test(code) ? code : null,
     tokenPresent: typeof source.requestTokenPresent === 'boolean' ? source.requestTokenPresent : fallbackTokenPresent,
     initialStatus: toDisplayStatus(initialStatus),
     errorClass,
@@ -68,7 +70,7 @@ export function formatQaRequestFailure(details: QaRequestFailureDetails) {
   const retry = details.refreshAttempted === 'YES'
     ? ` · Refresh ${details.refreshAttempted} · Retry token ${details.retryTokenPresent} · Retry HTTP ${details.retryStatus}`
     : details.refreshAttempted === 'UNKNOWN' ? ' · Refresh UNKNOWN' : ''
-  return `QA · Token ${details.tokenPresent ? 'YES' : 'NO'} · HTTP ${details.initialStatus} · ${details.errorClass}${retry}`
+  return `QA · Token ${details.tokenPresent ? 'YES' : 'NO'} · HTTP ${details.initialStatus} · ${details.errorClass}${details.code ? ` · ${details.code}` : ''}${retry}`
 }
 
 export function logQaDiagnostic(scope: string, details: Record<string, unknown>) {

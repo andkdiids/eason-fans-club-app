@@ -33,6 +33,7 @@ import { Screen } from '@/src/components/Screen'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { logQaDiagnostic } from '@/src/lib/qa-diagnostics'
 import {
   classifyProfileLoadFailure,
   profileCollectionSections,
@@ -400,7 +401,11 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
   const historyAnchor = useRef<View>(null)
   const measuredHistoryAnchor = useRef<ProfileMenuAnchor | null>(null)
   const measureHistoryAnchor = () => historyAnchor.current?.measureInWindow((x, y, width, height) => {
-    if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) measuredHistoryAnchor.current = { x, y, width, height }
+    if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) {
+      measuredHistoryAnchor.current = { x, y, width, height }
+      logQaDiagnostic('SOURCE_RECT_MEASURED', measuredHistoryAnchor.current)
+      logQaDiagnostic('HISTORY_SOURCE_RECT_MEASURED', measuredHistoryAnchor.current)
+    }
   })
   return (
     <View accessibilityLabel="作品操作" style={[styles.secondaryMenu, { borderBottomColor: theme.colors.border }]} testID="profile-post-actions">
@@ -408,7 +413,10 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
         const selected = active === section.id
         return (
           section.id === 'history' ? (
-            <Pressable key={section.id} ref={historyAnchor} collapsable={false} accessibilityRole="button" accessibilityLabel="浏览历史" hitSlop={7} onLayout={measureHistoryAnchor} onPressIn={measureHistoryAnchor} onPress={() => onHistory(measuredHistoryAnchor.current)} style={({ pressed }) => [styles.secondaryAction, styles.secondaryActionInner, { opacity: pressed ? 0.7 : 1 }]}>
+            <Pressable key={section.id} ref={historyAnchor} collapsable={false} accessibilityRole="button" accessibilityLabel="浏览历史" hitSlop={7} onLayout={measureHistoryAnchor} onPressIn={measureHistoryAnchor} onPress={() => {
+              logQaDiagnostic('HISTORY_PRESS', { sourceRectAvailable: Boolean(measuredHistoryAnchor.current), sourceRect: measuredHistoryAnchor.current })
+              onHistory(measuredHistoryAnchor.current)
+            }} style={({ pressed }) => [styles.secondaryAction, styles.secondaryActionInner, { opacity: pressed ? 0.7 : 1 }]}>
               <Text style={{ color: theme.colors.textMuted, fontSize: 13, fontWeight: '500' }}>{section.label}</Text>
             </Pressable>
           ) : (
@@ -1207,17 +1215,17 @@ export const styles = StyleSheet.create({
   identityRow: { flexDirection: 'row', alignItems: 'center', gap: 12, transform: [{ translateY: 10 }] },
   avatarFrame: { width: 64, height: 64, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderRadius: 32, padding: 1.5 },
   identityText: { minWidth: 0, flexShrink: 1 },
-  identityTextLowered: { transform: [{ translateY: 12 }] },
-  identityName: { fontSize: 19, fontWeight: '800', maxWidth: 250 },
-  identityUid: { marginTop: 4, fontSize: 12, fontWeight: '600' },
-  identityIp: { marginTop: 3, fontSize: 11, fontWeight: '500' },
-  heroMetrics: { minHeight: 36, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', marginTop: 2 },
-  heroMetricItem: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 5, paddingRight: 10 },
-  heroMetricValue: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  heroMetricLabel: { fontSize: 12, fontWeight: '600' },
+  identityTextLowered: { transform: [{ translateY: 6 }] },
+  identityName: { fontSize: 20, lineHeight: 24, fontWeight: '800', maxWidth: 250 },
+  identityUid: { marginTop: 2, fontSize: 13, lineHeight: 16, fontWeight: '600' },
+  identityIp: { marginTop: 2, fontSize: 12, lineHeight: 15, fontWeight: '500' },
+  heroMetrics: { minHeight: 28, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', marginTop: 0 },
+  heroMetricItem: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 5, paddingRight: 10 },
+  heroMetricValue: { fontSize: 14, lineHeight: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  heroMetricLabel: { fontSize: 13, lineHeight: 17, fontWeight: '600' },
   heroMetricDivider: { width: StyleSheet.hairlineWidth, height: 16, marginRight: 10 },
   coverTextShadow: { textShadowColor: 'rgba(0, 0, 0, 0.82)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
-  heroBio: { marginTop: 14, fontSize: 12, lineHeight: 17, fontWeight: '500', transform: [{ translateY: 4 }] },
+  heroBio: { marginTop: 14, fontSize: 13, lineHeight: 18, fontWeight: '500', transform: [{ translateY: 4 }] },
   relationActions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12 },
   relationButton: { minWidth: 112, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, paddingHorizontal: 16 },
   messageUnavailable: { fontSize: 12 },

@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router'
 import { Avatar } from '@/src/components/Avatar'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { resolveMediaUrl } from '@/src/lib/media-url'
-import { isGeneratedTextCardMedia, plazaPostImageAspectRatio, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
+import { plazaPostImageAspectRatio, plazaTextCardCopy, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
 import { profileRouteForUid } from '@/src/lib/user-identity'
 import type { PostSummary } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
@@ -41,14 +41,10 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
   const rawCover = plazaPostCover(post)
   const imageUri = resolveMediaUrl(rawCover)
   const hasMedia = Boolean(imageUri)
-  const generatedTextCard = hasMedia && (
-    isGeneratedTextCardMedia(post.cover || {})
-    || Boolean(post.media?.some((media) => media.type === 'image' && isGeneratedTextCardMedia(media)))
-    || isGeneratedTextCardMedia({ url: rawCover })
-  )
   const displayName = post.author.displayName?.trim() || post.author.nickname
   const ratio = plazaPostImageAspectRatio(post)
   const textAreaHeight = plazaTextContentAreaHeight(columnWidth)
+  const textCopy = plazaTextCardCopy(post)
 
   useEffect(() => {
     setImageFailed(false)
@@ -81,15 +77,20 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
         </View>
       ) : (
         <View testID="plaza-text-content-area" style={[styles.textContentArea, { height: textAreaHeight, backgroundColor: theme.colors.surfaceMuted }]}>
-          <Text numberOfLines={3} ellipsizeMode="tail" style={[styles.legacyTextTitle, { color: theme.colors.text }]}>{post.title}</Text>
+          {textCopy.body ? <Text numberOfLines={4} ellipsizeMode="tail" style={[styles.textBody, { color: theme.colors.textMuted }]} testID={`plaza-text-body-${post.id}`}>{textCopy.body}</Text> : null}
         </View>
       )}
-      {hasMedia && !generatedTextCard ? <View style={styles.imageCopy}>
-        {post.board?.name ? <Text numberOfLines={1} style={[styles.board, { color: theme.colors.textMuted }]}>{post.board.name}</Text> : null}
-        <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
-      </View> : null}
     </Pressable>
-    <View style={styles.footer}>
+    {textCopy.title ? <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`打开帖子：${post.title}`}
+      onPress={onPress}
+      style={styles.titleRow}
+      testID={`plaza-title-container-${post.id}`}
+    >
+      <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>{textCopy.title}</Text>
+    </Pressable> : null}
+    <View style={styles.footer} testID={`plaza-author-action-row-${post.id}`}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`查看${displayName}的个人主页`}
@@ -118,11 +119,10 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   imageFallback: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   imageFallbackText: { fontSize: 11 },
-  imageCopy: { paddingHorizontal: 9, paddingTop: 8 },
+  titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 8, paddingBottom: 1 },
   textContentArea: { width: '100%', paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  board: { fontSize: 10, lineHeight: 14, marginBottom: 4 },
-  title: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
-  legacyTextTitle: { width: '100%', fontSize: 20, lineHeight: 27, fontWeight: '600', textAlign: 'center' },
+  title: { width: '100%', fontSize: 14, lineHeight: 19, fontWeight: '600', textAlign: 'left' },
+  textBody: { width: '100%', fontSize: 12, lineHeight: 18, fontWeight: '400', textAlign: 'center' },
   footer: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 3, paddingTop: 4, paddingBottom: 3 },
   author: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
   authorName: { flex: 1, minWidth: 0, fontSize: 11, lineHeight: 16, includeFontPadding: false },

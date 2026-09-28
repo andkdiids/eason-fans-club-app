@@ -8,6 +8,7 @@ import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Svg, { Path } from 'react-native-svg'
 import { BottomTabBarHeightCallbackContext, type BottomTabBarProps } from 'expo-router/build/react-navigation/bottom-tabs'
 import { Avatar } from '@/src/components/Avatar'
+import { ActiveTabDocumentHeart } from '@/src/components/ActiveTabDocumentHeart'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useEcenterCenter } from '@/src/components/EcenterSheet'
 import { useTabInteraction } from '@/src/components/TabInteractionContext'
@@ -17,7 +18,7 @@ import { type HorizontalFrame } from '@/src/lib/tab-bar-geometry'
 import { useAppTheme } from '@/src/theme'
 
 type VisibleRoute = 'easmusic' | 'index' | 'home' | 'active-syndrome' | 'profile'
-type TabDefinition = { route: VisibleRoute; label: string; iosOutline: string; iosFilled: string; androidOutline: AndroidSymbol; androidFilled: AndroidSymbol }
+type TabDefinition = { route: VisibleRoute; label: string; iosOutline?: string; iosFilled?: string; androidOutline?: AndroidSymbol; androidFilled?: AndroidSymbol }
 type LayoutPart = 'cell' | 'content' | 'icon' | 'iconVisual' | 'label' | 'avatar' | 'avatarVisual'
 type TabGeometry = Partial<Record<LayoutPart, HorizontalFrame>>
 type MeasurableTarget = { measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => void } | null
@@ -26,11 +27,11 @@ const tabs: TabDefinition[] = [
   { route: 'easmusic', label: 'EasMusic', iosOutline: 'music.note', iosFilled: 'music.note.list', androidOutline: 'music_note', androidFilled: 'library_music' },
   { route: 'index', label: 'E院广场', iosOutline: 'bubble.left.and.bubble.right', iosFilled: 'bubble.left.and.bubble.right.fill', androidOutline: 'chat_bubble_outline', androidFilled: 'forum' },
   { route: 'home', label: '首页', iosOutline: 'house', iosFilled: 'house.fill', androidOutline: 'home', androidFilled: 'home_filled' },
-  { route: 'active-syndrome', label: '活跃症', iosOutline: 'heart', iosFilled: 'heart.fill', androidOutline: 'favorite_border', androidFilled: 'favorite' },
+  { route: 'active-syndrome', label: '活跃症' },
   { route: 'profile', label: '我的', iosOutline: 'person.crop.circle', iosFilled: 'person.crop.circle.fill', androidOutline: 'account_circle', androidFilled: 'account_circle' },
 ]
 
-function TabGlyph({ route, focused, color }: { route: Exclude<VisibleRoute, 'profile'>; focused: boolean; color: string }) {
+function TabGlyph({ route, focused, color }: { route: Exclude<VisibleRoute, 'profile' | 'active-syndrome'>; focused: boolean; color: string }) {
   const strokeWidth = focused ? 2 : 1.8
   const shared = { fill: 'none', stroke: color, strokeWidth, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
   return <Svg width={23} height={23} viewBox="0 0 24 24" accessible={false}>
@@ -43,7 +44,6 @@ function TabGlyph({ route, focused, color }: { route: Exclude<VisibleRoute, 'pro
       <Path d="m3 10.8 9-7.5 9 7.5v9.7h-6v-6h-6v6H3z" {...shared} fill={focused ? color : 'none'} />
       {focused ? <Path d="M10 14.5h4v6h-4z" fill={color} stroke="none" /> : null}
     </> : null}
-    {route === 'active-syndrome' ? <Path d="M12 20.5S3.5 15.7 3.5 9.6a4.4 4.4 0 0 1 8.5-1.5 4.4 4.4 0 0 1 8.5 1.5c0 6.1-8.5 10.9-8.5 10.9Z" {...shared} fill={focused ? color : 'none'} /> : null}
   </Svg>
 }
 
@@ -196,8 +196,8 @@ function TabButton({ tab, focused, onSingle, onDouble, onSwipeSnap, canSwipeHome
     if (event.nativeEvent.actionName === 'activate') onSingle()
   }, [onSingle])
   const color = focused ? theme.colors.text : theme.colors.textMuted
-  const androidName = focused ? tab.androidFilled : tab.androidOutline
-  const iosName = focused ? tab.iosFilled : tab.iosOutline
+  const androidName = (focused ? tab.androidFilled : tab.androidOutline) as AndroidSymbol
+  const iosName = (focused ? tab.iosFilled : tab.iosOutline) as string
   const pressedStyle = useAnimatedStyle(() => ({ transform: [{ scale: pressScale.value }] }))
   return <GestureDetector gesture={tabGesture}>
     <Pressable
@@ -221,9 +221,11 @@ function TabButton({ tab, focused, onSingle, onDouble, onSwipeSnap, canSwipeHome
             {tab.route === 'profile'
               ? <View ref={avatarFrameRef} onLayout={(event) => onTabLayout(tab.route, 'avatar', event, avatarFrameRef.current)} style={[styles.avatarFrame, focused && { borderColor: theme.colors.text }]}><View ref={avatarVisualRef} onLayout={(event) => onTabLayout(tab.route, 'avatarVisual', event, avatarVisualRef.current)} style={styles.avatarVisual}><Avatar uri={avatarUrl} label={userLabel} size={24} /></View></View>
               : <View ref={iconVisualRef} onLayout={(event) => onTabLayout(tab.route, 'iconVisual', event, iconVisualRef.current)} style={styles.symbolVisual}>
-                {Platform.OS === 'android'
-                  ? <TabGlyph route={tab.route} focused={focused} color={color} />
-                  : <SymbolView name={{ ios: iosName as SFSymbol, android: androidName, web: androidName }} weight={focused ? 'semibold' : 'regular'} tintColor={color} size={23} fallback={<Text style={{ color, fontSize: 20 }}>•</Text>} />}
+                {tab.route === 'active-syndrome'
+                  ? <ActiveTabDocumentHeart color={color} focused={focused} />
+                  : Platform.OS === 'android'
+                    ? <TabGlyph route={tab.route} focused={focused} color={color} />
+                    : <SymbolView name={{ ios: iosName as SFSymbol, android: androidName, web: androidName }} weight={focused ? 'semibold' : 'regular'} tintColor={color} size={23} fallback={<Text style={{ color, fontSize: 20 }}>•</Text>} />}
               </View>}
           </View>
           <Text ref={labelRef} onLayout={(event) => onTabLayout(tab.route, 'label', event, labelRef.current)} testID={`bottom-tab-label-${tab.route}`} numberOfLines={1} style={[styles.tabLabel, { color, fontWeight: focused ? '600' : '400' }]}>{tab.label}</Text>
@@ -238,7 +240,7 @@ export function AppTabBar({ state, navigation, insets }: BottomTabBarProps) {
   const systemInsets = useSafeAreaInsets()
   const { user } = useAuth()
   const { dispatch } = useTabInteraction()
-  const { open, close, isOpen, prepareGestureOpen, setSnapFromGesture } = useEcenterCenter()
+  const { open, close, dismiss, isOpen, prepareGestureOpen, setSnapFromGesture } = useEcenterCenter()
   const reduceMotion = useReduceMotion()
   const heightCallback = useContext(BottomTabBarHeightCallbackContext)
   const indicatorX = useSharedValue(-1000)
@@ -432,7 +434,8 @@ export function AppTabBar({ state, navigation, insets }: BottomTabBarProps) {
       if (action === 'double' && routeName === 'home') {
         if (!active) navigation.navigate('home')
         open()
-      } else close()
+      } else if (!active && routeName !== 'home') dismiss()
+      else close()
       if (!active) navigation.navigate(routeName)
       return
     }
@@ -447,7 +450,7 @@ export function AppTabBar({ state, navigation, insets }: BottomTabBarProps) {
       return
     }
     dispatch(routeName, action === 'double' ? 'doublePress' : 'reselect')
-  }, [close, dispatch, isOpen, navigation, open, state.index, state.routes])
+  }, [close, dismiss, dispatch, isOpen, navigation, open, state.index, state.routes])
 
   const tabItems = useMemo(() => tabs.map((tab) => ({
     tab,

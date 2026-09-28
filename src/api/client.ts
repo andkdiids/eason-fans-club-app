@@ -310,14 +310,18 @@ export class ApiClient {
       const ecenterRequest = isEcenterPreferencesRequest(path)
       const parseFailed = isRecord(payload) && payload.__ecfcJsonParseError === true
       if (ecenterRequest) {
+        const responseBody = isRecord(payload) ? payload : {}
         logQaDiagnostic(options.method === 'GET' || !options.method ? 'ECENTER LOAD' : 'ECENTER PREFERENCE UPDATE', {
-          endpoint: '/api/users/me/e-center-preferences',
+          endpoint: url,
           method,
           status: response.status,
           authMode,
           authTokenPresent: Boolean(accessToken),
           credentialsMode: 'OMIT',
           responseCategory: response.ok ? (parseFailed ? 'PARSE_ERROR' : 'SUCCESS') : ecenterHttpCategory(response.status),
+          responseCode: safeResponseText(responseBody.code),
+          requestId,
+          retryAfterRefresh: options.skipRefresh === true,
           durationMs: Date.now() - startedAt,
         })
       }

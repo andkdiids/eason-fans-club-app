@@ -5,7 +5,7 @@ import { useAppTheme } from '@/src/theme'
 import { spacing } from '@/src/theme/spacing'
 import { createMasonryBands, splitMasonryColumns, type MasonryBand, estimateMasonryTextLines } from '@/src/lib/masonry'
 import { PlazaMasonryCard, type PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
-import { isGeneratedTextCardMedia, PLAZA_NORMAL_MEDIA_ASPECT_RATIO, plazaPostImageAspectRatio } from '@/src/lib/plaza-card-layout'
+import { PLAZA_NORMAL_MEDIA_ASPECT_RATIO, plazaPostImageAspectRatio, plazaTextCardCopy } from '@/src/lib/plaza-card-layout'
 import { advancePlazaSecondaryScrollState, type PlazaSecondaryScrollState } from '@/src/lib/plaza-secondary-visibility'
 
 const BAND_HEIGHT = 720
@@ -36,16 +36,11 @@ function postLayoutKey(post: PlazaDisplayPost) {
 }
 
 function estimatedCardHeight(post: PlazaDisplayPost, columnWidth: number) {
+  const textCopy = plazaTextCardCopy(post)
   const hasImage = Boolean(post.cover?.url || post.contentImages?.[0] || post.media?.some((item) => item.type === 'image') || post.sticker?.url || post.stickerUrl)
   const mediaHeight = columnWidth / (hasImage ? plazaPostImageAspectRatio(post) : PLAZA_NORMAL_MEDIA_ASPECT_RATIO)
-  if (!hasImage) return mediaHeight + 47
-  const generatedTextCard = isGeneratedTextCardMedia(post.cover || {})
-    || Boolean(post.media?.some((media) => media.type === 'image' && isGeneratedTextCardMedia(media)))
-    || isGeneratedTextCardMedia({ url: post.contentImages?.[0] || post.sticker?.url || post.stickerUrl })
-  if (generatedTextCard) return mediaHeight + 47
-  const boardHeight = post.board?.name ? 18 : 0
-  const titleLines = estimateMasonryTextLines(post.title || '', Math.max(1, columnWidth - 18), 14, 2)
-  return mediaHeight + 8 + boardHeight + titleLines * 19 + 47
+  const titleLines = textCopy.title ? estimateMasonryTextLines(textCopy.title, Math.max(1, columnWidth - 18), 14, 2) : 0
+  return mediaHeight + (titleLines ? 8 + titleLines * 19 : 0) + 47
 }
 
 const BandCell = memo(function BandCell({

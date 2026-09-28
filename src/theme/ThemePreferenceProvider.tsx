@@ -1,8 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
-import { useColorScheme, View } from 'react-native'
+import { useColorScheme } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
-import { ThemeTransitionLayer, type ThemeAccentTransition } from '@/src/theme/ThemeTransitionLayer'
-import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import { darkColors, lightColors, type AppColors } from '@/src/theme/colors'
 import { spacing } from '@/src/theme/spacing'
 import { typography } from '@/src/theme/typography'
@@ -13,7 +11,7 @@ import {
   resolveDarkMode,
   type AppearancePreference,
 } from '@/src/theme/appearance-preference'
-import { themePointInRoot, themeRevealGeometry, toggledAppearance, type ThemePoint } from '@/src/theme/theme-transition'
+import { toggledAppearance } from '@/src/theme/theme-transition'
 
 export { APPEARANCE_PREFERENCE_KEY, isAppearancePreference, resolveDarkMode } from '@/src/theme/appearance-preference'
 export type { AppearancePreference } from '@/src/theme/appearance-preference'
@@ -28,26 +26,28 @@ export type AppTheme = {
 
 type AppearancePreferenceContextValue = {
   preference: AppearancePreference
+  resolvedAppearance: 'light' | 'dark'
+  theme: AppTheme
   setPreference: (preference: AppearancePreference) => Promise<void>
-  toggleResolvedAppearanceAt: (windowPoint?: ThemePoint) => Promise<void>
+  toggleResolvedAppearanceAt: () => void
 }
-
-type MeasuredFrame = { x: number; y: number; width: number; height: number }
 
 const AppearancePreferenceContext = createContext<AppearancePreferenceContextValue | null>(null)
 
 export function ThemePreferenceProvider({ children }: PropsWithChildren) {
   const [preference, setPreferenceState] = useState<AppearancePreference>('system')
-  const [transition, setTransition] = useState<ThemeAccentTransition | null>(null)
-  const rootRef = useRef<View>(null)
-  const rootFrameRef = useRef<MeasuredFrame | null>(null)
   const preferenceRef = useRef<AppearancePreference>('system')
   const userSelectedPreference = useRef(false)
-  const transitionSequence = useRef(0)
-  const activeTransitionRef = useRef<{ id: number; target: AppearancePreference } | null>(null)
   const persistenceQueue = useRef<Promise<void>>(Promise.resolve())
   const systemScheme = useColorScheme()
-  const reduceMotion = useReduceMotion()
+  const resolvedAppearance: 'light' | 'dark' = resolveDarkMode(preference, systemScheme) ? 'dark' : 'light'
+  const theme = useMemo<AppTheme>(() => ({
+    colors: resolvedAppearance === 'dark' ? darkColors : lightColors,
+    spacing,
+    typography,
+    radius,
+    isDark: resolvedAppearance === 'dark',
+  }), [resolvedAppearance])
 
   const persist = useCallback((next: AppearancePreference) => {
     const queued = persistenceQueue.current.catch(() => undefined)
@@ -72,74 +72,24 @@ export function ThemePreferenceProvider({ children }: PropsWithChildren) {
   const setPreference = useCallback((next: AppearancePreference) => {
     userSelectedPreference.current = true
     preferenceRef.current = next
-    ++transitionSequence.current
-    activeTransitionRef.current = null
-    setTransition(null)
     setPreferenceState(next)
     return persist(next)
   }, [persist])
 
-  const toggleResolvedAppearanceAt = useCallback((windowPoint?: ThemePoint) => {
+  const toggleResolvedAppearanceAt = useCallback(() => {
     const next = toggledAppearance(resolveDarkMode(preferenceRef.current, systemScheme))
-    // Begin the visible circle with the old live theme still present. The new
-    // live theme commits near the end of that same reveal, not on its first frame.
     userSelectedPreference.current = true
+    // The ref is authoritative between rapid taps, before React has rendered again.
     preferenceRef.current = next
-
-    const frame = rootFrameRef.current
-    const localPoint = frame && windowPoint ? themePointInRoot(windowPoint, frame) : null
-    const geometry = frame && localPoint ? themeRevealGeometry(frame.width, frame.height, localPoint) : null
-    const id = ++transitionSequence.current
-    const canReveal = Boolean(geometry && !reduceMotion)
-    activeTransitionRef.current = canReveal ? { id, target: next } : null
-    if (!canReveal) setPreferenceState(next)
-    setTransition(geometry && !reduceMotion ? {
-      ...geometry,
-      id,
-      color: next === 'dark' ? darkColors.background : lightColors.background,
-      reducedMotion: false,
-    } : null)
-
-    // Serializing writes makes the last rapid toggle the persisted preference.
-    return persist(next).catch(() => {
-      if (__DEV__) console.warn('[ThemeTransition] preference could not be persisted')
+    setPreferenceState(next)
+    void persist(next).catch(() => {
+      if (__DEV__) console.warn('[ThemePreference] preference could not be persisted')
     })
-  }, [persist, reduceMotion, systemScheme])
+  }, [persist, systemScheme])
 
-  const onTransitionCommit = useCallback((id: number) => {
-    const active = activeTransitionRef.current
-    if (active?.id === id) setPreferenceState(active.target)
-  }, [])
-
-  const onTransitionFinish = useCallback((id: number) => {
-    const active = activeTransitionRef.current
-    if (active?.id === id) {
-      setPreferenceState(active.target)
-      activeTransitionRef.current = null
-    }
-    setTransition((current) => current?.id === id ? null : current)
-  }, [])
-
-  const measureRoot = useCallback(() => {
-    rootRef.current?.measureInWindow((x, y, width, height) => {
-      if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) {
-        rootFrameRef.current = { x, y, width, height }
-      }
-    })
-  }, [])
-
-  const value = useMemo(() => ({ preference, setPreference, toggleResolvedAppearanceAt }), [preference, setPreference, toggleResolvedAppearanceAt])
-  return (
-    <AppearancePreferenceContext.Provider value={value}>
-      <View ref={rootRef} collapsable={false} onLayout={measureRoot} style={providerStyles.root}>
-        {children}
-        {transition ? <ThemeTransitionLayer key={transition.id} transition={transition} onCommit={onTransitionCommit} onFinish={onTransitionFinish} /> : null}
-      </View>
-    </AppearancePreferenceContext.Provider>
-  )
+  const value = useMemo(() => ({ preference, resolvedAppearance, theme, setPreference, toggleResolvedAppearanceAt }), [preference, resolvedAppearance, theme, setPreference, toggleResolvedAppearanceAt])
+  return <AppearancePreferenceContext.Provider value={value}>{children}</AppearancePreferenceContext.Provider>
 }
-
-const providerStyles = { root: { flex: 1, position: 'relative' as const } } as const
 
 export function useAppearancePreference() {
   const context = useContext(AppearancePreferenceContext)
@@ -148,14 +98,7 @@ export function useAppearancePreference() {
 }
 
 export function useAppTheme(): AppTheme {
-  const systemScheme = useColorScheme()
-  const preference = useContext(AppearancePreferenceContext)?.preference || 'system'
-  const isDark = resolveDarkMode(preference, systemScheme)
-  return {
-    colors: isDark ? darkColors : lightColors,
-    spacing,
-    typography,
-    radius,
-    isDark,
-  }
+  const context = useContext(AppearancePreferenceContext)
+  if (!context) throw new Error('useAppTheme must be used within ThemePreferenceProvider')
+  return context.theme
 }

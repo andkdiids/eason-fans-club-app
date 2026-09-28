@@ -26,8 +26,8 @@ test('mixed image, text, long-title and refresh ordering preserve stable Masonry
   assert.match(feed, /postLayoutKey\(post\)/)
   assert.match(masonry, /columnY\[column\] = top \+ itemHeight \+ gap/)
   assert.match(masonry, /key: `\$\{index\}:/)
-  assert.match(card, /numberOfLines=\{3\} ellipsizeMode="tail"/)
-  assert.match(card, /numberOfLines=\{3\} ellipsizeMode="tail"/)
+  assert.match(card, /numberOfLines=\{2\} ellipsizeMode="tail"/)
+  assert.match(card, /numberOfLines=\{4\} ellipsizeMode="tail"/)
   assert.doesNotMatch(card, /numberOfLines=\{5\}/)
   assert.match(card, /aspectRatio: ratio/)
 
@@ -103,7 +103,8 @@ test('bottom bar measures each equal cell and separates the system safe-area spa
 
 test('Ecenter entries are frameless and retain the existing three-column route grid', () => {
   const sheet = read('src/components/EcenterSheet.tsx')
-  assert.match(sheet, /entry: \{ flex: 1, minWidth: 0, paddingVertical: 4 \}/)
+  assert.match(sheet, /entry: \{ flex: 1, minWidth: 0, paddingVertical: 1 \}/)
+  assert.match(sheet, /entryPress: \{ height: 78/)
   assert.match(sheet, /entryIcon: \{ width: 36, height: 36/)
   assert.doesNotMatch(sheet, /entry: \{[^}]*borderWidth|entry: \{[^}]*backgroundColor|entryIcon: \{[^}]*backgroundColor/)
   assert.match(sheet, /visibleFeatures\.length; index \+= 3/)
@@ -124,6 +125,6 @@ test('generated text-card identity uses the same fixed export dimensions or its 
   assert.equal(GENERATED_TEXT_CARD_WIDTH, 1080)
   assert.equal(GENERATED_TEXT_CARD_HEIGHT, 1317)
   assert.equal(isGeneratedTextCardMedia({ width: 1080, height: 1317 }), true)
-  assert.equal(isGeneratedTextCardMedia({ url: '/uploads/ecfc-text-card-v1-1080x1317.png' }), true)
+  assert.equal(isGeneratedTextCardMedia({ url: '/uploads/ecfc-text-card-v1-1080x1317.png' }), false)
   assert.equal(isGeneratedTextCardMedia({ url: '/uploads/photo.png', width: 1080, height: 1316 }), false)
 })

@@ -46,6 +46,15 @@
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }
+      ],
+      "./plugins/withOptionalCameraFeature",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "允许私家E院访问照片以选择参考图。",
+          "savePhotosPermission": "允许私家E院将拼豆作品保存到照片。",
+          "granularPermissions": ["photo"]
+        }
       ]
     ],
     "experiments": {

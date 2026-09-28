@@ -83,11 +83,12 @@ test('Ecenter GET diagnostics include token presence without logging credential 
   assert.equal(requests[0]?.authorization, 'Bearer fixture-access-value')
   assert.equal(requests[0]?.credentials, 'omit')
   const received = diagnostics.find((item) => item.scope.endsWith('ECENTER LOAD'))
-  assert.equal(received?.details.endpoint, '/api/users/me/e-center-preferences')
+  assert.equal(received?.details.endpoint, 'https://api.example.test/api/users/me/e-center-preferences')
   assert.equal(received?.details.authMode, 'BEARER')
   assert.equal(received?.details.authTokenPresent, true)
   assert.equal(received?.details.status, 401)
   assert.equal(received?.details.responseCategory, 'AUTH_ERROR')
+  assert.equal(received?.details.responseCode, 'UNAUTHENTICATED')
   assert.doesNotMatch(JSON.stringify(diagnostics), /fixture-access-value|请先登录/)
 })
 
@@ -130,6 +131,7 @@ test('failed authenticated retry preserves initial and retry statuses without cr
   })
   const details = getQaRequestFailureDetails(requestError, false)
   assert.deepEqual(details, {
+    code: 'UNAUTHENTICATED',
     tokenPresent: true,
     initialStatus: 401,
     errorClass: 'AUTH_ERROR',
@@ -137,7 +139,7 @@ test('failed authenticated retry preserves initial and retry statuses without cr
     retryTokenPresent: 'YES',
     retryStatus: 401,
   })
-  assert.equal(formatQaRequestFailure(details!), 'QA · Token YES · HTTP 401 · AUTH_ERROR · Refresh YES · Retry token YES · Retry HTTP 401')
+  assert.equal(formatQaRequestFailure(details!), 'QA · Token YES · HTTP 401 · AUTH_ERROR · UNAUTHENTICATED · Refresh YES · Retry token YES · Retry HTTP 401')
   assert.doesNotMatch(JSON.stringify(details), /fixture-access-value|fixture-refreshed|fixture-refresh-value/)
 })
 

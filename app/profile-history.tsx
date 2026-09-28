@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import Svg, { Circle, Path } from 'react-native-svg'
-import Animated, { cancelAnimation, Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { profileApi, type ProfileHistoryEntityType, type ProfileHistoryItem } from '@/src/api/profile'
@@ -33,7 +32,7 @@ function HistoryHeaderIcon({ kind, color }: { kind: 'back' | 'search' | 'close';
 
 type HistoryOrigin = { x: number; y: number; width: number; height: number }
 
-export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverlay = false }: {
+export function ProfileHistoryContent({ onClose, fullScreenOverlay = false }: {
   originOverride?: HistoryOrigin
   onClose?: () => void
   fullScreenOverlay?: boolean
@@ -41,11 +40,6 @@ export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverl
   const theme = useAppTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const progress = useSharedValue(0)
-  const rootRef = useRef<View>(null)
-  const rootFrameMeasured = useRef(false)
-  const [rootFrame, setRootFrame] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
-  const [animationReady, setAnimationReady] = useState(false)
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]['id']>('ALL')
   const [searching, setSearching] = useState(false)
   const [searchInput, setSearchInput] = useState('')
@@ -60,31 +54,6 @@ export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverl
   const requestId = useRef(0)
   const closing = useRef(false)
   const pendingPostId = useRef<string | null>(null)
-
-  const measureRootOnce = useCallback(() => {
-    if (rootFrameMeasured.current) return
-    rootFrameMeasured.current = true
-    rootRef.current?.measureInWindow((x, y, width, height) => {
-      if ([x, y, width, height].every(Number.isFinite) && width > 0 && height > 0) {
-        setRootFrame((current) => current || { x, y, width, height })
-      }
-    })
-  }, [])
-
-  const localOrigin = rootFrame && originOverride ? {
-    x: originOverride.x - rootFrame.x,
-    y: originOverride.y - rootFrame.y,
-    width: originOverride.width,
-    height: originOverride.height,
-  } : null
-  const sourceIsValid = Boolean(localOrigin && rootFrame && [localOrigin.x, localOrigin.y, localOrigin.width, localOrigin.height].every(Number.isFinite)
-    && localOrigin.width > 0 && localOrigin.height > 0 && localOrigin.x >= 0 && localOrigin.y >= 0
-    && localOrigin.x + localOrigin.width <= rootFrame.width && localOrigin.y + localOrigin.height <= rootFrame.height)
-  const startScaleX = sourceIsValid && localOrigin && rootFrame ? localOrigin.width / rootFrame.width : 1
-  const startScaleY = sourceIsValid && localOrigin && rootFrame ? localOrigin.height / rootFrame.height : 1
-  const startOffsetX = sourceIsValid && localOrigin && rootFrame ? localOrigin.x + localOrigin.width / 2 - rootFrame.width / 2 : 0
-  const startOffsetY = sourceIsValid && localOrigin && rootFrame ? localOrigin.y + localOrigin.height / 2 - rootFrame.height / 2 : 0
-  const initialCornerRadius = rootFrame ? Math.min(rootFrame.width, rootFrame.height) / 2 : 0
 
   const finishClose = useCallback(() => {
     const postId = pendingPostId.current
@@ -102,40 +71,12 @@ export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverl
     if (onClose) onClose()
     else router.back()
   }, [onClose, router])
-  const resetClosing = useCallback(() => { closing.current = false }, [])
   const close = useCallback(() => {
     if (closing.current) return
     closing.current = true
-    // Ignore an in-flight history response while the overlay is collapsing.
     requestId.current += 1
-    if (!rootFrame) {
-      finishClose()
-      return
-    }
-    // Reanimated SharedValue mutation is intentional; the animation runs on the UI thread.
-    // eslint-disable-next-line react-hooks/immutability
-    progress.value = withTiming(0, { duration: sourceIsValid ? 310 : 220, easing: Easing.inOut(Easing.cubic) }, (finished) => {
-      if (finished) runOnJS(finishClose)()
-      else runOnJS(resetClosing)()
-    })
-  }, [finishClose, progress, resetClosing, rootFrame, sourceIsValid])
-
-  const markAnimationReady = useCallback(() => setAnimationReady(true), [])
-
-  useLayoutEffect(() => {
-    if (!rootFrame) return
-    // The entry rect and overlay bounds are measured once. Only GPU transforms
-    // run during the expansion. Network-backed content waits until the shell
-    // has opened, so its first render cannot hitch the reveal.
-    // eslint-disable-next-line react-hooks/immutability
-    progress.value = 0
-    progress.value = withTiming(1, { duration: sourceIsValid ? 410 : 250, easing: Easing.bezier(0.2, 0.1, 0.55, 1) }, (finished) => {
-      if (finished) runOnJS(markAnimationReady)()
-    })
-    return () => {
-      cancelAnimation(progress)
-    }
-  }, [markAnimationReady, progress, rootFrame, sourceIsValid])
+    finishClose()
+  }, [finishClose])
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(searchInput.trim()), 260)
@@ -169,8 +110,8 @@ export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverl
   }, [category, query])
 
   useEffect(() => {
-    if (animationReady) void fetchPage(1, false)
-  }, [animationReady, fetchPage])
+    void fetchPage(1, false)
+  }, [fetchPage])
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -179,35 +120,6 @@ export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverl
     })
     return () => subscription.remove()
   }, [close])
-
-  const surfacePositionStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: startOffsetX * (1 - progress.value) },
-      { translateY: startOffsetY * (1 - progress.value) },
-    ],
-  }), [startOffsetX, startOffsetY])
-  const surfaceShapeStyle = useAnimatedStyle(() => ({
-    borderRadius: interpolate(progress.value, [0, 1], [initialCornerRadius, 0]),
-    transform: [
-      { scaleX: interpolate(progress.value, [0, 1], [startScaleX, 1]) },
-      { scaleY: interpolate(progress.value, [0, 1], [startScaleY, 1]) },
-    ],
-  }), [initialCornerRadius, startScaleX, startScaleY])
-  const contentStyle = useAnimatedStyle(() => sourceIsValid ? ({
-    opacity: interpolate(progress.value, [0, 0.82, 0.96, 1], [0, 0, 1, 1]),
-  }) : ({
-    opacity: progress.value,
-    transform: [{ translateY: 8 * (1 - progress.value) }],
-  }), [sourceIsValid])
-  const headerRevealStyle = useAnimatedStyle(() => ({
-    opacity: sourceIsValid ? interpolate(progress.value, [0, 0.88, 0.98, 1], [0, 0, 1, 1]) : progress.value,
-  }), [sourceIsValid])
-  const categoryRevealStyle = useAnimatedStyle(() => ({
-    opacity: sourceIsValid ? interpolate(progress.value, [0, 0.86, 0.96, 1], [0, 0, 1, 1]) : progress.value,
-  }), [sourceIsValid])
-  const dividerRevealStyle = useAnimatedStyle(() => ({
-    opacity: sourceIsValid ? interpolate(progress.value, [0, 0.93, 1], [0, 0, 1]) : progress.value,
-  }), [sourceIsValid])
 
   const renderItem = useCallback(({ item }: { item: ProfileHistoryItem }) => {
     const open = () => {
@@ -231,28 +143,31 @@ export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverl
   }, [close, theme.colors.accent, theme.colors.surfaceMuted, theme.colors.text, theme.colors.textMuted])
 
   return (
-    <View ref={rootRef} collapsable={false} onLayout={measureRootOnce} style={{ flex: 1, backgroundColor: 'transparent' }} testID="profile-history-route">
-      {rootFrame && sourceIsValid ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, surfacePositionStyle]} testID="profile-history-expansion-position">
-        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.background }, surfaceShapeStyle]} testID="profile-history-expansion-surface" />
-      </Animated.View> : null}
-      <Animated.View accessibilityViewIsModal style={[StyleSheet.absoluteFill, { opacity: 0, backgroundColor: sourceIsValid ? 'transparent' : theme.colors.background, paddingTop: fullScreenOverlay ? insets.top : 0, paddingBottom: fullScreenOverlay ? insets.bottom : 0 }, contentStyle]} testID="profile-history-content">
-        <Animated.View style={[{ height: 54, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 }, headerRevealStyle]} testID="profile-history-header">
+    <View
+      accessibilityViewIsModal
+      collapsable={false}
+      pointerEvents="auto"
+      style={[fullScreenOverlay ? StyleSheet.absoluteFill : { flex: 1 }, { backgroundColor: theme.colors.background }]}
+      testID="profile-history-screen"
+    >
+      <View style={[StyleSheet.absoluteFill, { paddingTop: fullScreenOverlay ? insets.top : 0, paddingBottom: fullScreenOverlay ? insets.bottom : 0 }]} testID="profile-history-content">
+        <View style={{ height: 54, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 }} testID="profile-history-header">
           <Pressable accessibilityRole="button" accessibilityLabel="返回个人主页" hitSlop={8} onPress={close} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} testID="profile-history-back"><HistoryHeaderIcon kind="back" color={theme.colors.text} /></Pressable>
           {searching ? <TextInput autoFocus accessibilityLabel="搜索浏览历史" onChangeText={setSearchInput} placeholder="搜索浏览历史" placeholderTextColor={theme.colors.textMuted} returnKeyType="search" value={searchInput} style={{ flex: 1, height: 44, color: theme.colors.text, fontSize: 15, textAlign: 'center' }} /> : <Text style={{ flex: 1, color: theme.colors.text, fontSize: 16, fontWeight: '700', textAlign: 'center' }}>浏览历史</Text>}
           <Pressable accessibilityRole="button" accessibilityLabel={searching ? '关闭搜索' : '搜索浏览历史'} hitSlop={6} onPress={() => { setSearching((current) => !current); setSearchInput(''); setQuery('') }} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} testID="profile-history-search"><HistoryHeaderIcon kind={searching ? 'close' : 'search'} color={theme.colors.text} /></Pressable>
-          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border }, dividerRevealStyle]} testID="profile-history-header-divider" />
-        </Animated.View>
-        <Animated.View accessibilityLabel="浏览历史分类" style={[{ height: 44, flexDirection: 'row' }, categoryRevealStyle]}>
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border }} testID="profile-history-header-divider" />
+        </View>
+        <View accessibilityLabel="浏览历史分类" style={{ height: 44, flexDirection: 'row' }}>
           {CATEGORIES.map((item) => {
             const selected = category === item.id
             return <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected }} onPress={() => setCategory(item.id)} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 1 }}><Text numberOfLines={1} style={{ color: selected ? theme.colors.accent : theme.colors.textMuted, fontSize: 11, fontWeight: selected ? '700' : '500' }}>{item.label}</Text></Pressable>
           })}
-          <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border }, dividerRevealStyle]} testID="profile-history-category-divider" />
-        </Animated.View>
+          <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth, backgroundColor: theme.colors.border }} testID="profile-history-category-divider" />
+        </View>
         {error ? <View style={{ padding: 16 }}><Text style={{ color: theme.colors.textMuted }}>{error}</Text><Pressable onPress={() => void fetchPage(1, false)}><Text style={{ color: theme.colors.accent, marginTop: 8 }}>重试</Text></Pressable></View> : null}
         {loading && !items.length ? <View style={{ minHeight: 80, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={theme.colors.accent} size="small" /></View> : null}
         {!loading && !error && !items.length ? <View style={{ minHeight: 112, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: theme.colors.textMuted, fontSize: 13 }}>{category !== 'ALL' && supportedTypes && !supportedTypes.includes(category) ? '该类型的浏览历史暂未开放' : query ? '没有匹配的浏览记录' : '还没有浏览记录'}</Text></View> : null}
-        <FlatList
+        {(!loading || items.length > 0) ? <FlatList
           contentContainerStyle={{ paddingHorizontal: 4, paddingTop: 4, paddingBottom: 24 }}
           data={items}
           keyExtractor={(item) => item.id}
@@ -262,8 +177,8 @@ export function ProfileHistoryContent({ originOverride, onClose, fullScreenOverl
           renderItem={renderItem}
           showsVerticalScrollIndicator={false}
           ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.accent} size="small" style={{ padding: 16 }} /> : null}
-        />
-      </Animated.View>
+        /> : null}
+      </View>
     </View>
   )
 }

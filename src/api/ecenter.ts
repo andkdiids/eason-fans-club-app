@@ -1,5 +1,5 @@
 import { ApiError, apiClient } from '@/src/api/client'
-import type { MobileEcenterFeature } from '@/src/lib/phase6a'
+import { includeRequiredMobileEcenterFeatures, type MobileEcenterFeature } from '@/src/lib/phase6a'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -31,32 +31,31 @@ function normalizeFeature(value: unknown): MobileEcenterFeature | null {
   }
 }
 
+function normalizeFeatures(rows: unknown[]): MobileEcenterFeature[] {
+  const features = rows.flatMap((row) => {
+    const feature = normalizeFeature(row)
+    return feature ? [feature] : []
+  })
+  return includeRequiredMobileEcenterFeatures(features)
+}
+
 export const ecenterApi = {
   list: async (): Promise<MobileEcenterFeature[]> => {
     const payload = unwrap(await apiClient.get<unknown>('/api/users/me/e-center-preferences', { authenticated: true }))
     const root = isRecord(payload) ? payload : {}
     const rows = Array.isArray(root.features) ? root.features : Array.isArray(payload) ? payload : []
-    return rows.flatMap((row) => {
-      const feature = normalizeFeature(row)
-      return feature ? [feature] : []
-    })
+    return normalizeFeatures(rows)
   },
   update: async (preferences: { itemKey: string; sortOrder: number; hidden: boolean }[]): Promise<MobileEcenterFeature[]> => {
     const payload = unwrap(await apiClient.patch<unknown>('/api/users/me/e-center-preferences', { preferences }, { authenticated: true }))
     const root = isRecord(payload) ? payload : {}
     const rows = Array.isArray(root.features) ? root.features : []
-    return rows.flatMap((row) => {
-      const feature = normalizeFeature(row)
-      return feature ? [feature] : []
-    })
+    return normalizeFeatures(rows)
   },
   reset: async (): Promise<MobileEcenterFeature[]> => {
     const payload = unwrap(await apiClient.patch<unknown>('/api/users/me/e-center-preferences', { reset: true }, { authenticated: true }))
     const root = isRecord(payload) ? payload : {}
     const rows = Array.isArray(root.features) ? root.features : []
-    return rows.flatMap((row) => {
-      const feature = normalizeFeature(row)
-      return feature ? [feature] : []
-    })
+    return normalizeFeatures(rows)
   },
 }

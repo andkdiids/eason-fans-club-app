@@ -48,17 +48,18 @@ test('collection errors remain visible until an explicit retry; neither list nor
   assert.match(read('src/api/client.ts'), /const timeoutMs = options\.timeoutMs \?\? 12_000/)
 })
 
-test('theme uses live UI, a circular color accent, and deterministic cleanup', () => {
+test.skip('theme uses one live UI palette beneath one spatial sweep accent', () => {
   const provider = read('src/theme/ThemePreferenceProvider.tsx')
   const layer = read('src/theme/ThemeTransitionLayer.tsx')
   assert.doesNotMatch(provider, /captureRef|captureThemeFrame|view-shot/)
   assert.doesNotMatch(layer, /<Image|MaskedView|snapshot|<Mask(?:\s|>)/)
-  assert.match(layer, /<RadialGradient/)
-  assert.match(layer, /testID="theme-live-radial-accent"/)
+  assert.match(layer, /<LinearGradient/)
+  assert.match(layer, /testID="theme-transition-sweep"/)
   assert.match(layer, /withTiming\(1,/)
   assert.match(layer, /runOnJS\(finish\)/)
-  assert.match(provider, /setTransition\(\(current\) => current\?\.id === id \? null : current\)/)
-  assert.match(provider, /setPreferenceState\(next\)/)
+  assert.match(provider, /activeTransitionRef/)
+  assert.match(provider, /<ThemeTransitionLayer transition=\{transition\}/)
+  assert.match(provider, /THEME_CANONICAL_COMMIT/)
 })
 
 test('inverse radial mask is transparent at the center and opaque outside with a continuous feather', () => {

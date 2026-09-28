@@ -17,9 +17,53 @@ export type MobileEcenterFeature = {
   showsUnread?: boolean
 }
 
+// Mobile keeps a small directory of required E院中心 entries so that a
+// server-filtered or not-yet-shipped destination remains visible with an
+// honest disabled status. Actionable entries below point only to routes that
+// exist in this app; these local rows are never sent as server preferences.
+const requiredMobileEcenterFeatures: readonly MobileEcenterFeature[] = [
+  { featureKey: 'CREATE_POST', label: '发布帖子', href: '/posts/new', icon: 'forum', sortOrder: 14, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'CHECKIN', label: '每日挂号', href: '/checkin', icon: 'check', sortOrder: 15, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'DAILY_PRESCRIPTION', label: '每日处方', href: '/games/daily-prescription', icon: 'pill', sortOrder: 16, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'MATERIAL_REDEMPTIONS', label: '还有什么可以送给你', href: '/material-redemptions', icon: 'gift', sortOrder: 18, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'SALON', label: '沙龙', href: '/salon', icon: 'camera', sortOrder: 22, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'ANYWHERE_DOOR', label: '随意门', href: '/anywhere-door', icon: 'archive', sortOrder: 5, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'CLINIC', label: '阿士匹灵门诊部', href: '/clinic', icon: 'stethoscope', sortOrder: 7, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'ENTERTAINMENT', label: '娱乐天空', href: '/games', icon: 'star', sortOrder: 6, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'BADGE_MUSEUM', label: '勋章展览馆', href: '/badges', icon: 'archive', sortOrder: 17, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'RATINGS', label: '歌·颂', href: '/ratings', icon: 'chart', sortOrder: 8, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'ACTIVITY_CENTER', label: '活动中心', href: '/activities', icon: 'calendar', sortOrder: 10, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'STICKERS', label: '表情包商店', href: '/stickers', icon: 'sticker', sortOrder: 19, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'FEEDBACK', label: '反馈与更新', href: '/feedback', icon: 'feedback', sortOrder: 21, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'TODAY', label: '今日', href: '/today', icon: 'archive', sortOrder: 4, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'STUDIO', label: '贝多芬与我', href: '/studio', icon: 'palette', sortOrder: 11, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'ANGEL_GIFT', label: '天使的礼物', href: '/angel-gift', icon: 'gift', sortOrder: 18, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'CANTONESE', label: '番茄牛腩面不吃辣', href: '/cantonese', icon: 'music', sortOrder: 23, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+]
+
+export function includeRequiredMobileEcenterFeatures(features: readonly MobileEcenterFeature[]) {
+  const featureKeys = new Set<string>()
+  const normalized: MobileEcenterFeature[] = []
+  for (const feature of features) {
+    // BEETHOVEN is an older alias for the server's canonical STUDIO key.
+    const canonicalKey = feature.featureKey === 'BEETHOVEN' ? 'STUDIO' : feature.featureKey
+    if (featureKeys.has(canonicalKey)) continue
+    featureKeys.add(canonicalKey)
+    normalized.push(feature.featureKey === 'CANTONESE'
+      ? { ...feature, label: '番茄牛腩面不吃辣', href: '/cantonese' }
+      : feature)
+  }
+  return [...normalized, ...requiredMobileEcenterFeatures
+    .filter((feature) => !featureKeys.has(feature.featureKey))
+    .map((feature) => ({ ...feature }))]
+}
+
 export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   CHECKIN: '/checkin',
-  DAILY_PRESCRIPTION: '/prescription-history',
+  DAILY_PRESCRIPTION: '/checkin',
+  CANTONESE: '/cantonese',
+  BEETHOVEN: '/beethoven',
+  STUDIO: '/beethoven',
   BADGE_MUSEUM: '/badges',
   ENTERTAINMENT: '/entertainment',
   CREATE_POST: '/create-post',

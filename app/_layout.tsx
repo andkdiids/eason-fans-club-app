@@ -15,6 +15,7 @@ import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
 import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
 import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
+import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -36,15 +37,16 @@ function NavigationGuard() {
   return null
 }
 
-function RootNavigator({ onBootstrapReady }: { onBootstrapReady: () => void }) {
+function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
   const theme = useAppTheme()
   const { status, authReady, errorMessage, retryRestore } = useAuth()
 
   useEffect(() => {
-    if (authReady && !isAuthRestoring(status)) onBootstrapReady()
-  }, [authReady, onBootstrapReady, status])
+    if (authReady && !isAuthRestoring(status) && homeHeroCacheReady) onBootstrapReady()
+  }, [authReady, homeHeroCacheReady, onBootstrapReady, status])
 
   if (!authReady || isAuthRestoring(status)) return <LoadingView label="正在恢复登录状态…" />
+  if (!homeHeroCacheReady) return <LoadingView label="正在准备首页展示…" />
   if (status === 'network-error') {
     return <Screen><ErrorView title="登录状态暂时无法恢复" message={errorMessage || '暂时无法连接认证服务，请稍后重试。'} onRetry={() => void retryRestore()} /></Screen>
   }
@@ -73,6 +75,7 @@ function RootNavigator({ onBootstrapReady }: { onBootstrapReady: () => void }) {
         <Stack.Screen name="badge-series/[seriesId]" />
         <Stack.Screen name="profile-history" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
         <Stack.Screen name="profile-settings" />
+        <Stack.Screen name="admin" />
         <Stack.Screen name="profile-privacy" />
         <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
       </Stack>
@@ -80,7 +83,7 @@ function RootNavigator({ onBootstrapReady }: { onBootstrapReady: () => void }) {
   )
 }
 
-function BetaAwareRoot({ onBootstrapReady }: { onBootstrapReady: () => void }) {
+function BetaAwareRoot({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
   const { status } = useBetaAccess()
 
   useEffect(() => {
@@ -91,17 +94,32 @@ function BetaAwareRoot({ onBootstrapReady }: { onBootstrapReady: () => void }) {
   if (status !== 'valid' && status !== 'bypassed') return <BetaGateScreen />
   return (
     <AuthProvider>
-      <RootNavigator onBootstrapReady={onBootstrapReady} />
+      <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
     </AuthProvider>
   )
 }
 
 export default function RootLayout() {
   const [bootstrapReady, setBootstrapReady] = useState(false)
+  const [homeHeroCacheReady, setHomeHeroCacheReady] = useState(false)
   const [launchHidden, setLaunchHidden] = useState(false)
   const nativeSplashHidden = useRef(false)
-  const markBootstrapReady = useCallback(() => setBootstrapReady(true), [])
+  const authBootstrapReady = useRef(false)
+  const markBootstrapReady = useCallback(() => {
+    authBootstrapReady.current = true
+    if (homeHeroCacheReady) setBootstrapReady(true)
+  }, [homeHeroCacheReady])
   const hideBrandedLaunch = useCallback(() => setLaunchHidden(true), [])
+
+  useEffect(() => {
+    let active = true
+    void hydrateGlobalHomeHeroCache().finally(() => {
+      if (!active) return
+      setHomeHeroCacheReady(true)
+      if (authBootstrapReady.current) setBootstrapReady(true)
+    })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -119,7 +137,7 @@ export default function RootLayout() {
           <BetaAccessProvider>
             <RootOverlayPortalProvider>
               <View style={styles.root}>
-                <BetaAwareRoot onBootstrapReady={markBootstrapReady} />
+                <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
                 {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
               </View>
             </RootOverlayPortalProvider>

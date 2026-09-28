@@ -42,7 +42,7 @@ test('根布局先经过 BetaAccessProvider，再挂载 AuthProvider，深链不
   const layout = source('app/_layout.tsx')
   assert.match(layout, /<BetaAccessProvider>/)
   assert.match(layout, /<AuthProvider>/)
-  assert.match(layout, /<BetaAccessProvider>[\s\S]*<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} \/>[\s\S]*<\/BetaAccessProvider>/)
+  assert.match(layout, /<BetaAccessProvider>[\s\S]*<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} homeHeroCacheReady=\{homeHeroCacheReady\} \/>[\s\S]*<\/BetaAccessProvider>/)
   assert.match(layout, /function BetaAwareRoot[\s\S]*<AuthProvider>/)
   assert.match(layout, /status !== 'valid' && status !== 'bypassed'/)
 })
