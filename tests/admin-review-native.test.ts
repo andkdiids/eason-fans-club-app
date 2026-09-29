@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { normalizeAdminReviewPage, reviewPageAfterDecision } from '../src/lib/admin-review'
+import { publishAdminReviewDecision, subscribeAdminReviewDecision } from '../src/lib/admin-review-events'
+
+const read = (path: string) => readFileSync(path, 'utf8')
+const api = read('src/api/admin-reviews.ts')
+const guard = read('src/components/useNativeAdminAccess.ts')
+const admin = read('app/admin.tsx')
+const list = read('app/admin/reviews/index.tsx')
+const detail = read('app/admin/reviews/[id].tsx')
+
+const post = {
+  sourceType: 'POST', sourceId: 'post-1', status: 'PENDING', title: '帖子标题',
+  body: '完整帖子正文', summary: '正文摘要', category: '吹水', createdAt: '2026-09-29T00:00:00.000Z',
+  author: { name: '作者', uid: 123, avatarUrl: 'https://media.ecfc.fans/avatar.webp' },
+  media: [{ id: 'image-1', src: 'https://media.ecfc.fans/image.webp' }],
+}
+
+function pagePayload(items: unknown[] = [post]) {
+  return {
+    items, targetItem: post, page: 1, total: 1, hasMore: false,
+    types: [{ type: 'POST', pending: 1, approved: 0, rejected: 0 }],
+    counts: { pending: 1, approved: 0, rejected: 0 },
+  }
+}
+
+test('typed review adapter keeps full body, real author, image, category and target detail separate from summary', () => {
+  const page = normalizeAdminReviewPage(pagePayload())
+  assert.equal(page.items[0].title, '帖子标题')
+  assert.equal(page.items[0].body, '完整帖子正文')
+  assert.equal(page.items[0].summary, '正文摘要')
+  assert.equal(page.items[0].author.avatarUrl, 'https://media.ecfc.fans/avatar.webp')
+  assert.equal(page.items[0].category, '吹水')
+  assert.equal(page.items[0].media[0].src, 'https://media.ecfc.fans/image.webp')
+  assert.equal(page.targetItem?.id, 'post-1')
+})
+
+test('missing post_manage access fails closed and mixed review types are not exposed on Mobile', () => {
+  assert.throws(() => normalizeAdminReviewPage({ ...pagePayload(), types: [{ type: 'SALON' }] }), /帖子审核权限/)
+  assert.deepEqual(normalizeAdminReviewPage(pagePayload([{ ...post, sourceType: 'SALON' }])).items, [])
+})
+
+test('successful decision removes pending item and updates real counts without full reload', () => {
+  const initial = normalizeAdminReviewPage(pagePayload())
+  const approved = reviewPageAfterDecision(initial, 'post-1', 'APPROVE')
+  assert.equal(approved.items.length, 0)
+  assert.equal(approved.counts.pending, 0)
+  assert.equal(approved.counts.approved, 1)
+  assert.equal(initial.items.length, 1)
+  const rejected = reviewPageAfterDecision(initial, 'post-1', 'REJECT')
+  assert.equal(rejected.counts.rejected, 1)
+  assert.equal(reviewPageAfterDecision(initial, 'unknown', 'REJECT'), initial)
+})
+
+test('decision event updates only subscribers and can be released on unmount', () => {
+  const received: string[] = []
+  const unsubscribe = subscribeAdminReviewDecision((event) => received.push(`${event.sourceId}:${event.decision}`))
+  publishAdminReviewDecision({ sourceId: 'post-1', decision: 'APPROVE' })
+  unsubscribe()
+  publishAdminReviewDecision({ sourceId: 'post-2', decision: 'REJECT' })
+  assert.deepEqual(received, ['post-1:APPROVE'])
+})
+
+test('admin and direct review routes use the fresh Server-filtered native guard', () => {
+  assert.match(guard, /status !== 'authenticated'/)
+  assert.match(guard, /ecenterApi\.list\(\)/)
+  assert.match(admin, /useNativeAdminAccess\(\)/)
+  assert.match(list, /useNativeAdminAccess\(\)/)
+  assert.match(detail, /useNativeAdminAccess\(\)/)
+  assert.match(admin, /router\.push\('\/admin\/reviews'\)/)
+  assert.doesNotMatch(`${admin}${list}${detail}`, /WebView|WebBrowser|Linking\.openURL/)
+})
+
+test('three real status tabs have loading, refresh, pagination, retry and empty states', () => {
+  assert.match(list, /status: 'PENDING'.*待审核.*暂无待审核内容/)
+  assert.match(list, /status: 'APPROVED'.*已通过.*暂无已通过记录/)
+  assert.match(list, /status: 'REJECTED'.*已拒绝.*暂无已拒绝记录/)
+  assert.match(api, /type: 'post', status, page:/)
+  assert.match(api, /authenticated: true/g)
+  assert.match(list, /onEndReached=\{loadMore\}/)
+  assert.match(list, /RefreshControl refreshing=\{refreshing\} onRefresh=\{refresh\}/)
+  assert.match(list, /\{error\} · 点击重试/)
+})
+
+test('pending detail alone exposes confirmed approve and reason-required reject', () => {
+  assert.match(api, /apiClient\.patch<unknown>\('\/api\/admin\/review'/)
+  assert.match(api, /sourceType: 'POST', sourceId, decision/)
+  assert.match(detail, /item\.status === 'PENDING' \? <View/)
+  assert.match(detail, /Alert\.alert\('通过审核'/)
+  assert.match(detail, /disabled=\{!rejectReason\.trim\(\) \|\| busy\}/)
+  assert.match(detail, /maxLength=\{2000\}/)
+  assert.match(detail, /publishAdminReviewDecision/)
+  assert.match(detail, /item\.media\.map/)
+  assert.match(detail, /item\.rejectReason/)
+})

@@ -1,0 +1,149 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native'
+import { adminReviewsApi } from '@/src/api/admin-reviews'
+import { ApiError } from '@/src/api/client'
+import { Screen } from '@/src/components/Screen'
+import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
+import type { AdminReviewItem, ReviewDecision } from '@/src/lib/admin-review'
+import { publishAdminReviewDecision } from '@/src/lib/admin-review-events'
+import { useAppTheme } from '@/src/theme'
+
+function formatTime(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { hour12: false })
+}
+
+export default function AdminReviewDetailScreen() {
+  const router = useRouter()
+  const { id: rawId } = useLocalSearchParams<{ id: string }>()
+  const sourceId = typeof rawId === 'string' ? rawId : ''
+  const theme = useAppTheme()
+  const access = useNativeAdminAccess()
+  const [item, setItem] = useState<AdminReviewItem | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
+
+  const load = useCallback(async () => {
+    if (access !== 'allowed' || !sourceId) return
+    setLoading(true)
+    setError(null)
+    try {
+      setItem(await adminReviewsApi.detail(sourceId))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '审核内容加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [access, sourceId])
+
+  useEffect(() => { void load() }, [load])
+
+  const decide = useCallback(async (decision: ReviewDecision, reason = '') => {
+    if (!item || item.status !== 'PENDING' || busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      await adminReviewsApi.decide(item.id, decision, reason)
+      publishAdminReviewDecision({ sourceId: item.id, decision })
+      setRejectOpen(false)
+      if (Platform.OS === 'android') ToastAndroid.show(decision === 'APPROVE' ? '已通过审核' : '已拒绝', ToastAndroid.SHORT)
+      if (router.canGoBack()) router.back()
+      else router.replace('/admin/reviews')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '审核操作失败，请重试')
+      if (cause instanceof ApiError && cause.status === 409) void load()
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }, [item, load, router])
+
+  const approve = () => Alert.alert('通过审核', '确认通过这篇帖子吗？', [
+    { text: '取消', style: 'cancel' },
+    { text: '通过', onPress: () => { void decide('APPROVE') } },
+  ])
+  const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin/reviews')
+
+  return <Screen>
+    <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
+      <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="返回审核中心" onPress={goBack} style={styles.back}><Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text></Pressable>
+        <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>帖子审核</Text>
+        <View style={styles.back} />
+      </View>
+      {access !== 'allowed' ? <View style={styles.center}>{access === 'checking' ? <ActivityIndicator color={theme.colors.accent} /> : <Text style={[styles.message, { color: theme.colors.textMuted }]}>{access === 'denied' ? '无权访问审核内容' : '暂时无法验证后台权限'}</Text>}</View> : null}
+      {access === 'allowed' && loading && !item ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
+      {access === 'allowed' && error && !item ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
+      {access === 'allowed' && item ? <>
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.authorRow}>
+            {item.author.avatarUrl ? <Image source={{ uri: item.author.avatarUrl }} style={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={{ color: theme.colors.textMuted }}>{item.author.name.slice(0, 1)}</Text></View>}
+            <View style={styles.authorCopy}><Text style={[styles.authorName, { color: theme.colors.text }]}>{item.author.name}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatTime(item.createdAt)}</Text></View>
+          </View>
+          <Text style={[styles.meta, { color: theme.colors.textMuted }]}>分区 · {item.category || '未分类'}</Text>
+          {item.title ? <Text style={[styles.title, { color: theme.colors.text }]}>{item.title}</Text> : null}
+          <Text style={[styles.body, { color: theme.colors.text }]}>{item.body || '暂无正文'}</Text>
+          {item.media.map((media) => <Image key={media.id} source={{ uri: media.src }} resizeMode="contain" style={[styles.media, { backgroundColor: theme.colors.surfaceMuted }]} accessibilityLabel="帖子审核图片" />)}
+          {item.status === 'REJECTED' && item.rejectReason ? <View style={[styles.reason, { borderColor: theme.colors.border }]}><Text style={[styles.reasonTitle, { color: theme.colors.danger }]}>拒绝原因</Text><Text style={[styles.body, { color: theme.colors.text }]}>{item.rejectReason}</Text></View> : null}
+          {error ? <Text style={[styles.message, { color: theme.colors.danger }]}>{error}</Text> : null}
+        </ScrollView>
+        {item.status === 'PENDING' ? <View style={[styles.actions, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setRejectReason(''); setRejectOpen(true) }} style={[styles.action, { borderColor: theme.colors.danger }]}><Text style={[styles.actionText, { color: theme.colors.danger }]}>拒绝</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={approve} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={[styles.actionText, { color: theme.colors.mediaOverlayText }]}>{busy ? '处理中…' : '通过'}</Text></Pressable>
+        </View> : null}
+      </> : null}
+      <Modal visible={rejectOpen && access === 'allowed' && item?.status === 'PENDING'} transparent animationType="fade" onRequestClose={() => setRejectOpen(false)}>
+        <View style={[styles.modalScrim, { backgroundColor: theme.colors.modalScrim }]}>
+          <View style={[styles.dialog, { backgroundColor: theme.colors.surface }]}>
+            <Text style={[styles.dialogTitle, { color: theme.colors.text }]}>拒绝帖子</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>拒绝原因会保存并展示给作者。</Text>
+            <TextInput value={rejectReason} onChangeText={setRejectReason} maxLength={2000} multiline placeholder="请输入拒绝原因" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { borderColor: theme.colors.border, color: theme.colors.text }]} />
+            {error ? <Text style={{ color: theme.colors.danger }}>{error}</Text> : null}
+            <View style={styles.dialogActions}>
+              <Pressable accessibilityRole="button" onPress={() => setRejectOpen(false)} style={styles.dialogButton}><Text style={{ color: theme.colors.textMuted }}>取消</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={!rejectReason.trim() || busy} onPress={() => void decide('REJECT', rejectReason.trim())} style={styles.dialogButton}><Text style={{ color: rejectReason.trim() && !busy ? theme.colors.danger : theme.colors.textMuted }}>确认拒绝</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  </Screen>
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: { height: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backGlyph: { fontSize: 32, lineHeight: 34 },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
+  message: { fontSize: 13, textAlign: 'center', lineHeight: 20 },
+  retry: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+  content: { padding: 18, gap: 14, paddingBottom: 40 },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatar: { width: 40, height: 40, borderRadius: 20 },
+  avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  authorCopy: { gap: 3 },
+  authorName: { fontSize: 14, fontWeight: '600' },
+  meta: { fontSize: 12, lineHeight: 18 },
+  title: { fontSize: 19, fontWeight: '700', lineHeight: 27 },
+  body: { fontSize: 14, lineHeight: 23 },
+  media: { width: '100%', height: 260, borderRadius: 6 },
+  reason: { padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, gap: 6 },
+  reasonTitle: { fontSize: 13, fontWeight: '600' },
+  actions: { flexDirection: 'row', gap: 12, padding: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  action: { flex: 1, minHeight: 46, borderRadius: 6, borderWidth: 1, borderColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  actionText: { fontSize: 15, fontWeight: '600' },
+  modalScrim: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
+  dialog: { width: '100%', maxWidth: 420, borderRadius: 10, padding: 18, gap: 12 },
+  dialogTitle: { fontSize: 17, fontWeight: '700' },
+  input: { minHeight: 110, maxHeight: 180, borderWidth: 1, borderRadius: 6, textAlignVertical: 'top', padding: 10, fontSize: 14 },
+  dialogActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  dialogButton: { minWidth: 68, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+})

@@ -9,6 +9,7 @@ const sheet = read('src/components/EcenterSheet.tsx')
 const home = read('app/(tabs)/home.tsx')
 const tabBar = read('src/components/AppTabBar.tsx')
 const admin = read('app/admin.tsx')
+const adminGuard = read('src/components/useNativeAdminAccess.ts')
 const root = read('app/_layout.tsx')
 
 const adminFeature: MobileEcenterFeature = {
@@ -33,9 +34,11 @@ test('Ecenter closes before native admin navigation and never launches a browser
 })
 
 test('direct native admin route fails closed, checks fresh authenticated permission, and has native Back', () => {
-  assert.match(admin, /status !== 'authenticated'/)
-  assert.match(admin, /ecenterApi\.list\(\)/)
-  assert.match(admin, /hasNativeAdminAccess\(features\) \? 'allowed' : 'denied'/)
+  assert.match(adminGuard, /status !== 'authenticated'/)
+  assert.match(adminGuard, /ecenterApi\.list\(\)/)
+  assert.match(adminGuard, /hasNativeAdminAccess\(features\) \? 'allowed' : 'denied'/)
+  assert.match(adminGuard, /checked\?\.userId === userId/)
+  assert.match(admin, /useNativeAdminAccess\(\)/)
   assert.match(admin, /access === 'denied'.*无权访问后台管理/)
   assert.match(admin, /router\.canGoBack\(\)\) router\.back\(\)/)
   assert.match(admin, /router\.replace\('\/\(tabs\)\/home'\)/)

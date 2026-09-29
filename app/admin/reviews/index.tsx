@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter } from 'expo-router'
+import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
+import { adminReviewsApi } from '@/src/api/admin-reviews'
+import { ApiError } from '@/src/api/client'
+import { Screen } from '@/src/components/Screen'
+import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
+import { type AdminReviewItem, type AdminReviewPage, type ReviewStatus, reviewPageAfterDecision } from '@/src/lib/admin-review'
+import { subscribeAdminReviewDecision } from '@/src/lib/admin-review-events'
+import { useAppTheme } from '@/src/theme'
+
+const TABS: { status: ReviewStatus; label: string; empty: string }[] = [
+  { status: 'PENDING', label: '待审核', empty: '暂无待审核内容' },
+  { status: 'APPROVED', label: '已通过', empty: '暂无已通过记录' },
+  { status: 'REJECTED', label: '已拒绝', empty: '暂无已拒绝记录' },
+]
+
+function formatTime(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+export default function AdminReviewsScreen() {
+  const router = useRouter()
+  const theme = useAppTheme()
+  const access = useNativeAdminAccess()
+  const [tab, setTab] = useState<ReviewStatus>('PENDING')
+  const [page, setPage] = useState<AdminReviewPage | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const requestId = useRef(0)
+  const busy = useRef(false)
+
+  const load = useCallback(async (status: ReviewStatus, nextPage: number, mode: 'initial' | 'refresh' | 'more') => {
+    if (busy.current && mode === 'more') return
+    const id = ++requestId.current
+    busy.current = true
+    if (mode === 'initial') setLoading(true)
+    if (mode === 'refresh') setRefreshing(true)
+    if (mode === 'more') setLoadingMore(true)
+    try {
+      const result = await adminReviewsApi.list(status, nextPage)
+      if (id !== requestId.current) return
+      setPage((current) => mode === 'more' && current ? { ...result, items: [...current.items, ...result.items] } : result)
+      setError(null)
+    } catch (cause) {
+      if (id !== requestId.current) return
+      setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有帖子审核权限' : cause instanceof Error ? cause.message : '审核列表加载失败')
+    } finally {
+      if (id === requestId.current) {
+        busy.current = false
+        setLoading(false)
+        setRefreshing(false)
+        setLoadingMore(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (access !== 'allowed') return
+    setPage(null)
+    void load(tab, 1, 'initial')
+    return () => { requestId.current += 1; busy.current = false }
+  }, [access, load, tab])
+
+  useEffect(() => subscribeAdminReviewDecision(({ sourceId, decision }) => {
+    setPage((current) => current ? reviewPageAfterDecision(current, sourceId, decision) : current)
+  }), [])
+
+  const refresh = useCallback(() => { if (access === 'allowed') void load(tab, 1, 'refresh') }, [access, load, tab])
+  const loadMore = useCallback(() => {
+    if (access === 'allowed' && page?.hasMore && !loading && !refreshing && !loadingMore && !busy.current) void load(tab, page.page + 1, 'more')
+  }, [access, load, loading, loadingMore, page, refreshing, tab])
+  const selectTab = (next: ReviewStatus) => {
+    if (next === tab) return
+    requestId.current += 1
+    busy.current = false
+    setPage(null)
+    setError(null)
+    setTab(next)
+  }
+  const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin')
+
+  const renderItem = ({ item }: { item: AdminReviewItem }) => <Pressable accessibilityRole="button" accessibilityLabel={`查看审核帖子 ${item.title || '无标题帖子'}`} onPress={() => router.push({ pathname: '/admin/reviews/[id]', params: { id: item.id } })} style={[styles.item, { borderBottomColor: theme.colors.border }]}>
+    {item.author.avatarUrl ? <Image source={{ uri: item.author.avatarUrl }} style={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={{ color: theme.colors.textMuted }}>{item.author.name.slice(0, 1)}</Text></View>}
+    <View style={styles.itemBody}>
+      <Text numberOfLines={1} style={[styles.meta, { color: theme.colors.textMuted }]}>{item.author.name} · {formatTime(item.createdAt)}</Text>
+      {item.title ? <Text numberOfLines={2} style={[styles.itemTitle, { color: theme.colors.text }]}>{item.title}</Text> : null}
+      <Text numberOfLines={2} style={[styles.summary, { color: theme.colors.textMuted }]}>{item.summary || '无正文'}</Text>
+      <Text numberOfLines={1} style={[styles.category, { color: theme.colors.textMuted }]}>{item.category || '未分类'}{item.status === 'REJECTED' && item.rejectReason ? ` · ${item.rejectReason}` : ''}</Text>
+    </View>
+    {item.media[0] ? <Image source={{ uri: item.media[0].src }} style={styles.thumbnail} /> : null}
+  </Pressable>
+
+  return <Screen>
+    <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
+      <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="返回后台管理" onPress={goBack} style={styles.back}><Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text></Pressable>
+        <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>审核中心</Text>
+        <View style={styles.back} />
+      </View>
+      {access === 'allowed' ? <>
+        <View style={[styles.tabs, { borderBottomColor: theme.colors.border }]}>
+          {TABS.map((entry) => <Pressable key={entry.status} accessibilityRole="tab" accessibilityState={{ selected: tab === entry.status }} onPress={() => selectTab(entry.status)} style={[styles.tab, tab === entry.status && { borderBottomColor: theme.colors.accent }]}><Text style={[styles.tabLabel, { color: tab === entry.status ? theme.colors.accent : theme.colors.textMuted }]}>{entry.label}{entry.status === 'PENDING' && page ? ` ${page.counts.pending}` : ''}</Text></Pressable>)}
+        </View>
+        {loading && !page ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
+        {error && !page ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={refresh} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
+        {page ? <FlatList
+          data={page.items}
+          keyExtractor={(item) => item.id}
+          renderItem={renderItem}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.35}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.colors.accent} />}
+          ListHeaderComponent={error ? <Pressable onPress={refresh} style={styles.footer}><Text style={{ color: theme.colors.accent }}>{error} · 点击重试</Text></Pressable> : null}
+          ListEmptyComponent={<View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{TABS.find((entry) => entry.status === tab)?.empty}</Text></View>}
+          ListFooterComponent={loadingMore ? <ActivityIndicator style={styles.footer} color={theme.colors.accent} /> : null}
+          contentContainerStyle={styles.list}
+        /> : null}
+      </> : <View style={styles.center}>{access === 'checking' ? <ActivityIndicator color={theme.colors.accent} /> : <Text style={[styles.message, { color: theme.colors.textMuted }]}>{access === 'denied' ? '无权访问审核中心' : '暂时无法验证后台权限，请稍后重试'}</Text>}</View>}
+    </View>
+  </Screen>
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: { height: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backGlyph: { fontSize: 32, lineHeight: 34 },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700' },
+  tabs: { height: 48, flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  tabLabel: { fontSize: 14, fontWeight: '600' },
+  list: { flexGrow: 1, paddingHorizontal: 16 },
+  item: { minHeight: 112, flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
+  avatar: { width: 34, height: 34, borderRadius: 17 },
+  avatarFallback: { alignItems: 'center', justifyContent: 'center' },
+  itemBody: { flex: 1, gap: 4 },
+  meta: { fontSize: 11 },
+  itemTitle: { fontSize: 15, fontWeight: '600', lineHeight: 20 },
+  summary: { fontSize: 12, lineHeight: 17 },
+  category: { fontSize: 11 },
+  thumbnail: { width: 54, height: 54, borderRadius: 4 },
+  center: { flex: 1, minHeight: 120, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
+  message: { fontSize: 13, textAlign: 'center' },
+  retry: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  footer: { padding: 16, alignItems: 'center' },
+})
