@@ -66,6 +66,8 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
         <Stack.Screen name="user/[uid]" />
         <Stack.Screen name="contacts" />
         <Stack.Screen name="friend-requests" />
+        <Stack.Screen name="messages/index" />
+        <Stack.Screen name="messages/[conversationId]" />
         <Stack.Screen name="checkin" />
         <Stack.Screen name="checkin-history" />
         <Stack.Screen name="prescription-history" />

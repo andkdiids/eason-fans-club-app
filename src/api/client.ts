@@ -13,6 +13,8 @@ export type ApiRequestOptions = {
   skipRefresh?: boolean
   betaToken?: string | null
   betaInstallationId?: string | null
+  /** Optional local observer; never changes the wire request. */
+  onResponseStatus?: (status: number) => void
 }
 
 export type ApiAuthRetryDiagnostic = {
@@ -305,6 +307,7 @@ export class ApiClient {
         credentials: 'omit',
         signal: controller.signal,
       })
+      try { options.onResponseStatus?.(response.status) } catch { /* Diagnostic observers must not break requests. */ }
       const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
       const payload = parseJsonValue(await response.text())
       const ecenterRequest = isEcenterPreferencesRequest(path)

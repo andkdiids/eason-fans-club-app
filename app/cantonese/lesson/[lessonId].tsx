@@ -6,6 +6,7 @@ import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { findLesson, isLessonUnlocked, makeLessonResult, playableExercises, scoredExerciseCorrect } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
+import { createSecureFoundationRepository } from '@/src/features/cantonese/foundation-repository'
 import type { LessonSessionSnapshot, SavedPhrase } from '@/src/features/cantonese/domain'
 import { ExerciseRenderer, type ExerciseResponse } from '@/src/features/cantonese/components/ExerciseRenderer'
 import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/components/FeedbackSheet'
@@ -21,12 +22,14 @@ export default function LessonScreen() {
   const { user } = useAuth()
   const userId = user?.id
   const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
+  const foundationRepository = useMemo(() => userId ? createSecureFoundationRepository(userId) : null, [userId])
   const lessonEntry = findLesson(CANTONESE_BEGINNER_COURSE, lessonId || '')
   const lesson = lessonEntry?.lesson || null
   const exercises = useMemo(() => lesson ? playableExercises(lesson) : [], [lesson])
   const audio = useLearningAudioProvider()
   const stopAudio = audio.stop
   const [phase, setPhase] = useState<Phase>('loading')
+  const [foundationRequired, setFoundationRequired] = useState(false)
   const [snapshot, setSnapshot] = useState<LessonSessionSnapshot | null>(null)
   const [resumeSnapshot, setResumeSnapshot] = useState<LessonSessionSnapshot | null>(null)
   const [finishOnResume, setFinishOnResume] = useState(false)
@@ -36,12 +39,12 @@ export default function LessonScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const answerLock = useRef(false)
   const finishLock = useRef(false)
-  const lessonNumber = String(lesson?.order || 1).padStart(2, '0')
+  const lessonNumber = String((lesson?.order || 1) + 1).padStart(2, '0')
 
   useFocusEffect(useCallback(() => {
     let active = true
     async function initialize() {
-      if (!repository || !lesson) {
+      if (!repository || !foundationRepository || !lesson) {
         if (active) { setErrorMessage('没有找到这节课程。'); setPhase('error') }
         return
       }
@@ -52,13 +55,20 @@ export default function LessonScreen() {
       setPhase('loading')
       setErrorMessage(null)
       try {
-        const [progress, saved, storedSession] = await Promise.all([
+        const [progress, saved, storedSession, foundation] = await Promise.all([
           repository.getProgress(),
           repository.getSavedItems(),
           repository.getSession(lesson.id),
+          foundationRepository.get(),
         ])
         if (!active) return
         setSavedIds(saved.map((item: SavedPhrase) => item.knowledgeItemId))
+        if (!foundation.completedAt) {
+          setFoundationRequired(true)
+          setPhase('locked')
+          return
+        }
+        setFoundationRequired(false)
         if (!isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lesson.id, progress.completedLessonIds)) {
           setPhase('locked')
           return
@@ -87,7 +97,7 @@ export default function LessonScreen() {
       active = false
       stopAudio()
     }
-  }, [stopAudio, lesson, exercises, repository]))
+  }, [stopAudio, foundationRepository, lesson, exercises, repository]))
 
   const startOver = useCallback(async () => {
     if (!repository || !lesson) return
@@ -217,7 +227,7 @@ export default function LessonScreen() {
   }
 
   if (phase === 'locked') {
-    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><Text style={[styles.screenTitle, { color: theme.colors.text }]}>{lesson?.title}</Text><StatusLine>完成上一课后，这一课就会开放。</StatusLine></View></CantonesePage>
+    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><Text style={[styles.screenTitle, { color: theme.colors.text }]}>{lesson?.title}</Text><StatusLine>{foundationRequired ? '先学习第一课 · 九声六调，再开始答题。' : '完成上一课后，这一课就会开放。'}</StatusLine>{foundationRequired ? <ActionButton label="开始基础发音" onPress={() => router.replace('/cantonese/foundation')} /> : null}</View></CantonesePage>
   }
 
   if (phase === 'resume' && resumeSnapshot && lesson) {

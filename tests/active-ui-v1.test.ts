@@ -116,12 +116,14 @@ test('Contacts is not a quick action; Friends routes to the existing Contacts sc
   assert.match(component, /key === 'friends'[\s\S]*?router\.push\('\/contacts'\)/)
 })
 
-test('Chat is explicitly unavailable and does not navigate into a fabricated conversation', () => {
+test('Chat opens the native message list instead of remaining a placeholder', () => {
   const item = getActiveQuickAccessItems(overview()).find((candidate) => candidate.key === 'chat')
-  assert.equal(item?.unavailable, true)
+  assert.equal(item?.unavailable, undefined)
+  assert.equal(item?.label, '私信')
   const component = read('src/components/ActiveSyndromeOverlay.tsx')
-  assert.match(component, /Alert\.alert\('聊天'/)
-  assert.doesNotMatch(component, /direct-conversations|fakeConversation|opponent/)
+  assert.match(component, /key === 'chat'[\s\S]*?router\.push\('\/messages'\)/)
+  assert.doesNotMatch(component, /Alert\.alert\('聊天'/)
+  assert.match(read('app/messages/index.tsx'), /directMessagesApi\.list\(\)/)
 })
 
 test('Today keeps server tasks in order but separates unfinished items before completed items', () => {

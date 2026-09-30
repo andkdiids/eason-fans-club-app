@@ -62,7 +62,7 @@ export default function LessonResultScreen() {
         {loading ? <StatusLine>正在读取本地结果…</StatusLine> : result ? (
           <>
             <Text accessibilityRole="header" style={[styles.headline, { color: theme.colors.text }]}>完成啦</Text>
-            <Text style={[styles.lessonName, { color: theme.colors.textMuted }]}>第 {String(completedLesson?.order || 1).padStart(2, '0')} 课　{result.lessonTitle}</Text>
+            <Text style={[styles.lessonName, { color: theme.colors.textMuted }]}>第 {String((completedLesson?.order || 1) + 1).padStart(2, '0')} 课　{result.lessonTitle}</Text>
             <View style={styles.scoreRow}>
               <Text style={[styles.score, { color: theme.colors.text }]}>{result.correctCount} / {result.answeredCount}</Text>
               <Text style={[styles.scoreLabel, { color: theme.colors.textMuted }]}>答对题数</Text>

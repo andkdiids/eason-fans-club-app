@@ -33,7 +33,7 @@ export const phase4Api = {
   me: () => apiClient.get<{ profile: Record<string, unknown> | null }>('/api/users/me', { authenticated: true }),
   publicModules: (uid: number, module: 'posts' | 'badges' | 'replies' | 'recent-messages' = 'posts', page = 1, groupId?: string | null) => apiClient.get<PublicModuleResponse>(`/api/users/${encodeURIComponent(formatPublicUid(uid))}/public-modules${query({ module, page, groupId })}`, { authenticated: true }),
   friendsSearch: (keyword: string) => apiClient.get<{ results: Record<string, unknown>[] }>(`/api/friends/list${query({ q: keyword })}`, { authenticated: true }),
-  friends: (groupId?: string | null) => apiClient.get<FriendListResponse>(`/api/friends/list${query({ directory: 1, page: 1, pageSize: 50, groupId })}`, { authenticated: true }),
+  friends: (groupId?: string | null, page = 1, pageSize = 50) => apiClient.get<FriendListResponse>(`/api/friends/list${query({ page, pageSize, groupId })}`, { authenticated: true }),
   receivedRequests: () => apiClient.get<FriendRequestsResponse>('/api/friends/requests/received', { authenticated: true }),
   sentRequests: () => apiClient.get<FriendRequestsResponse>('/api/friends/requests/sent', { authenticated: true }),
   sendFriendRequest: (uid: number, reason: string) => apiClient.post<{ ok?: boolean; message?: string }>('/api/friends/requests', { uid, reason }, { authenticated: true }),

@@ -64,7 +64,7 @@ export function isNewLifeComplete(overview: ActiveSyndromeOverview | null) {
 
 export function getActiveQuickAccessItems(overview: ActiveSyndromeOverview | null): ActiveQuickAccessItem[] {
   const items: ActiveQuickAccessItem[] = [
-    { key: 'chat', label: '聊天', unavailable: true },
+    { key: 'chat', label: '私信' },
     { key: 'friends', label: '好友' },
     { key: 'today', label: '今天只做一件事' },
   ]

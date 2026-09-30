@@ -9,11 +9,11 @@ const centerApi = read('src/api/ecenter.ts')
 const phase6a = read('src/lib/phase6a.ts')
 const home = read('app/(tabs)/home.tsx')
 
-test('Active Syndrome keeps the Phase 6 tab and uses scoped quick access without fake chat or Contacts shortcut', () => {
+test('Active Syndrome keeps the Phase 6 tab and routes chat and friends quick actions to native screens', () => {
   assert.match(active, /export function ActiveSyndromeScreen/)
   assert.match(active, /getActiveQuickAccessItems\(overview\)/)
   assert.match(active, /router\.push\('\/contacts'\)/)
-  assert.match(active, /Alert\.alert\('聊天'/)
+  assert.match(active, /key === 'chat'[\s\S]*?router\.push\('\/messages'\)/)
   assert.match(active, /notificationsApi\.unreadCount\(\)/)
   assert.doesNotMatch(active, /phase4Api\.friends\(\)/)
   assert.doesNotMatch(active, /通讯录.{0,30}quick|quick.{0,30}通讯录/)
@@ -71,7 +71,7 @@ test('E院中心 keeps only real Mobile native routes actionable', () => {
   assert.match(phase6a, /ENTERTAINMENT: '\/entertainment'/)
   assert.match(phase6a, /NOTIFICATIONS: '\/\(tabs\)\/notifications'/)
   assert.match(phase6a, /CANTONESE: '\/cantonese'/)
-  assert.match(phase6a, /label: '番茄牛腩面不吃辣'/)
+  assert.match(phase6a, /label: '番茄酱牛腩面不吃辣'/)
   assert.doesNotMatch(phase6a, /featureKey: 'ADMIN', label: '后台管理'/)
 })
 

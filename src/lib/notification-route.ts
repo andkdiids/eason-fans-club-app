@@ -4,27 +4,35 @@ import type { AppNotification } from '@/src/types/notification'
 const FRIEND_REQUEST_KEY_PREFIX = 'friend-request:'
 const FRIEND_REQUEST_ACCEPTED_KEY_PREFIX = 'friend-request-accepted:'
 
-export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'unsupported'
+export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'admin-review' | 'unsupported'
 
 export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
   resolvedRoute: string | null
   route:
     | '/friend-requests'
+    | '/admin/reviews'
     | { pathname: '/post/[postId]'; params: { postId: string } }
     | { pathname: '/user/[uid]'; params: { uid: string } }
+    | { pathname: '/messages/[conversationId]'; params: { conversationId: string } }
+    | { pathname: '/admin/reviews/[id]'; params: { id: string } }
     | null
+  message?: string
 }
 
 type ResolvedRoute = Exclude<NotificationRouteResolution['route'], null>
 
-function internalPath(value: string | null | undefined) {
+function internalUrl(value: string | null | undefined) {
   if (!value?.startsWith('/')) return null
   try {
-    return new URL(value, 'https://mobile.invalid').pathname
+    return new URL(value, 'https://mobile.invalid')
   } catch {
     return null
   }
+}
+
+function unsupported(message = '此通知暂时没有可用的页面') {
+  return { targetKind: 'unsupported' as const, resolvedRoute: null, route: null, message }
 }
 
 function isAcceptedFriendRequest(item: AppNotification) {
@@ -37,11 +45,47 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
     if (route) return { targetKind: 'profile', resolvedRoute: `/user/${route.params.uid}`, route }
   }
 
-  if (item.type === 'FRIEND_REQUEST' || item.type === 'FOLLOW') {
+  // The current FOLLOW notification is a new-follower event, not a friend
+  // request. Its actor's public UID is the canonical native Profile target.
+  if (item.type === 'FOLLOW' && item.actorUid) {
+    const route = profileRouteForUid(item.actorUid)
+    if (route) return { targetKind: 'profile', resolvedRoute: `/user/${route.params.uid}`, route }
+  }
+
+  if (item.type === 'FRIEND_REQUEST') {
     return { targetKind: 'friend-requests', resolvedRoute: '/friend-requests', route: '/friend-requests' }
   }
 
-  const path = internalPath(item.targetUrl || item.link)
+  const url = internalUrl(item.targetUrl || item.link)
+  if (!url) return unsupported()
+  const path = url.pathname
+  if (path === '/admin/review') {
+    const sourceType = url.searchParams.get('type')?.toLowerCase()
+    if (sourceType && sourceType !== 'post' && sourceType !== 'posts') return unsupported('此类审核暂未接入移动端。')
+    const targetId = url.searchParams.get('targetId')?.trim()
+    if (targetId) {
+      return {
+        targetKind: 'admin-review',
+        resolvedRoute: `/admin/reviews/${targetId}`,
+        route: { pathname: '/admin/reviews/[id]', params: { id: targetId } },
+      }
+    }
+    return { targetKind: 'admin-review', resolvedRoute: '/admin/reviews', route: '/admin/reviews' }
+  }
+
+  if (path === '/admin/posts/review') {
+    return { targetKind: 'admin-review', resolvedRoute: '/admin/reviews', route: '/admin/reviews' }
+  }
+
+  const conversationId = path?.match(/^\/(?:messages|direct-conversations)\/([^/]+)$/)?.[1]
+  if (conversationId) {
+    return {
+      targetKind: 'message',
+      resolvedRoute: `/messages/${conversationId}`,
+      route: { pathname: '/messages/[conversationId]', params: { conversationId } },
+    }
+  }
+
   const postId = path?.match(/^\/posts\/([^/]+)$/)?.[1]
   if (postId) {
     return {
@@ -57,7 +101,8 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
     if (route) return { targetKind: 'profile', resolvedRoute: `/user/${route.params.uid}`, route }
   }
 
-  return { targetKind: 'unsupported', resolvedRoute: null, route: null }
+  if (path === '/posts' || path?.startsWith('/posts/')) return unsupported('内容已不存在。')
+  return unsupported()
 }
 
 export type NotificationNavigationStamp = { key: string; at: number }

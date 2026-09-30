@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -178,7 +177,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
 
   const handleQuickAccess = useCallback((key: ActiveQuickAccessKey) => {
     if (key === 'chat') {
-      Alert.alert('聊天', 'App 内私信入口尚未接入，目前不能在这里发送消息。')
+      router.push('/messages')
       return
     }
     if (key === 'friends') {
@@ -317,7 +316,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
         </Pressable>
       </View>
       <View style={styles.quickAccess}>
-        {quickActions.map((item) => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.key === 'chat' ? '聊天，暂未开放' : item.label} testID={`active-quick-${item.key}`} onPress={() => handleQuickAccess(item.key)} style={styles.quickAction}>
+        {quickActions.map((item) => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.label} testID={`active-quick-${item.key}`} onPress={() => handleQuickAccess(item.key)} style={styles.quickAction}>
           <View style={styles.quickIconSlot}><SymbolView name={quickAccessIcon(item.key)} tintColor={item.key === 'today' ? colors.accent : colors.textMuted} size={20} /></View>
           <Text numberOfLines={1} style={[styles.quickLabel, { color: item.unavailable ? colors.textMuted : colors.text }]}>{item.label}</Text>
         </Pressable>)}

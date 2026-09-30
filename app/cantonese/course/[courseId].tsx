@@ -5,6 +5,8 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { isLessonUnlocked, playableExercises } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
+import { createSecureFoundationRepository } from '@/src/features/cantonese/foundation-repository'
+import { FOUNDATION_TITLE, type FoundationProgress } from '@/src/features/cantonese/foundation'
 import type { LearningProgress, LessonSessionSnapshot } from '@/src/features/cantonese/domain'
 import { CantonesePage, Hairline, PageHeader, ProgressTrack, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
@@ -16,6 +18,8 @@ export default function CourseScreen() {
   const { user } = useAuth()
   const userId = user?.id
   const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
+  const foundationRepository = useMemo(() => userId ? createSecureFoundationRepository(userId) : null, [userId])
+  const [foundation, setFoundation] = useState<FoundationProgress | null>(null)
   const [progress, setProgress] = useState<LearningProgress | null>(null)
   const [sessions, setSessions] = useState<Record<string, LessonSessionSnapshot | null>>({})
   const [loading, setLoading] = useState(true)
@@ -23,22 +27,24 @@ export default function CourseScreen() {
   const course = courseId === CANTONESE_BEGINNER_COURSE.id ? CANTONESE_BEGINNER_COURSE : null
 
   const load = useCallback(async () => {
-    if (!repository || !course) { setLoading(false); return }
+    if (!repository || !foundationRepository || !course) { setLoading(false); return }
     setLoading(true)
     setLoadError(null)
     try {
-      const nextProgress = await repository.getProgress()
+      const [nextProgress, nextFoundation] = await Promise.all([repository.getProgress(), foundationRepository.get()])
       const pairs = await Promise.all(course.units.flatMap((unit) => unit.lessons.map(async (lesson) => [lesson.id, await repository.getSession(lesson.id)] as const)))
       setProgress(nextProgress)
+      setFoundation(nextFoundation)
       setSessions(Object.fromEntries(pairs))
     } catch {
       setProgress(null)
+      setFoundation(null)
       setSessions({})
       setLoadError('本地课程进度暂时无法读取。')
     } finally {
       setLoading(false)
     }
-  }, [course, repository])
+  }, [course, foundationRepository, repository])
 
   useFocusEffect(useCallback(() => {
     void load()
@@ -49,8 +55,8 @@ export default function CourseScreen() {
   }
 
   const completed = progress?.completedLessonIds || []
-  const totalLessons = course.units.reduce((sum, unit) => sum + unit.lessons.length, 0)
-  const completedCount = completed.filter((id) => course.units.some((unit) => unit.lessons.some((lesson) => lesson.id === id))).length
+  const totalLessons = 1 + course.units.reduce((sum, unit) => sum + unit.lessons.length, 0)
+  const completedCount = (foundation?.completedAt ? 1 : 0) + completed.filter((id) => course.units.some((unit) => unit.lessons.some((lesson) => lesson.id === id))).length
 
   return (
     <CantonesePage>
@@ -65,11 +71,22 @@ export default function CourseScreen() {
           </View>
           <ProgressTrack value={completedCount} total={totalLessons} />
         </View>
+        <View style={styles.unit}>
+          <SectionLabel>基础发音</SectionLabel>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/cantonese/foundation')} style={styles.lessonRow}>
+            <Text style={[styles.lessonOrder, { color: theme.colors.textMuted }]}>01</Text>
+            <View style={styles.lessonInfo}>
+              <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{FOUNDATION_TITLE}</Text>
+              <Text style={[styles.lessonMeta, { color: theme.colors.textMuted }]}>{foundation?.completedAt ? '已完成 · 可重温' : foundation?.step ? `继续 · 第 ${foundation.step + 1} 步` : '从这里开始'}</Text>
+            </View>
+            <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+          </Pressable>
+        </View>
         {course.units.slice().sort((a, b) => a.order - b.order).map((unit) => (
           <View key={unit.id} style={styles.unit}>
             <SectionLabel>{String(unit.order).padStart(2, '0')}　{unit.title}</SectionLabel>
             {unit.lessons.slice().sort((a, b) => a.order - b.order).map((lesson, index) => {
-              const unlocked = isLessonUnlocked(course, lesson.id, completed)
+              const unlocked = Boolean(foundation?.completedAt) && isLessonUnlocked(course, lesson.id, completed)
               const isCompleted = completed.includes(lesson.id)
               const session = sessions[lesson.id]
               const exerciseCount = playableExercises(lesson).length
@@ -83,11 +100,11 @@ export default function CourseScreen() {
                     onPress={() => router.push({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: lesson.id } })}
                     style={({ pressed }) => [styles.lessonRow, { opacity: !unlocked ? 0.42 : pressed ? 0.62 : 1 }]}
                   >
-                    <Text style={[styles.lessonOrder, { color: theme.colors.textMuted }]}>{String(index + 1).padStart(2, '0')}</Text>
+                    <Text style={[styles.lessonOrder, { color: theme.colors.textMuted }]}>{String(index + 2).padStart(2, '0')}</Text>
                     <View style={styles.lessonInfo}>
                       <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
                       <Text style={[styles.lessonMeta, { color: theme.colors.textMuted }]}>
-                        {isCompleted ? '已完成' : !unlocked ? '完成上一课后开放' : session ? '继续 · ' + progressValue + ' / ' + exerciseCount + ' 题' : '约 ' + lesson.estimatedMinutes + ' 分钟'}
+                        {isCompleted ? '已完成' : !unlocked ? '完成基础发音及上一课后开放' : session ? '继续 · ' + progressValue + ' / ' + exerciseCount + ' 题' : '约 ' + lesson.estimatedMinutes + ' 分钟'}
                       </Text>
                       {unlocked && progressValue > 0 ? <ProgressTrack value={progressValue} total={exerciseCount} /> : null}
                     </View>

@@ -201,7 +201,7 @@ test('contact search composes with group scope and preserves recent or A-Z order
 test('contacts UI keeps search scoped, race-safe, and preserves friend identity semantics', () => {
   const contacts = source('app/contacts.tsx')
   const profile = source('src/components/FullProfileView.tsx')
-  assert.match(contacts, /phase4Api\.friends\(selectedGroup\)/)
+  assert.match(contacts, /phase4Api\.friends\(selectedGroup, requestedPage, 50\)/)
   assert.doesNotMatch(contacts, /friendsSearch\(search/)
   assert.match(contacts, /setTimeout\(\(\) => setSearchQuery\(searchInput\.trim\(\)\), 300\)/)
   assert.match(contacts, /serial !== requestSerial\.current/)
