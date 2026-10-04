@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Svg, { Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApiError, apiClient } from '@/src/api/client'
+import { activitiesApi } from '@/src/api/activities'
 import { postsApi } from '@/src/api/posts'
 import { profileApi } from '@/src/api/profile'
-import { repliesApi, type ReplySort } from '@/src/api/replies'
+import { repliesApi, type ReplySort, type TopicReviewFilter } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { DetailActionItem } from '@/src/components/DetailActionItem'
@@ -42,7 +43,7 @@ function updateReplyTree(replies: PostReply[], id: string, updater: (reply: Post
     : { ...reply, replies: reply.replies ? updateReplyTree(reply.replies, id, updater) : reply.replies })
 }
 
-function CommentRow({ reply, onReply, onLike }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void }) {
+function CommentRow({ reply, onReply, onLike, canReviewTopicActivity, reviewing, onReview }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void; canReviewTopicActivity: boolean; reviewing: boolean; onReview: (reply: PostReply, status: 'APPROVED' | 'REJECTED') => void }) {
   const theme = useAppTheme()
   const router = useRouter()
   return (
@@ -59,7 +60,16 @@ function CommentRow({ reply, onReply, onLike }: { reply: PostReply; onReply: (re
         </Pressable>
         <Pressable onPress={() => onReply(reply)}><Text style={[styles.actionText, { color: theme.colors.textMuted }]}>回复</Text></Pressable>
       </View>
-      {reply.replies?.length ? <View style={[styles.children, { borderLeftColor: theme.colors.border }]}>{reply.replies.map((child) => <CommentRow key={child.id} reply={child} onReply={onReply} onLike={onLike} />)}</View> : null}
+      {reply.topicActivitySubmission ? <View style={styles.topicReviewRow}>
+        <Text style={[styles.topicReviewStatus, { color: reply.topicActivitySubmission.status === 'APPROVED' ? theme.colors.success : reply.topicActivitySubmission.status === 'REJECTED' ? theme.colors.danger : theme.colors.textMuted }]}>{reply.topicActivitySubmission.status === 'APPROVED' ? '已通过' : reply.topicActivitySubmission.status === 'REJECTED' ? '未通过' : reply.topicActivitySubmission.status === 'WITHDRAWN' ? '已撤回' : '待审核'}</Text>
+        {canReviewTopicActivity && reply.topicActivitySubmission.status === 'PENDING' ? <>
+          {reply.topicActivitySubmission.alreadyCounted ? <Text style={[styles.topicReviewHint, { color: theme.colors.textMuted }]}>已计入本活动</Text> : null}
+          <Pressable disabled={reviewing} accessibilityRole="button" onPress={() => onReview(reply, 'APPROVED')}><Text style={[styles.topicReviewAction, { color: theme.colors.success }]}>{reviewing ? '处理中…' : '通过'}</Text></Pressable>
+          <Pressable disabled={reviewing} accessibilityRole="button" onPress={() => onReview(reply, 'REJECTED')}><Text style={[styles.topicReviewAction, { color: theme.colors.danger }]}>拒绝</Text></Pressable>
+        </> : null}
+        {reply.topicActivitySubmission.status === 'REJECTED' && reply.topicActivitySubmission.rejectReason ? <Text style={[styles.topicReviewHint, { color: theme.colors.danger }]}>原因：{reply.topicActivitySubmission.rejectReason}</Text> : null}
+      </View> : null}
+      {reply.replies?.length ? <View style={[styles.children, { borderLeftColor: theme.colors.border }]}>{reply.replies.map((child) => <CommentRow key={child.id} reply={child} onReply={onReply} onLike={onLike} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewing} onReview={onReview} />)}</View> : null}
     </View>
   )
 }
@@ -76,6 +86,9 @@ export default function PostDetailScreen() {
   const [replyPage, setReplyPage] = useState(1)
   const [replyHasMore, setReplyHasMore] = useState(false)
   const [replySort, setReplySort] = useState<ReplySort>('floor')
+  const [topicReviewFilter, setTopicReviewFilter] = useState<TopicReviewFilter>('ALL')
+  const [canReviewTopicActivity, setCanReviewTopicActivity] = useState(false)
+  const [reviewingSubmissionId, setReviewingSubmissionId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingReplies, setLoadingReplies] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -105,9 +118,10 @@ export default function PostDetailScreen() {
     if (!postId) return
     setLoadingReplies(true)
     try {
-      const response = await repliesApi.list(postId, { page: nextPage, sort, direction: sort === 'latest' ? 'desc' : 'asc', pageSize: 20 })
+      const response = await repliesApi.list(postId, { page: nextPage, sort, direction: sort === 'latest' ? 'desc' : 'asc', pageSize: 20, topicStatus: topicReviewFilter })
       setPinned(response.pinned)
       setReplies((current) => replace ? response.replies : [...current, ...response.replies.filter((item) => !current.some((existing) => existing.id === item.id))])
+      setCanReviewTopicActivity(Boolean(response.topicActivity?.canReview))
       setReplyPage(response.page)
       setReplyHasMore(response.hasMore)
     } catch (error) {
@@ -115,7 +129,7 @@ export default function PostDetailScreen() {
     } finally {
       setLoadingReplies(false)
     }
-  }, [handleAuthError, postId, replySort])
+  }, [handleAuthError, postId, replySort, topicReviewFilter])
 
   const load = useCallback(async (refresh = false) => {
     if (!postId) return
@@ -236,6 +250,30 @@ export default function PostDetailScreen() {
     }
   }
 
+  const reviewTopicSubmission = useCallback((reply: PostReply, nextStatus: 'APPROVED' | 'REJECTED') => {
+    const submission = reply.topicActivitySubmission
+    if (!canReviewTopicActivity || !submission || reviewingSubmissionId) return
+    const alreadyCounted = nextStatus === 'APPROVED' && submission.alreadyCounted
+    const message = nextStatus === 'APPROVED'
+      ? alreadyCounted ? '该用户已计入本活动；本次通过不会重复累计活动次数或重复获得奖励。仍要通过这条评论吗？' : '确认通过这条活动参与评论？'
+      : '确认拒绝这条活动参与评论？'
+    Alert.alert(nextStatus === 'APPROVED' ? '通过参与评论' : '拒绝参与评论', message, [
+      { text: '取消', style: 'cancel' },
+      { text: nextStatus === 'APPROVED' ? '通过' : '拒绝', style: nextStatus === 'REJECTED' ? 'destructive' : 'default', onPress: () => {
+        setReviewingSubmissionId(submission.id)
+        void activitiesApi.reviewSubmission(submission.id, nextStatus).then((result) => {
+          const update = (item: PostReply): PostReply => item.topicActivitySubmission?.id === submission.id
+            ? { ...item, topicActivitySubmission: { ...item.topicActivitySubmission, status: result.submission.status, rejectReason: result.submission.rejectReason, alreadyCounted: result.alreadyCounted } }
+            : item
+          setReplies((current) => updateReplyTree(current, reply.id, update))
+          setPinned((current) => current?.id === reply.id ? update(current) : current)
+        }).catch(async (error) => {
+          if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '审核操作失败，请稍后重试')
+        }).finally(() => setReviewingSubmissionId(null))
+      } },
+    ])
+  }, [canReviewTopicActivity, handleAuthError, reviewingSubmissionId])
+
   const scrollToComments = () => {
     Keyboard.dismiss()
     repliesListRef.current?.scrollToOffset({ offset: Math.max(0, commentsAnchorY.current), animated: true })
@@ -293,6 +331,13 @@ export default function PostDetailScreen() {
           </Pressable>
         ))}
       </View>
+      {canReviewTopicActivity ? <View style={styles.topicReviewFilters} accessibilityLabel="话题活动审核筛选">
+        {([['ALL', '全部'], ['PENDING', '待审核'], ['APPROVED', '已通过'], ['REJECTED', '已拒绝']] as const).map(([filter, label]) => (
+          <Pressable key={filter} accessibilityRole="button" accessibilityState={{ selected: topicReviewFilter === filter }} onPress={() => setTopicReviewFilter(filter)} style={[styles.sortChip, { borderColor: topicReviewFilter === filter ? theme.colors.accent : theme.colors.border, backgroundColor: topicReviewFilter === filter ? theme.colors.accentSoft : theme.colors.surface }]}>
+            <Text style={{ color: topicReviewFilter === filter ? theme.colors.accent : theme.colors.textMuted, fontSize: 12 }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View> : null}
       {errorMessage ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
     </View>
   )
@@ -313,7 +358,7 @@ export default function PostDetailScreen() {
           onEndReachedThreshold={0.4}
           onRefresh={() => void load(true)}
           refreshing={refreshing}
-          renderItem={({ item }) => <CommentRow reply={item} onReply={setReplyingTo} onLike={(reply) => { void toggleReplyLike(reply) }} />}
+          renderItem={({ item }) => <CommentRow reply={item} onReply={setReplyingTo} onLike={(reply) => { void toggleReplyLike(reply) }} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewingSubmissionId === item.topicActivitySubmission?.id} onReview={reviewTopicSubmission} />}
         />
         <View style={[styles.composer, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
           {replyingTo ? <View style={styles.replyingRow}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {replyingTo.author.nickname}</Text><Pressable onPress={() => setReplyingTo(null)}><Text style={{ color: theme.colors.accent }}>取消</Text></Pressable></View> : null}
@@ -390,6 +435,11 @@ const styles = StyleSheet.create({
   replyHeader: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 26, marginBottom: 4 },
   replyHeading: { fontSize: 18, fontWeight: '700' },
   sortRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  topicReviewFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  topicReviewRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 8, paddingVertical: 7 },
+  topicReviewStatus: { fontSize: 12, fontWeight: '600' },
+  topicReviewHint: { fontSize: 11 },
+  topicReviewAction: { fontSize: 12, fontWeight: '700', paddingHorizontal: 4, paddingVertical: 3 },
   sortChip: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 2 },
   inlineError: { marginTop: 8, fontSize: 13 },
   list: { paddingBottom: 18 },

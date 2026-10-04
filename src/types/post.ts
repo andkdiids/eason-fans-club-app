@@ -63,7 +63,18 @@ export type PostSummary = {
   favoritedByMe?: boolean
   likedByMe?: boolean
   isPinned?: boolean
+  activityPinned?: boolean
   isFeatured?: boolean
+  activity?: {
+    id: string
+    type: string
+    title: string
+    startsAt?: string | null
+    endsAt?: string | null
+    rewardPoints?: number | null
+    rewardBadgeIds?: string[]
+    rewardBadgeCount?: number
+  } | null
   topics: PostTopic[]
   board: PostBoard
   author: PostAuthor
@@ -80,6 +91,12 @@ export type PostReply = {
   likeCount: number
   liked?: boolean
   stickerUrl?: string | null
+  topicActivitySubmission?: {
+    id: string
+    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+    rejectReason?: string | null
+    alreadyCounted: boolean
+  }
   author: PostAuthor
   replies?: PostReply[]
 }
@@ -112,4 +129,16 @@ export type PostReplyPageResponse = {
   hasMore: boolean
   sort: 'floor' | 'latest' | 'hot'
   direction: 'asc' | 'desc'
+  topicActivity: null | {
+    id: string
+    title: string
+    startsAt: string | null
+    endsAt: string | null
+    participationRule: string | null
+    rewardGrantMode: 'IMMEDIATE' | 'SCHEDULED'
+    rewardGrantAt: string | null
+    rewardPoints: number | null
+    rewardBadgeIds: unknown
+    canReview: boolean
+  }
 }

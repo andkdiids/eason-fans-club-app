@@ -32,7 +32,7 @@ type Props = {
 }
 
 function postLayoutKey(post: PlazaDisplayPost) {
-  return JSON.stringify([post.id, post.title, post.contentPreview || post.content || '', post.board?.name || '', post.cover?.width, post.cover?.height, post.cover?.url, post.media?.map((media) => [media.type, media.width, media.height, media.url]), post.contentImages?.[0], post.sticker?.url, post.stickerUrl])
+  return JSON.stringify([post.id, post.title, post.contentPreview || post.content || '', post.board?.name || '', post.cover?.width, post.cover?.height, post.cover?.url, post.media?.map((media) => [media.type, media.width, media.height, media.url]), post.contentImages?.[0], post.sticker?.url, post.stickerUrl, post.activity?.type, post.activity?.endsAt, post.activity?.rewardPoints, post.activity?.rewardBadgeCount])
 }
 
 function estimatedCardHeight(post: PlazaDisplayPost, columnWidth: number) {
@@ -40,7 +40,8 @@ function estimatedCardHeight(post: PlazaDisplayPost, columnWidth: number) {
   const hasImage = Boolean(post.cover?.url || post.contentImages?.[0] || post.media?.some((item) => item.type === 'image') || post.sticker?.url || post.stickerUrl)
   const mediaHeight = columnWidth / (hasImage ? plazaPostImageAspectRatio(post) : PLAZA_NORMAL_MEDIA_ASPECT_RATIO)
   const titleLines = textCopy.title ? estimateMasonryTextLines(textCopy.title, Math.max(1, columnWidth - 18), 14, 2) : 0
-  return mediaHeight + (titleLines ? 8 + titleLines * 19 : 0) + 47
+  const topicActivityHeight = post.activity?.type === 'TOPIC_ACTIVITY' ? 45 : 0
+  return mediaHeight + topicActivityHeight + (titleLines ? 8 + titleLines * 19 : 0) + 47
 }
 
 const BandCell = memo(function BandCell({
