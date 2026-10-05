@@ -81,6 +81,10 @@ test('dynamic server audio is permitted only when it is in approved READY metada
   assert.equal(isPlayableServerAudio('foundation.unlisted', lesson.audio), false)
   assert.equal(isPlayableServerAudio(null, lesson.audio), false)
   assert.equal(lesson.audio[0].status, 'READY')
+  const provider = readFileSync(join(process.cwd(), 'src', 'features', 'cantonese', 'audio', 'provider.ts'), 'utf8')
+  assert.ok(provider.indexOf('if (approvedReadyServerAsset) return resolveServer()') < provider.indexOf('const local = resolveLocalCourseAudio(audioId)'))
+  assert.match(provider, /authenticated:\s*true/)
+  assert.match(provider, /audioUrl\.startsWith\('https:\/\/'\)/)
 })
 
 test('question option parser is defensive and never stringifies arbitrary objects', () => {

@@ -25,6 +25,7 @@ export default function ServerLessonScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [audioError, setAudioError] = useState<string | null>(null)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
 
@@ -48,6 +49,7 @@ export default function ServerLessonScreen() {
       setSnapshot(next)
       setCurrentIndex(0)
       setSelectedIds([])
+      setAudioError(null)
     } catch (cause) {
       setSnapshot(null)
       setError(cause instanceof ApiError && cause.status === 401 ? '登录状态已失效，请重新登录后重试。' : '当前无法加载正式课程，请重试。')
@@ -77,7 +79,8 @@ export default function ServerLessonScreen() {
     if (!isPlayableServerAudio(audioId, lessonAudio.audio)) return
     userPlaybackStop.current()
     stopAudio()
-    await playAudio(audioId, { approvedReadyServerAsset: true })
+    const result = await playAudio(audioId, { approvedReadyServerAsset: true })
+    setAudioError(result === 'PLAYING' ? null : '标准音频暂时无法播放，请刷新后重试。')
   }
 
   if (loading) {
@@ -135,6 +138,7 @@ export default function ServerLessonScreen() {
           onBeforeUserPlayback={() => { audio.stop() }}
           onBeforeRecording={() => { audio.stop() }}
         /> : null}
+        {audioError || audio.error ? <StatusLine tone="danger">{audioError || '标准音频暂时无法播放，请重试。'}</StatusLine> : null}
 
         <View style={styles.navigation}>
           <Pressable accessibilityRole="button" disabled={currentIndex === 0} onPress={() => { setCurrentIndex((index) => Math.max(0, index - 1)); setSelectedIds([]); userPlaybackStop.current(); audio.stop() }} style={[styles.navButton, { borderColor: theme.colors.border, opacity: currentIndex === 0 ? 0.4 : 1 }]}>
