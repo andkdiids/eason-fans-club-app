@@ -8,8 +8,14 @@ import { ExerciseRenderer } from '@/src/features/cantonese/components/ExerciseRe
 import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/components/FeedbackSheet'
 import { ActionButton, CantonesePage, Hairline, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 export default function ExerciseGalleryScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <ExerciseGalleryFixtureScreen />
+}
+
+function ExerciseGalleryFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const audio = useLearningAudioProvider()

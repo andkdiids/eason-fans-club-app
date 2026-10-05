@@ -10,8 +10,14 @@ import { FOUNDATION_TITLE, type FoundationProgress } from '@/src/features/canton
 import type { LearningProgress, LessonSessionSnapshot } from '@/src/features/cantonese/domain'
 import { CantonesePage, Hairline, PageHeader, ProgressTrack, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 export default function CourseScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <LocalCourseFixtureScreen />
+}
+
+function LocalCourseFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { courseId } = useLocalSearchParams<{ courseId: string }>()

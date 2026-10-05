@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import { formatAudioQaReport } from '@/src/features/cantonese/audio/qa-diagnostic'
 import { isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
@@ -24,6 +25,11 @@ const quiz = [
 const audioQaBuild = isQaDiagnosticBuildEnabled()
 
 export default function FoundationLessonScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <FoundationLessonFixtureScreen />
+}
+
+function FoundationLessonFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { user } = useAuth()

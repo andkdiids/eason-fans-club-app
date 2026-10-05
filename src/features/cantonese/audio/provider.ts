@@ -13,20 +13,32 @@ export { isLocalCourseAudioAvailable, resolveLocalCourseAudio } from './catalog'
 
 export type LearningAudioResult = 'PLAYING' | 'AUDIO_ASSET_REQUIRED' | 'PLAYBACK_FAILED'
 
-export async function resolveLearningAudioSource(audioId: string, onResponseStatus?: (status: number) => void): Promise<AudioSource | null> {
+export async function resolveLearningAudioSource(
+  audioId: string,
+  onResponseStatus?: (status: number) => void,
+  approvedReadyServerAsset = false,
+): Promise<AudioSource | null> {
+  const resolveServer = async () => {
+    const response = await apiClient.get<{ audioUrl: string }>(
+      '/api/learning/cantonese/audio/' + encodeURIComponent(audioId),
+      { authenticated: true, timeoutMs: 30_000, onResponseStatus },
+    )
+    if (!response || typeof response.audioUrl !== 'string' || !response.audioUrl.startsWith('https://')) return null
+    return { uri: response.audioUrl }
+  }
+
+  // Official lesson playback always resolves through the Server, even if the
+  // identifier happens to collide with an old local fixture ID.
+  if (approvedReadyServerAsset) return resolveServer()
   const local = resolveLocalCourseAudio(audioId)
   if (local) return local as AudioSource
   if (!audioId.startsWith('foundation.')) return null
-  const response = await apiClient.get<{ audioUrl: string }>(
-    '/api/learning/cantonese/audio/' + encodeURIComponent(audioId),
-    { authenticated: true, timeoutMs: 30_000, onResponseStatus },
-  )
-  if (!response || typeof response.audioUrl !== 'string' || !response.audioUrl.startsWith('https://')) return null
-  return { uri: response.audioUrl }
+  // The foundation endpoint independently validates its published asset.
+  return resolveServer()
 }
 
 export type LearningAudioProvider = {
-  play(audioId: string): Promise<LearningAudioResult>
+  play(audioId: string, options?: { approvedReadyServerAsset?: boolean }): Promise<LearningAudioResult>
   pause(): void
   replay(): Promise<LearningAudioResult>
   stop(): void
@@ -119,7 +131,7 @@ export function useLearningAudioProvider(): LearningAudioProvider {
     void player.seekTo(0).catch(() => undefined)
   }, [player])
 
-  const play = useCallback(async (audioId: string): Promise<LearningAudioResult> => {
+  const play = useCallback(async (audioId: string, options?: { approvedReadyServerAsset?: boolean }): Promise<LearningAudioResult> => {
     const trace = isQaDiagnosticBuildEnabled() && audioId.startsWith('foundation.') ? new AudioQaTrace(audioId) : null
     if (qaPlayerTimeout.current) clearTimeout(qaPlayerTimeout.current)
     qaAwaitingPlayer.current = false
@@ -137,7 +149,7 @@ export function useLearningAudioProvider(): LearningAudioProvider {
         trace.addHttpStatus(httpStatus)
         trace.add('API_RESPONSE', `HTTP_${httpStatus}`)
         publishQa(trace)
-      } : undefined)
+      } : undefined, options?.approvedReadyServerAsset === true)
     } catch (error) {
       if (trace) {
         if (error instanceof ApiError) {

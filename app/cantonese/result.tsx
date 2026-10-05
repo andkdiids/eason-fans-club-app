@@ -8,6 +8,7 @@ import { createLearningProgressRepository } from '@/src/features/cantonese/repos
 import type { LearningProgress, MistakeRecord } from '@/src/features/cantonese/domain'
 import { ActionButton, CantonesePage, PageHeader, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 function formatDuration(seconds: number) {
   const safe = Math.max(0, Math.floor(seconds))
@@ -17,6 +18,11 @@ function formatDuration(seconds: number) {
 }
 
 export default function LessonResultScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <LocalLessonResultFixtureScreen />
+}
+
+function LocalLessonResultFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { user } = useAuth()
