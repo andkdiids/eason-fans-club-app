@@ -15,6 +15,8 @@ export type TopicActivity = {
   pinToPlaza?: boolean
   activityPostId?: string | null
   participationRule?: string | null
+  participationMode?: 'COMMENT' | 'FORM' | 'BOTH'
+  allowImageAttachments?: boolean
   rewardGrantMode?: 'IMMEDIATE' | 'SCHEDULED'
   rewardGrantAt?: string | null
   rewardPoints?: number | null
@@ -40,6 +42,43 @@ export type TopicActivityDetailResponse = {
   registration?: unknown
   questions?: unknown[]
   lotteries?: unknown[]
+  canManageTopicForms?: boolean
+}
+
+export type TopicActivityFormField = {
+  id: string
+  label: string
+  type: 'TEXT' | 'TEXTAREA' | 'SINGLE_SELECT' | 'MULTI_SELECT' | 'IMAGE'
+  required: boolean
+  placeholder: string | null
+  options: { value: string; label: string }[]
+  multiple: boolean
+  maxImages: number
+}
+
+export type TopicActivityUploadedAsset = { assetId: string; storageKey: string; mimeType: string; width: number; height: number; size: number; url: string; thumbnailUrl: string }
+export type TopicActivityFormSubmission = {
+  id: string
+  activityId: string
+  userId: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  submittedAt: string
+  reviewedAt: string | null
+  rejectReason: string | null
+  formSchemaSnapshot: { version: number; fields: TopicActivityFormField[] }
+  answersSnapshot: { fieldId: string; label: string; type: string; value: string | string[] | TopicActivityUploadedAsset[]; displayValue?: string }[]
+  user?: { id: string; nickname: string; avatarUrl: string | null }
+  replies: { id: string; content: string | null; createdAt: string; sender: { id: string; nickname: string }; images: TopicActivityUploadedAsset[] }[]
+}
+
+export type TopicActivityFormSchemaResponse = { participationMode: 'FORM' | 'BOTH'; allowImageAttachments: boolean; schema: { version: number; fields: TopicActivityFormField[] } }
+
+async function uploadTopicActivityImage(activityId: string, purpose: 'FORM_ANSWER' | 'ADMIN_REPLY', uri: string, name: string, mimeType: string) {
+  const body = new FormData()
+  body.append('activityId', activityId)
+  body.append('purpose', purpose)
+  body.append('file', { uri, name, type: mimeType } as unknown as Blob)
+  return apiClient.post<{ asset: TopicActivityUploadedAsset }>('/api/uploads/topic-activity-image', body, { authenticated: true })
 }
 
 export const activitiesApi = {
@@ -51,4 +90,13 @@ export const activitiesApi = {
     alreadyCounted: boolean
     participation: { approvedSubmissionCount: number; rewardStatus: string } | null
   }>(`/api/admin/topic-activity-submissions/${encodeURIComponent(submissionId)}`, { method: 'PATCH', authenticated: true, body: { status } }),
+  form: (activityId: string) => apiClient.get<TopicActivityFormSchemaResponse>(`/api/activities/${encodeURIComponent(activityId)}/form`, { authenticated: true }),
+  myFormSubmissions: (activityId: string, page = 1) => apiClient.get<{ submissions: TopicActivityFormSubmission[]; page: number; pageSize: number; total: number; hasMore: boolean }>(`/api/activities/${encodeURIComponent(activityId)}/my-form-submissions?page=${page}&pageSize=20`, { authenticated: true }),
+  formSubmission: (submissionId: string) => apiClient.get<{ submission: TopicActivityFormSubmission }>(`/api/topic-activity-form-submissions/${encodeURIComponent(submissionId)}`, { authenticated: true }),
+  submitForm: (activityId: string, answers: Record<string, string | string[]>) => apiClient.post<{ success: true; submission: { id: string; status: string; submittedAt: string } }>(`/api/activities/${encodeURIComponent(activityId)}/form-submissions`, { answers }, { authenticated: true }),
+  uploadFormImage: (activityId: string, uri: string, name: string, mimeType: string) => uploadTopicActivityImage(activityId, 'FORM_ANSWER', uri, name, mimeType),
+  uploadReplyImage: (activityId: string, uri: string, name: string, mimeType: string) => uploadTopicActivityImage(activityId, 'ADMIN_REPLY', uri, name, mimeType),
+  adminFormSubmissions: (activityId: string, status = '', page = 1) => apiClient.get<{ submissions: TopicActivityFormSubmission[]; page: number; pageSize: number; total: number; hasMore: boolean; counts: { commentSubmissions: number; formSubmissions: number; pendingForms: number; approvedForms: number; rejectedForms: number; approvedUsers: number } }>(`/api/admin/activities/${encodeURIComponent(activityId)}/form-submissions?status=${encodeURIComponent(status)}&page=${page}&pageSize=20`, { authenticated: true }),
+  reviewFormSubmission: (submissionId: string, status: 'APPROVED' | 'REJECTED', rejectReason = '') => apiClient.request<{ submission: { id: string; status: string }; alreadyCounted: boolean }>(`/api/admin/topic-activity-form-submissions/${encodeURIComponent(submissionId)}/review`, { method: 'PATCH', authenticated: true, body: { status, rejectReason } }),
+  replyToFormSubmission: (submissionId: string, content: string, assetIds: string[]) => apiClient.post<{ reply: TopicActivityFormSubmission['replies'][number] }>(`/api/admin/topic-activity-form-submissions/${encodeURIComponent(submissionId)}/replies`, { content, assetIds }, { authenticated: true }),
 }

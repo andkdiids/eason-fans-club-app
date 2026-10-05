@@ -4,7 +4,7 @@ import type { AppNotification } from '@/src/types/notification'
 const FRIEND_REQUEST_KEY_PREFIX = 'friend-request:'
 const FRIEND_REQUEST_ACCEPTED_KEY_PREFIX = 'friend-request-accepted:'
 
-export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'admin-review' | 'unsupported'
+export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'topic-activity' | 'admin-review' | 'unsupported'
 
 export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
@@ -15,6 +15,7 @@ export type NotificationRouteResolution = {
     | { pathname: '/post/[postId]'; params: { postId: string } }
     | { pathname: '/user/[uid]'; params: { uid: string } }
     | { pathname: '/messages/[conversationId]'; params: { conversationId: string } }
+    | { pathname: '/activities/[activityId]'; params: { activityId: string; submissionId?: string } }
     | { pathname: '/admin/reviews/[id]'; params: { id: string } }
     | null
   message?: string
@@ -59,6 +60,15 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
   const url = internalUrl(item.targetUrl || item.link)
   if (!url) return unsupported()
   const path = url.pathname
+  const topicActivityId = path?.match(/^\/activities\/([^/]+)$/)?.[1]
+  if (topicActivityId) {
+    const submissionId = url.searchParams.get('submissionId')?.trim() || undefined
+    return {
+      targetKind: 'topic-activity',
+      resolvedRoute: `/activities/${topicActivityId}${submissionId ? `?submissionId=${encodeURIComponent(submissionId)}` : ''}`,
+      route: { pathname: '/activities/[activityId]', params: { activityId: topicActivityId, ...(submissionId ? { submissionId } : {}) } },
+    }
+  }
   if (path === '/admin/review') {
     const sourceType = url.searchParams.get('type')?.toLowerCase()
     if (sourceType && sourceType !== 'post' && sourceType !== 'posts') return unsupported('此类审核暂未接入移动端。')

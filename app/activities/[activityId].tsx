@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { activitiesApi, type TopicActivityDetailResponse } from '@/src/api/activities'
+import { TopicActivityFormSection } from '@/src/components/TopicActivityFormSection'
 import { ApiError } from '@/src/api/client'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
@@ -26,7 +27,10 @@ function rewardLabel(status?: string) {
 export default function TopicActivityDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { activityId } = useLocalSearchParams<{ activityId: string }>()
+  const params = useLocalSearchParams<{ activityId: string; submissionId?: string | string[] }>()
+  const activityId = Array.isArray(params.activityId) ? params.activityId[0] : params.activityId
+  const focusSubmissionId = Array.isArray(params.submissionId) ? params.submissionId[0] : params.submissionId
+  const scrollRef = useRef<ScrollView>(null)
   const [data, setData] = useState<TopicActivityDetailResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -53,7 +57,7 @@ export default function TopicActivityDetailScreen() {
         <View style={styles.headerSpacer} />
       </View>
       {loading ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在加载活动…</Text></View> : error || !activity ? <ErrorView message={error || '活动不存在或不可查看'} onRetry={() => void load()} /> : (
-        <ScrollView contentContainerStyle={styles.body}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.body}>
           <Text style={[styles.eyebrow, { color: theme.colors.accent }]}>话题活动</Text>
           <Text style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text>
           {activity.subtitle ? <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>{activity.subtitle}</Text> : null}
@@ -69,13 +73,14 @@ export default function TopicActivityDetailScreen() {
             <Text style={[styles.description, { color: theme.colors.text }]}>{rewards.join(' · ') || '本活动暂无额外奖励'}</Text>
             <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.rewardGrantMode === 'SCHEDULED' ? `统一发放：${activity.rewardGrantAt ? formatServerDate(activity.rewardGrantAt) : '待定'}` : '评论审核通过后发放'}</Text>
           </View>
+          {activity.participationMode && activity.participationMode !== 'COMMENT' ? <TopicActivityFormSection activityId={activity.id} mode={activity.participationMode} allowImages={activity.allowImageAttachments === true} canManage={data?.canManageTopicForms === true} focusSubmissionId={focusSubmissionId} onFocusSectionLayout={(y) => { if (focusSubmissionId) scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true }) }} /> : null}
           {participation ? <View style={[styles.statusBox, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
             <View style={styles.statusLine}><Text style={[styles.statusLabel, { color: theme.colors.textMuted }]}>参与状态</Text><Text style={[styles.statusValue, { color: theme.colors.accent }]}>{reviewLabel(participation.status)}</Text></View>
-            <View style={styles.statusLine}><Text style={[styles.statusLabel, { color: theme.colors.textMuted }]}>提交评论</Text><Text style={[styles.statusValue, { color: theme.colors.text }]}>{participation.submissionCount} 条（通过 {participation.approvedSubmissionCount} 条）</Text></View>
+            <View style={styles.statusLine}><Text style={[styles.statusLabel, { color: theme.colors.textMuted }]}>提交内容</Text><Text style={[styles.statusValue, { color: theme.colors.text }]}>{participation.submissionCount} 条（通过 {participation.approvedSubmissionCount} 条）</Text></View>
             <View style={styles.statusLine}><Text style={[styles.statusLabel, { color: theme.colors.textMuted }]}>活动累计</Text><Text style={[styles.statusValue, { color: theme.colors.text }]}>{participation.countedInActivity ? '已计入 1 次' : '尚未计入'}</Text></View>
             <View style={styles.statusLine}><Text style={[styles.statusLabel, { color: theme.colors.textMuted }]}>奖励状态</Text><Text style={[styles.statusValue, { color: theme.colors.text }]}>{rewardLabel(participation.rewardStatus)}</Text></View>
           </View> : null}
-          <Pressable disabled={!activity.activityPostId} onPress={() => activity.activityPostId && router.push(`/post/${activity.activityPostId}`)} style={[styles.button, { backgroundColor: theme.colors.accent, opacity: activity.activityPostId ? 1 : 0.5 }]}><Text style={styles.buttonText}>去参与 · 查看活动讨论</Text></Pressable>
+          {activity.participationMode !== 'FORM' ? <Pressable disabled={!activity.activityPostId} onPress={() => activity.activityPostId && router.push(`/post/${activity.activityPostId}`)} style={[styles.button, { backgroundColor: theme.colors.accent, opacity: activity.activityPostId ? 1 : 0.5 }]}><Text style={styles.buttonText}>{activity.participationMode === 'BOTH' ? '去参与 · 查看活动讨论' : '去活动讨论'}</Text></Pressable> : <Text style={[styles.meta, { color: theme.colors.textMuted, marginTop: 20 }]}>请使用上方参与表单提交内容。</Text>}
         </ScrollView>
       )}
     </Screen>

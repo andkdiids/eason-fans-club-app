@@ -113,6 +113,14 @@ test('post and comment reply notifications retain post navigation', () => {
   }
 })
 
+test('topic form review and admin-reply notifications open the activity and focus the exact submission', () => {
+  const link = '/activities/activity-42?submissionId=form-93'
+  const target = resolveNotificationRoute(notification({ type: 'ACTIVITY', category: 'activity', key: 'topic-activity-form-reply:reply-1', link, targetUrl: link }))
+  assert.equal(target.targetKind, 'topic-activity')
+  assert.deepEqual(target.route, { pathname: '/activities/[activityId]', params: { activityId: 'activity-42', submissionId: 'form-93' } })
+  assert.equal(target.resolvedRoute, link)
+})
+
 test('mark-read failure never blocks navigation', async () => {
   const target = resolveNotificationRoute(notification())
   const routes: unknown[] = []
