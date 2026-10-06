@@ -4,8 +4,8 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { CantonesePage, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
-import { getCantoneseCourse } from '@/src/features/cantonese/api/course'
-import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CourseAccess } from '@/src/features/cantonese/server-course'
+import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
+import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
 import { useAppTheme } from '@/src/theme'
 
 const COURSE_NAME = '番茄酱牛腩面不吃辣'
@@ -13,8 +13,9 @@ const COURSE_NAME = '番茄酱牛腩面不吃辣'
 export default function CantoneseHomeScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status: authStatus } = useAuth()
+  const { status: authStatus, user } = useAuth()
   const [snapshot, setSnapshot] = useState<CantoneseCourseSnapshot | null>(null)
+  const [progress, setProgress] = useState<CantoneseServerProgress | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -26,6 +27,7 @@ export default function CantoneseHomeScreen() {
     }
     if (authStatus !== 'authenticated') {
       setSnapshot(null)
+      setProgress(null)
       setLoading(false)
       setError(authStatus === 'network-error' ? '登录状态暂时无法恢复，请检查网络后重试。' : '登录后即可读取正式课程。')
       return
@@ -34,9 +36,17 @@ export default function CantoneseHomeScreen() {
     else setLoading(true)
     setError(null)
     try {
-      const next = await getCantoneseCourse()
+      if (!user?.id) throw new ApiError(401, 'UNAUTHENTICATED', '登录后即可读取正式课程')
+      const [courseResult, progressResult] = await Promise.allSettled([getCantoneseCourse(), getCantoneseProgress(user.id)])
+      const nextProgress = progressResult.status === 'fulfilled' && progressResult.value.contractValid ? progressResult.value : null
+      setProgress(nextProgress)
+      if (courseResult.status === 'rejected') throw courseResult.reason
+      if (progressResult.status === 'rejected') throw progressResult.reason
+      const next = courseResult.value
       if (!next.approvedOnly) throw new Error('COURSE_CONTRACT_NOT_APPROVED_ONLY')
+      if (!nextProgress) throw new Error('PROGRESS_CONTRACT_INVALID')
       setSnapshot(next)
+      setProgress(nextProgress)
     } catch (cause) {
       setSnapshot(null)
       setError(cause instanceof ApiError && cause.status === 401
@@ -46,13 +56,13 @@ export default function CantoneseHomeScreen() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [authStatus])
+  }, [authStatus, user])
 
   useFocusEffect(useCallback(() => {
     void load()
   }, [load]))
 
-  const access = snapshot ? resolveCantoneseLessonAccess(snapshot.lessons, null) : {}
+  const access = snapshot && progress ? resolveCantoneseLessonAccess(snapshot.lessons, progress) : {}
 
   return (
     <CantonesePage>
@@ -66,7 +76,7 @@ export default function CantoneseHomeScreen() {
         <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
           <SectionLabel>课程</SectionLabel>
           {loading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取正式课程…</StatusLine></View> : null}
-          {!loading && error ? <View style={styles.state}><StatusLine tone="danger">{error}</StatusLine><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View> : null}
+          {!loading && error ? <View style={styles.state}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>上次服务器同步：已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线不会开放新课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View> : null}
           {!loading && !error && (!snapshot || snapshot.lessons.length === 0) ? (
             <View style={styles.state}>
               <Text style={[styles.stateTitle, { color: theme.colors.text }]}>课程内容准备中</Text>
@@ -75,6 +85,7 @@ export default function CantoneseHomeScreen() {
           ) : null}
           {!loading && !error && snapshot?.lessons.map((lesson) => {
             const lessonAccess = access[lesson.id] ?? 'NOT_RELEASED'
+            const lessonProgress = progress?.lessons.find((item) => item.lessonId === lesson.id)
             const enabled = lessonAccess === 'AVAILABLE' || lessonAccess === 'COMPLETED'
             return (
               <Pressable
@@ -91,7 +102,7 @@ export default function CantoneseHomeScreen() {
                 <View style={styles.lessonInfo}>
                   <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
                   {lesson.subtitle ? <Text style={[styles.lessonSubtitle, { color: theme.colors.textMuted }]}>{lesson.subtitle}</Text> : null}
-                  <StatusLine>{accessLabel(lessonAccess)}</StatusLine>
+                  <StatusLine>{lessonProgress?.startedAt && lessonAccess === 'AVAILABLE' ? '继续学习' : accessLabel(lessonAccess)}</StatusLine>
                 </View>
                 {enabled ? <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text> : null}
               </Pressable>
@@ -104,8 +115,8 @@ export default function CantoneseHomeScreen() {
           <StatusLine>只显示已审核发布的课程内容；本机候选教材不会作为正式课程回退展示。</StatusLine>
         </View> : null}
 
-        {snapshot?.lessons.length ? <View style={styles.progressNotice}>
-          <StatusLine>跨设备课程进度同步暂不可用；目前课程是否完成由服务端进度接口开放后确定。</StatusLine>
+        {snapshot?.lessons.length && progress?.source === 'CACHE' ? <View style={styles.progressNotice}>
+          <StatusLine>当前显示最近一次服务器同步的进度；重新联网后会自动刷新。</StatusLine>
         </View> : null}
       </ScrollView>
     </CantonesePage>

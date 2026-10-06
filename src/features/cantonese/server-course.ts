@@ -1,5 +1,7 @@
 export type CourseAccess = 'NOT_RELEASED' | 'LOCKED' | 'AVAILABLE' | 'COMPLETED'
 export type CourseReadiness = 'READY' | 'CONTENT_NOT_READY' | 'UNKNOWN'
+export type AssessmentAvailability = 'READY' | 'REVIEW_PENDING' | 'UNKNOWN'
+export type CantoneseProgressAction = 'START' | 'TEACHING_COMPLETE' | 'QUESTIONS_COMPLETE' | 'COMPLETE'
 export type ServerQuestionType = 'SINGLE_SELECT' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'LISTENING' | 'SPEAKING' | 'UNKNOWN'
 
 export type CantoneseLessonDefinition = {
@@ -57,6 +59,9 @@ export type CantoneseReadyAudio = {
 
 export type CantoneseLesson = CantoneseLessonDefinition & {
   readiness: CourseReadiness
+  assessmentAvailability: AssessmentAvailability
+  questionCount: number
+  approvedQuestionCount: number
   content: CantoneseLessonContent[]
   questions: CantoneseLessonQuestion[]
   audio: CantoneseReadyAudio[]
@@ -68,9 +73,22 @@ export type CantoneseCourseSnapshot = {
   lessons: CantoneseLesson[]
 }
 
+export type CantoneseProgressLesson = {
+  lessonId: string
+  lessonNumber: number
+  prerequisiteLessonId: string | null
+  state: CourseAccess
+  startedAt: string | null
+  teachingCompletedAt: string | null
+  questionsCompletedAt: string | null
+  completedAt: string | null
+}
+
 export type CantoneseServerProgress = {
-  completedLessonIds: readonly string[]
-} | null
+  source: 'SERVER' | 'CACHE'
+  contractValid: boolean
+  lessons: readonly CantoneseProgressLesson[]
+}
 
 type RecordValue = Record<string, unknown>
 
@@ -111,13 +129,25 @@ function questionType(value: unknown): ServerQuestionType {
   }
 }
 
-function readinessMap(payload: RecordValue): Map<string, CourseReadiness> {
-  const result = new Map<string, CourseReadiness>()
+type ReadinessSummary = {
+  readiness: CourseReadiness
+  assessmentAvailability: AssessmentAvailability
+  questionCount: number
+  approvedQuestionCount: number
+}
+
+function readinessMap(payload: RecordValue): Map<string, ReadinessSummary> {
+  const result = new Map<string, ReadinessSummary>()
   for (const value of list(payload.courseReadiness)) {
     if (!isRecord(value)) continue
     const id = text(value.lessonId)
     if (!id) continue
-    result.set(id, value.status === 'READY' ? 'READY' : value.status === 'CONTENT_NOT_READY' ? 'CONTENT_NOT_READY' : 'UNKNOWN')
+    result.set(id, {
+      readiness: value.status === 'READY' ? 'READY' : value.status === 'CONTENT_NOT_READY' ? 'CONTENT_NOT_READY' : 'UNKNOWN',
+      assessmentAvailability: value.assessmentAvailability === 'READY' ? 'READY' : value.assessmentAvailability === 'REVIEW_PENDING' ? 'REVIEW_PENDING' : 'UNKNOWN',
+      questionCount: finiteNumber(value.questionCount),
+      approvedQuestionCount: finiteNumber(value.approvedQuestionCount),
+    })
   }
   return result
 }
@@ -211,13 +241,19 @@ export function parseCantoneseCourseResponse(payload: unknown): CantoneseCourseS
   const readiness = readinessMap(payload)
 
   const lessons = definitions
-    .map((definition) => ({
-      ...definition,
-      readiness: readiness.get(definition.id) ?? 'UNKNOWN' as const,
-      content: contents.filter((item) => item.lessonId === definition.id).sort((a, b) => a.sortOrder - b.sortOrder),
-      questions: questions.filter((item) => item.lessonId === definition.id).sort((a, b) => a.sortOrder - b.sortOrder),
-      audio: audio.filter((item) => itemIsUsedByLesson(item.id, definition.id, contents, questions)),
-    }))
+    .map((definition) => {
+      const summary = readiness.get(definition.id)
+      return {
+        ...definition,
+        readiness: summary?.readiness ?? 'UNKNOWN' as const,
+        assessmentAvailability: summary?.assessmentAvailability ?? 'UNKNOWN' as const,
+        questionCount: summary?.questionCount ?? 0,
+        approvedQuestionCount: summary?.approvedQuestionCount ?? 0,
+        content: contents.filter((item) => item.lessonId === definition.id).sort((a, b) => a.sortOrder - b.sortOrder),
+        questions: questions.filter((item) => item.lessonId === definition.id).sort((a, b) => a.sortOrder - b.sortOrder),
+        audio: audio.filter((item) => itemIsUsedByLesson(item.id, definition.id, contents, questions)),
+      }
+    })
     .sort((a, b) => a.sortOrder - b.sortOrder || a.lessonNumber - b.lessonNumber)
 
   return {
@@ -225,6 +261,42 @@ export function parseCantoneseCourseResponse(payload: unknown): CantoneseCourseS
     code: text(payload.code),
     lessons,
   }
+}
+
+function progressState(value: unknown): CourseAccess {
+  switch (value) {
+    case 'NOT_RELEASED':
+    case 'LOCKED':
+    case 'AVAILABLE':
+    case 'COMPLETED':
+      return value
+    default:
+      // Unknown server state is never interpreted as access.
+      return 'NOT_RELEASED'
+  }
+}
+
+/** Parses the authenticated Server progress contract; caller labels fresh vs cached data. */
+export function parseCantoneseProgressResponse(payload: unknown, source: 'SERVER' | 'CACHE' = 'SERVER'): CantoneseServerProgress {
+  if (!isRecord(payload) || payload.code !== 'OK' || !Array.isArray(payload.lessons)) {
+    return { source, contractValid: false, lessons: [] }
+  }
+  const lessons = payload.lessons.flatMap((item): CantoneseProgressLesson[] => {
+    if (!isRecord(item)) return []
+    const lessonId = text(item.lessonId)
+    if (!lessonId) return []
+    return [{
+      lessonId,
+      lessonNumber: finiteNumber(item.lessonNumber),
+      prerequisiteLessonId: text(item.prerequisiteLessonId),
+      state: progressState(item.state),
+      startedAt: text(item.startedAt),
+      teachingCompletedAt: text(item.teachingCompletedAt),
+      questionsCompletedAt: text(item.questionsCompletedAt),
+      completedAt: text(item.completedAt),
+    }]
+  })
+  return { source, contractValid: true, lessons }
 }
 
 function itemIsUsedByLesson(
@@ -242,14 +314,9 @@ export function resolveCantoneseLessonAccess(
   lessons: readonly CantoneseLesson[],
   progress: CantoneseServerProgress,
 ): Record<string, CourseAccess> {
-  const completed = progress ? new Set(progress.completedLessonIds) : null
+  const states = new Map(progress.lessons.map((lesson) => [lesson.lessonId, lesson.state]))
   return Object.fromEntries(lessons.map((lesson) => {
-    if (lesson.readiness !== 'READY') return [lesson.id, 'NOT_RELEASED' as const]
-    if (completed?.has(lesson.id)) return [lesson.id, 'COMPLETED' as const]
-    if (lesson.prerequisiteLessonId !== null && (!completed || !completed.has(lesson.prerequisiteLessonId))) {
-      return [lesson.id, 'LOCKED' as const]
-    }
-    return [lesson.id, 'AVAILABLE' as const]
+    return [lesson.id, states.get(lesson.id) ?? 'NOT_RELEASED']
   }))
 }
 
