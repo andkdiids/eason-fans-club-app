@@ -65,7 +65,7 @@ test('unlike is sent by the same API client with normalized final Authorization 
   assert.match(client, /const requestHeaders = new Headers\(headers\)/)
   assert.match(client, /requestHeaders\.set\('Authorization', `Bearer \$\{accessToken\}`\)/)
   assert.match(client, /headers: requestHeaders/)
-  assert.match(client, /this\.requestOnce<T>\(path, \{ \.\.\.options, skipRefresh: true \}, refreshedAccessToken\)/)
+  assert.match(client, /this\.requestOnce<T>\(path, \{ \.\.\.options, skipRefresh: true \}, refreshedAccessToken, parseResponse\)/)
   assert.match(client, /method: options\.method \|\| 'GET'/)
   assert.match(client, /authorizationHeaderPresent: Boolean\(authorization\)/)
   assert.match(client, /authorizationScheme: authorization\?\.split/)
