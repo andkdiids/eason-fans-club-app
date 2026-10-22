@@ -5,6 +5,7 @@ import { Avatar } from '@/src/components/Avatar'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { plazaPostImageAspectRatio, plazaTextCardCopy, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
+import { formatServerDate } from '@/src/lib/date'
 import { profileRouteForUid } from '@/src/lib/user-identity'
 import type { PostSummary } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
@@ -45,6 +46,8 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
   const ratio = plazaPostImageAspectRatio(post)
   const textAreaHeight = plazaTextContentAreaHeight(columnWidth)
   const textCopy = plazaTextCardCopy(post)
+  const topicActivity = post.activity?.type === 'TOPIC_ACTIVITY' ? post.activity : null
+  const topicRewards = [topicActivity?.rewardPoints ? `${topicActivity.rewardPoints} 挂号费` : null, (topicActivity?.rewardBadgeCount || topicActivity?.rewardBadgeIds?.length) ? `${topicActivity.rewardBadgeCount || topicActivity.rewardBadgeIds?.length} 枚勋章` : null].filter(Boolean).join(' · ')
 
   useEffect(() => {
     setImageFailed(false)
@@ -81,6 +84,11 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
         </View>
       )}
     </Pressable>
+    {topicActivity ? <View style={[styles.topicActivity, { backgroundColor: theme.colors.accentSoft }]} accessibilityLabel="话题活动信息">
+      <Text style={[styles.topicActivityLabel, { color: theme.colors.accent }]}>话题活动</Text>
+      {topicActivity.endsAt ? <Text numberOfLines={1} style={[styles.topicActivityMeta, { color: theme.colors.textMuted }]}>截止 {formatServerDate(topicActivity.endsAt)}</Text> : null}
+      {topicRewards ? <Text numberOfLines={1} style={[styles.topicActivityMeta, { color: theme.colors.textMuted }]}>奖励 {topicRewards}</Text> : null}
+    </View> : null}
     {textCopy.title ? <Pressable
       accessibilityRole="button"
       accessibilityLabel={`打开帖子：${post.title}`}
@@ -120,6 +128,9 @@ const styles = StyleSheet.create({
   imageFallback: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   imageFallbackText: { fontSize: 11 },
   titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 8, paddingBottom: 1 },
+  topicActivity: { marginHorizontal: 8, marginTop: 7, paddingHorizontal: 8, paddingVertical: 6, gap: 2, borderRadius: 5 },
+  topicActivityLabel: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  topicActivityMeta: { fontSize: 10, lineHeight: 14 },
   textContentArea: { width: '100%', paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   title: { width: '100%', fontSize: 14, lineHeight: 19, fontWeight: '600', textAlign: 'left' },
   textBody: { width: '100%', fontSize: 12, lineHeight: 18, fontWeight: '400', textAlign: 'center' },

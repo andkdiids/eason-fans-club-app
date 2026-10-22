@@ -3,6 +3,7 @@ import type { PostReplyPageResponse } from '@/src/types/post'
 
 export type LikeResponse = { isLiked: boolean; likeCount: number }
 export type ReplySort = 'floor' | 'latest' | 'hot'
+export type TopicReviewFilter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
 
 export type ReplyCreateResponse = {
   success: boolean
@@ -18,13 +19,14 @@ export type ReplyCreateResponse = {
 }
 
 export const repliesApi = {
-  list: (postId: string, options: { page?: number; pageSize?: number; sort?: ReplySort; direction?: 'asc' | 'desc' } = {}) => {
+  list: (postId: string, options: { page?: number; pageSize?: number; sort?: ReplySort; direction?: 'asc' | 'desc'; topicStatus?: TopicReviewFilter } = {}) => {
     const params = new URLSearchParams({
       page: String(options.page ?? 1),
       pageSize: String(options.pageSize ?? 20),
       sort: options.sort ?? 'floor',
       direction: options.direction ?? 'asc',
     })
+    if (options.topicStatus && options.topicStatus !== 'ALL') params.set('topicStatus', options.topicStatus)
     return apiClient.get<PostReplyPageResponse>(`/api/posts/${encodeURIComponent(postId)}/replies?${params.toString()}`, { authenticated: true })
   },
   create: (postId: string, content: string, parentId?: string | null) => apiClient.post<ReplyCreateResponse>(
