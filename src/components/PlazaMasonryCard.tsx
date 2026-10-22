@@ -99,6 +99,8 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
       <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>{textCopy.title}</Text>
     </Pressable> : null}
     <View style={styles.footer} testID={`plaza-author-action-row-${post.id}`}>
+      {post.isPinned ? <Text style={[styles.statusMark, { color: theme.colors.accent }]}>置顶</Text> : null}
+      {post.isFeatured ? <Text style={[styles.statusMark, { color: theme.colors.accent }]}>精华</Text> : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`查看${displayName}的个人主页`}
@@ -137,5 +139,6 @@ const styles = StyleSheet.create({
   footer: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 3, paddingTop: 4, paddingBottom: 3 },
   author: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
   authorName: { flex: 1, minWidth: 0, fontSize: 11, lineHeight: 16, includeFontPadding: false },
+  statusMark: { flexShrink: 0, fontSize: 9, lineHeight: 16, fontWeight: '700', paddingHorizontal: 2 },
   likeArea: { flexShrink: 0, alignItems: 'center', justifyContent: 'flex-end' },
 })

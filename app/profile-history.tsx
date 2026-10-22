@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { profileApi, type ProfileHistoryEntityType, type ProfileHistoryItem } from '@/src/api/profile'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { useAppTheme } from '@/src/theme'
 
 const CATEGORIES: readonly { id: 'ALL' | ProfileHistoryEntityType; label: string }[] = [
@@ -112,6 +113,10 @@ export function ProfileHistoryContent({ onClose, fullScreenOverlay = false }: {
   useEffect(() => {
     void fetchPage(1, false)
   }, [fetchPage])
+
+  useEffect(() => subscribePostMutations((event) => {
+    if (event.type === 'deleted') setItems((current) => current.filter((item) => item.entityType !== 'POST' || item.entityId !== event.postId))
+  }), [])
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {

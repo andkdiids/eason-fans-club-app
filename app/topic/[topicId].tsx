@@ -9,6 +9,7 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { PostCard } from '@/src/components/PostCard'
 import { Screen } from '@/src/components/Screen'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import type { PostSummary } from '@/src/types/post'
 import type { TopicSummary } from '@/src/types/topic'
 import { useAppTheme } from '@/src/theme'
@@ -83,6 +84,12 @@ export default function TopicDetailScreen() {
       void load(1, true)
     }
   }, [load, status])
+
+  useEffect(() => subscribePostMutations((event) => {
+    setPosts((current) => event.type === 'deleted'
+      ? current.filter((item) => item.id !== event.postId)
+      : current.map((item) => item.id === event.postId ? { ...item, ...event.patch } : item))
+  }), [])
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看话题内容。" /></Screen>
 

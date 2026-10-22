@@ -12,6 +12,7 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
 import { profileRouteForUid, userIdentityKey } from '@/src/lib/user-identity'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { clearSearchHistory, normalizeSearchHistory, readSearchHistory, saveSearchHistory } from '@/src/lib/search-history'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import type { PostSummary } from '@/src/types/post'
@@ -32,6 +33,7 @@ function SearchPostRow({ post, onPress }: { post: SearchPost; onPress: () => voi
     {cover ? <Image source={{ uri: cover }} resizeMode="cover" style={[styles.postImage, { backgroundColor: theme.colors.surfaceMuted }]} /> : null}
     <View style={styles.postCopy}>
       <Text numberOfLines={2} style={[styles.postTitle, { color: theme.colors.text }]}>{post.title}</Text>
+      {post.isPinned || post.isFeatured ? <View style={styles.statusRow}>{post.isPinned ? <Text style={[styles.status, { color: theme.colors.accent }]}>置顶</Text> : null}{post.isFeatured ? <Text style={[styles.status, { color: theme.colors.accent }]}>精华</Text> : null}</View> : null}
       <Text numberOfLines={2} style={[styles.postExcerpt, { color: theme.colors.textMuted }]}>{post.contentPreview || post.content}</Text>
       <Text numberOfLines={1} style={[styles.postAuthor, { color: theme.colors.textMuted }]}>{post.author.displayName || post.author.nickname} · {post.board.name}</Text>
     </View>
@@ -99,6 +101,12 @@ export default function SearchScreen() {
     })
     return () => { requestSerial.current += 1 }
   }, [keyword, status, trimmedInput])
+
+  useEffect(() => subscribePostMutations((event) => {
+    setPosts((current) => event.type === 'deleted'
+      ? current.filter((item) => item.id !== event.postId)
+      : current.map((item) => item.id === event.postId ? { ...item, ...event.patch } : item))
+  }), [])
 
   const storeQuery = useCallback(async (query: string) => {
     const next = normalizeSearchHistory([query, ...history])
@@ -257,6 +265,8 @@ const styles = StyleSheet.create({
   postImage: { width: 70, height: 70, borderRadius: 7 },
   postCopy: { flex: 1, minWidth: 0, gap: 3 },
   postTitle: { fontSize: 14, lineHeight: 19, fontWeight: '600' },
+  statusRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  status: { fontSize: 10, fontWeight: '700' },
   postExcerpt: { fontSize: 12, lineHeight: 16 },
   postAuthor: { fontSize: 11, lineHeight: 15 },
   userRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 16, paddingVertical: 11, borderBottomWidth: StyleSheet.hairlineWidth },

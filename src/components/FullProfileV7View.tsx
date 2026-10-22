@@ -27,6 +27,7 @@ import { prescriptionApi } from '@/src/api/prescription'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { settleCollectionList } from '@/src/lib/profile-collection-load'
 import {
   classifyProfileLoadFailure,
@@ -310,6 +311,27 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (append) setLoadingMore(false)
     }
   }, [isSelf, uid])
+
+  useEffect(() => subscribePostMutations((event) => {
+    if (event.type === 'deleted') {
+      const remove = (tile: ProfileWallTile) => tile.postId !== event.postId
+      setContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.filter(remove) }])) as Record<ProfileContentId, ContentState>)
+      const clearGroupPreview = (group: GroupPreview) => ({ ...group, preview: group.preview?.postId === event.postId ? null : group.preview })
+      setGroupLists((current) => ({ OWN_POSTS: current.OWN_POSTS.map(clearGroupPreview), FAVORITES: current.FAVORITES.map(clearGroupPreview) }))
+      setPublicGroupLists((current) => current.map(clearGroupPreview))
+      setGroupContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.filter(remove) }])))
+      setSelectedPostCollection((current) => current ? { ...current, previewPostIds: current.previewPostIds.filter((id) => id !== event.postId) } : current)
+      return
+    }
+    const updateTile = (tile: ProfileWallTile) => tile.postId === event.postId
+      ? { ...tile, isPinned: event.patch.isPinned ?? tile.isPinned, isFeatured: event.patch.isFeatured ?? tile.isFeatured }
+      : tile
+    setContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.map(updateTile) }])) as Record<ProfileContentId, ContentState>)
+    const updateGroupPreview = (group: GroupPreview) => ({ ...group, preview: group.preview ? updateTile(group.preview) : null })
+    setGroupLists((current) => ({ OWN_POSTS: current.OWN_POSTS.map(updateGroupPreview), FAVORITES: current.FAVORITES.map(updateGroupPreview) }))
+    setPublicGroupLists((current) => current.map(updateGroupPreview))
+    setGroupContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.map(updateTile) }])))
+  }), [])
 
   const loadMuseumPreviews = useCallback((targetIsSelf: boolean) => {
     if (content.badges.status === 'idle' || content.badges.status === 'error') void loadContent('badges', 1, false, true)

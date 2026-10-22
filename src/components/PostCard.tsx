@@ -30,6 +30,7 @@ export function PostCard({ post, onPress }: PostCardProps) {
         </Pressable>
         <Text style={[styles.board, { color: theme.colors.textMuted }]}>{post.board.name}</Text>
       </View>
+      {post.isPinned || post.isFeatured ? <View style={styles.statusRow}>{post.isPinned ? <Text style={[styles.status, { color: theme.colors.accent }]}>置顶</Text> : null}{post.isFeatured ? <Text style={[styles.status, { color: theme.colors.accent }]}>精华</Text> : null}</View> : null}
       <Text numberOfLines={2} style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
       <Text numberOfLines={4} style={[styles.summary, { color: theme.colors.textMuted }]}>{post.contentPreview || post.content}</Text>
       <View style={styles.footer}>
@@ -48,6 +49,8 @@ const styles = StyleSheet.create({
   authorText: { flex: 1 },
   author: { fontSize: 12, fontWeight: '600' },
   board: { maxWidth: 100, fontSize: 11 },
+  statusRow: { flexDirection: 'row', gap: 8, marginTop: 5 },
+  status: { fontSize: 10, fontWeight: '700' },
   meta: { fontSize: 11 },
   title: { marginTop: 9, fontSize: 15, fontWeight: '600', lineHeight: 21 },
   summary: { marginTop: 5, fontSize: 13, lineHeight: 19 },

@@ -21,6 +21,17 @@ function marksFor(marks: RichTextMark[] | undefined) {
     if (mark.type === 'italic') stylesForMarks.push({ fontStyle: 'italic' })
     if (mark.type === 'strike') stylesForMarks.push({ textDecorationLine: 'line-through' })
     if (mark.type === 'code') stylesForMarks.push({ fontFamily: 'monospace' })
+    if (mark.type === 'link') stylesForMarks.push({ color: '#2563eb', textDecorationLine: 'underline' })
+    if (mark.type === 'fontSize') {
+      const token = mark.attrs?.token
+      const fontSize = token === 'small' ? 13 : token === 'large' ? 18 : token === 'title' ? 22 : token === 'normal' ? 15 : null
+      if (fontSize) stylesForMarks.push({ fontSize })
+    }
+    if (mark.type === 'textColor') {
+      const colors: Record<string, string> = { gray: '#64748b', red: '#dc2626', orange: '#ea580c', yellow: '#ca8a04', green: '#16a34a', cyan: '#0891b2', blue: '#2563eb', purple: '#9333ea', pink: '#db2777' }
+      const token = mark.attrs?.token
+      if (typeof token === 'string' && colors[token]) stylesForMarks.push({ color: colors[token] })
+    }
   }
   return stylesForMarks
 }
@@ -36,8 +47,9 @@ function inlineChildren(nodes: RichTextNode[] | undefined, theme: ReturnType<typ
     }
     if (node.type === 'hardBreak') return <Text key={`${node.type}-${index}`}>{'\n'}</Text>
     if (node.type === 'image') return <Text key={`${node.type}-${index}`}>{`[${attrString(node, 'alt') || '图片'}]`}</Text>
-    if (node.type === 'postReference' || node.type === 'userMention') {
-      return <Text key={`${node.type}-${index}`} style={{ color: theme.colors.accent }}>{attrString(node, 'title') || attrString(node, 'displayName') || '引用'}</Text>
+    if (node.type === 'postReference' || node.type === 'userMention' || node.type === 'musicReference' || node.type === 'activityReference' || node.type === 'materialReference') {
+      const label = attrString(node, 'title') || attrString(node, 'displayName') || attrString(node, 'titleSnapshot') || attrString(node, 'name')
+      return <Text key={`${node.type}-${index}`} style={{ color: theme.colors.accent }}>{label || '引用内容'}</Text>
     }
     return <Text key={`${node.type}-${index}`}>{node.text || ''}</Text>
   })

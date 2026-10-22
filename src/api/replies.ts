@@ -36,6 +36,7 @@ export const repliesApi = {
   ),
   like: (replyId: string) => apiClient.post<LikeResponse>(`/api/replies/${encodeURIComponent(replyId)}/like`, undefined, { authenticated: true }),
   unlike: (replyId: string) => apiClient.request<LikeResponse>(`/api/replies/${encodeURIComponent(replyId)}/like`, { method: 'DELETE', authenticated: true }),
+  remove: (replyId: string) => apiClient.delete<{ ok: boolean; replyCount: number; message: string }>(`/api/replies/${encodeURIComponent(replyId)}`, { authenticated: true }),
   likePost: (postId: string) => apiClient.post<LikeResponse>(`/api/posts/${encodeURIComponent(postId)}/like`, undefined, { authenticated: true }),
   unlikePost: (postId: string) => apiClient.request<LikeResponse>(`/api/posts/${encodeURIComponent(postId)}/like`, { method: 'DELETE', authenticated: true }),
 }

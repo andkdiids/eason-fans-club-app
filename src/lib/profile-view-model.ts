@@ -25,6 +25,8 @@ export type ProfileWallTile = {
   isMultiImage: boolean
   isVideo: boolean
   aspectRatio: number
+  isPinned?: boolean
+  isFeatured?: boolean
 }
 
 export type ProfileBadgeTile = {
@@ -174,6 +176,8 @@ export function profileTileFromPost(postId: string, postValue: unknown): Profile
         isMultiImage: media.length > 1,
         isVideo,
         aspectRatio: validRatio(first.width, first.height),
+        ...(postValue.isPinned === true ? { isPinned: true } : {}),
+        ...(postValue.isFeatured === true ? { isFeatured: true } : {}),
       }
     }
   }

@@ -1,5 +1,5 @@
 import { apiClient } from '@/src/api/client'
-import type { PostSummary } from '@/src/types/post'
+import type { PostSummary, RichTextContent } from '@/src/types/post'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { coarseProfileIpRegion } from '@/src/lib/profile-ip-region'
 import type {
@@ -24,10 +24,10 @@ function query(params: Record<string, string | number | null | undefined>) {
 
 export const phase4Api = {
   boards: () => apiClient.get<{ boards: Phase4Board[] }>('/api/boards', { authenticated: true }),
-  createPost: (body: { boardId: string; title: string; content: string; imageUrls?: string[]; topicNames?: string[] }) => apiClient.post<{ post: { id: string }; detailUrl: string; moderationStatus: string; message: string }>('/api/posts', body, { authenticated: true }),
+  createPost: (body: { boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls?: string[]; topicNames?: string[] }) => apiClient.post<{ post: { id: string }; detailUrl: string; moderationStatus: string; message: string }>('/api/posts', body, { authenticated: true }),
   uploadContentImage: (form: FormData) => apiClient.post<{ url: string; mimeType: string }>('/api/uploads/content-image', form, { authenticated: true }),
   draft: () => apiClient.get<DraftResponse>('/api/posts/draft', { authenticated: true }),
-  saveDraft: (body: { expectedVersion: number | null; boardId: string; title: string; content: string; imageUrls: string[] }) => apiClient.put<DraftWriteResponse>('/api/posts/draft', body, { authenticated: true }),
+  saveDraft: (body: { expectedVersion: number | null; boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls: string[] }) => apiClient.put<DraftWriteResponse>('/api/posts/draft', body, { authenticated: true }),
   deleteDraft: () => apiClient.delete<{ ok: boolean }>('/api/posts/draft', { authenticated: true }),
   search: (keyword: string, page = 1) => apiClient.get<SearchResponse>(`/api/search${query({ q: keyword, page })}`, { authenticated: true }),
   me: () => apiClient.get<{ profile: Record<string, unknown> | null }>('/api/users/me', { authenticated: true }),
