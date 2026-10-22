@@ -1,9 +1,9 @@
-import * as ImagePicker from 'expo-image-picker'
+import type * as ImagePicker from 'expo-image-picker'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { activitiesApi, type TopicActivityFormField, type TopicActivityFormSchemaResponse, type TopicActivityFormSubmission, type TopicActivityUploadedAsset } from '@/src/api/activities'
 import { ApiError } from '@/src/api/client'
-import { prepareTopicActivityImage } from '@/src/lib/topic-activity-image-upload'
+import { prepareTopicActivityImage, selectTopicActivityImages } from '@/src/lib/topic-activity-image-upload'
 import { useAppTheme } from '@/src/theme'
 
 type AnswerValues = Record<string, string | string[]>
@@ -30,10 +30,11 @@ function fileName(asset: ImagePicker.ImagePickerAsset) {
   return last || `topic-image-${Date.now()}.jpg`
 }
 
-export function TopicActivityFormSection({ activityId, mode, allowImages, canManage, focusSubmissionId, onFocusSectionLayout }: {
+export function TopicActivityFormSection({ activityId, mode, allowImages, canManage, canSubmit = true, focusSubmissionId, onFocusSectionLayout }: {
   activityId: string
   mode: 'COMMENT' | 'FORM' | 'BOTH'
   allowImages: boolean
+  canSubmit?: boolean
   canManage: boolean
   focusSubmissionId?: string
   onFocusSectionLayout?: (y: number) => void
@@ -104,18 +105,16 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
   }
 
   async function chooseImages(field: TopicActivityFormField | null, replySubmissionId?: string) {
-    if (field && (!allowImages || field.type !== 'IMAGE')) return
+    if (field && (!canSubmit || !allowImages || field.type !== 'IMAGE')) return
     if (!field && !replySubmissionId) return
     const current = field ? imagesByField[field.id] || [] : replyDrafts[replySubmissionId!]?.images || []
     const maxImages = field ? field.maxImages : 9
     const room = Math.max(0, maxImages - current.length)
     if (!room) return
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
-    if (!permission.granted) {
-      Alert.alert('需要照片权限', '允许选择照片后，图片才会作为私密活动附件提交。')
-      return
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: field ? field.multiple : true, selectionLimit: room, quality: 0.82 })
+    let result: Awaited<ReturnType<typeof selectTopicActivityImages>>
+    try { result = await selectTopicActivityImages(room, field ? field.multiple : true) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '无法选择照片'); return }
+
     if (result.canceled) return
     setBusy(true); setError('')
     const uploaded: TopicActivityUploadedAsset[] = []
@@ -149,7 +148,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
   }
 
   async function submit() {
-    if (!schemaResponse || busy) return
+    if (!schemaResponse || busy || !canSubmit) return
     const missing = schemaResponse.schema.fields.find((field) => {
       if (!field.required) return false
       if (field.type === 'IMAGE') return !(imagesByField[field.id]?.length)
@@ -245,7 +244,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
     <Text style={[styles.title, { color: theme.colors.text }]}>参与表单</Text>
     {loading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>加载表单…</Text></View> : error && !schemaResponse ? <Text style={{ color: theme.colors.danger, fontSize: 13 }}>{error}</Text> : schemaResponse ? <>
       {schemaResponse.schema.fields.map((field) => <View key={field.id} style={styles.field}><Text style={{ color: theme.colors.text, fontWeight: '700', marginBottom: 7 }}>{field.label}{field.required ? ' *' : ''}</Text>{renderField(field)}</View>)}
-      <Pressable disabled={busy} onPress={() => void submit()} style={[styles.submitButton, { backgroundColor: theme.colors.accent, opacity: busy ? 0.6 : 1 }]}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.actionButtonText}>提交表单</Text>}</Pressable>
+      <Pressable disabled={busy || !canSubmit} onPress={() => void submit()} style={[styles.submitButton, { backgroundColor: theme.colors.accent, opacity: busy ? 0.6 : 1 }]}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.actionButtonText}>提交表单</Text>}</Pressable>
     </> : null}
     {notice ? <Text style={{ color: theme.colors.accent, fontSize: 13, fontWeight: '700', marginTop: 8 }}>{notice}</Text> : null}{error && schemaResponse ? <Text style={{ color: theme.colors.danger, fontSize: 12, marginTop: 8 }}>{error}</Text> : null}
     {mySubmissions.length ? <View style={styles.history}><Text style={[styles.subtitle, { color: theme.colors.text }]}>我的提交</Text>{mySubmissions.map((item) => renderSubmission(item))}{myHasMore ? <Pressable onPress={() => void loadMoreMine()} disabled={loadingMore} style={styles.outlineButton}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>{loadingMore ? '加载中…' : '加载更多提交'}</Text></Pressable> : null}</View> : null}

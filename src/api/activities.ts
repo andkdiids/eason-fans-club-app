@@ -1,4 +1,4 @@
-import { apiClient } from '@/src/api/client'
+import { apiClient, ApiError, type ApiClient } from '@/src/api/client'
 
 export type TopicActivity = {
   id: string
@@ -25,6 +25,11 @@ export type TopicActivity = {
 
 export type TopicParticipation = {
   activity: TopicActivity
+  formSubmissionCount?: number
+  pollVoteCount?: number
+  testAttemptCount?: number
+  pendingRewardGrantCount?: number
+  grantedRewardGrantCount?: number
   submissionCount: number
   approvedSubmissionCount: number
   pendingSubmissionCount: number
@@ -73,18 +78,28 @@ export type TopicActivityFormSubmission = {
 
 export type TopicActivityFormSchemaResponse = { participationMode: 'FORM' | 'BOTH'; allowImageAttachments: boolean; schema: { version: number; fields: TopicActivityFormField[] } }
 
-async function uploadTopicActivityImage(activityId: string, purpose: 'FORM_ANSWER' | 'ADMIN_REPLY', uri: string, name: string, mimeType: string) {
+export async function uploadTopicActivityImage(activityId: string, purpose: 'FORM_ANSWER' | 'ADMIN_REPLY', uri: string, name: string, mimeType: string, rewardEntryId?: string, client: ApiClient = apiClient) {
   const body = new FormData()
   body.append('activityId', activityId)
   body.append('purpose', purpose)
+  if (rewardEntryId) body.append('rewardEntryId', rewardEntryId)
   body.append('file', { uri, name, type: mimeType } as unknown as Blob)
-  return apiClient.post<{ asset: TopicActivityUploadedAsset }>('/api/uploads/topic-activity-image', body, { authenticated: true })
+  return client.post<{ asset: TopicActivityUploadedAsset }>('/api/uploads/topic-activity-image', body, { authenticated: true })
 }
 
+function activityContract<T>(key: string, list = false) {
+  return (payload: unknown): T => {
+    const value = payload && typeof payload === 'object' ? payload as Record<string, unknown> : null
+    if (!value || value.__ecfcJsonParseError || (list ? !Array.isArray(value[key]) : !value[key] || typeof value[key] !== 'object')) {
+      throw new ApiError(502, 'TOPIC_ACTIVITY_INVALID_RESPONSE', '活动数据暂时无法读取，请稍后重试')
+    }
+    return value as T
+  }
+}
 export const activitiesApi = {
-  listTopics: () => apiClient.get<{ activities: TopicActivity[]; total: number; page: number; pageSize: number }>('/api/activities?type=TOPIC_ACTIVITY&pageSize=50', { authenticated: true }),
-  detail: (activityId: string) => apiClient.get<TopicActivityDetailResponse>(`/api/activities/${encodeURIComponent(activityId)}`, { authenticated: true }),
-  mine: (page = 1) => apiClient.get<{ participations: TopicParticipation[]; page: number; pageSize: number; total: number; hasMore: boolean }>(`/api/activities/me/topic-participations?page=${page}&pageSize=20`, { authenticated: true }),
+  listTopics: (page = 1, status = 'ALL') => apiClient.get<{ activities: TopicActivity[]; total: number; page: number; pageSize: number }>(`/api/activities?type=TOPIC_ACTIVITY&pageSize=20&page=${page}&status=${encodeURIComponent(status)}`, { authenticated: true }, activityContract('activities', true)),
+  detail: (activityId: string) => apiClient.get<TopicActivityDetailResponse>(`/api/activities/${encodeURIComponent(activityId)}`, { authenticated: true }, activityContract('activity')),
+  mine: (page = 1) => apiClient.get<{ participations: TopicParticipation[]; page: number; pageSize: number; total: number; hasMore: boolean }>(`/api/activities/me/topic-participations?page=${page}&pageSize=20`, { authenticated: true }, activityContract('participations', true)),
   reviewSubmission: (submissionId: string, status: 'APPROVED' | 'REJECTED') => apiClient.request<{
     submission: { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'; rejectReason: string | null }
     alreadyCounted: boolean
