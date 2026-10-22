@@ -3,6 +3,7 @@ import * as Crypto from 'expo-crypto'
 import { ApiError, apiClient } from '@/src/api/client'
 import { activateBeta, getMobileConfig, verifyBeta } from '@/src/api/beta'
 import { BETA_CONFIG_CACHE_GRACE_MS, type BetaAccessStatus } from './constants'
+import { betaAccessErrorMessage, isBetaAccessRetryableError } from './error-message'
 import { withinGrace } from './grace'
 import { betaStorage } from './storage'
 
@@ -14,22 +15,17 @@ type BetaAccessContextValue = {
 }
 
 const BetaAccessContext = createContext<BetaAccessContextValue | null>(null)
-
-function isTransient(error: unknown) {
-  return error instanceof ApiError && (error.status === 0 || error.status >= 500)
-}
-
-function userMessage(error: unknown) {
-  if (error instanceof ApiError) {
-    if (error.code === 'BETA_INVALID') return '内测码无效，请检查后重试'
-    if (error.code === 'BETA_USED') return '该内测码已被使用'
-    if (error.code === 'BETA_EXPIRED') return '该内测码已过期'
-    if (error.code === 'BETA_REVOKED' || error.code === 'BETA_CREDENTIAL_INVALID') return '你的内测资格已失效，请重新验证'
-    if (error.code === 'RATE_LIMITED') return '尝试次数过多，请稍后再试'
-    if (isTransient(error)) return '暂时无法连接服务器，请稍后重试'
-  }
-  return '暂时无法连接服务器，请稍后重试'
-}
+const ACTIVATION_FEEDBACK_CODES = new Set([
+  'BETA_INVALID',
+  'BETA_USED',
+  'BETA_EXPIRED',
+  'BETA_REVOKED',
+  'BETA_CREDENTIAL_INVALID',
+  'BETA_REQUIRED',
+  'BETA_NOT_ELIGIBLE',
+  'NOT_ELIGIBLE',
+  'RATE_LIMITED',
+])
 
 async function ensureInstallationId() {
   const existing = await betaStorage.getInstallationId()
@@ -78,8 +74,8 @@ export function BetaAccessProvider({ children }: PropsWithChildren) {
           setStatus('bypassed')
           return
         }
-        setErrorMessage(userMessage(error))
-        setStatus('network-error')
+        setErrorMessage(betaAccessErrorMessage(error))
+        setStatus('request-error')
         return
       }
 
@@ -102,25 +98,25 @@ export function BetaAccessProvider({ children }: PropsWithChildren) {
         await betaStorage.setVerifiedAt(Date.now())
         setStatus('valid')
       } catch (error) {
-        if (error instanceof ApiError && (error.code === 'BETA_REVOKED' || error.code === 'BETA_EXPIRED' || error.code === 'BETA_CREDENTIAL_INVALID')) {
+        if (error instanceof ApiError && (error.code === 'BETA_REQUIRED' || error.code === 'BETA_REVOKED' || error.code === 'BETA_EXPIRED' || error.code === 'BETA_CREDENTIAL_INVALID')) {
           credentialRef.current = null
           await betaStorage.deleteCredential().catch(() => undefined)
           await betaStorage.deleteVerifiedAt().catch(() => undefined)
-          setErrorMessage(userMessage(error))
+          setErrorMessage(betaAccessErrorMessage(error))
           setStatus('needs-activation')
           return
         }
         const verifiedAt = await betaStorage.getVerifiedAt()
-        if (isTransient(error) && withinGrace(verifiedAt)) {
+        if (isBetaAccessRetryableError(error) && withinGrace(verifiedAt)) {
           setStatus('valid')
           return
         }
-        setErrorMessage(userMessage(error))
-        setStatus('network-error')
+        setErrorMessage(betaAccessErrorMessage(error))
+        setStatus('request-error')
       }
     } catch (error) {
-      setErrorMessage(userMessage(error))
-      setStatus('network-error')
+      setErrorMessage(betaAccessErrorMessage(error))
+      setStatus('request-error')
     }
   }, [])
 
@@ -129,8 +125,8 @@ export function BetaAccessProvider({ children }: PropsWithChildren) {
   const activate = useCallback(async (code: string) => {
     const installationId = installationRef.current
     if (!installationId) {
-      setErrorMessage('暂时无法连接服务器，请稍后重试')
-      setStatus('network-error')
+      setErrorMessage('内测验证暂时无法准备，请稍后重试')
+      setStatus('request-error')
       return false
     }
     setErrorMessage(null)
@@ -142,9 +138,9 @@ export function BetaAccessProvider({ children }: PropsWithChildren) {
       setStatus('valid')
       return true
     } catch (error) {
-      setErrorMessage(userMessage(error))
-      if (isTransient(error)) setStatus('network-error')
-      else setStatus('needs-activation')
+      setErrorMessage(betaAccessErrorMessage(error))
+      if (error instanceof ApiError && ACTIVATION_FEEDBACK_CODES.has(error.code)) setStatus('needs-activation')
+      else setStatus('request-error')
       return false
     }
   }, [])

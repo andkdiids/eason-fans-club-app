@@ -11,4 +11,4 @@ export type BetaConfigCache = {
   savedAt: number
 }
 
-export type BetaAccessStatus = 'booting' | 'bypassed' | 'valid' | 'needs-activation' | 'network-error'
+export type BetaAccessStatus = 'booting' | 'bypassed' | 'valid' | 'needs-activation' | 'request-error'

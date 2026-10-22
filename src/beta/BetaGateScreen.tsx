@@ -17,7 +17,7 @@ export function BetaGateScreen() {
     try { await activate(code) } finally { setSubmitting(false) }
   }
 
-  const networkBlocked = status === 'network-error'
+  const requestBlocked = status === 'request-error'
   return (
     <Screen>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
@@ -30,7 +30,7 @@ export function BetaGateScreen() {
           <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             <Text style={[styles.heading, { color: theme.colors.text }]}>内测验证</Text>
             <Text style={[styles.description, { color: theme.colors.textMuted }]}>欢迎参加私家E院 Android 内测。{`\n`}当前版本仅向受邀用户开放，请输入你的内测码继续。</Text>
-            {networkBlocked ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage || '暂时无法连接服务器，请稍后重试'}</Text> : <>
+            {requestBlocked ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage || '暂时无法连接服务器，请稍后重试'}</Text> : <>
               <TextInput
                 autoCapitalize="characters"
                 autoCorrect={false}
@@ -47,7 +47,7 @@ export function BetaGateScreen() {
                 <Text style={styles.buttonText}>{submitting ? '验证中…' : '验证并进入'}</Text>
               </Pressable>
             </>}
-            {networkBlocked ? <Pressable accessibilityRole="button" disabled={submitting} onPress={() => void retry()} style={styles.retry}><Text style={[styles.retryText, { color: theme.colors.accent }]}>重新连接并检查</Text></Pressable> : null}
+            {requestBlocked ? <Pressable accessibilityRole="button" disabled={submitting} onPress={() => void retry()} style={styles.retry}><Text style={[styles.retryText, { color: theme.colors.accent }]}>重新连接并检查</Text></Pressable> : null}
           </View>
           <Text style={[styles.footnote, { color: theme.colors.textMuted }]}>每个内测码仅供受邀测试用户本人使用，{`\n`}请勿转发。</Text>
         </ScrollView>

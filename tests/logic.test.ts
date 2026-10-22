@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ApiClient, ApiError, normalizeApiErrorPayload } from '../src/api/client'
+import { ApiClient, ApiError, classifyTransportError, normalizeApiErrorPayload } from '../src/api/client'
 import { AuthSessionManager, type RefreshAuthResponse } from '../src/api/session'
 import { DEFAULT_PUBLIC_API_BASE_URL, normalizeBaseUrl, resolveApiBaseUrl } from '../src/config/env'
 import { createAuthStorage } from '../src/auth/storage-adapter'
@@ -30,6 +30,81 @@ test('normalizes API errors while retaining status, code, and request id', () =>
   assert.equal(error.requestId, 'req-123')
 })
 
+test('classifies DNS, TLS, auth, HTTP, and server failures separately', () => {
+  assert.equal(classifyTransportError(new Error('Network request failed')), 'NETWORK_ERROR')
+  assert.equal(classifyTransportError(new Error('UnknownHostException: unable to resolve host')), 'DNS_ERROR')
+  assert.equal(classifyTransportError(new Error('SSLHandshakeException: certificate verify failed')), 'TLS_ERROR')
+  assert.equal(normalizeApiErrorPayload(401, { code: 'UNAUTHENTICATED' }).category, 'AUTH_ERROR')
+  assert.equal(normalizeApiErrorPayload(403, { code: 'NOT_ELIGIBLE' }).status, 403)
+  assert.equal(normalizeApiErrorPayload(404, { code: 'ROUTE_NOT_FOUND' }).status, 404)
+  assert.equal(normalizeApiErrorPayload(405, { code: 'METHOD_NOT_ALLOWED' }).status, 405)
+  assert.equal(normalizeApiErrorPayload(500, { code: 'SERVER_ERROR' }).category, 'SERVER_ERROR')
+})
+
+test('API client preserves HTTP status and classifies malformed Beta JSON', async () => {
+  const client = new ApiClient('https://api.example.test')
+  const originalFetch = globalThis.fetch
+  try {
+    for (const status of [401, 403, 404, 405, 500]) {
+      globalThis.fetch = async () => new Response(JSON.stringify({ code: 'HTTP_FAILURE' }), { status })
+      await assert.rejects(
+        () => client.get('/api/mobile/config', { authenticated: false, accessToken: null }),
+        (error: unknown) => error instanceof ApiError &&
+          error.status === status &&
+          error.category === (status === 401 || status === 403 ? 'AUTH_ERROR' : status >= 500 ? 'SERVER_ERROR' : 'HTTP_ERROR'),
+      )
+    }
+    globalThis.fetch = async () => new Response('<html>gateway error</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+    await assert.rejects(
+      () => client.get('/api/mobile/config', { authenticated: false, accessToken: null }),
+      (error: unknown) => error instanceof ApiError && error.code === 'JSON_PARSE_ERROR' && error.category === 'JSON_PARSE_ERROR',
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Beta request timeout remains distinct from network failure', async () => {
+  const client = new ApiClient('https://api.example.test')
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (_input, init) => new Promise<Response>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+  })
+  try {
+    await assert.rejects(
+      () => client.get('/api/mobile/config', { authenticated: false, accessToken: null, timeoutMs: 1 }),
+      (error: unknown) => error instanceof ApiError && error.status === 0 && error.category === 'TIMEOUT',
+    )
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('explicit pre-auth request sends no Bearer and never refreshes on 401', async () => {
+  const client = new ApiClient('https://api.example.test')
+  let refreshCalls = 0
+  client.configureAuthSession({
+    getRefreshToken: async () => 'stored-refresh-token',
+    saveRefreshToken: async () => undefined,
+    clearRefreshToken: async () => undefined,
+    refresh: async () => { refreshCalls += 1; return tokenPair() },
+  })
+  client.setAccessToken('stale-access-token')
+
+  const originalFetch = globalThis.fetch
+  let authorization: string | null = null
+  globalThis.fetch = async (_input, init) => {
+    authorization = new Headers(init?.headers).get('Authorization')
+    return new Response(JSON.stringify({ code: 'AUTH_REQUIRED' }), { status: 401 })
+  }
+  try {
+    await assert.rejects(() => client.get('/api/mobile/config', { authenticated: false, accessToken: null }))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  assert.equal(authorization, null)
+  assert.equal(refreshCalls, 0)
+})
 test('secure storage adapter stores only the refresh token', async () => {
   const values = new Map<string, string>()
   const storage = createAuthStorage({

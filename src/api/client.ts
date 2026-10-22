@@ -24,6 +24,19 @@ export type ApiAuthRetryDiagnostic = {
   retryStatus?: number
 }
 
+export type ApiErrorCategory =
+  | 'NETWORK_ERROR'
+  | 'DNS_ERROR'
+  | 'TLS_ERROR'
+  | 'TIMEOUT'
+  | 'AUTH_ERROR'
+  | 'SERVER_ERROR'
+  | 'HTTP_ERROR'
+  | 'JSON_PARSE_ERROR'
+  | 'API_CONTRACT_ERROR'
+  | 'CONFIGURATION_ERROR'
+
+export type ApiResponseParser<T> = (payload: unknown) => T
 export type BetaAccessBridge = {
   getCredential: () => string | null
   getInstallationId: () => string | null
@@ -37,6 +50,7 @@ const BETA_INSTALLATION_HEADER = 'X-ECFC-Beta-Installation-Id'
 const MOBILE_CLIENT = 'android'
 const MOBILE_APP_VERSION = '1.0.0-beta.1'
 const BETA_FAILURE_CODES = new Set(['BETA_REQUIRED', 'BETA_REVOKED', 'BETA_EXPIRED', 'BETA_CREDENTIAL_INVALID'])
+const BETA_ACCESS_ENDPOINTS = new Set(['/api/mobile/config', '/api/mobile/beta/activate', '/api/mobile/beta/verify'])
 
 function isFormDataBody(value: unknown): value is FormData {
   return typeof FormData !== 'undefined' && value instanceof FormData
@@ -66,24 +80,72 @@ function safeResponseText(value: unknown) {
     .slice(0, 240)
 }
 
+function inferApiErrorCategory(status: number, code: string): ApiErrorCategory {
+  if (['TIMEOUT', 'DNS_ERROR', 'TLS_ERROR', 'NETWORK_ERROR', 'JSON_PARSE_ERROR'].includes(code)) return code as ApiErrorCategory
+  if (code.includes('CONTRACT') || code.endsWith('_INVALID_RESPONSE') || code === 'MOBILE_CONFIG_INVALID') return 'API_CONTRACT_ERROR'
+  if (code === 'API_BASE_URL_MISSING' || code === 'API_BASE_URL_INVALID') return 'CONFIGURATION_ERROR'
+  if (status === 401 || status === 403) return 'AUTH_ERROR'
+  if (status >= 500) return 'SERVER_ERROR'
+  return 'HTTP_ERROR'
+}
+
+export function classifyTransportError(error: unknown): ApiErrorCategory {
+  const message = safeDiagnosticText(error)
+  if (/ENOTFOUND|EAI_AGAIN|EAI_NONAME|UnknownHostException|Unable to resolve host|getaddrinfo|DNS/i.test(message)) return 'DNS_ERROR'
+  if (/SSL|TLS|CERTIFICATE|CERT_PATH|CertPath|handshake|trust anchor|peer not authenticated/i.test(message)) return 'TLS_ERROR'
+  return 'NETWORK_ERROR'
+}
+
+function betaAccessEndpoint(path: string) {
+  const normalizedPath = path.split('?', 1)[0] || ''
+  return BETA_ACCESS_ENDPOINTS.has(normalizedPath) ? normalizedPath : null
+}
+
+function safeResponseCode(value: unknown) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : undefined
+}
+
+function safeContentType(value: string | null) {
+  const contentType = value?.split(';', 1)[0]?.trim()
+  return contentType && /^[A-Za-z0-9.+/-]{1,80}$/.test(contentType) ? contentType : null
+}
 function logDevelopmentDiagnostic(event: string, details: Record<string, unknown>) {
   if (!isDevelopmentBuild()) return
   console.log('[API]', { event, ...details })
 }
 
+function logBetaAccessDiagnostic(
+  endpoint: string,
+  method: string,
+  status: number,
+  category: ApiErrorCategory | 'NONE',
+  contentType: string | null,
+  responseErrorCode?: string,
+) {
+  logDevelopmentDiagnostic('BETA ACCESS RESPONSE', {
+    endpoint,
+    method,
+    status,
+    errorCategory: category,
+    responseContentType: contentType,
+    responseErrorCode,
+  })
+}
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
   readonly requestId?: string
+  readonly category: ApiErrorCategory
   requestTokenPresent?: boolean
   authRetryDiagnostic?: ApiAuthRetryDiagnostic
 
-  constructor(status: number, code: string, message: string, requestId?: string) {
+  constructor(status: number, code: string, message: string, requestId?: string, category?: ApiErrorCategory) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.requestId = requestId
+    this.category = category || inferApiErrorCategory(status, code)
   }
 }
 
@@ -167,14 +229,14 @@ export class ApiClient {
     return this.sessionManager?.getAccessToken() || null
   }
 
-  async request<T>(path: string, options: ApiRequestOptions = {}) {
+  async request<T>(path: string, options: ApiRequestOptions = {}, parseResponse?: ApiResponseParser<T>) {
     const accessToken = options.accessToken !== undefined
       ? options.accessToken
       : this.sessionManager?.getAccessToken() || null
-    const requiresAuth = options.authenticated === true || options.accessToken !== undefined
+    const requiresAuth = options.authenticated === true || (options.accessToken !== undefined && options.accessToken !== null)
 
     try {
-      return await this.requestOnce<T>(path, options, accessToken)
+      return await this.requestOnce<T>(path, options, accessToken, parseResponse)
     } catch (error) {
       if (error instanceof ApiError) error.requestTokenPresent = Boolean(accessToken)
       if (!(error instanceof ApiError) || error.status !== 401 || !requiresAuth || options.skipRefresh) throw error
@@ -214,7 +276,7 @@ export class ApiClient {
         logQaDiagnostic('POST LIKE AUTH RETRY', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: true, tokenLength: refreshedAccessToken.length, refreshAttempted: true, retryAttempted: true })
       }
       try {
-        return await this.requestOnce<T>(path, { ...options, skipRefresh: true }, refreshedAccessToken)
+        return await this.requestOnce<T>(path, { ...options, skipRefresh: true }, refreshedAccessToken, parseResponse)
       } catch (retryError) {
         if (retryError instanceof ApiError) {
           retryError.requestTokenPresent = Boolean(accessToken)
@@ -230,8 +292,9 @@ export class ApiClient {
     }
   }
 
-  private async requestOnce<T>(path: string, options: ApiRequestOptions, accessToken: string | null) {
+  private async requestOnce<T>(path: string, options: ApiRequestOptions, accessToken: string | null, parseResponse?: ApiResponseParser<T>) {
     const url = buildUrl(path, this.baseUrl)
+    const betaEndpoint = betaAccessEndpoint(path)
     const controller = new AbortController()
     const timeoutMs = options.timeoutMs ?? 12_000
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
@@ -309,6 +372,7 @@ export class ApiClient {
       })
       try { options.onResponseStatus?.(response.status) } catch { /* Diagnostic observers must not break requests. */ }
       const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
+      const responseContentType = safeContentType(response.headers.get('content-type'))
       const payload = parseJsonValue(await response.text())
       const ecenterRequest = isEcenterPreferencesRequest(path)
       const parseFailed = isRecord(payload) && payload.__ecfcJsonParseError === true
@@ -357,13 +421,31 @@ export class ApiClient {
 
       if (!response.ok) {
         const apiError = normalizeApiErrorPayload(response.status, payload, requestId)
+        if (betaEndpoint) logBetaAccessDiagnostic(betaEndpoint, method, response.status, apiError.category, responseContentType, safeResponseCode(apiError.code))
         if (BETA_FAILURE_CODES.has(apiError.code)) this.betaAccessBridge?.onBetaRequired?.(apiError.code)
         throw apiError
       }
       if (ecenterRequest && parseFailed) {
         throw new ApiError(502, 'PARSE_ERROR', 'E院中心接口返回内容无法解析', requestId)
       }
-      return payload as T
+      if (betaEndpoint && parseFailed) {
+        const apiError = new ApiError(502, 'JSON_PARSE_ERROR', '内测验证服务返回内容无法解析', requestId, 'JSON_PARSE_ERROR')
+        logBetaAccessDiagnostic(betaEndpoint, method, response.status, apiError.category, responseContentType, apiError.code)
+        throw apiError
+      }
+      let parsed: T
+      try {
+        parsed = parseResponse ? parseResponse(payload) : payload as T
+      } catch (error) {
+        if (!betaEndpoint) throw error
+        const apiError = error instanceof ApiError
+          ? error
+          : new ApiError(502, 'API_CONTRACT_ERROR', '内测验证服务返回的数据无法确认', requestId, 'API_CONTRACT_ERROR')
+        logBetaAccessDiagnostic(betaEndpoint, method, response.status, apiError.category, responseContentType, safeResponseCode(apiError.code))
+        throw apiError
+      }
+      if (betaEndpoint) logBetaAccessDiagnostic(betaEndpoint, method, response.status, 'NONE', responseContentType)
+      return parsed
     } catch (error) {
       if (error instanceof ApiError) throw error
       const durationMs = Date.now() - startedAt
@@ -397,26 +479,30 @@ export class ApiClient {
           errorName: 'AbortError',
           errorMessage: '请求超时',
         })
-        throw new ApiError(0, 'TIMEOUT', '请求超时，请检查网络后重试')
+        if (betaEndpoint) logBetaAccessDiagnostic(betaEndpoint, method, 0, 'TIMEOUT', null, 'TIMEOUT')
+        throw new ApiError(0, 'TIMEOUT', '请求超时，请检查网络后重试', undefined, 'TIMEOUT')
       }
+      const category = classifyTransportError(error)
       logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
         ...diagnostic,
         durationMs,
+        category,
         errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
         errorMessage: safeDiagnosticText(error),
       })
-      throw new ApiError(0, 'NETWORK_ERROR', '网络连接失败，请检查网络后重试')
+      if (betaEndpoint) logBetaAccessDiagnostic(betaEndpoint, method, 0, category, null, category)
+      throw new ApiError(0, category, '网络连接失败，请检查网络后重试', undefined, category)
     } finally {
       clearTimeout(timeoutId)
     }
   }
 
-  get<T>(path: string, options?: Omit<ApiRequestOptions, 'method' | 'body'>) {
-    return this.request<T>(path, { ...options, method: 'GET' })
+  get<T>(path: string, options?: Omit<ApiRequestOptions, 'method' | 'body'>, parseResponse?: ApiResponseParser<T>) {
+    return this.request<T>(path, { ...options, method: 'GET' }, parseResponse)
   }
 
-  post<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) {
-    return this.request<T>(path, { ...options, method: 'POST', body })
+  post<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>, parseResponse?: ApiResponseParser<T>) {
+    return this.request<T>(path, { ...options, method: 'POST', body }, parseResponse)
   }
 
   put<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>) {
