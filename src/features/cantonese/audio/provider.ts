@@ -38,7 +38,6 @@ export async function resolveLearningAudioSource(
   if (!supportedRemoteAudioIds.has(audioId)) return null
   return resolveServer()
 }
-}
 
 export type LearningAudioProvider = {
   play(audioId: string, options?: { approvedReadyServerAsset?: boolean }): Promise<LearningAudioResult>
