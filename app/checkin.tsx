@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
@@ -9,6 +9,8 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
+import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
+import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
 import { Screen } from '@/src/components/Screen'
 import { CHECKIN_MOOD_OPTIONS, CHECKIN_QUICK_MOOD_EMOJIS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, truncateCustomMoodText, validateCustomMoodInput } from '@/src/lib/checkin-mood'
 import { CHECKIN_MESSAGE_MAX_LENGTH } from '@/src/lib/checkin-contract'
@@ -23,6 +25,8 @@ function errorMessage(error: unknown, fallback: string) {
 export default function CheckinScreen() {
   const theme = useAppTheme()
   const router = useRouter()
+  const { width: screenWidth } = useWindowDimensions()
+  const prescriptionArtworkWidth = Math.max(0, Math.min(screenWidth - 72, 360))
   const { status: authStatus } = useAuth()
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
@@ -325,14 +329,21 @@ export default function CheckinScreen() {
           <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日处方</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{prescription?.todayDateKey || '服务端日期'}</Text></View>
           {prescription ? <>
             <Text style={[styles.status, { color: prescription.hasDrawn ? theme.colors.success : theme.colors.text }]}>{prescription.hasDrawn ? '今日处方已领取' : '今日未领取处方'}</Text>
-            {prescription.draw?.lyric ? <View style={[styles.lyricBox, { backgroundColor: theme.colors.background }]}><Text style={[styles.lyric, { color: theme.colors.text }]}>{prescription.draw.lyric.text}</Text><Text style={[styles.detail, { color: theme.colors.textMuted }]}>{prescription.draw.lyric.songTitle}{prescription.draw.lyric.albumTitle ? ` · ${prescription.draw.lyric.albumTitle}` : ''}</Text></View> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
+            {prescription.draw?.lyric ? <>
+              <View style={{ width: prescriptionArtworkWidth, height: prescriptionArtworkWidth * 4 / 3, alignSelf: 'center', overflow: 'hidden', borderRadius: 2, marginTop: 12 }}>
+                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkWidth * 4 / 3} />
+              </View>
+              <Text style={[styles.lyric, { color: theme.colors.text }]}>{prescription.draw.lyric.text}</Text>
+              <Text style={[styles.detail, { color: theme.colors.textMuted }]}>{prescription.draw.lyric.songTitle}{prescription.draw.lyric.albumTitle ? ' · ' + prescription.draw.lyric.albumTitle : ''}</Text>
+              <PrescriptionSaveAction draw={prescription.draw} compact />
+            </> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
             {prescription.hasDrawn && prescription.draw ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{prescription.draw.points} · 累计：{prescription.draw.totalPoints}</Text> : null}
             {prescriptionError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}
             <Pressable disabled={prescriptionPending || prescription.hasDrawn} onPress={() => void drawPrescription()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: prescriptionPending || prescription.hasDrawn ? 0.55 : 1 }]}>
               {prescriptionPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{prescription.hasDrawn ? '今日已领取' : '获取今日处方'}</Text>}
             </Pressable>
           </> : <ErrorView message="处方状态暂时无法加载" onRetry={() => void load()} />}
-          <Pressable onPress={() => router.push('/prescription-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看历史处方 →</Text></Pressable>
+          <Pressable onPress={() => router.push('/prescription-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>我的处方唱片架 →</Text></Pressable>
         </View>
 
         <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
