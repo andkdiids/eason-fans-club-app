@@ -60,11 +60,13 @@ test('scanner confirms external links, guards repeated camera frames, and stops 
 test('camera capability is Expo SDK 57 camera with QR support and only camera permission added', () => {
   const packageJson = read('package.json')
   const appConfig = read('app.json')
-  const manifest = read('android/app/src/main/AndroidManifest.xml')
+  const plugin = read('plugins/withOptionalCameraFeature.js')
+
   assert.match(packageJson, /"expo-camera": "~57\.0\.5"/)
   assert.match(appConfig, /"expo-camera"/)
   assert.match(appConfig, /"recordAudioAndroid": false/)
   assert.match(appConfig, /withOptionalCameraFeature/)
-  assert.match(manifest, /android\.permission\.CAMERA/)
-  assert.match(manifest, /android\.hardware\.camera" android:required="false"/)
+  assert.match(appConfig, /"cameraPermission": "私家E院需要相机权限以扫描二维码。"/)
+  assert.match(plugin, /android\.hardware\.camera/)
+  assert.match(plugin, /'android:required': 'false'/)
 })

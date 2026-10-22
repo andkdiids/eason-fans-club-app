@@ -9,7 +9,7 @@ const carousel = readFileSync('src/components/HomeHeroCarousel.tsx', 'utf8')
 const storage = readFileSync('src/lib/home-hero-storage.ts', 'utf8')
 const rootLayout = readFileSync('app/_layout.tsx', 'utf8')
 const tabLayout = readFileSync('app/(tabs)/_layout.tsx', 'utf8')
-const androidBuild = readFileSync('android/app/build.gradle', 'utf8')
+const appConfig = readFileSync('app.json', 'utf8')
 
 test('V3 slides preserve Web order, accept HTTPS only, and retain GIF URLs', () => {
   const slides = normalizeGlobalHomeHeroSlides({ slides: [
@@ -97,8 +97,8 @@ test('new Hero is prefetched before replacing the visible list; image failure re
   assert.match(carousel, /cache: 'force-cache'/)
 })
 
-test('Android release includes Fresco animated GIF support and the previous Home stays intact', () => {
-  assert.match(androidBuild, /com\.facebook\.fresco:animated-gif/)
+test('managed Expo Home config and the previous Home stays intact', () => {
+  assert.match(appConfig, /"android": \{\s*"package": "fans\.ecfc\.app"/)
   assert.ok(statSync('assets/images/home-hero-fallback.png').size > 1000)
   for (const id of ['home-today-interactions', 'home-status', 'home-ecenter-open', 'home-anywhere-door']) {
     assert.match(home, new RegExp(`testID="${id}"`))
