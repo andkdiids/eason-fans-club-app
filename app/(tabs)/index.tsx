@@ -18,6 +18,7 @@ import { Screen } from '@/src/components/Screen'
 import { useTabInteraction } from '@/src/components/TabInteractionContext'
 import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot, subscribePostLikeSnapshots, togglePostLikeSnapshot } from '@/src/lib/post-like-state'
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
+import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { normalizePlazaPost } from '@/src/lib/plaza-card-layout'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import type { DiscoveryMode, ForumBoard, TrendingTopic } from '@/src/types/forum'
@@ -184,6 +185,12 @@ export default function SquareScreen() {
   useEffect(() => subscribePostLikeSnapshots((postId, snapshot) => {
     setPosts((current) => current.map((item) => item.id === postId ? { ...item, ...snapshot } : item))
   }), [])
+  useEffect(() => subscribePostMutations((event) => {
+    setPosts((current) => event.type === 'deleted'
+      ? current.filter((item) => item.id !== event.postId)
+      : current.map((item) => item.id === event.postId ? { ...item, ...event.patch } : item))
+    if (event.type === 'updated' && event.patch.isPinned !== undefined) void loadFeed('refresh')
+  }), [loadFeed])
   const scrollToTop = useCallback(() => feedRef.current?.scrollToTop(!reduceMotion), [reduceMotion])
   const refreshAndScroll = useCallback(() => {
     feedRef.current?.scrollToTop(!reduceMotion)
