@@ -85,4 +85,3 @@ test('history bounds retained cell deltas and render size caps avoid unsafe bitm
   assert.ok(20_000 * scale <= 16_384)
   assert.ok((20_000 * scale) ** 2 <= 100_000_000)
 })
-
