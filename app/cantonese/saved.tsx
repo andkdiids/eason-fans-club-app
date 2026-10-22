@@ -8,8 +8,14 @@ import { createLearningProgressRepository } from '@/src/features/cantonese/repos
 import type { SavedPhrase } from '@/src/features/cantonese/domain'
 import { CantonesePage, Hairline, PageHeader, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 export default function SavedScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <LocalSavedFixtureScreen />
+}
+
+function LocalSavedFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { user } = useAuth()

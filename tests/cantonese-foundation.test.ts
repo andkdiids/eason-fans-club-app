@@ -85,14 +85,15 @@ test('completed foundation can count as the first lesson in the existing daily p
   assert.equal(foundationLessonResult(emptyFoundationProgress(), 'beginner'), null)
 })
 
-test('entry and legacy quiz are gated behind foundation completion', () => {
+test('official entry is server-backed and local foundation lessons remain dev fixtures', () => {
   const home = readFileSync(join(process.cwd(), 'app/cantonese/index.tsx'), 'utf8')
   const lesson = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   const course = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
-  assert.match(home, /!foundation\?\.completedAt/)
-  assert.match(lesson, /if \(!foundation\.completedAt\)/)
-  assert.match(course, /Boolean\(foundation\?\.completedAt\)/)
-  assert.match(home, /FOUNDATION_TITLE/)
+  assert.match(home, /getCantoneseCourse/)
+  assert.match(home, /!next\.approvedOnly/)
+  assert.doesNotMatch(home, /CANTONESE_BEGINNER_COURSE|FOUNDATION_TITLE/)
+  assert.match(lesson, /isLocalCantoneseFixtureEnabled/)
+  assert.match(course, /isLocalCantoneseFixtureEnabled/)
   const foundationScreen = readFileSync(join(process.cwd(), 'app/cantonese/foundation.tsx'), 'utf8')
-  assert.match(foundationScreen, /syncCompletion\(next\)/)
+  assert.match(foundationScreen, /isLocalCantoneseFixtureEnabled/)
 })

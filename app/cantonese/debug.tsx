@@ -7,8 +7,14 @@ import { createLearningProgressRepository } from '@/src/features/cantonese/repos
 import { allLessons } from '@/src/features/cantonese/engine'
 import { CantonesePage, ActionButton, Hairline, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 export default function LearningDebuggerScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <LearningDebuggerFixtureScreen />
+}
+
+function LearningDebuggerFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { user } = useAuth()

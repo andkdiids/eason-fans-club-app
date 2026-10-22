@@ -8,10 +8,16 @@ import { createLearningProgressRepository } from '@/src/features/cantonese/repos
 import type { MistakeRecord } from '@/src/features/cantonese/domain'
 import { CantonesePage, Hairline, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 type Filter = 'today' | 'recent' | 'mastered'
 
 export default function MistakesScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <LocalMistakesFixtureScreen />
+}
+
+function LocalMistakesFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { user } = useAuth()

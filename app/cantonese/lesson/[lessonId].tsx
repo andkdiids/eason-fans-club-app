@@ -12,10 +12,16 @@ import { ExerciseRenderer, type ExerciseResponse } from '@/src/features/cantones
 import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/components/FeedbackSheet'
 import { ActionButton, CantonesePage, PageHeader, ProgressTrack, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
+import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 type Phase = 'loading' | 'locked' | 'resume' | 'active' | 'error'
 
 export default function LessonScreen() {
+  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  return <LocalLessonFixtureScreen />
+}
+
+function LocalLessonFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { lessonId } = useLocalSearchParams<{ lessonId: string }>()

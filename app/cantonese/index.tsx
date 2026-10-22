@@ -1,161 +1,153 @@
-import { useCallback, useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
+import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
-import { allLessons, dateKeyForShanghai, nextUnlockedLesson, playableExercises, visibleStreakDays } from '@/src/features/cantonese/engine'
-import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
-import { createSecureFoundationRepository } from '@/src/features/cantonese/foundation-repository'
-import { FOUNDATION_LESSON_ID, FOUNDATION_NAME, FOUNDATION_TITLE, type FoundationProgress } from '@/src/features/cantonese/foundation'
-import type { LearningProgress, LessonSessionSnapshot } from '@/src/features/cantonese/domain'
-import { ActionButton, CantonesePage, Hairline, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
+import { CantonesePage, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
+import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
+import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
 import { useAppTheme } from '@/src/theme'
+
+const COURSE_NAME = '番茄酱牛腩面不吃辣'
 
 export default function CantoneseHomeScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { user } = useAuth()
-  const userId = user?.id
-  const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
-  const foundationRepository = useMemo(() => userId ? createSecureFoundationRepository(userId) : null, [userId])
-  const [foundation, setFoundation] = useState<FoundationProgress | null>(null)
-  const [progress, setProgress] = useState<LearningProgress | null>(null)
-  const [currentLesson, setCurrentLesson] = useState<ReturnType<typeof nextUnlockedLesson>>(null)
-  const [session, setSession] = useState<LessonSessionSnapshot | null>(null)
-  const [mistakeCount, setMistakeCount] = useState(0)
-  const [savedCount, setSavedCount] = useState(0)
+  const { status: authStatus, user } = useAuth()
+  const [snapshot, setSnapshot] = useState<CantoneseCourseSnapshot | null>(null)
+  const [progress, setProgress] = useState<CantoneseServerProgress | null>(null)
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const lessons = useMemo(() => allLessons(CANTONESE_BEGINNER_COURSE), [])
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    if (!repository || !foundationRepository) { setLoading(false); setLoadError('请先登录后继续学习。'); return }
-    setLoading(true)
-    setLoadError(null)
-    try {
-      const [nextProgress, mistakes, saved, nextFoundation] = await Promise.all([
-        repository.getProgress(),
-        repository.getMistakes(),
-        repository.getSavedItems(),
-        foundationRepository.get(),
-      ])
-      const lesson = nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, nextProgress.completedLessonIds)
-      const selectedLesson = lesson || lessons[lessons.length - 1] || null
-      const nextSession = selectedLesson ? await repository.getSession(selectedLesson.id) : null
-      setProgress(nextProgress)
-      setFoundation(nextFoundation)
-      setCurrentLesson(selectedLesson)
-      setSession(nextSession)
-      setMistakeCount(mistakes.filter((item) => item.mastery !== 'MASTERED').length)
-      setSavedCount(saved.length)
-    } catch {
+  const load = useCallback(async (pull = false) => {
+    if (authStatus === 'booting' || authStatus === 'restoring') {
+      setLoading(true)
+      return
+    }
+    if (authStatus !== 'authenticated') {
+      setSnapshot(null)
       setProgress(null)
-      setFoundation(null)
-      setCurrentLesson(null)
-      setSession(null)
-      setLoadError('本地学习进度暂时无法读取。')
+      setLoading(false)
+      setError(authStatus === 'network-error' ? '登录状态暂时无法恢复，请检查网络后重试。' : '登录后即可读取正式课程。')
+      return
+    }
+    if (pull) setRefreshing(true)
+    else setLoading(true)
+    setError(null)
+    try {
+      if (!user?.id) throw new ApiError(401, 'UNAUTHENTICATED', '登录后即可读取正式课程')
+      const [courseResult, progressResult] = await Promise.allSettled([getCantoneseCourse(), getCantoneseProgress(user.id)])
+      const nextProgress = progressResult.status === 'fulfilled' && progressResult.value.contractValid ? progressResult.value : null
+      setProgress(nextProgress)
+      if (courseResult.status === 'rejected') throw courseResult.reason
+      if (progressResult.status === 'rejected') throw progressResult.reason
+      const next = courseResult.value
+      if (!next.approvedOnly) throw new Error('COURSE_CONTRACT_NOT_APPROVED_ONLY')
+      if (!nextProgress) throw new Error('PROGRESS_CONTRACT_INVALID')
+      setSnapshot(next)
+      setProgress(nextProgress)
+    } catch (cause) {
+      setSnapshot(null)
+      setError(cause instanceof ApiError && cause.status === 401
+        ? '登录状态已失效，请重新登录后重试。'
+        : '当前无法加载正式课程，请检查网络后重试。')
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
-  }, [foundationRepository, lessons, repository])
+  }, [authStatus, user])
 
   useFocusEffect(useCallback(() => {
     void load()
   }, [load]))
 
-  const completedCount = progress?.completedLessonIds.filter((id) => lessons.some((lesson) => lesson.id === id)).length || 0
-  const todayKey = dateKeyForShanghai(new Date())
-  const currentStreak = progress ? visibleStreakDays(progress.streakDays, progress.lastCompletedDay, todayKey) : 0
-  const todayLessonCount = progress?.activityDay === todayKey ? progress.activityLessonCount : 0
-  const nextLessonNumber = currentLesson ? String(currentLesson.order + 1).padStart(2, '0') : '02'
-  const exerciseCount = currentLesson ? playableExercises(currentLesson).length : 0
-  const exercisePosition = session ? Math.min(session.currentExerciseIndex, exerciseCount) : 0
-  const continueLesson = () => {
-    if (!foundation?.completedAt) { router.push('/cantonese/foundation'); return }
-    if (currentLesson) router.push({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: currentLesson.id } })
-  }
+  const access = snapshot && progress ? resolveCantoneseLessonAccess(snapshot.lessons, progress) : {}
 
   return (
     <CantonesePage>
-      <PageHeader title={FOUNDATION_NAME} />
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>从九声六调开始。</Text>
+      <PageHeader title={COURSE_NAME} />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
+      >
+        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>从九声六调开始，一步一步学粤语。</Text>
 
-        <View style={styles.continueSection}>
-          <SectionLabel>继续学习</SectionLabel>
-          {loading ? <StatusLine>正在读取本地进度…</StatusLine> : loadError ? <><StatusLine tone="danger">{loadError}</StatusLine><ActionButton label="重新读取" onPress={() => void load()} /></> : !foundation?.completedAt ? (
-            <>
-              <Text accessibilityRole="header" style={[styles.lessonTitle, { color: theme.colors.text }]}>{FOUNDATION_TITLE}</Text>
-              <Text style={[styles.progressText, { color: theme.colors.textMuted }]}>{foundation?.step ? `已学到第 ${foundation.step + 1} 步` : '先学声音，再开始答题'}</Text>
-              <ActionButton label={foundation?.step ? '继续学习' : '开始第一课'} onPress={continueLesson} />
-            </>
-          ) : currentLesson ? (
-            <>
-              <Text accessibilityRole="header" style={[styles.lessonTitle, { color: theme.colors.text }]}>第 {nextLessonNumber} 课　{currentLesson.title}</Text>
-              <Text style={[styles.progressText, { color: theme.colors.textMuted }]}>
-                {session ? '做到 ' + exercisePosition + ' / ' + exerciseCount + ' 题' : completedCount + ' / ' + lessons.length + ' 课完成'}
-              </Text>
-              <ActionButton label={session ? '继续学习' : '开始这一课'} onPress={continueLesson} />
-            </>
-          ) : <StatusLine>课程内容即将开放。</StatusLine>}
+        <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
+          <SectionLabel>课程</SectionLabel>
+          {loading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取正式课程…</StatusLine></View> : null}
+          {!loading && error ? <View style={styles.state}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>上次服务器同步：已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线不会开放新课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View> : null}
+          {!loading && !error && (!snapshot || snapshot.lessons.length === 0) ? (
+            <View style={styles.state}>
+              <Text style={[styles.stateTitle, { color: theme.colors.text }]}>课程内容准备中</Text>
+              <StatusLine>正式课程开放后会自动显示在这里。</StatusLine>
+            </View>
+          ) : null}
+          {!loading && !error && snapshot?.lessons.map((lesson) => {
+            const lessonAccess = access[lesson.id] ?? 'NOT_RELEASED'
+            const lessonProgress = progress?.lessons.find((item) => item.lessonId === lesson.id)
+            const enabled = lessonAccess === 'AVAILABLE' || lessonAccess === 'COMPLETED'
+            return (
+              <Pressable
+                key={lesson.id}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !enabled }}
+                disabled={!enabled}
+                onPress={() => router.push({ pathname: '/cantonese/server-lesson/[lessonId]', params: { lessonId: lesson.id } })}
+                style={({ pressed }) => [styles.lessonRow, { borderBottomColor: theme.colors.border, opacity: !enabled ? 0.55 : pressed ? 0.65 : 1 }]}
+              >
+                <View style={[styles.number, { backgroundColor: theme.colors.surfaceMuted }]}>
+                  <Text style={[styles.numberText, { color: theme.colors.textMuted }]}>{String(lesson.lessonNumber).padStart(2, '0')}</Text>
+                </View>
+                <View style={styles.lessonInfo}>
+                  <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
+                  {lesson.subtitle ? <Text style={[styles.lessonSubtitle, { color: theme.colors.textMuted }]}>{lesson.subtitle}</Text> : null}
+                  <StatusLine>{lessonProgress?.startedAt && lessonAccess === 'AVAILABLE' ? '继续学习' : accessLabel(lessonAccess)}</StatusLine>
+                </View>
+                {enabled ? <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text> : null}
+              </Pressable>
+            )
+          })}
         </View>
 
-        <View style={[styles.stats, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]}>
-          <View style={styles.stat}>
-            <Text style={[styles.statValue, { color: theme.colors.text }]}>{currentStreak} 天</Text>
-            <Text style={[styles.statLabel, { color: theme.colors.textMuted }]}>连续学习</Text>
-          </View>
-          <View style={[styles.statDivider, { backgroundColor: theme.colors.border }]} />
-          <View style={styles.stat}>
-            <Text style={[styles.statValue, { color: theme.colors.text }]}>{todayLessonCount} 课</Text>
-            <Text style={[styles.statLabel, { color: theme.colors.textMuted }]}>今天完成</Text>
-          </View>
-        </View>
+        {snapshot?.lessons.length ? <View style={styles.notice}>
+          <Text style={[styles.noticeTitle, { color: theme.colors.text }]}>正式课程来自服务器</Text>
+          <StatusLine>只显示已审核发布的课程内容；本机候选教材不会作为正式课程回退展示。</StatusLine>
+        </View> : null}
 
-        <View style={styles.links}>
-          <MenuRow label="课程" detail="粤语入门" onPress={() => router.push({ pathname: '/cantonese/course/[courseId]', params: { courseId: CANTONESE_BEGINNER_COURSE.id } })} />
-          <Hairline />
-          <MenuRow label="复习" detail={mistakeCount ? '从错题开始' : '目前没有待复习错题'} onPress={() => router.push('/cantonese/review')} />
-          <Hairline />
-          <MenuRow label="错题" detail={String(mistakeCount) + ' 道待复习'} onPress={() => router.push('/cantonese/mistakes')} />
-          <Hairline />
-          <MenuRow label="收藏" detail={String(savedCount) + ' 条词句'} onPress={() => router.push('/cantonese/saved')} />
-        </View>
-
-        {!loading && progress?.lastResult ? (
-          <Text style={[styles.lastResult, { color: theme.colors.textMuted }]}>
-            上次完成：第 {progress.lastResult.lessonId === FOUNDATION_LESSON_ID ? '01' : String((lessons.find((lesson) => lesson.id === progress.lastResult?.lessonId)?.order || 1) + 1).padStart(2, '0')} 课 · {progress.lastResult.correctCount} / {progress.lastResult.exerciseCount}
-          </Text>
-        ) : null}
+        {snapshot?.lessons.length && progress?.source === 'CACHE' ? <View style={styles.progressNotice}>
+          <StatusLine>当前显示最近一次服务器同步的进度；重新联网后会自动刷新。</StatusLine>
+        </View> : null}
       </ScrollView>
     </CantonesePage>
   )
 }
 
-function MenuRow({ label, detail, onPress }: { label: string; detail: string; onPress: () => void }) {
-  const theme = useAppTheme()
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.menuRow, { opacity: pressed ? 0.6 : 1 }]}>
-      <Text style={[styles.menuLabel, { color: theme.colors.text }]}>{label}</Text>
-      <Text style={[styles.menuDetail, { color: theme.colors.textMuted }]}>{detail}　›</Text>
-    </Pressable>
-  )
+function accessLabel(access: CourseAccess) {
+  switch (access) {
+    case 'NOT_RELEASED': return '暂未开放'
+    case 'LOCKED': return '完成前置课程后开放'
+    case 'COMPLETED': return '已完成 · 可重温'
+    default: return '可以开始'
+  }
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 34 },
+  content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 36, flexGrow: 1 },
   subtitle: { fontSize: 14, lineHeight: 22, marginBottom: 26 },
-  continueSection: { gap: 11, paddingBottom: 24 },
-  lessonTitle: { fontSize: 22, lineHeight: 31, fontWeight: '600' },
-  progressText: { fontSize: 14 },
-  stats: { minHeight: 73, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', marginBottom: 21 },
-  stat: { flex: 1, alignItems: 'center', gap: 2 },
-  statValue: { fontSize: 17, fontWeight: '700' },
-  statLabel: { fontSize: 12 },
-  statDivider: { height: 34, width: StyleSheet.hairlineWidth },
-  links: { gap: 0 },
-  menuRow: { minHeight: 58, alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  menuLabel: { fontSize: 16, fontWeight: '600' },
-  menuDetail: { flexShrink: 1, textAlign: 'right', fontSize: 13 },
-  lastResult: { marginTop: 24, fontSize: 12 },
+  section: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  loading: { minHeight: 92, justifyContent: 'center', alignItems: 'center', gap: 10 },
+  state: { minHeight: 110, justifyContent: 'center', gap: 10 },
+  stateTitle: { fontSize: 17, fontWeight: '700' },
+  retry: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
+  lessonRow: { minHeight: 82, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12 },
+  number: { height: 37, width: 37, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  numberText: { fontSize: 12, fontWeight: '700' },
+  lessonInfo: { flex: 1, gap: 4 },
+  lessonTitle: { fontSize: 16, fontWeight: '700' },
+  lessonSubtitle: { fontSize: 12 },
+  chevron: { fontSize: 25 },
+  notice: { gap: 5, marginTop: 22 },
+  noticeTitle: { fontSize: 13, fontWeight: '700' },
+  progressNotice: { marginTop: 14 },
 })

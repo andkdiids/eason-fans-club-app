@@ -37,7 +37,14 @@
         }
       ],
       "expo-secure-store",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "允许私家E院录制仅保存在本机的粤语跟读音频。",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false
+        }
+      ],
       "expo-asset",
       [
         "expo-camera",
