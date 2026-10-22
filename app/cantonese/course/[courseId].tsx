@@ -3,12 +3,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
-import { isLessonUnlocked, playableExercises } from '@/src/features/cantonese/engine'
+import { allLessons, isLessonUnlocked, playableExercises } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import { createSecureFoundationRepository } from '@/src/features/cantonese/foundation-repository'
 import { FOUNDATION_TITLE, type FoundationProgress } from '@/src/features/cantonese/foundation'
 import type { LearningProgress, LessonSessionSnapshot } from '@/src/features/cantonese/domain'
-import { CantonesePage, Hairline, PageHeader, ProgressTrack, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
+import { ActionButton, CantonesePage, Hairline, PageHeader, ProgressTrack, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
 import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
 
@@ -61,6 +61,7 @@ function LocalCourseFixtureScreen() {
   }
 
   const completed = progress?.completedLessonIds || []
+  const orderedLessons = allLessons(course)
   const totalLessons = 1 + course.units.reduce((sum, unit) => sum + unit.lessons.length, 0)
   const completedCount = (foundation?.completedAt ? 1 : 0) + completed.filter((id) => course.units.some((unit) => unit.lessons.some((lesson) => lesson.id === id))).length
 
@@ -76,6 +77,7 @@ function LocalCourseFixtureScreen() {
             <Text style={[styles.summaryCount, { color: theme.colors.textMuted }]}>{completedCount} / {totalLessons} 课</Text>
           </View>
           <ProgressTrack value={completedCount} total={totalLessons} />
+          {orderedLessons.length > 0 && orderedLessons.every((lesson) => completed.includes(lesson.id)) ? <ActionButton label="从第一课重温全套课程" secondary onPress={() => router.push({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: orderedLessons[0].id, mode: 'review' } })} /> : null}
         </View>
         <View style={styles.unit}>
           <SectionLabel>基础发音</SectionLabel>
@@ -92,25 +94,25 @@ function LocalCourseFixtureScreen() {
           <View key={unit.id} style={styles.unit}>
             <SectionLabel>{String(unit.order).padStart(2, '0')}　{unit.title}</SectionLabel>
             {unit.lessons.slice().sort((a, b) => a.order - b.order).map((lesson, index) => {
-              const unlocked = Boolean(foundation?.completedAt) && isLessonUnlocked(course, lesson.id, completed)
               const isCompleted = completed.includes(lesson.id)
+              const unlocked = isCompleted || (Boolean(foundation?.completedAt) && isLessonUnlocked(course, lesson.id, completed))
               const session = sessions[lesson.id]
               const exerciseCount = playableExercises(lesson).length
-              const progressValue = session?.currentExerciseIndex || (isCompleted ? exerciseCount : 0)
+              const progressValue = session ? session.currentExerciseIndex : isCompleted ? exerciseCount : 0
               return (
                 <View key={lesson.id}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ disabled: !unlocked }}
                     disabled={!unlocked}
-                    onPress={() => router.push({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: lesson.id } })}
+                    onPress={() => router.push({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: lesson.id, ...(isCompleted ? { mode: 'review' } : {}) } })}
                     style={({ pressed }) => [styles.lessonRow, { opacity: !unlocked ? 0.42 : pressed ? 0.62 : 1 }]}
                   >
                     <Text style={[styles.lessonOrder, { color: theme.colors.textMuted }]}>{String(index + 2).padStart(2, '0')}</Text>
                     <View style={styles.lessonInfo}>
                       <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
                       <Text style={[styles.lessonMeta, { color: theme.colors.textMuted }]}>
-                        {isCompleted ? '已完成' : !unlocked ? '完成基础发音及上一课后开放' : session ? '继续 · ' + progressValue + ' / ' + exerciseCount + ' 题' : '约 ' + lesson.estimatedMinutes + ' 分钟'}
+                        {isCompleted ? session ? '重温中 · ' + progressValue + ' / ' + exerciseCount + ' 题' : '已完成 · 重温课程' : !unlocked ? '完成基础发音及上一课后开放' : session ? '继续 · ' + progressValue + ' / ' + exerciseCount + ' 题' : '约 ' + lesson.estimatedMinutes + ' 分钟'}
                       </Text>
                       {unlocked && progressValue > 0 ? <ProgressTrack value={progressValue} total={exerciseCount} /> : null}
                     </View>

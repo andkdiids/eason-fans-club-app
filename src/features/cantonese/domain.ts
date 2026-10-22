@@ -119,6 +119,7 @@ export type AnswerRecord = {
 
 export type LessonSessionSnapshot = {
   lessonId: string
+  mode?: 'FIRST' | 'REVIEW'
   currentExerciseIndex: number
   answers: AnswerRecord[]
   wrongExerciseIds?: string[]
@@ -146,6 +147,17 @@ export type LearningProgress = {
   lastCompletedDay: string | null
   activityDay: string | null
   activityLessonCount: number
+  lessonRecords?: Record<string, LessonLearningRecord>
+  lastResultKind?: 'FIRST' | 'REVIEW'
+}
+
+export type LessonLearningRecord = {
+  firstCompletedAt: string | null
+  bestScorePercent: number | null
+  lastStudiedAt: string | null
+  lastReviewScorePercent: number | null
+  reviewCount: number
+  lastRecordedResultAt: string | null
 }
 
 export type MistakeMastery = 'NEW' | 'LEARNING' | 'MASTERED'

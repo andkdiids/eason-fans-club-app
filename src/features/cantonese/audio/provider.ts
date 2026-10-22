@@ -7,11 +7,14 @@ import { pauseAudio } from '@/src/lib/audio-player'
 import { ApiError, apiClient } from '@/src/api/client'
 import { isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { resolveLocalCourseAudio } from './catalog'
+import { FOUNDATION_PHRASE_AUDIO_ID, FOUNDATION_TONES } from '../foundation'
 import { AudioQaTrace, isMp3Header, type AudioQaReport } from './qa-diagnostic'
 
 export { isLocalCourseAudioAvailable, resolveLocalCourseAudio } from './catalog'
 
 export type LearningAudioResult = 'PLAYING' | 'AUDIO_ASSET_REQUIRED' | 'PLAYBACK_FAILED'
+
+const supportedRemoteAudioIds = new Set([FOUNDATION_PHRASE_AUDIO_ID, ...FOUNDATION_TONES.map((tone) => tone.audioId)])
 
 export async function resolveLearningAudioSource(
   audioId: string,
@@ -27,14 +30,14 @@ export async function resolveLearningAudioSource(
     return { uri: response.audioUrl }
   }
 
-  // Official lesson playback always resolves through the Server, even if the
-  // identifier happens to collide with an old local fixture ID.
+  // Approved course assets always resolve through the Server, even if the ID
+  // overlaps with a local fixture. Legacy foundation audio stays exact-allowlisted.
   if (approvedReadyServerAsset) return resolveServer()
   const local = resolveLocalCourseAudio(audioId)
   if (local) return local as AudioSource
-  if (!audioId.startsWith('foundation.')) return null
-  // The foundation endpoint independently validates its published asset.
+  if (!supportedRemoteAudioIds.has(audioId)) return null
   return resolveServer()
+}
 }
 
 export type LearningAudioProvider = {
@@ -132,6 +135,8 @@ export function useLearningAudioProvider(): LearningAudioProvider {
   }, [player])
 
   const play = useCallback(async (audioId: string, options?: { approvedReadyServerAsset?: boolean }): Promise<LearningAudioResult> => {
+    // Repeated taps on the sound already playing reuse the active player.
+    if (lastAudioId === audioId && status.playing) return 'PLAYING'
     const trace = isQaDiagnosticBuildEnabled() && audioId.startsWith('foundation.') ? new AudioQaTrace(audioId) : null
     if (qaPlayerTimeout.current) clearTimeout(qaPlayerTimeout.current)
     qaAwaitingPlayer.current = false
@@ -216,7 +221,7 @@ export function useLearningAudioProvider(): LearningAudioProvider {
       }
       return 'PLAYBACK_FAILED'
     }
-  }, [player, publishQa])
+  }, [lastAudioId, player, publishQa, status.playing])
 
   const replay = useCallback(async (): Promise<LearningAudioResult> => {
     if (!lastAudioId) return 'AUDIO_ASSET_REQUIRED'

@@ -3,6 +3,7 @@ import { emptyFoundationProgress, parseFoundationProgress, type FoundationProgre
 
 export function createFoundationRepository(userId: string, driver: LearningKeyValueDriver) {
   const storage = new ChunkedLearningStore(driver, 'ecfc.learning.v1.' + encodeURIComponent(userId))
+  const reviewKey = 'foundation.review'
   return {
     async get(): Promise<FoundationProgress> {
       return parseFoundationProgress(await storage.read<unknown>('foundation', null))
@@ -12,6 +13,16 @@ export function createFoundationRepository(userId: string, driver: LearningKeyVa
     },
     async reset(): Promise<void> {
       await storage.write('foundation', emptyFoundationProgress())
+    },
+    async getReviewSession(): Promise<FoundationProgress | null> {
+      const stored = await storage.read<unknown>(reviewKey, null)
+      return stored === null ? null : parseFoundationProgress(stored)
+    },
+    saveReviewSession(progress: FoundationProgress): Promise<void> {
+      return storage.write(reviewKey, progress)
+    },
+    clearReviewSession(): Promise<void> {
+      return storage.remove(reviewKey)
     },
   }
 }

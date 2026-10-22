@@ -3,7 +3,7 @@ import test from 'node:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CANTONESE_BEGINNER_COURSE } from '../src/features/cantonese/content'
-import { advanceStreak, allLessons, dateKeyForShanghai, visibleStreakDays, evaluateChoice, evaluateMatchPair, evaluateOrder, isLessonUnlocked, nextUnlockedLesson, playableExercises, scoredExerciseCorrect, selectReviewMistakes } from '../src/features/cantonese/engine'
+import { advanceStreak, allLessons, dateKeyForShanghai, visibleStreakDays, evaluateChoice, evaluateMatchPair, evaluateOrder, isLessonUnlocked, nextLessonInReview, nextUnlockedLesson, playableExercises, scoredExerciseCorrect, selectReviewMistakes } from '../src/features/cantonese/engine'
 import type { Course, LessonResultSnapshot, LessonSessionSnapshot, MistakeRecord } from '../src/features/cantonese/domain'
 import { validateCourse } from '../src/features/cantonese/schema'
 import { ChunkedLearningStore, createLearningProgressRepository, type LearningKeyValueDriver } from '../src/features/cantonese/repository-core'
@@ -58,8 +58,80 @@ test('lesson unlocks follow completion order', () => {
   assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[0].id, []), true)
   assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[1].id, []), false)
   assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[1].id, [lessons[0].id]), true)
+  assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[1].id, [lessons[1].id]), true)
   assert.equal(nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, [] )?.id, lessons[0].id)
   assert.equal(nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, [lessons[0].id])?.id, lessons[1].id)
+})
+
+test('all five completed legacy lessons remain replayable without the foundation record', () => {
+  const lessons = allLessons(CANTONESE_BEGINNER_COURSE)
+  assert.equal(lessons.length, 5)
+  for (const lesson of lessons) assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lesson.id, [lesson.id]), true)
+  const courseScreen = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
+  const lessonScreen = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
+  assert.match(courseScreen, /const unlocked = isCompleted \|\|/)
+  assert.match(lessonScreen, /!foundation\.completedAt && !alreadyCompleted/)
+  assert.match(courseScreen, /已完成 · 重温课程/)
+})
+
+test('full-course review advances through all five completed lessons without granting first-time unlocks', () => {
+  const lessons = allLessons(CANTONESE_BEGINNER_COURSE)
+  const allCompleted = lessons.map((lesson) => lesson.id)
+  for (let index = 0; index < lessons.length - 1; index += 1) {
+    assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[index].id, allCompleted)?.id, lessons[index + 1].id)
+  }
+  assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[4].id, allCompleted), null)
+  assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[0].id, [lessons[0].id]), null)
+  assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[0].id, []), null)
+  const courseScreen = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
+  const lessonScreen = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
+  const resultScreen = readFileSync(join(process.cwd(), 'app/cantonese/result.tsx'), 'utf8')
+  assert.match(courseScreen, /从第一课重温全套课程/)
+  assert.match(lessonScreen, /mode: reviewing && mode === 'review' \? 'review' : 'single'/)
+  assert.match(resultScreen, /nextLessonInReview\(/)
+  assert.match(resultScreen, /继续重温下一课/)
+})
+
+test('replay result preserves first completion and one-time activity while updating review metrics', async () => {
+  const storage = new MemoryDriver()
+  const repository = createLearningProgressRepository('reviewer', storage)
+  const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
+  const first: LessonResultSnapshot = { courseId: CANTONESE_BEGINNER_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: 5, exerciseCount: 5, correctCount: 4, wrongCount: 1, elapsedSeconds: 120, completedAt: '2026-09-23T04:00:00.000Z' }
+  const original = await repository.completeLesson(lesson.id, first)
+  assert.equal(original.lessonRecords?.[lesson.id].firstCompletedAt, first.completedAt)
+  assert.equal(original.lessonRecords?.[lesson.id].bestScorePercent, 80)
+  const replay: LessonResultSnapshot = { ...first, correctCount: 3, wrongCount: 2, completedAt: '2026-09-24T04:00:00.000Z' }
+  const reviewed = await repository.completeLesson(lesson.id, replay)
+  assert.equal(reviewed.lastResultKind, 'REVIEW')
+  assert.equal(reviewed.lessonRecords?.[lesson.id].firstCompletedAt, first.completedAt)
+  assert.equal(reviewed.lessonRecords?.[lesson.id].bestScorePercent, 80)
+  assert.equal(reviewed.lessonRecords?.[lesson.id].lastReviewScorePercent, 60)
+  assert.equal(reviewed.lessonRecords?.[lesson.id].lastStudiedAt, replay.completedAt)
+  assert.equal(reviewed.lessonRecords?.[lesson.id].reviewCount, 1)
+  assert.equal(reviewed.streakDays, original.streakDays)
+  assert.equal(reviewed.activityLessonCount, original.activityLessonCount)
+  assert.equal(reviewed.activityDay, original.activityDay)
+  assert.equal((await repository.completeLesson(lesson.id, replay)).lessonRecords?.[lesson.id].reviewCount, 1)
+  const reopened = createLearningProgressRepository('reviewer', storage)
+  assert.equal((await reopened.getProgress()).lessonRecords?.[lesson.id].reviewCount, 1)
+})
+
+test('legacy completed lesson can persist a review session without clearing old progress', async () => {
+  const storage = new MemoryDriver()
+  const repository = createLearningProgressRepository('legacy-reviewer', storage)
+  const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
+  const store = new ChunkedLearningStore(storage, 'ecfc.learning.v1.legacy-reviewer')
+  await store.write('progress', { completedLessonIds: [lesson.id], streakDays: 3, activityLessonCount: 2 })
+  const snapshot: LessonSessionSnapshot = { lessonId: lesson.id, mode: 'REVIEW', currentExerciseIndex: 0, answers: [], startedAt: '2026-09-24T00:00:00.000Z', updatedAt: '2026-09-24T00:00:00.000Z' }
+  await repository.saveSession(snapshot)
+  assert.deepEqual(await createLearningProgressRepository('legacy-reviewer', storage).getSession(lesson.id), snapshot)
+  assert.deepEqual((await repository.getProgress()).completedLessonIds, [lesson.id])
+  assert.equal((await repository.getProgress()).lessonRecords, undefined)
+  const replay: LessonResultSnapshot = { courseId: CANTONESE_BEGINNER_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: 5, exerciseCount: 5, correctCount: 5, wrongCount: 0, elapsedSeconds: 120, completedAt: '2026-09-24T04:00:00.000Z' }
+  const reviewed = await repository.completeLesson(lesson.id, replay)
+  assert.equal(reviewed.lessonRecords?.[lesson.id].firstCompletedAt, null)
+  assert.equal(reviewed.lessonRecords?.[lesson.id].reviewCount, 1)
+  assert.equal(reviewed.activityLessonCount, 2)
 })
 
 test('choice, match, and order evaluators distinguish correct and wrong responses', () => {

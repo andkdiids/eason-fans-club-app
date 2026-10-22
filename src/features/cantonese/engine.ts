@@ -37,11 +37,19 @@ export function isLessonUnlocked(course: Course, lessonId: string, completedLess
   const lessons = allLessons(course)
   const index = lessons.findIndex((lesson) => lesson.id === lessonId)
   if (index < 0) return false
-  return index === 0 || completedLessonIds.includes(lessons[index - 1].id)
+  return index === 0 || completedLessonIds.includes(lessonId) || completedLessonIds.includes(lessons[index - 1].id)
 }
 
 export function nextUnlockedLesson(course: Course, completedLessonIds: readonly string[]) {
   return allLessons(course).find((lesson) => !completedLessonIds.includes(lesson.id) && isLessonUnlocked(course, lesson.id, completedLessonIds)) || null
+}
+
+export function nextLessonInReview(course: Course, currentLessonId: string, completedLessonIds: readonly string[]) {
+  const lessons = allLessons(course)
+  const index = lessons.findIndex((lesson) => lesson.id === currentLessonId)
+  if (index < 0 || !completedLessonIds.includes(currentLessonId)) return null
+  const next = lessons[index + 1]
+  return next && completedLessonIds.includes(next.id) ? next : null
 }
 
 export function evaluateChoice(exercise: Extract<LearningExercise, { type: 'CHOICE' | 'LISTEN_CHOICE' }>, choiceId: string) {

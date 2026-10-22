@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
-import { allLessons, nextUnlockedLesson } from '@/src/features/cantonese/engine'
+import { allLessons, nextLessonInReview, nextUnlockedLesson } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import type { LearningProgress, MistakeRecord } from '@/src/features/cantonese/domain'
 import { ActionButton, CantonesePage, PageHeader, StatusLine } from '@/src/features/cantonese/components/ui'
@@ -25,6 +25,7 @@ export default function LessonResultScreen() {
 function LocalLessonResultFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
+  const { mode } = useLocalSearchParams<{ mode?: string }>()
   const { user } = useAuth()
   const userId = user?.id
   const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
@@ -58,8 +59,21 @@ function LocalLessonResultFixtureScreen() {
   const result = progress?.lastResult
   const completedLesson = result ? lessons.find((lesson) => lesson.id === result.lessonId) : null
   const percent = result && result.answeredCount ? Math.round(result.correctCount * 100 / result.answeredCount) : 0
+  const record = result ? progress?.lessonRecords?.[result.lessonId] : null
+  const isReview = progress?.lastResultKind === 'REVIEW'
   const retryItems = mistakes.filter((item) => item.lessonId === result?.lessonId && item.mastery !== 'MASTERED').length
+  const reviewItinerary = isReview && mode === 'review'
+  const nextReviewLesson = reviewItinerary && result && progress ? nextLessonInReview(CANTONESE_BEGINNER_COURSE, result.lessonId, progress.completedLessonIds) : null
   const nextLesson = progress ? nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, progress.completedLessonIds) : null
+  const continueLearning = () => {
+    if (reviewItinerary && nextReviewLesson) {
+      router.replace({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: nextReviewLesson.id, mode: 'review' } })
+    } else if (nextLesson) {
+      router.replace({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: nextLesson.id } })
+    } else {
+      router.replace({ pathname: '/cantonese/course/[courseId]', params: { courseId: CANTONESE_BEGINNER_COURSE.id } })
+    }
+  }
 
   return (
     <CantonesePage>
@@ -67,7 +81,7 @@ function LocalLessonResultFixtureScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         {loading ? <StatusLine>正在读取本地结果…</StatusLine> : result ? (
           <>
-            <Text accessibilityRole="header" style={[styles.headline, { color: theme.colors.text }]}>完成啦</Text>
+            <Text accessibilityRole="header" style={[styles.headline, { color: theme.colors.text }]}>{isReview ? '重温完成' : '完成啦'}</Text>
             <Text style={[styles.lessonName, { color: theme.colors.textMuted }]}>第 {String((completedLesson?.order || 1) + 1).padStart(2, '0')} 课　{result.lessonTitle}</Text>
             <View style={styles.scoreRow}>
               <Text style={[styles.score, { color: theme.colors.text }]}>{result.correctCount} / {result.answeredCount}</Text>
@@ -76,15 +90,14 @@ function LocalLessonResultFixtureScreen() {
             <View style={[styles.metrics, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]}>
               <Metric value={percent + '%'} label="正确率" />
               <View style={[styles.metricDivider, { backgroundColor: theme.colors.border }]} />
-              <Metric value={formatDuration(result.elapsedSeconds)} label="用时" />
+              <Metric value={isReview && record?.bestScorePercent !== null && record?.bestScorePercent !== undefined ? `${record.bestScorePercent}%` : formatDuration(result.elapsedSeconds)} label={isReview ? '历史最好' : '用时'} />
             </View>
+            {isReview ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>首次完成：{record?.firstCompletedAt ? new Date(record.firstCompletedAt).toLocaleDateString() : '旧版记录未保存时间'} · 累计重温 {record?.reviewCount ?? 0} 次</Text> : null}
             {retryItems > 0 ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>{retryItems} 道需要复习</Text> : <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>这课暂时没有待复习错题。</Text>}
             <View style={styles.actions}>
               <ActionButton
-                label={nextLesson ? '继续下一课' : '返回课程'}
-                onPress={() => nextLesson
-                  ? router.replace({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: nextLesson.id } })
-                  : router.replace({ pathname: '/cantonese/course/[courseId]', params: { courseId: CANTONESE_BEGINNER_COURSE.id } })}
+                label={reviewItinerary && nextReviewLesson ? '继续重温下一课' : nextLesson ? '继续下一课' : '返回课程'}
+                onPress={continueLearning}
               />
               {retryItems > 0 ? <ActionButton label="复习错题" secondary onPress={() => router.push('/cantonese/review')} /> : null}
             </View>

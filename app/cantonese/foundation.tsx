@@ -11,7 +11,7 @@ import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import {
   FOUNDATION_LESSON_ID, FOUNDATION_NAME, FOUNDATION_PHRASE_AUDIO_ID, FOUNDATION_QUIZ_START, FOUNDATION_STEP_COUNT,
-  FOUNDATION_TITLE, FOUNDATION_TONES, nextFoundationProgress, type FoundationProgress,
+  FOUNDATION_TITLE, FOUNDATION_TONES, emptyFoundationProgress, nextFoundationProgress, type FoundationProgress,
   foundationLessonResult,
 } from '@/src/features/cantonese/foundation'
 import { createSecureFoundationRepository } from '@/src/features/cantonese/foundation-repository'
@@ -39,6 +39,8 @@ function FoundationLessonFixtureScreen() {
   const audio = useLearningAudioProvider()
   const stopAudio = audio.stop
   const [progress, setProgress] = useState<FoundationProgress | null>(null)
+  const [reviewProgress, setReviewProgress] = useState<FoundationProgress | null>(null)
+  const [reviewSummary, setReviewSummary] = useState<{ score: number; best: number | null; count: number } | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
@@ -63,16 +65,59 @@ function FoundationLessonFixtureScreen() {
     if (!repository) { setLoading(false); setError('请先登录后继续学习。'); return }
     setLoading(true)
     try {
-      const stored = await repository.get()
+      const [stored, review] = await Promise.all([repository.get(), repository.getReviewSession()])
       await syncCompletion(stored)
+      if (stored.completedAt && review?.completedAt && learningRepository) {
+        const result = foundationLessonResult(review, CANTONESE_BEGINNER_COURSE.id)
+        if (result) await learningRepository.completeLesson(FOUNDATION_LESSON_ID, result)
+        await repository.clearReviewSession()
+      }
       setProgress(stored)
+      setReviewProgress(stored.completedAt && !review?.completedAt ? review : null)
+      if (stored.completedAt && learningRepository) {
+        const learning = await learningRepository.getProgress()
+        const record = learning.lessonRecords?.[FOUNDATION_LESSON_ID]
+        setReviewSummary(record ? { score: record.lastReviewScorePercent ?? 0, best: record.bestScorePercent, count: record.reviewCount } : null)
+      }
       setError(null)
     } catch {
       setError('本地学习进度暂时无法读取。')
     } finally {
       setLoading(false)
     }
-  }, [repository, syncCompletion])
+  }, [learningRepository, repository, syncCompletion])
+
+  const startReview = async () => {
+    if (!repository || !learningRepository || !progress?.completedAt || busy) return
+    setBusy(true)
+    try {
+      const fresh = emptyFoundationProgress()
+      await repository.saveReviewSession(fresh)
+      setReviewProgress(fresh)
+      setSelected(null)
+      setError(null)
+    } catch {
+      setError('无法保存重温进度，请重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const restartFirstLearning = async () => {
+    if (!repository || !progress || progress.completedAt || busy) return
+    setBusy(true)
+    try {
+      const fresh = emptyFoundationProgress()
+      await repository.save(fresh)
+      setProgress(fresh)
+      setSelected(null)
+      setError(null)
+    } catch {
+      setError('无法重新开始，请重试。')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useFocusEffect(useCallback(() => {
     void load()
@@ -96,10 +141,25 @@ function FoundationLessonFixtureScreen() {
     setBusy(true)
     setError(null)
     try {
-      const next = nextFoundationProgress(progress, answer)
-      await repository.save(next)
-      await syncCompletion(next)
-      setProgress(next)
+      if (reviewProgress && learningRepository) {
+        const next = nextFoundationProgress(reviewProgress, answer)
+        await repository.saveReviewSession(next)
+        if (next.completedAt && learningRepository) {
+          const result = foundationLessonResult(next, CANTONESE_BEGINNER_COURSE.id)
+          if (result) {
+            const learning = await learningRepository.completeLesson(FOUNDATION_LESSON_ID, result)
+            const record = learning.lessonRecords?.[FOUNDATION_LESSON_ID]
+            setReviewSummary(record ? { score: record.lastReviewScorePercent ?? 0, best: record.bestScorePercent, count: record.reviewCount } : null)
+          }
+          await repository.clearReviewSession()
+          setReviewProgress(null)
+        } else setReviewProgress(next)
+      } else {
+        const next = nextFoundationProgress(progress, answer)
+        await repository.save(next)
+        await syncCompletion(next)
+        setProgress(next)
+      }
       setSelected(null)
       setTextFallback(false)
       setActiveAudioId(null)
@@ -111,18 +171,19 @@ function FoundationLessonFixtureScreen() {
     }
   }
 
-  const step = progress?.step ?? 0
+  const visibleProgress = reviewProgress ?? progress
+  const step = visibleProgress?.step ?? 0
   const inQuiz = step >= FOUNDATION_QUIZ_START && step < FOUNDATION_STEP_COUNT
   const question = inQuiz ? quiz[step - FOUNDATION_QUIZ_START] : null
   const tone = step >= 2 && step <= 7 ? FOUNDATION_TONES[step - 2] : null
-  const completed = Boolean(progress?.completedAt)
+  const completed = Boolean(progress?.completedAt) && !reviewProgress
 
   return (
     <CantonesePage>
       <PageHeader title={FOUNDATION_TITLE} onBack={() => router.back()} />
       <View style={styles.progress}>
         <ProgressTrack value={step} total={FOUNDATION_STEP_COUNT} />
-        <Text style={[styles.progressLabel, { color: theme.colors.textMuted }]}>{completed ? '已完成' : `${step + 1} / ${FOUNDATION_STEP_COUNT}`}</Text>
+        <Text style={[styles.progressLabel, { color: theme.colors.textMuted }]}>{completed ? '已完成' : reviewProgress ? `重温中 · ${step + 1} / ${FOUNDATION_STEP_COUNT}` : `${step + 1} / ${FOUNDATION_STEP_COUNT}`}</Text>
       </View>
       {loading ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : error && !progress ? (
         <View style={styles.center}><StatusLine tone="danger">{error}</StatusLine><ActionButton label="重新读取" onPress={() => void load()} /></View>
@@ -200,9 +261,10 @@ function FoundationLessonFixtureScreen() {
           </> : null}
 
           {completed ? <>
-            <SectionLabel>第一课完成</SectionLabel>
-            <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>完成啦</Text>
-            <Text style={[styles.body, { color: theme.colors.textMuted }]}>九声六调已经学过一遍。三道小题答对 {progress?.answers.filter(Boolean).length || 0} 道。接下来可以进入生活粤语课程。</Text>
+            <SectionLabel>{reviewSummary?.count ? '本次重温完成' : '第一课完成'}</SectionLabel>
+            <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>{reviewSummary?.count ? '重温完成' : '完成啦'}</Text>
+            <Text style={[styles.body, { color: theme.colors.textMuted }]}>九声六调已经学过一遍。首次完成于 {progress?.completedAt ? new Date(progress.completedAt).toLocaleDateString() : '此前'}，可以随时从头重温。</Text>
+            {reviewSummary?.count ? <Text style={[styles.body, { color: theme.colors.textMuted }]}>本次成绩 {reviewSummary.score}% · 历史最好 {reviewSummary.best === null ? '暂无记录' : `${reviewSummary.best}%`} · 累计重温 {reviewSummary.count} 次</Text> : null}
           </> : null}
 
           {audioMessage || audio.error ? <StatusLine tone="danger">{audioMessage || '这段粤语音频暂时无法播放，请稍后重试。'}</StatusLine> : null}
@@ -223,7 +285,7 @@ function FoundationLessonFixtureScreen() {
             </> : null}
           </View> : null}
           {error && progress ? <StatusLine tone="danger">{error}</StatusLine> : null}
-          <View style={styles.footer}>{completed ? <ActionButton label="进入课程" onPress={() => router.replace('/cantonese')} /> : <ActionButton label={inQuiz ? '继续' : step === 0 ? '开始学习' : step === 12 ? '开始答题' : '继续'} disabled={busy || (inQuiz && selected === null)} onPress={() => void advance(inQuiz ? selected === question?.answer : undefined)} />}</View>
+          <View style={styles.footer}>{completed ? <><ActionButton label="重温课程" disabled={busy} onPress={() => void startReview()} /><ActionButton label="进入课程" secondary onPress={() => router.replace('/cantonese')} /></> : <><ActionButton label={inQuiz ? '继续' : step === 0 ? reviewProgress ? '从头重温' : '开始学习' : step === 12 ? '开始答题' : '继续'} disabled={busy || (inQuiz && selected === null)} onPress={() => void advance(inQuiz ? selected === question?.answer : undefined)} />{reviewProgress && step > 0 ? <ActionButton label="从头重温" secondary disabled={busy} onPress={() => void startReview()} /> : !progress?.completedAt && step > 0 ? <ActionButton label="重新学习" secondary disabled={busy} onPress={() => void restartFirstLearning()} /> : null}</>}</View>
         </ScrollView>
       )}
     </CantonesePage>

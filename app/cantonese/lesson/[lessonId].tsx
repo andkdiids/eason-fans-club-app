@@ -24,7 +24,7 @@ export default function LessonScreen() {
 function LocalLessonFixtureScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { lessonId } = useLocalSearchParams<{ lessonId: string }>()
+  const { lessonId, mode } = useLocalSearchParams<{ lessonId: string; mode?: string }>()
   const { user } = useAuth()
   const userId = user?.id
   const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
@@ -36,6 +36,7 @@ function LocalLessonFixtureScreen() {
   const stopAudio = audio.stop
   const [phase, setPhase] = useState<Phase>('loading')
   const [foundationRequired, setFoundationRequired] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   const [snapshot, setSnapshot] = useState<LessonSessionSnapshot | null>(null)
   const [resumeSnapshot, setResumeSnapshot] = useState<LessonSessionSnapshot | null>(null)
   const [finishOnResume, setFinishOnResume] = useState(false)
@@ -69,7 +70,9 @@ function LocalLessonFixtureScreen() {
         ])
         if (!active) return
         setSavedIds(saved.map((item: SavedPhrase) => item.knowledgeItemId))
-        if (!foundation.completedAt) {
+        const alreadyCompleted = progress.completedLessonIds.includes(lesson.id)
+        setReviewing(alreadyCompleted)
+        if (!foundation.completedAt && !alreadyCompleted) {
           setFoundationRequired(true)
           setPhase('locked')
           return
@@ -91,7 +94,7 @@ function LocalLessonFixtureScreen() {
           return
         }
         const startedAt = new Date().toISOString()
-        const fresh: LessonSessionSnapshot = { lessonId: lesson.id, currentExerciseIndex: 0, answers: [], startedAt, updatedAt: startedAt }
+        const fresh: LessonSessionSnapshot = { lessonId: lesson.id, mode: alreadyCompleted ? 'REVIEW' : 'FIRST', currentExerciseIndex: 0, answers: [], startedAt, updatedAt: startedAt }
         await repository.saveSession(fresh)
         if (active) { setSnapshot(fresh); setPhase('active') }
       } catch {
@@ -110,7 +113,7 @@ function LocalLessonFixtureScreen() {
     setBusy(true)
     try {
       const startedAt = new Date().toISOString()
-      const fresh: LessonSessionSnapshot = { lessonId: lesson.id, currentExerciseIndex: 0, answers: [], startedAt, updatedAt: startedAt }
+      const fresh: LessonSessionSnapshot = { lessonId: lesson.id, mode: reviewing ? 'REVIEW' : 'FIRST', currentExerciseIndex: 0, answers: [], startedAt, updatedAt: startedAt }
       await repository.saveSession(fresh)
       setSnapshot(fresh)
       setResumeSnapshot(null)
@@ -121,7 +124,7 @@ function LocalLessonFixtureScreen() {
     } finally {
       setBusy(false)
     }
-  }, [lesson, repository])
+  }, [lesson, repository, reviewing])
 
   const finishLesson = useCallback(async (finalSnapshot: LessonSessionSnapshot) => {
     if (!repository || !lesson || finishLock.current) return
@@ -138,7 +141,7 @@ function LocalLessonFixtureScreen() {
         completedAt,
       })
       await repository.completeLesson(lesson.id, result)
-      router.replace('/cantonese/result')
+      router.replace({ pathname: '/cantonese/result', params: { mode: reviewing && mode === 'review' ? 'review' : 'single' } })
     } catch {
       finishLock.current = false
       setErrorMessage('本课结果暂时无法保存，请重试。')
@@ -146,7 +149,7 @@ function LocalLessonFixtureScreen() {
     } finally {
       setBusy(false)
     }
-  }, [exercises.length, lesson, repository, router])
+  }, [exercises.length, lesson, mode, repository, reviewing, router])
 
   useEffect(() => {
     if (!finishOnResume || !snapshot) return
@@ -242,9 +245,9 @@ function LocalLessonFixtureScreen() {
         <PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} />
         <View style={styles.resume}>
           <Text accessibilityRole="header" style={[styles.screenTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
-          <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>上次完成 {resumeSnapshot.currentExerciseIndex} / {exercises.length} 题</Text>
-          <ActionButton label="继续学习" disabled={busy} onPress={() => { setSnapshot(resumeSnapshot); setPhase('active') }} />
-          <ActionButton label="重新开始" secondary disabled={busy} onPress={() => void startOver()} />
+          <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>{reviewing ? '本次重温' : '上次学习'}完成 {resumeSnapshot.currentExerciseIndex} / {exercises.length} 题</Text>
+          <ActionButton label={reviewing ? '继续重温' : '继续学习'} disabled={busy} onPress={() => { setSnapshot(resumeSnapshot); setPhase('active') }} />
+          <ActionButton label={reviewing ? '从头重温' : '重新开始'} secondary disabled={busy} onPress={() => void startOver()} />
         </View>
       </CantonesePage>
     )
@@ -256,7 +259,7 @@ function LocalLessonFixtureScreen() {
         <PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} />
         <View style={styles.center}>
           <StatusLine tone="danger">{errorMessage || '学习进度暂时不可用。'}</StatusLine>
-          {snapshot && lesson && snapshot.currentExerciseIndex >= exercises.length ? <ActionButton label="重试保存结果" onPress={retryFinish} /> : <ActionButton label="重新读取" onPress={() => router.replace({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: lessonId || '' } })} />}
+          {snapshot && lesson && snapshot.currentExerciseIndex >= exercises.length ? <ActionButton label="重试保存结果" onPress={retryFinish} /> : <ActionButton label="重新读取" onPress={() => router.replace({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: lessonId || '', ...(mode === 'review' ? { mode } : {}) } })} />}
         </View>
       </CantonesePage>
     )
@@ -277,7 +280,7 @@ function LocalLessonFixtureScreen() {
       <PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} />
       <View style={styles.progressHeader}>
         <ProgressTrack value={snapshot.currentExerciseIndex} total={exercises.length} />
-        <Text style={[styles.progressText, { color: theme.colors.textMuted }]}>{position} / {exercises.length}</Text>
+        <Text style={[styles.progressText, { color: theme.colors.textMuted }]}>{reviewing ? '重温中 · ' : ''}{position} / {exercises.length}</Text>
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={[styles.screenTitle, { color: theme.colors.text }]}>{lesson.title}</Text>

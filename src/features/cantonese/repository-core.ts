@@ -2,6 +2,7 @@ import { advanceStreak } from './engine'
 import type {
   AnswerRecord,
   LearningProgress,
+  LessonLearningRecord,
   LessonResultSnapshot,
   LessonSessionSnapshot,
   MistakeRecord,
@@ -188,6 +189,20 @@ function safeResult(value: unknown): LessonResultSnapshot | null {
 function safeProgress(value: unknown): LearningProgress {
   const item = objectValue(value)
   if (!item) return { ...defaultProgress, completedLessonIds: [] }
+  const rawRecords = objectValue(item.lessonRecords)
+  const lessonRecords: Record<string, LessonLearningRecord> = {}
+  if (rawRecords) for (const [lessonId, value] of Object.entries(rawRecords)) {
+    const record = objectValue(value)
+    if (!record) continue
+    lessonRecords[lessonId] = {
+      firstCompletedAt: typeof record.firstCompletedAt === 'string' ? record.firstCompletedAt : null,
+      bestScorePercent: typeof record.bestScorePercent === 'number' && Number.isFinite(record.bestScorePercent) ? Math.min(100, Math.max(0, record.bestScorePercent)) : null,
+      lastStudiedAt: typeof record.lastStudiedAt === 'string' ? record.lastStudiedAt : null,
+      lastReviewScorePercent: typeof record.lastReviewScorePercent === 'number' && Number.isFinite(record.lastReviewScorePercent) ? Math.min(100, Math.max(0, record.lastReviewScorePercent)) : null,
+      reviewCount: Math.floor(nonnegativeNumber(record.reviewCount)),
+      lastRecordedResultAt: typeof record.lastRecordedResultAt === 'string' ? record.lastRecordedResultAt : null,
+    }
+  }
   return {
     completedLessonIds: stringList(item.completedLessonIds),
     lastLessonId: typeof item.lastLessonId === 'string' ? item.lastLessonId : null,
@@ -196,6 +211,8 @@ function safeProgress(value: unknown): LearningProgress {
     lastCompletedDay: typeof item.lastCompletedDay === 'string' ? item.lastCompletedDay : null,
     activityDay: typeof item.activityDay === 'string' ? item.activityDay : null,
     activityLessonCount: nonnegativeNumber(item.activityLessonCount),
+    ...(rawRecords ? { lessonRecords } : {}),
+    ...(item.lastResultKind === 'FIRST' || item.lastResultKind === 'REVIEW' ? { lastResultKind: item.lastResultKind } : {}),
   }
 }
 
@@ -207,7 +224,11 @@ function safeSession(value: unknown, lessonId: string): LessonSessionSnapshot | 
     return Boolean(record && typeof record.exerciseId === 'string' && typeof record.correct === 'boolean' && typeof record.answer === 'string' && typeof record.answeredAt === 'string')
   })
   if (answers.length !== item.answers.length || answers.length !== item.currentExerciseIndex) return null
-  return { lessonId, currentExerciseIndex: item.currentExerciseIndex as number, answers, ...(item.wrongExerciseIds === undefined ? {} : { wrongExerciseIds: stringList(item.wrongExerciseIds) }), startedAt: item.startedAt, updatedAt: item.updatedAt }
+  return { lessonId, currentExerciseIndex: item.currentExerciseIndex as number, answers, ...(item.wrongExerciseIds === undefined ? {} : { wrongExerciseIds: stringList(item.wrongExerciseIds) }), ...(item.mode === 'FIRST' || item.mode === 'REVIEW' ? { mode: item.mode } : {}), startedAt: item.startedAt, updatedAt: item.updatedAt }
+}
+
+function resultScorePercent(result: LessonResultSnapshot) {
+  return result.answeredCount > 0 ? Math.round(result.correctCount * 100 / result.answeredCount) : 0
 }
 
 function safeMistakes(value: unknown): MistakeRecord[] {
@@ -284,19 +305,38 @@ export function createLearningProgressRepository(userId: string, driver: Learnin
 
     async completeLesson(lessonId, result) {
       const progress = await readProgress()
+      if (progress.lessonRecords?.[lessonId]?.lastRecordedResultAt === result.completedAt || (progress.lastResult?.lessonId === lessonId && progress.lastResult.completedAt === result.completedAt)) {
+        await storage.remove('session.' + encodeURIComponent(lessonId))
+        return progress
+      }
+      const firstCompletion = !progress.completedLessonIds.includes(lessonId)
+      const score = resultScorePercent(result)
+      const previousRecord = progress.lessonRecords?.[lessonId]
+      const record: LessonLearningRecord = {
+        firstCompletedAt: firstCompletion ? result.completedAt : previousRecord?.firstCompletedAt ?? null,
+        bestScorePercent: Math.max(score, previousRecord?.bestScorePercent ?? 0),
+        lastStudiedAt: result.completedAt,
+        lastReviewScorePercent: firstCompletion ? previousRecord?.lastReviewScorePercent ?? null : score,
+        reviewCount: (previousRecord?.reviewCount ?? 0) + (firstCompletion ? 0 : 1),
+        lastRecordedResultAt: result.completedAt,
+      }
       const completedLessonIds = progress.completedLessonIds.includes(lessonId)
         ? progress.completedLessonIds
         : [...progress.completedLessonIds, lessonId]
-      const streak = advanceStreak(progress.streakDays, progress.lastCompletedDay, result.completedAt)
+      const streak = firstCompletion
+        ? advanceStreak(progress.streakDays, progress.lastCompletedDay, result.completedAt)
+        : { streakDays: progress.streakDays, lastCompletedDay: progress.lastCompletedDay }
       const nextProgress: LearningProgress = {
         ...progress,
         completedLessonIds,
         lastLessonId: lessonId,
         lastResult: result,
+        lastResultKind: firstCompletion ? 'FIRST' : 'REVIEW',
+        lessonRecords: { ...progress.lessonRecords, [lessonId]: record },
         streakDays: streak.streakDays,
         lastCompletedDay: streak.lastCompletedDay,
-        activityDay: streak.lastCompletedDay,
-        activityLessonCount: progress.activityDay === streak.lastCompletedDay ? progress.activityLessonCount + 1 : 1,
+        activityDay: firstCompletion ? streak.lastCompletedDay : progress.activityDay,
+        activityLessonCount: firstCompletion ? (progress.activityDay === streak.lastCompletedDay ? progress.activityLessonCount + 1 : 1) : progress.activityLessonCount,
       }
       await storage.write('progress', nextProgress)
       await storage.remove('session.' + encodeURIComponent(lessonId))
