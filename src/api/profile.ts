@@ -1,5 +1,4 @@
 import { apiClient, type ApiClient } from '@/src/api/client'
-import { phase4Api } from '@/src/api/phase4'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import type { PublicModuleResponse } from '@/src/types/phase4'
 
@@ -29,32 +28,26 @@ export type ProfileRelationshipResponse = {
     blocked?: boolean
     canMessage?: boolean
   }
+  counts?: {
+    followers: number
+    following: number
+  }
 }
 
-export type ProfilePostCollectionKind = 'OWN_POSTS' | 'FAVORITES'
-export type ProfilePostCollectionVisibility = 'PRIVATE' | 'PUBLIC'
+export type ProfilePostCollectionKind = 'OWN_POSTS'
 
 export type ProfilePostCollection = {
   id: string
   name: string
-  kind: ProfilePostCollectionKind
-  visibility: ProfilePostCollectionVisibility
   sortOrder: number
   itemCount: number
   previewPostIds: string[]
 }
 
 export type ProfilePostCollectionPage = {
-  group: Pick<ProfilePostCollection, 'id' | 'name' | 'kind' | 'sortOrder'>
+  group: Pick<ProfilePostCollection, 'id' | 'name' | 'sortOrder'>
   items: { postId: string; createdAt: string }[]
   pagination: { page: number; pageSize: number; total: number; hasMore: boolean }
-}
-
-export type ProfilePostActivityType = 'likes' | 'comments'
-
-export type ProfilePostActivityPage = {
-  items: { postId: string; occurredAt: string | null }[]
-  pagination: { page: number; pageSize: number; hasMore: boolean }
 }
 
 export type ProfileHistoryEntityType = 'POST' | 'SALON' | 'ASPIRIN' | 'BEETHOVEN'
@@ -72,7 +65,18 @@ export type ProfileHistoryPage = {
   supportedTypes?: ProfileHistoryEntityType[]
 }
 
-export type ProfilePrivacySettings = { showFavorites: boolean; [key: string]: boolean }
+export type ProfilePrivacySettings = {
+  showCheckInHistory: boolean
+  showCheckInMessages: boolean
+  showPosts: boolean
+  showComments: boolean
+  showConcertHistory: boolean
+  showActivityHistory: boolean
+  showBadgeHistory: boolean
+  showRatings: boolean
+  showSalon: boolean
+  showFavorites: boolean
+}
 
 function publicUserPath(uid: number) {
   return encodeURIComponent(formatPublicUid(uid))
@@ -88,16 +92,18 @@ export class ProfileApi {
   constructor(private readonly client: ApiClient = apiClient) {}
 
   me() {
-    return phase4Api.me()
+    return this.client.get<{ profile: Record<string, unknown> | null }>('/api/users/me', { authenticated: true })
   }
 
   lookup(uid: number) {
-    return phase4Api.friendsSearch(publicUserPath(uid))
+    return this.client.get<{ results: Record<string, unknown>[] }>(`/api/friends/list?q=${publicUserPath(uid)}`, { authenticated: true })
   }
 
-  module(uid: number, module: ProfileModuleKey, page = 1) {
+  module(uid: number, module: ProfileModuleKey, page = 1, groupId?: string) {
+    const params = new URLSearchParams({ module, page: String(page) })
+    if (groupId) params.set('groupId', groupId)
     return this.client.get<PublicModuleResponse>(
-      `/api/users/${publicUserPath(uid)}/public-modules?module=${encodeURIComponent(module)}&page=${page}`,
+      `${internalUserPath(publicUserPath(uid))}/public-modules?${params.toString()}`,
       { authenticated: true },
     )
   }
@@ -106,56 +112,81 @@ export class ProfileApi {
     return this.client.get<ProfilePostDetailResponse>(`/api/posts/${encodeURIComponent(postId)}`, { authenticated: true })
   }
 
-  postCollections(kind: ProfilePostCollectionKind) {
-    return this.client.get<{ items: ProfilePostCollection[] }>(`/api/profile/post-collections?kind=${kind}`, { authenticated: true })
+  async postCollections(uid: number) {
+    const response = await this.publicPostCollections(uid)
+    return { items: response.groups }
   }
 
-  publicPostCollections(uid: number, kind?: ProfilePostCollectionKind) {
-    const query = kind ? `?kind=${kind}` : ''
-    return this.client.get<{ items: ProfilePostCollection[] }>(`/api/users/${publicUserPath(uid)}/post-groups${query}`, { authenticated: true })
+  async publicPostCollections(uid: number) {
+    const response = await this.client.get<{ groups: { id: string; name: string; sortOrder: number; itemCount: number; previewPostIds: string[] }[] }>(
+      `${internalUserPath(publicUserPath(uid))}/post-groups`, { authenticated: true },
+    )
+    return { groups: response.groups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      sortOrder: group.sortOrder,
+      itemCount: group.itemCount,
+      previewPostIds: group.previewPostIds,
+    })) }
+  }
+
+  private async collectionPage(uid: number, groupId: string, page: number): Promise<ProfilePostCollectionPage> {
+    const response = await this.module(uid, 'posts', page, groupId)
+    const group = response.groups?.find((item) => item.id === groupId)
+    return {
+      group: { id: groupId, name: group?.name || '合集', sortOrder: group?.sortOrder || 0 },
+      items: response.items.map((item) => ({ postId: String(item.id || ''), createdAt: String(item.createdAt || '') })).filter((item) => item.postId),
+      pagination: {
+        page: response.pagination?.page || page,
+        pageSize: response.pagination?.pageSize || response.items.length,
+        total: response.pagination?.total || 0,
+        hasMore: Boolean(response.pagination?.hasMore),
+      },
+    }
   }
 
   publicPostCollection(uid: number, groupId: string, page = 1) {
-    return this.client.get<ProfilePostCollectionPage>(`/api/users/${publicUserPath(uid)}/post-groups/${encodeURIComponent(groupId)}?page=${page}`, { authenticated: true })
+    return this.collectionPage(uid, groupId, page)
   }
 
-  createPostCollection(kind: ProfilePostCollectionKind, name: string, visibility: ProfilePostCollectionVisibility = 'PRIVATE') {
-    return this.client.post<{ group: ProfilePostCollection; itemCount: number; previewPostIds: string[] }>(
-      '/api/profile/post-collections', { kind, name, visibility }, { authenticated: true },
+  createPostCollection(name: string) {
+    return this.client.post<{ group: { id: string; name: string; sortOrder: number } }>(
+      '/api/profile/post-groups', { name }, { authenticated: true },
     )
   }
 
-  postCollection(groupId: string, page = 1) {
-    return this.client.get<ProfilePostCollectionPage>(
-      `/api/profile/post-collections/${encodeURIComponent(groupId)}?page=${page}`, { authenticated: true },
-    )
+  postCollection(uid: number, groupId: string, page = 1) {
+    return this.collectionPage(uid, groupId, page)
   }
 
-  renamePostCollection(groupId: string, name?: string, visibility?: ProfilePostCollectionVisibility) {
-    return this.client.patch<{ ok: boolean; name?: string; visibility?: ProfilePostCollectionVisibility }>(
-      `/api/profile/post-collections/${encodeURIComponent(groupId)}`, { ...(name !== undefined ? { name } : {}), ...(visibility !== undefined ? { visibility } : {}) }, { authenticated: true },
+  renamePostCollection(groupId: string, name: string) {
+    return this.client.patch<{ ok: boolean }>(
+      `/api/profile/post-groups/${encodeURIComponent(groupId)}`, { name }, { authenticated: true },
     )
   }
 
   deletePostCollection(groupId: string) {
-    return this.client.delete<{ ok: boolean }>(`/api/profile/post-collections/${encodeURIComponent(groupId)}`, { authenticated: true })
+    return this.client.delete<{ ok: boolean }>(`/api/profile/post-groups/${encodeURIComponent(groupId)}`, { authenticated: true })
   }
 
   addPostToCollection(groupId: string, postId: string) {
-    return this.client.post<{ ok: boolean; added: boolean }>(
-      `/api/profile/post-collections/${encodeURIComponent(groupId)}/items`, { postId }, { authenticated: true },
+    return this.client.patch<{ ok: boolean; userPostGroupId: string | null }>(
+      `/api/posts/${encodeURIComponent(postId)}/profile-group`, { groupId }, { authenticated: true },
     )
   }
 
   removePostFromCollection(groupId: string, postId: string) {
-    return this.client.request<{ ok: boolean; removed: boolean }>(
-      `/api/profile/post-collections/${encodeURIComponent(groupId)}/items`,
-      { method: 'DELETE', body: { postId }, authenticated: true },
+    return this.client.patch<{ ok: boolean; userPostGroupId: string | null }>(
+      `/api/posts/${encodeURIComponent(postId)}/profile-group`, { groupId: null, expectedGroupId: groupId }, { authenticated: true },
     )
   }
 
-  postActivity(type: ProfilePostActivityType, page = 1) {
-    return this.client.get<ProfilePostActivityPage>(`/api/profile/post-activity?type=${type}&page=${page}`, { authenticated: true })
+  updateProfile(updates: { nickname?: string; bio?: string }) {
+    return this.client.patch<{ profile: Record<string, unknown> }>('/api/users/me', updates, { authenticated: true })
+  }
+
+  uploadProfileImage(form: FormData) {
+    return this.client.post<{ url: string; mimeType: string }>('/api/uploads/profile-image', form, { authenticated: true })
   }
 
   recordView(entityType: ProfileHistoryEntityType, entityId: string) {
@@ -183,11 +214,11 @@ export class ProfileApi {
   }
 
   follow(userId: string) {
-    return this.client.post<ProfileRelationshipResponse>(`${internalUserPath(userId)}/follow`, undefined, { authenticated: true })
+    return this.client.post<{ followed: boolean }>(`${internalUserPath(userId)}/follow`, undefined, { authenticated: true })
   }
 
   unfollow(userId: string) {
-    return this.client.delete<ProfileRelationshipResponse>(`${internalUserPath(userId)}/follow`, { authenticated: true })
+    return this.client.delete<{ followed: boolean }>(`${internalUserPath(userId)}/follow`, { authenticated: true })
   }
 
   connections(userId: string, kind: ProfileConnectionsKey, page = 1, pageSize = 20) {

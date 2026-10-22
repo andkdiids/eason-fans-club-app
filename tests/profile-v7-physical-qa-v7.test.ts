@@ -51,7 +51,7 @@ test.skip('History first frame stays invisible and fetches only after the shell 
   assert.doesNotMatch(history, /borderBottomWidth: 0\.5|scale: interpolate\(progress\.value/)
   assert.match(profile, /setRootOverlay\(<ProfileHistoryContent originOverride=\{anchor \|\| undefined\}/)
   assert.doesNotMatch(profile, /<Modal[\s\S]*ProfileHistoryContent/)
-  const open = profile.slice(profile.indexOf('const openHistory ='), profile.indexOf('const selectCollectionKind ='))
+  const open = profile.slice(profile.indexOf('const openHistory ='), profile.indexOf('const openMuseumCollection ='))
   assert.doesNotMatch(open, /router\.push|loadProfile|loadContent|setContent/)
 })
 

@@ -159,7 +159,7 @@ test('all implemented profile entry points use the canonical public UID route', 
   assert.match(detail, /profileRouteForUid\(reply\.author\.uid\)/)
   assert.match(contacts, /profileRouteForUid\(item\.uid\)/)
   assert.match(requests, /profileRouteForUid\(person\.uid\)/)
-  assert.match(profileApi, /phase4Api\.friendsSearch\(publicUserPath\(uid\)\)/)
+  assert.match(profileApi, /\/api\/friends\/list\?q=\$\{publicUserPath\(uid\)\}/)
   assert.match(profileApi, /profileFromRecord|publicUserPath\(uid\)/)
   assert.match(api, /api\/users\/\$\{encodeURIComponent\(formatPublicUid\(uid\)\)\}\/public-modules/)
 })

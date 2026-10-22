@@ -115,7 +115,7 @@ export default function PostDetailScreen() {
   const [postMenuVisible, setPostMenuVisible] = useState(false)
   const [managementBusy, setManagementBusy] = useState(false)
   const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null)
-  const [collectionKind, setCollectionKind] = useState<'OWN_POSTS' | 'FAVORITES' | null>(null)
+  const [collectionActionsVisible, setCollectionActionsVisible] = useState(false)
   const [content, setContent] = useState(() => postId ? getReplyDraft(postId) : '')
   const [composerExpanded, setComposerExpanded] = useState(false)
   const [replyingTo, setReplyingTo] = useState<PostReply | null>(null)
@@ -402,10 +402,9 @@ export default function PostDetailScreen() {
           <Text numberOfLines={1} style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(post.createdAt)} · {post.board.name}</Text>
         </Pressable>
       </View>
-      {(post.author.id === user?.id || post.favoritedByMe) ? (
+      {post.author.id === user?.id ? (
         <View style={styles.collectionActionRow}>
-          {post.author.id === user?.id ? <Pressable accessibilityRole="button" accessibilityLabel="加入合集" hitSlop={6} onPress={() => setCollectionKind('OWN_POSTS')} style={[styles.collectionAction, { borderColor: theme.colors.border }]} testID="post-detail-add-own-collection"><Text style={{ color: theme.colors.text, fontSize: 12 }}>加入合集</Text></Pressable> : null}
-          {post.favoritedByMe ? <Pressable accessibilityRole="button" accessibilityLabel="加入收藏合集" hitSlop={6} onPress={() => setCollectionKind('FAVORITES')} style={[styles.collectionAction, { borderColor: theme.colors.border }]} testID="post-detail-add-favorite-collection"><Text style={{ color: theme.colors.text, fontSize: 12 }}>加入收藏合集</Text></Pressable> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="加入合集" hitSlop={6} onPress={() => setCollectionActionsVisible(true)} style={[styles.collectionAction, { borderColor: theme.colors.border }]} testID="post-detail-add-own-collection"><Text style={{ color: theme.colors.text, fontSize: 12 }}>加入合集</Text></Pressable>
         </View>
       ) : null}
       <Text style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
@@ -511,7 +510,7 @@ export default function PostDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      <PostCollectionActions visible={collectionKind !== null} postId={post.id} kind={collectionKind} onClose={() => setCollectionKind(null)} />
+      <PostCollectionActions visible={collectionActionsVisible} postId={post.id} onClose={() => setCollectionActionsVisible(false)} />
     </Screen>
   )
 }

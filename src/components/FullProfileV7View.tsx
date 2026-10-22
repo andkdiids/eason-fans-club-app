@@ -17,7 +17,8 @@ import {
 } from 'react-native'
 import { ApiError } from '@/src/api/client'
 import { badgesApi } from '@/src/api/badges'
-import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind, type ProfilePostCollectionVisibility } from '@/src/api/profile'
+import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
+import { directMessagesApi } from '@/src/api/direct-messages'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
@@ -60,7 +61,6 @@ import { ProfileHistoryContent } from '@/app/profile-history'
 import { useRootOverlayPortal } from '@/src/components/RootOverlayPortal'
 import {
   CollectionMuseum,
-  ProfileCollectionKindMenu,
   ProfileBadgeGridRow,
   ProfileHero,
   ProfilePopover,
@@ -75,7 +75,6 @@ import {
   ProfileTabs,
   PrescriptionGridRow,
   normalizeProfileRecord,
-  responseTotal,
 } from '@/src/components/FullProfileView'
 import type { ProfileCollectionEditor, ProfileMenuAnchor, ProfilePostCollectionPreview } from '@/src/components/FullProfileView'
 
@@ -83,6 +82,7 @@ type ProfileUiData = MobileProfile & {
   followerCount?: number
   followingCount?: number
   relationshipState?: ProfileRelationState
+  canMessage?: boolean
 }
 
 type ContentState = {
@@ -99,7 +99,7 @@ type ContentState = {
 }
 
 type PaneRow =
-  | { key: 'secondary' | 'work-menu' | 'collection-kind-menu' | 'group-list' | 'public-libraries' | 'museum' | 'beethoven-unavailable' }
+  | { key: 'secondary' | 'work-menu' | 'group-list' | 'public-libraries' | 'museum' | 'beethoven-unavailable' }
   | { key: 'group-title'; group: ProfilePostCollection; public?: boolean }
   | { key: 'post-row'; items: ProfileWallTile[]; aspectRatio: number; removableGroupId?: string; draft?: CloudDraft }
   | { key: 'badge-row'; items: ProfileBadgeTile[] }
@@ -198,12 +198,11 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const [activeTab, setActiveTab] = useState<ProfileTabId>('works')
   const [workType, setWorkType] = useState<ProfileWorkTypeId>('posts')
   const [postSection, setPostSection] = useState<ProfilePostSectionId>('published')
-  const [collectionKind, setCollectionKind] = useState<ProfilePostCollectionKind>('OWN_POSTS')
   const [selectedMuseumCollection, setSelectedMuseumCollection] = useState<ProfileCollectionId | null>(null)
   const [selectedPostCollection, setSelectedPostCollection] = useState<ProfilePostCollection | null>(null)
   const [content, setContent] = useState<Record<ProfileContentId, ContentState>>(initialContent)
-  const [groupLists, setGroupLists] = useState<Record<ProfilePostCollectionKind, GroupPreview[]>>({ OWN_POSTS: [], FAVORITES: [] })
-  const [groupListStatus, setGroupListStatus] = useState<Record<ProfilePostCollectionKind, ContentState['status']>>({ OWN_POSTS: 'idle', FAVORITES: 'idle' })
+  const [groupLists, setGroupLists] = useState<Record<ProfilePostCollectionKind, GroupPreview[]>>({ OWN_POSTS: [] })
+  const [groupListStatus, setGroupListStatus] = useState<Record<ProfilePostCollectionKind, ContentState['status']>>({ OWN_POSTS: 'idle' })
   const [publicGroupLists, setPublicGroupLists] = useState<GroupPreview[]>([])
   const [publicGroupStatus, setPublicGroupStatus] = useState<ContentState['status']>('idle')
   const [publicFavoritesCount, setPublicFavoritesCount] = useState(0)
@@ -224,7 +223,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const currentPageRef = useRef(0)
   const profileRequestRef = useRef(0)
   const socialRequestRef = useRef(0)
-  const groupRequestRef = useRef<Record<ProfilePostCollectionKind, number>>({ OWN_POSTS: 0, FAVORITES: 0 })
+  const groupRequestRef = useRef<Record<ProfilePostCollectionKind, number>>({ OWN_POSTS: 0 })
   const publicLibrariesRequestRef = useRef(0)
   const relationMutationLock = useRef(false)
   const loadMoreLock = useRef(false)
@@ -317,7 +316,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       const remove = (tile: ProfileWallTile) => tile.postId !== event.postId
       setContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.filter(remove) }])) as Record<ProfileContentId, ContentState>)
       const clearGroupPreview = (group: GroupPreview) => ({ ...group, preview: group.preview?.postId === event.postId ? null : group.preview })
-      setGroupLists((current) => ({ OWN_POSTS: current.OWN_POSTS.map(clearGroupPreview), FAVORITES: current.FAVORITES.map(clearGroupPreview) }))
+      setGroupLists((current) => ({ OWN_POSTS: current.OWN_POSTS.map(clearGroupPreview) }))
       setPublicGroupLists((current) => current.map(clearGroupPreview))
       setGroupContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.filter(remove) }])))
       setSelectedPostCollection((current) => current ? { ...current, previewPostIds: current.previewPostIds.filter((id) => id !== event.postId) } : current)
@@ -328,7 +327,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       : tile
     setContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.map(updateTile) }])) as Record<ProfileContentId, ContentState>)
     const updateGroupPreview = (group: GroupPreview) => ({ ...group, preview: group.preview ? updateTile(group.preview) : null })
-    setGroupLists((current) => ({ OWN_POSTS: current.OWN_POSTS.map(updateGroupPreview), FAVORITES: current.FAVORITES.map(updateGroupPreview) }))
+    setGroupLists((current) => ({ OWN_POSTS: current.OWN_POSTS.map(updateGroupPreview) }))
     setPublicGroupLists((current) => current.map(updateGroupPreview))
     setGroupContent((current) => Object.fromEntries(Object.entries(current).map(([key, value]) => [key, { ...value, tiles: value.tiles.map(updateTile) }])))
   }), [])
@@ -344,7 +343,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     const requestId = ++groupRequestRef.current[kind]
     setGroupListStatus((current) => ({ ...current, [kind]: 'loading' }))
     try {
-      const result = await settleCollectionList(() => profileApi.postCollections(kind))
+      const result = await settleCollectionList(() => profileApi.postCollections(uid))
       if (requestId !== groupRequestRef.current[kind]) return
       if (result.status === 'error') {
         setGroupListStatus((current) => ({ ...current, [kind]: 'error' }))
@@ -362,14 +361,14 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (requestId !== groupRequestRef.current[kind]) return
       setGroupListStatus((current) => ({ ...current, [kind]: 'error' }))
     }
-  }, [groupListStatus, isSelf])
+  }, [groupListStatus, isSelf, uid])
 
   const loadGroup = useCallback(async (groupId: string, page = 1, append = false, ownerUid: number | null = null) => {
     if (append) setGroupLoadingMore(true)
     else setGroupContent((current) => ({ ...current, [groupId]: { ...(current[groupId] || emptyContent()), status: 'loading', error: null } }))
     try {
       const response = ownerUid === null
-        ? await profileApi.postCollection(groupId, page)
+        ? await profileApi.postCollection(uid, groupId, page)
         : await profileApi.publicPostCollection(ownerUid, groupId, page)
       const tiles = await hydratePostIds(response.items.map((item) => item.postId))
       setGroupContent((current) => {
@@ -387,7 +386,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     } finally {
       if (append) setGroupLoadingMore(false)
     }
-  }, [])
+  }, [uid])
 
   const loadPublicLibraries = useCallback(async () => {
     if (isSelf) return
@@ -399,22 +398,20 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     ])
     if (requestId !== publicLibrariesRequestRef.current) return
     if (groupsResult.status === 'fulfilled') {
-      const previews = await Promise.all(groupsResult.value.items.map(async (group) => {
+      const previews = await Promise.all(groupsResult.value.groups.map(async (group) => {
         const firstId = group.previewPostIds[0]
         const tile = firstId ? (await hydratePostIds([firstId]))[0] || null : null
         return { ...group, preview: tile }
       }))
       if (requestId !== publicLibrariesRequestRef.current) return
-      setPublicGroupLists(previews.filter((group) => group.visibility === 'PUBLIC' && group.itemCount > 0))
-    } else {
-      setPublicGroupLists([])
+      setPublicGroupLists(previews.filter((group) => group.itemCount > 0))
     }
     if (favoritesResult.status === 'fulfilled') {
       setPublicFavoritesCount(favoritesResult.value.pagination?.total || favoritesResult.value.items?.length || 0)
     } else {
-      setPublicFavoritesCount(0)
+      setPublicGroupStatus('error')
     }
-    setPublicGroupStatus('loaded')
+    setPublicGroupStatus(groupsResult.status === 'rejected' || favoritesResult.status === 'rejected' ? 'error' : 'loaded')
   }, [isSelf, uid])
 
   const loadSocial = useCallback(async (targetProfile: ProfileUiData, invalidateOnRelationshipError = false) => {
@@ -425,21 +422,19 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     }
     setRelationshipLoading(!isSelf)
     setRelationshipError(null)
-    const [relationship, followers, following] = await Promise.allSettled([
-      isSelf ? Promise.resolve(null) : profileApi.relationship(targetProfile.id),
-      targetProfile.followerCount === undefined ? profileApi.followers(targetProfile.id, 1, 1) : Promise.resolve(null),
-      targetProfile.followingCount === undefined ? profileApi.following(targetProfile.id, 1, 1) : Promise.resolve(null),
-    ])
+    const [relationship] = await Promise.allSettled([profileApi.relationship(targetProfile.id)])
     if (requestId !== socialRequestRef.current) return false
-    const nextState = relationship.status === 'fulfilled' ? profileRelationStateFromResponse(relationship.value) : null
-    const ready = isSelf || nextState !== null
+    const response = relationship.status === 'fulfilled' ? relationship.value : null
+    const nextState = response ? profileRelationStateFromResponse(response) : null
+    const ready = nextState !== null
     setProfile((current) => {
       if (!current || current.id !== targetProfile.id) return current
       return {
         ...current,
-        relationshipState: isSelf ? 'SELF' : ready ? nextState || undefined : invalidateOnRelationshipError ? undefined : current.relationshipState,
-        followerCount: followers.status === 'fulfilled' && followers.value ? responseTotal(followers.value) ?? current.followerCount : current.followerCount,
-        followingCount: following.status === 'fulfilled' && following.value ? responseTotal(following.value) ?? current.followingCount : current.followingCount,
+        relationshipState: ready ? nextState || undefined : invalidateOnRelationshipError ? undefined : current.relationshipState,
+        canMessage: response?.relationship?.canMessage === true,
+        followerCount: response?.counts?.followers ?? current.followerCount,
+        followingCount: response?.counts?.following ?? current.followingCount,
       }
     })
     if (!ready) setRelationshipError('关系信息暂时无法加载。')
@@ -466,8 +461,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (isSelf) next.relationshipState = 'SELF'
       setProfile(next)
       setContent(initialContent())
-      setGroupLists({ OWN_POSTS: [], FAVORITES: [] })
-      setGroupListStatus({ OWN_POSTS: 'idle', FAVORITES: 'idle' })
+      setGroupLists({ OWN_POSTS: [] })
+      setGroupListStatus({ OWN_POSTS: 'idle' })
       setPublicGroupLists([])
       setPublicGroupStatus(isSelf ? 'loaded' : 'idle')
       setPublicFavoritesCount(0)
@@ -506,21 +501,18 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       profileRequestRef.current += 1
       socialRequestRef.current += 1
       groupRequestCounters.OWN_POSTS += 1
-      groupRequestCounters.FAVORITES += 1
     }
   }, [loadProfile])
 
   const didFocusProfile = useRef(false)
   useFocusEffect(useCallback(() => {
-    if (!profile) return undefined
     if (!didFocusProfile.current) {
       didFocusProfile.current = true
       return undefined
     }
-    void loadContent('published')
-    if (isSelf) void loadContent('drafts')
+    void loadProfile(true)
     return undefined
-  }, [isSelf, loadContent, profile]))
+  }, [loadProfile]))
 
   useEffect(() => {
     if (selectedMuseumCollection) {
@@ -530,9 +522,9 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   }, [content, loadContent, selectedMuseumCollection])
 
   useEffect(() => {
-    if (!isSelf || postSection !== 'groups' || (groupListStatus[collectionKind] !== 'idle' && groupListStatus[collectionKind] !== 'error')) return
-    void loadGroups(collectionKind)
-  }, [collectionKind, groupListStatus, isSelf, loadGroups, postSection])
+    if (!isSelf || postSection !== 'groups' || groupListStatus.OWN_POSTS !== 'idle') return
+    void loadGroups('OWN_POSTS')
+  }, [groupListStatus.OWN_POSTS, isSelf, loadGroups, postSection])
 
   useEffect(() => {
     if (postSection !== 'groups') return
@@ -576,9 +568,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setSelectedPostCollection(null)
     setPostSection(section)
     if (section === 'groups') {
-      setCollectionKind('OWN_POSTS')
       const current = groupListStatus.OWN_POSTS
-      if (current === 'idle' || current === 'error') void loadGroups('OWN_POSTS')
+      if (current === 'idle') void loadGroups('OWN_POSTS')
     } else {
       const current = content.favorites
       if (current.status === 'idle' || current.status === 'error') void loadContent('favorites')
@@ -604,14 +595,6 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setRootOverlay(<ProfileHistoryContent originOverride={anchor || undefined} onClose={closeHistory} fullScreenOverlay />)
   }, [closeHistory, isSelf, setRootOverlay])
   useEffect(() => () => setRootOverlay(null), [setRootOverlay])
-
-  const selectCollectionKind = useCallback((kind: ProfilePostCollectionKind) => {
-    if (!isSelf) return
-    setSelectedPostCollection(null)
-    setCollectionKind(kind)
-    const current = groupListStatus[kind]
-    if (current === 'idle' || current === 'error') void loadGroups(kind)
-  }, [groupListStatus, isSelf, loadGroups])
 
   const openMuseumCollection = useCallback((id: ProfileCollectionId) => {
     setSelectedMuseumCollection(id)
@@ -677,18 +660,18 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     router.push({ pathname: '/user-connections', params: { uid: formatPublicUid(uid), kind } })
   }, [profile?.id, router, uid])
 
-  const openCollectionEditor = useCallback((kind: ProfilePostCollectionKind, group?: ProfilePostCollection) => {
-    setEditor({ kind, group, initialName: group?.name || '', visibility: group?.visibility || 'PRIVATE' })
+  const openCollectionEditor = useCallback((group?: ProfilePostCollection) => {
+    setEditor({ group, initialName: group?.name || '' })
   }, [])
 
-  const saveCollection = useCallback(async (name: string, visibility: ProfilePostCollectionVisibility) => {
+  const saveCollection = useCallback(async (name: string) => {
     const trimmed = name.trim()
     if (!editor || !trimmed) return
     try {
-      if (editor.group) await profileApi.renamePostCollection(editor.group.id, trimmed, visibility)
-      else await profileApi.createPostCollection(editor.kind, trimmed, visibility)
+      if (editor.group) await profileApi.renamePostCollection(editor.group.id, trimmed)
+      else await profileApi.createPostCollection(trimmed)
       setEditor(null)
-      await loadGroups(editor.kind, true)
+      await loadGroups('OWN_POSTS', true)
       const renamedGroup = editor.group
       if (renamedGroup) setSelectedPostCollection((current) => current?.id === renamedGroup.id ? { ...renamedGroup, name: trimmed } : current)
     } catch (error) {
@@ -697,15 +680,14 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   }, [editor, loadGroups])
 
   const deleteCollection = useCallback((group: ProfilePostCollection) => {
-    const collectionLabel = group.kind === 'OWN_POSTS' ? '合集' : '收藏合集'
-    Alert.alert(`删除${collectionLabel}`, `删除“${group.name}”？帖子和收藏状态不会被删除。`, [
+    Alert.alert('删除合集', `删除“${group.name}”？帖子和收藏状态不会被删除。`, [
       { text: '取消', style: 'cancel' },
       { text: '删除', style: 'destructive', onPress: () => {
         void (async () => {
           try {
             await profileApi.deletePostCollection(group.id)
             setSelectedPostCollection((current) => current?.id === group.id ? null : current)
-            await loadGroups(group.kind, true)
+            await loadGroups('OWN_POSTS', true)
           } catch (error) {
             Alert.alert('无法删除', error instanceof ApiError ? error.message : '合集暂时无法删除，请重试。')
           }
@@ -722,7 +704,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
         void (async () => {
           try {
             await profileApi.removePostFromCollection(selectedPostCollection.id, postId)
-            await Promise.all([loadGroup(selectedPostCollection.id), loadGroups(selectedPostCollection.kind, true)])
+            await Promise.all([loadGroup(selectedPostCollection.id), loadGroups('OWN_POSTS', true)])
           } catch {
             Alert.alert('操作失败', '暂时无法从合集移出这篇帖子。')
           }
@@ -743,10 +725,31 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setMenuVisible(false)
     router.push('/profile-settings')
   }, [router])
-  const openProfileEditUnavailable = useCallback(() => {
+  const openProfileEdit = useCallback(() => {
     setMenuVisible(false)
-    Alert.alert('编辑资料暂不可用', '当前版本没有可复用的个人资料更新接口。')
-  }, [])
+    router.push('/profile-edit')
+  }, [router])
+
+  const openMessage = useCallback(async () => {
+    if (!profile?.canMessage) return
+    try {
+      const conversationId = await directMessagesApi.openForUid(profile.uid)
+      router.push({
+        pathname: '/messages/[conversationId]',
+        params: {
+          conversationId,
+          peerName: profile.displayName || profile.nickname,
+          peerAvatar: profile.avatarUrl || '',
+          peerUid: formatPublicUid(profile.uid),
+        },
+      })
+    } catch (error) {
+      const message = error instanceof ApiError && error.status === 403
+        ? '当前关系暂不支持私信。'
+        : '暂时无法打开私信，请稍后重试。'
+      Alert.alert('无法打开私信', message)
+    }
+  }, [profile, router])
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -808,11 +811,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       return rows
     }
     if (postSection === 'groups') {
-      rows.push({ key: 'collection-kind-menu' })
-      if (selectedPostCollection?.kind === collectionKind) rows.push({ key: 'group-title', group: selectedPostCollection })
+      if (selectedPostCollection) rows.push({ key: 'group-title', group: selectedPostCollection })
       else rows.push({ key: 'group-list' })
-      const current = selectedPostCollection?.kind === collectionKind ? groupContent[selectedPostCollection.id] : null
-      if (!selectedPostCollection || selectedPostCollection.kind !== collectionKind) return rows
+      const current = selectedPostCollection ? groupContent[selectedPostCollection.id] : null
+      if (!selectedPostCollection) return rows
       if (!current || current.status === 'loading') rows.push({ key: 'inline-loading', message: '正在读取合集…' })
       else if (current.status === 'error') rows.push({ key: 'error', message: current.error || '合集暂时无法加载，请重试。', contentId: 'published', groupId: selectedPostCollection.id })
       else if (!current.tiles.length) rows.push({ key: 'empty', message: '这个合集还没有帖子' })
@@ -846,7 +848,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (current.hasMore || loadingMore) rows.push({ key: 'loading-more' })
     }
     return rows
-  }, [collectionKind, columns, content, groupContent, groupLoadingMore, isSelf, loadingMore, postContentId, postSection, publicFavoritesCount, publicFavoritesOpen, publicGroupLists.length, publicGroupOwnerUid, publicGroupStatus, selectedPostCollection, uid, workType])
+  }, [columns, content, groupContent, groupLoadingMore, isSelf, loadingMore, postContentId, postSection, publicFavoritesCount, publicFavoritesOpen, publicGroupLists.length, publicGroupOwnerUid, publicGroupStatus, selectedPostCollection, uid, workType])
 
   const museumSections = useMemo(() => profileCollectionSections(isSelf, true), [isSelf])
   const museumRows = useMemo<PaneRow[]>(() => {
@@ -880,7 +882,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (current.hasMore && current.status === 'loaded' && !loadingMore) void loadContent('favorites', current.page + 1, true)
       return
     }
-    if (postSection === 'groups' && selectedPostCollection?.kind === 'OWN_POSTS') {
+    if (postSection === 'groups' && selectedPostCollection) {
       const current = groupContent[selectedPostCollection.id]
       if (current?.hasMore && current.status === 'loaded' && !groupLoadingMore) void loadGroup(selectedPostCollection.id, current.page + 1, true)
       return
@@ -901,21 +903,19 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const renderPostRow = useCallback(({ item }: { item: PaneRow }) => {
     if (item.key === 'work-menu') return <ProfileWorkMenu active={workType} onSelect={selectWorkType} />
     if (item.key === 'secondary') return <ProfilePostSecondaryMenu active={postSection === 'published' ? null : postSection} onSelect={selectPostSection} onHistory={openHistory} />
-    if (item.key === 'collection-kind-menu') return <ProfileCollectionKindMenu active={collectionKind} onSelect={selectCollectionKind} />
-    if (item.key === 'public-libraries') return <ProfilePublicLibraries groups={publicGroupLists} favoritesCount={publicFavoritesCount} status={publicGroupStatus} onOpenGroup={openPublicPostCollection} onOpenFavorites={openPublicFavorites} />
+    if (item.key === 'public-libraries') return <ProfilePublicLibraries groups={publicGroupLists} favoritesCount={publicFavoritesCount} status={publicGroupStatus} onOpenGroup={openPublicPostCollection} onOpenFavorites={openPublicFavorites} onRetry={() => void loadPublicLibraries()} />
     if (item.key === 'beethoven-unavailable') return <View style={sharedStyles.compactEmpty}><EmptyView message="贝多芬与我个人作品暂未接入移动端" /></View>
     if (item.key === 'group-list') {
-      const kind = collectionKind
-      return <ProfilePostCollectionList kind={kind} groups={groupLists[kind]} status={groupListStatus[kind]} onOpen={openPostCollection} onCreate={() => openCollectionEditor(kind)} onRename={(group) => openCollectionEditor(kind, group)} onDelete={deleteCollection} onRetry={() => void loadGroups(kind, true)} />
+      return <ProfilePostCollectionList groups={groupLists.OWN_POSTS} status={groupListStatus.OWN_POSTS} onOpen={openPostCollection} onCreate={() => openCollectionEditor()} onRename={(group) => openCollectionEditor(group)} onDelete={deleteCollection} onRetry={() => void loadGroups('OWN_POSTS', true)} />
     }
     if (item.key === 'group-title') {
       return (
         <View style={v7Styles.groupDetailHeader}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[v7Styles.groupDetailName, { color: theme.colors.text }]}>{item.group.name}</Text>
-            <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{item.public ? (item.group.kind === 'FAVORITES' ? '公开收藏合集' : '公开合集') : '长按帖子可从此合集中移除'}</Text>
+            <Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>{item.public ? '公开合集' : '长按帖子可从此合集中移除'}</Text>
           </View>
-          {!item.public ? <Pressable accessibilityRole="button" accessibilityLabel="重命名合集" onPress={() => openCollectionEditor(item.group.kind, item.group)} hitSlop={6} style={v7Styles.smallAction}><Text style={{ color: theme.colors.accent, fontSize: 12 }}>重命名</Text></Pressable> : null}
+          {!item.public ? <Pressable accessibilityRole="button" accessibilityLabel="重命名合集" onPress={() => openCollectionEditor(item.group)} hitSlop={6} style={v7Styles.smallAction}><Text style={{ color: theme.colors.accent, fontSize: 12 }}>重命名</Text></Pressable> : null}
           {!item.public ? <Pressable accessibilityRole="button" accessibilityLabel="删除合集" onPress={() => deleteCollection(item.group)} hitSlop={6} style={v7Styles.smallAction}><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>删除</Text></Pressable> : null}
         </View>
       )
@@ -928,7 +928,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}>{item.key === 'loading-more' ? <ActivityIndicator color={theme.colors.accent} size="small" /> : null}<Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void (item.groupId ? loadGroup(item.groupId, 1, false, item.groupOwnerUid ?? null) : loadContent(item.contentId))} /></View>
     return null
-  }, [collectionKind, columns, deleteCollection, groupListStatus, groupLists, loadContent, loadGroup, loadGroups, openCollectionEditor, openHistory, openPost, openPostCollection, openPublicFavorites, openPublicPostCollection, postSection, publicFavoritesCount, publicGroupLists, publicGroupStatus, removePostFromSelectedCollection, router, selectCollectionKind, selectPostSection, selectWorkType, theme.colors.accent, theme.colors.text, theme.colors.textMuted, workType])
+  }, [columns, deleteCollection, groupListStatus, groupLists, loadContent, loadGroup, loadGroups, loadPublicLibraries, openCollectionEditor, openHistory, openPost, openPostCollection, openPublicFavorites, openPublicPostCollection, postSection, publicFavoritesCount, publicGroupLists, publicGroupStatus, removePostFromSelectedCollection, router, selectPostSection, selectWorkType, theme.colors.accent, theme.colors.text, theme.colors.textMuted, workType])
 
   const renderMuseumRow = useCallback(({ item }: { item: PaneRow }) => {
     if (item.key === 'museum') return <CollectionMuseum sections={museumSections} content={content} onOpen={openMuseumCollection} />
@@ -956,7 +956,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
         <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onScan={() => router.push('/scanner')} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
         <View>
-          <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} />
+          <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} />
           {relationshipError ? <View style={sharedStyles.relationshipError}><Text style={[sharedStyles.relationshipErrorText, { color: theme.colors.textMuted }]}>{relationshipError}</Text><Pressable accessibilityRole="button" accessibilityLabel="重试加载关系" hitSlop={6} onPress={() => void loadSocial(profile)}><Text style={[sharedStyles.relationshipRetry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
         </View>
         <ProfileTabs isSelf={isSelf} activeTab={activeTab} progress={pagerX} pageWidth={pagerWidth} onSelect={selectTopTab} />
@@ -1011,8 +1011,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           </View>
         </Animated.ScrollView>
       </View>
-      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? openProfileEditUnavailable : undefined} onSettings={isSelf ? openProfileSettings : undefined} />
-      <ProfilePostCollectionEditor editor={editor} onClose={() => setEditor(null)} onSave={(name, visibility) => void saveCollection(name, visibility)} />
+      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? openProfileEdit : undefined} onSettings={isSelf ? openProfileSettings : undefined} />
+      <ProfilePostCollectionEditor editor={editor} onClose={() => setEditor(null)} onSave={(name) => void saveCollection(name)} />
     </Screen>
   )
 }

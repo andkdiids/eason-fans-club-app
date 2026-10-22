@@ -21,7 +21,7 @@ import Svg, { Circle, Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApiError } from '@/src/api/client'
 import { badgesApi } from '@/src/api/badges'
-import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind, type ProfilePostCollectionVisibility } from '@/src/api/profile'
+import { profileApi, type ProfilePostCollection } from '@/src/api/profile'
 import { phase4Api, profileFromRecord } from '@/src/api/phase4'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -96,7 +96,7 @@ type ProfileSection =
   | { key: 'loading-more' }
 export type ProfileMenuAnchor = { x: number; y: number; width: number; height: number }
 export type ProfilePostCollectionPreview = ProfilePostCollection & { preview: ProfileWallTile | null }
-export type ProfileCollectionEditor = { kind: ProfilePostCollectionKind; group?: ProfilePostCollection; initialName: string; visibility: ProfilePostCollectionVisibility }
+export type ProfileCollectionEditor = { group?: ProfilePostCollection; initialName: string }
 
 export const TAB_LABELS: Record<ProfileTabId, string> = {
   works: '作品',
@@ -334,13 +334,17 @@ export function ProfileHero({
 export function ProfileRelationActions({
   state,
   loading,
+  canMessage,
   onFollow,
   onUnfollow,
+  onMessage,
 }: {
   state: ProfileRelationState | undefined
   loading: boolean
+  canMessage?: boolean
   onFollow: () => void
   onUnfollow: () => void
+  onMessage?: () => void
 }) {
   const theme = useAppTheme()
   if (!state || state === 'SELF' || state === 'BLOCKED') return null
@@ -362,7 +366,11 @@ export function ProfileRelationActions({
       >
         {loading ? <ActivityIndicator color={theme.colors.accent} size="small" /> : <Text style={{ color: state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.text }}>{label}</Text>}
       </Pressable>
-      {state === 'MUTUAL' ? <Text accessibilityLabel="互相关注后可私信；原生私信暂未开放" style={[styles.messageUnavailable, { color: theme.colors.textMuted }]}>原生私信暂未开放</Text> : null}
+      {canMessage && onMessage ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="发送私信" disabled={loading} onPress={onMessage} style={[styles.relationButton, { borderColor: theme.colors.border, opacity: loading ? 0.55 : 1 }]} testID="profile-open-message">
+          <Text style={{ color: theme.colors.text }}>私信</Text>
+        </Pressable>
+      ) : null}
     </View>
   )
 }
@@ -431,23 +439,6 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
   )
 }
 
-export function ProfileCollectionKindMenu({ active, onSelect }: { active: ProfilePostCollectionKind; onSelect: (value: ProfilePostCollectionKind) => void }) {
-  const theme = useAppTheme()
-  return (
-    <View accessibilityLabel="合集分类" style={[styles.collectionKindMenu, { borderBottomColor: theme.colors.border }]} testID="profile-collection-kind-menu">
-      {([
-        { id: 'OWN_POSTS', label: '我的合集' },
-        { id: 'FAVORITES', label: '我的收藏合集' },
-      ] as const).map((item) => (
-        <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{ selected: active === item.id }} onPress={() => onSelect(item.id)} hitSlop={6} style={styles.collectionKindAction}>
-          <Text style={{ color: active === item.id ? theme.colors.accent : theme.colors.textMuted, fontSize: 12, fontWeight: active === item.id ? '700' : '500' }}>{item.label}</Text>
-          {active === item.id ? <View style={[styles.secondaryIndicator, { backgroundColor: theme.colors.accent }]} /> : null}
-        </Pressable>
-      ))}
-    </View>
-  )
-}
-
 export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void }) {
   const theme = useAppTheme()
   const [failed, setFailed] = useState(false)
@@ -493,7 +484,6 @@ export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemo
 }
 
 export function ProfilePostCollectionList({
-  kind,
   groups,
   status,
   onOpen,
@@ -502,7 +492,6 @@ export function ProfilePostCollectionList({
   onDelete,
   onRetry,
 }: {
-  kind: ProfilePostCollectionKind
   groups: ProfilePostCollectionPreview[]
   status: 'idle' | 'loading' | 'loaded' | 'error'
   onOpen: (group: ProfilePostCollection) => void
@@ -512,22 +501,22 @@ export function ProfilePostCollectionList({
   onRetry: () => void
 }) {
   const theme = useAppTheme()
-  const noun = kind === 'OWN_POSTS' ? '合集' : '收藏合集'
+  const noun = '合集'
   return (
-    <View accessibilityLabel={`${noun}列表`} style={styles.collectionList} testID={kind === 'OWN_POSTS' ? 'own-post-collections' : 'favorite-post-collections'}>
+    <View accessibilityLabel={`${noun}列表`} style={styles.collectionList} testID="own-post-collections">
       <Pressable accessibilityRole="button" accessibilityLabel={`新建${noun}`} onPress={onCreate} style={styles.createCollectionAction}>
         <Text style={{ color: theme.colors.accent, fontSize: 13, fontWeight: '700' }}>＋ 新建{noun}</Text>
       </Pressable>
       {status === 'loading' ? <View style={styles.inlineLoader}><ActivityIndicator color={theme.colors.accent} size="small" /><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>正在读取</Text></View> : null}
       {status === 'error' ? <View style={styles.compactEmpty}><ErrorView title={`${noun}暂时无法加载`} message="服务暂时不可用，请稍后重试。" onRetry={onRetry} /></View> : null}
-      {status === 'loaded' && !groups.length ? <View style={styles.compactEmpty}><EmptyView message={kind === 'OWN_POSTS' ? '还没有合集' : '还没有收藏合集'} /></View> : null}
+      {status === 'loaded' && !groups.length ? <View style={styles.compactEmpty}><EmptyView message="还没有合集" /></View> : null}
       {groups.map((group) => (
         <View key={group.id} style={[styles.collectionRow, { borderBottomColor: theme.colors.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`打开${group.name}，${group.itemCount} 个帖子`} onPress={() => onOpen(group)} style={styles.collectionRowMain}>
             {group.preview ? <Image source={{ uri: resolveMediaUrl(group.preview.uri) || group.preview.uri }} resizeMode="cover" resizeMethod="resize" style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} /> : <View style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} />}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={[styles.collectionName, { color: theme.colors.text }]}>{group.name}</Text>
-              <Text style={[styles.collectionCount, { color: theme.colors.textMuted }]}>{group.itemCount} 个帖子 · {group.visibility === 'PUBLIC' ? '公开' : '私密'}</Text>
+              <Text style={[styles.collectionCount, { color: theme.colors.textMuted }]}>{group.itemCount} 个帖子</Text>
             </View>
             <Text style={{ color: theme.colors.textMuted, fontSize: 20 }}>›</Text>
           </Pressable>
@@ -545,24 +534,31 @@ export function ProfilePublicLibraries({
   status,
   onOpenGroup,
   onOpenFavorites,
+  onRetry,
 }: {
   groups: ProfilePostCollectionPreview[]
   favoritesCount: number
   status: 'idle' | 'loading' | 'loaded' | 'error'
   onOpenGroup: (group: ProfilePostCollection) => void
   onOpenFavorites: () => void
+  onRetry: () => void
 }) {
   const theme = useAppTheme()
-  const visibleGroups = groups.filter((group) => group.visibility === 'PUBLIC' && group.itemCount > 0)
-  if (status !== 'loaded' || (!visibleGroups.length && favoritesCount <= 0)) return null
+  const visibleGroups = groups.filter((group) => group.itemCount > 0)
+  if (status === 'idle' || status === 'loading') return null
+  if (status === 'error' && !visibleGroups.length && favoritesCount <= 0) {
+    return <View style={styles.compactEmpty}><ErrorView title="公开内容暂时无法加载" message="服务暂时不可用，请稍后重试。" onRetry={onRetry} /></View>
+  }
+  if (status === 'loaded' && !visibleGroups.length && favoritesCount <= 0) return null
   return (
     <View accessibilityLabel="公开作品集" style={styles.publicLibraries} testID="profile-public-libraries">
+      {status === 'error' ? <View style={styles.inlineLoader}><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>部分公开内容暂时无法加载</Text><Pressable accessibilityRole="button" onPress={onRetry}><Text style={{ color: theme.colors.accent, fontSize: 12 }}>重试</Text></Pressable></View> : null}
       {visibleGroups.map((group) => (
-        <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`打开公开${group.kind === 'OWN_POSTS' ? '合集' : '收藏合集'}：${group.name}`} onPress={() => onOpenGroup(group)} style={[styles.publicLibraryRow, { borderBottomColor: theme.colors.border }]}>
+        <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`打开公开合集：${group.name}`} onPress={() => onOpenGroup(group)} style={[styles.publicLibraryRow, { borderBottomColor: theme.colors.border }]}>
           {group.preview ? <Image source={{ uri: resolveMediaUrl(group.preview.uri) || group.preview.uri }} resizeMode="cover" resizeMethod="resize" style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} /> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[styles.collectionName, { color: theme.colors.text }]}>{group.name}</Text>
-            <Text style={[styles.collectionCount, { color: theme.colors.textMuted }]}>{group.kind === 'OWN_POSTS' ? '公开合集' : '公开收藏合集'} · {group.itemCount} 个帖子</Text>
+            <Text style={[styles.collectionCount, { color: theme.colors.textMuted }]}>{group.itemCount} 个帖子 · 公开</Text>
           </View>
           <Text style={{ color: theme.colors.textMuted, fontSize: 20 }}>›</Text>
         </Pressable>
@@ -581,14 +577,13 @@ export function ProfilePublicLibraries({
   )
 }
 
-export function ProfilePostCollectionEditor({ editor, onClose, onSave }: { editor: ProfileCollectionEditor | null; onClose: () => void; onSave: (name: string, visibility: ProfilePostCollectionVisibility) => void }) {
+export function ProfilePostCollectionEditor({ editor, onClose, onSave }: { editor: ProfileCollectionEditor | null; onClose: () => void; onSave: (name: string) => void }) {
   const theme = useAppTheme()
   const [name, setName] = useState('')
-  const [visibility, setVisibility] = useState<ProfilePostCollectionVisibility>('PRIVATE')
-  useEffect(() => { setName(editor?.initialName || ''); setVisibility(editor?.visibility || 'PRIVATE') }, [editor])
+  useEffect(() => { setName(editor?.initialName || '') }, [editor])
   if (!editor) return null
   const isRename = Boolean(editor.group)
-  const label = editor.kind === 'OWN_POSTS' ? '合集' : '收藏合集'
+  const label = '合集'
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible>
       <View style={styles.editorBackdrop}>
@@ -597,21 +592,18 @@ export function ProfilePostCollectionEditor({ editor, onClose, onSave }: { edito
           <TextInput
             accessibilityLabel={`${label}名称`}
             autoFocus
-            maxLength={60}
+            maxLength={20}
             onChangeText={setName}
-            onSubmitEditing={() => onSave(name, visibility)}
+            onSubmitEditing={() => onSave(name)}
             placeholder="输入名称"
             placeholderTextColor={theme.colors.textMuted}
             returnKeyType="done"
             style={[styles.editorInput, { color: theme.colors.text, borderColor: theme.colors.border }]}
             value={name}
           />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {(['PRIVATE', 'PUBLIC'] as const).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityLabel={value === 'PRIVATE' ? '合集私密' : '合集公开'} accessibilityState={{ selected: visibility === value }} onPress={() => setVisibility(value)} style={{ minHeight: 40, flex: 1, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: visibility === value ? theme.colors.accent : theme.colors.border, borderRadius: 6 }}><Text style={{ color: visibility === value ? theme.colors.accent : theme.colors.textMuted, fontSize: 13 }}>{value === 'PRIVATE' ? '私密' : '公开'}</Text></Pressable>)}
-          </View>
           <View style={styles.editorActions}>
             <Pressable accessibilityRole="button" onPress={onClose} style={styles.editorAction}><Text style={{ color: theme.colors.textMuted }}>取消</Text></Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="保存合集设置" onPress={() => onSave(name, visibility)} style={styles.editorAction}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>{isRename ? '保存' : '创建'}</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="保存合集名称" onPress={() => onSave(name)} style={styles.editorAction}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>{isRename ? '保存' : '创建'}</Text></Pressable>
           </View>
         </View>
       </View>
@@ -1276,8 +1268,6 @@ export const styles = StyleSheet.create({
   popoverPanel: { position: 'absolute', minHeight: 56, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12 },
   popoverAction: { width: '100%', minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8 },
   popoverActionLabel: { flex: 1, fontSize: 15, lineHeight: 21 },
-  collectionKindMenu: { minHeight: 38, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', gap: 20, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth },
-  collectionKindAction: { minHeight: 38, minWidth: 86, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   collectionList: { paddingHorizontal: 12 },
   createCollectionAction: { minHeight: 44, justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: 4 },
   inlineLoader: { minHeight: 64, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 16 },

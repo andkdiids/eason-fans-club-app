@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'react-native'
 import { ApiError } from '@/src/api/client'
-import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
+import { profileApi, type ProfilePostCollection } from '@/src/api/profile'
+import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 
 type Props = {
   visible: boolean
   postId: string
-  kind: ProfilePostCollectionKind | null
   onClose: () => void
 }
 
-export function PostCollectionActions({ visible, postId, kind, onClose }: Props) {
+export function PostCollectionActions({ visible, postId, onClose }: Props) {
   const theme = useAppTheme()
+  const { user } = useAuth()
+  const uid = typeof user?.uid === 'number' ? user.uid : null
   const [groups, setGroups] = useState<ProfilePostCollection[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -21,13 +23,13 @@ export function PostCollectionActions({ visible, postId, kind, onClose }: Props)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!visible || !kind) return
+    if (!visible || uid === null) return
     let active = true
     setLoading(true)
     setError(null)
     setCreating(false)
     setName('')
-    void profileApi.postCollections(kind).then((response) => {
+    void profileApi.postCollections(uid).then((response) => {
       if (active) setGroups(response.items)
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof ApiError ? cause.message : '合集暂时无法加载，请重试。')
@@ -35,7 +37,7 @@ export function PostCollectionActions({ visible, postId, kind, onClose }: Props)
       if (active) setLoading(false)
     })
     return () => { active = false }
-  }, [kind, visible])
+  }, [uid, visible])
 
   const addToGroup = async (groupId: string) => {
     if (saving) return
@@ -53,11 +55,11 @@ export function PostCollectionActions({ visible, postId, kind, onClose }: Props)
 
   const createAndAdd = async () => {
     const trimmed = name.trim()
-    if (!kind || !trimmed || saving) return
+    if (uid === null || !trimmed || saving) return
     setSaving(true)
     setError(null)
     try {
-      const response = await profileApi.createPostCollection(kind, trimmed)
+      const response = await profileApi.createPostCollection(trimmed)
       await profileApi.addPostToCollection(response.group.id, postId)
       onClose()
     } catch (cause) {
@@ -67,7 +69,7 @@ export function PostCollectionActions({ visible, postId, kind, onClose }: Props)
     }
   }
 
-  const title = kind === 'OWN_POSTS' ? '加入合集' : '加入收藏合集'
+  const title = '加入合集'
   return (
     <Modal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
       <Pressable accessibilityRole="button" accessibilityLabel="关闭合集选择" onPress={onClose} style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 24, backgroundColor: 'rgba(0,0,0,0.16)' }}>
@@ -75,7 +77,7 @@ export function PostCollectionActions({ visible, postId, kind, onClose }: Props)
           <Text style={{ color: theme.colors.text, fontSize: 16, fontWeight: '700', marginBottom: 10 }}>{title}</Text>
           {loading ? <View style={{ minHeight: 64, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 }}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>正在读取合集</Text></View> : null}
           {!loading && error ? <Text style={{ color: theme.colors.danger, paddingVertical: 10 }}>{error}</Text> : null}
-          {!loading && !error && groups.length === 0 && !creating ? <Text style={{ color: theme.colors.textMuted, paddingVertical: 10 }}>{kind === 'OWN_POSTS' ? '还没有合集' : '还没有收藏合集'}</Text> : null}
+          {!loading && !error && groups.length === 0 && !creating ? <Text style={{ color: theme.colors.textMuted, paddingVertical: 10 }}>还没有合集</Text> : null}
           {!loading && !error ? groups.map((group) => (
             <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`加入${group.name}`} disabled={saving} onPress={() => void addToGroup(group.id)} style={{ minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 0.5, borderBottomColor: theme.colors.border }}>
               <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.text, fontSize: 14 }}>{group.name}</Text>

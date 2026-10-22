@@ -51,6 +51,7 @@ export function profileFromRecord(record: Record<string, unknown>): MobileProfil
     uid: Number(record.uid || 0),
     nickname: String(record.nickname || record.displayName || profile.displayName || '院友'),
     avatarUrl: typeof record.avatarUrl === 'string' ? record.avatarUrl : typeof profile.avatarUrl === 'string' ? profile.avatarUrl : null,
+    backgroundUrl: typeof record.backgroundUrl === 'string' ? record.backgroundUrl : typeof profile.backgroundUrl === 'string' ? profile.backgroundUrl : null,
     displayName: typeof record.displayName === 'string' ? record.displayName : typeof profile.displayName === 'string' ? profile.displayName : null,
     bio: typeof record.bio === 'string' ? record.bio : typeof profile.bio === 'string' ? profile.bio : null,
     ipRegion: coarseProfileIpRegion(record.ipRegion),

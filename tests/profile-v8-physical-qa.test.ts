@@ -9,7 +9,7 @@ test('History uses a root in-tree portal and never opens a native Modal from Pro
   const root = read('app/_layout.tsx')
   const portal = read('src/components/RootOverlayPortal.tsx')
   const profile = read('src/components/FullProfileV7View.tsx')
-  const open = profile.slice(profile.indexOf('const openHistory ='), profile.indexOf('const selectCollectionKind ='))
+  const open = profile.slice(profile.indexOf('const openHistory ='), profile.indexOf('const openMuseumCollection ='))
   assert.match(root, /<RootOverlayPortalProvider>[\s\S]*<BetaAwareRoot/)
   assert.match(portal, /position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10000, elevation: 10000/)
   assert.match(portal, /pointerEvents=\{overlay \? 'box-none' : 'none'\}/)

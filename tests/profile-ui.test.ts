@@ -40,7 +40,7 @@ test('self and other profiles expose only their permitted tab sets', () => {
   assert.match(profileV7Source, /progress=\{pagerX\} pageWidth=\{pagerWidth\}/)
 })
 
-test('relationship states map to server-driven actions and never expose a fake Native DM', () => {
+test('relationship actions and private-message entry are controlled by server state', () => {
   assert.equal(profileRelationPresentation('SELF').primaryLabel, null)
   assert.equal(profileRelationPresentation('NONE').primaryLabel, '+ 关注')
   assert.equal(profileRelationPresentation('FOLLOWING').primaryLabel, '已关注')
@@ -52,8 +52,10 @@ test('relationship states map to server-driven actions and never expose a fake N
   assert.equal(profileRelationStateFromResponse({ relationship: { viewerFollowsTarget: true, targetFollowsViewer: false } }), 'FOLLOWING')
   assert.equal(profileRelationStateFromResponse({ relationship: { blocked: true, state: 'MUTUAL' } }), 'BLOCKED')
   assert.equal(profileRelationStateFromResponse({}), null)
-  assert.match(profileSource, /原生私信暂未开放/)
-  assert.doesNotMatch(profileSource, /router\.push\([^\n]*message|conversation|\b私信\b.*onPress/s)
+  assert.doesNotMatch(profileSource, /原生私信暂未开放/)
+  assert.match(profileSource, /canMessage && onMessage/)
+  assert.match(profileV7Source, /directMessagesApi\.openForUid\(profile\.uid\)/)
+  assert.match(profileV7Source, /canMessage=\{profile\.canMessage\}/)
 })
 
 test('follow API uses the profile internal ID, Bearer client, and authoritative endpoints', async () => {

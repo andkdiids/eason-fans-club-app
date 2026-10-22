@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
 test('History opens over the mounted Profile without route navigation or post refetch', () => {
   const profile = read('src/components/FullProfileV7View.tsx')
-  const openBlock = profile.slice(profile.indexOf('const openHistory ='), profile.indexOf('const selectCollectionKind ='))
+  const openBlock = profile.slice(profile.indexOf('const openHistory ='), profile.indexOf('const openMuseumCollection ='))
   assert.match(openBlock, /setRootOverlay\(<ProfileHistoryContent originOverride=\{anchor \|\| undefined\}/)
   assert.doesNotMatch(openBlock, /router\.push|loadProfile|loadContent|setContent/)
   assert.doesNotMatch(profile, /<Modal[\s\S]*ProfileHistoryContent/)

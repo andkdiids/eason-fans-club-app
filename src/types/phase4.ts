@@ -75,7 +75,7 @@ export type SearchResponse = {
 export type PublicModuleResponse = {
   items: Record<string, unknown>[]
   pagination?: { page: number; pageSize: number; total: number; totalPages: number; hasMore: boolean }
-  groups?: { id: string; name: string; sortOrder?: number }[]
+  groups?: { id: string; name: string; sortOrder?: number; itemCount?: number; previewPostIds?: string[] }[]
   visibility?: { visible: boolean }
 }
 

@@ -64,24 +64,28 @@ test('published, own collections, saved posts, and activity all keep the compact
   assert.match(profile, /const module = id === 'favorites' \? 'favorites' : id === 'salon' \? 'salon' : 'posts'/)
 })
 
-test('favorites directly render saved Posts and collections are managed only under 合集', () => {
-  assert.match(profile, /ProfileCollectionKindMenu active=\{collectionKind\}/)
-  assert.match(profile, /if \(postSection === 'groups'\) \{\s*rows\.push\(\{ key: 'collection-kind-menu' \}\)/)
+test('saved posts stay separate from owner-created post groups', () => {
+  assert.doesNotMatch(profile, /ProfileCollectionKindMenu|collection-kind-menu/)
+  assert.match(profile, /if \(postSection === 'groups'\) \{[\s\S]*?rows\.push\(\{ key: 'group-list' \}\)/)
   assert.match(profile, /if \(postSection === 'favorites'\) \{\s*\/\/ 收藏 is content-only/)
-  assert.doesNotMatch(profile, /全部收藏|FavoriteViewMenu|收藏可见范围|showFavorites/)
-  assert.match(shared, /\{ id: 'OWN_POSTS', label: '我的合集' \}[\s\S]*\{ id: 'FAVORITES', label: '我的收藏合集' \}/)
+  assert.match(profile, /const module = id === 'favorites' \? 'favorites' : id === 'salon' \? 'salon' : 'posts'/)
+  assert.doesNotMatch(shared, /我的收藏合集|ProfileCollectionKindMenu|ProfilePostCollectionVisibility/)
+  assert.match(profile, /groupLists\.OWN_POSTS/)
+  assert.match(profile, /loadGroups\('OWN_POSTS'\)/)
+  assert.doesNotMatch(profile, /groupLists\.FAVORITES|loadGroups\('FAVORITES'\)/)
   assert.deepEqual(PROFILE_COLLECTION_REGISTRY.map((item) => item.id), ['badges', 'prescriptions'])
   assert.doesNotMatch(PROFILE_COLLECTION_REGISTRY.map((item) => item.id).join(','), /favorites|groups|drafts|history/)
 })
 
-test('global saved-post privacy lives in Settings and collection privacy remains collection-specific', () => {
+test('global saved-post privacy is explicit and does not become a post-group field', () => {
   assert.match(profile, /openProfileSettings[\s\S]*router\.push\('\/profile-settings'\)/)
   assert.match(settingsScreen, /隐私设置/)
   assert.match(settingsScreen, /router\.push\('\/profile-privacy'\)/)
   assert.match(privacyScreen, /profileApi\.privacy\(\)/)
   assert.match(privacyScreen, /updatePrivacy\(\{ showFavorites: next === 'PUBLIC' \}\)/)
   assert.match(privacyScreen, /PRIVATE|PUBLIC/)
-  assert.match(shared, /visibility: ProfilePostCollectionVisibility/)
+  assert.match(apiSource, /showFavorites: boolean/)
+  assert.doesNotMatch(shared, /ProfilePostCollectionVisibility|visibility:.*ProfilePostCollection/)
 })
 
 test('Profile Hero bio is inside the background Hero after metrics and absent when empty', () => {
@@ -133,27 +137,26 @@ test('history query API is owner-authenticated, paginated, category-aware, and s
 test('collection management is persistent API-backed and add-to-collection only appears when eligible', async () => {
   const calls: string[] = []
   const client = {
-    get: async (path: string) => { calls.push(`GET ${path}`); return { items: [], group: {}, pagination: { page: 1, pageSize: 24, total: 0, hasMore: false } } },
-    post: async (path: string) => { calls.push(`POST ${path}`); return { group: { id: 'g1' }, ok: true } },
-    patch: async (path: string) => { calls.push(`PATCH ${path}`); return { ok: true } },
-    delete: async (path: string) => { calls.push(`DELETE ${path}`); return { ok: true } },
-    request: async (path: string) => { calls.push(`REQUEST ${path}`); return { ok: true } },
+    get: async (path: string, options?: { authenticated?: boolean }) => { calls.push(`GET ${path} auth=${options?.authenticated}`); return { groups: [] } },
+    post: async (path: string, body?: unknown, options?: { authenticated?: boolean }) => { calls.push(`POST ${path} ${JSON.stringify(body)} auth=${options?.authenticated}`); return { group: { id: 'g1' }, ok: true } },
+    patch: async (path: string, body?: unknown, options?: { authenticated?: boolean }) => { calls.push(`PATCH ${path} ${JSON.stringify(body)} auth=${options?.authenticated}`); return { ok: true } },
+    delete: async (path: string, options?: { authenticated?: boolean }) => { calls.push(`DELETE ${path} auth=${options?.authenticated}`); return { ok: true } },
   } as unknown as ApiClient
   const api = new ProfileApi(client)
-  await api.postCollections('OWN_POSTS')
-  await api.createPostCollection('FAVORITES', '想重看的')
+  await api.postCollections(7)
+  await api.createPostCollection('想重看的')
   await api.addPostToCollection('g1', 'post-1')
   await api.removePostFromCollection('g1', 'post-1')
   assert.deepEqual(calls, [
-    'GET /api/profile/post-collections?kind=OWN_POSTS',
-    'POST /api/profile/post-collections',
-    'POST /api/profile/post-collections/g1/items',
-    'REQUEST /api/profile/post-collections/g1/items',
+    'GET /api/users/00007/post-groups auth=true',
+    'POST /api/profile/post-groups {"name":"想重看的"} auth=true',
+    'PATCH /api/posts/post-1/profile-group {"groupId":"g1"} auth=true',
+    'PATCH /api/posts/post-1/profile-group {"groupId":null,"expectedGroupId":"g1"} auth=true',
   ])
-  assert.match(postDetail, /post\.author\.id === user\?\.id \|\| post\.favoritedByMe/)
-  assert.match(postDetail, /post\.favoritedByMe \? <Pressable[\s\S]*加入收藏合集/)
-  assert.match(postDetail, /setCollectionKind\('OWN_POSTS'\)/)
-  assert.match(collectionActions, /createPostCollection\(kind, trimmed\)/)
+  assert.match(postDetail, /post\.author\.id === user\?\.id/)
+  assert.match(postDetail, /accessibilityLabel="加入合集"/)
+  assert.match(postDetail, /postsApi\.setFavorite\(post\.id, !Boolean\(post\.favoritedByMe\)\)/)
+  assert.match(collectionActions, /createPostCollection\(trimmed\)/)
   assert.match(collectionActions, /addPostToCollection\(response\.group\.id, postId\)/)
   assert.match(apiSource, /authenticated: true/)
 })
@@ -161,5 +164,6 @@ test('collection management is persistent API-backed and add-to-collection only 
 test('post Detail favorite state is server-authoritative and global unfavorite remains separate', () => {
   assert.match(postDetail, /postsApi\.setFavorite\(post\.id, !Boolean\(post\.favoritedByMe\)\)/)
   assert.match(postDetail, /favoritedByMe: result\.isFavorited, favoriteCount: result\.favoriteCount/)
-  assert.match(apiSource, /\/api\/profile\/post-collections/)
+  assert.match(apiSource, /\/api\/posts\/\$\{encodeURIComponent\(postId\)\}\/profile-group/)
+  assert.doesNotMatch(apiSource, /\/api\/profile\/post-collections/)
 })
