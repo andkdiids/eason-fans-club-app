@@ -62,7 +62,7 @@ test('camera capability is Expo SDK 57 camera with QR support and only camera pe
   const appConfig = read('app.json')
   const plugin = read('plugins/withOptionalCameraFeature.js')
 
-  assert.match(packageJson, /"expo-camera": "~57\.0\.5"/)
+  assert.match(packageJson, /"expo-camera": "~57\.0\.6"/)
   assert.match(appConfig, /"expo-camera"/)
   assert.match(appConfig, /"recordAudioAndroid": false/)
   assert.match(appConfig, /withOptionalCameraFeature/)
