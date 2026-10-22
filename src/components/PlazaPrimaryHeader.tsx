@@ -71,7 +71,9 @@ export function PlazaPrimaryHeader({ mode, onModeChange, onScrollToTop }: {
         style={styles.actionSlot}
         testID="plaza-menu-button"
       >
-        <SymbolView name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={theme.colors.text} size={21} />
+        <View style={styles.actionGlyph}>
+          <SymbolView name={{ ios: 'line.3.horizontal', android: 'menu', web: 'menu' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={theme.colors.text} size={23} />
+        </View>
       </Pressable>
       <View style={styles.centerNav} onLayout={(event) => setCenterWidth(event.nativeEvent.layout.width)}>
         {primaryModes.map((item) => {
@@ -96,7 +98,9 @@ export function PlazaPrimaryHeader({ mode, onModeChange, onScrollToTop }: {
         style={styles.actionSlot}
         testID="plaza-search-button"
       >
-        <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={theme.colors.text} size={20} />
+        <View style={styles.actionGlyph}>
+          <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={theme.colors.text} size={23} />
+        </View>
       </Pressable>
     </Pressable>
 
@@ -122,6 +126,7 @@ export function PlazaPrimaryHeader({ mode, onModeChange, onScrollToTop }: {
 const styles = StyleSheet.create({
   header: { height: 50, width: '100%', flexDirection: 'row', alignItems: 'center' },
   actionSlot: { width: 48, height: 48, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  actionGlyph: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', transform: [{ translateY: 1 }] },
   centerNav: { flex: 1, height: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', position: 'relative' },
   modeTab: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center' },
   modeLabel: { fontSize: 15, lineHeight: 21 },
