@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
 import type { LoginInput } from '@/src/auth/types'
 import { Screen } from '@/src/components/Screen'
@@ -7,6 +8,7 @@ import { useAppTheme } from '@/src/theme'
 
 export default function LoginScreen() {
   const theme = useAppTheme()
+  const router = useRouter()
   const { status, errorMessage, signIn, retryRestore } = useAuth()
   const [identifierType, setIdentifierType] = useState<LoginInput['identifierType']>('phone')
   const [identifier, setIdentifier] = useState('')
@@ -80,6 +82,9 @@ export default function LoginScreen() {
                 <Text style={[styles.showText, { color: theme.colors.accent }]}>{showPassword ? '隐藏' : '显示'}</Text>
               </Pressable>
             </View>
+            <Pressable accessibilityRole="button" accessibilityLabel="忘记密码" onPress={() => router.push('/forgot-password')} style={styles.forgotLink}>
+              <Text style={[styles.forgotText, { color: theme.colors.accent }]}>忘记密码？</Text>
+            </Pressable>
 
             {formMessage || errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{formMessage || errorMessage}</Text> : null}
             {status === 'network-error' ? <Pressable accessibilityRole="button" onPress={() => void retryRestore()}><Text style={[styles.retry, { color: theme.colors.accent }]}>重试登录状态恢复</Text></Pressable> : null}
@@ -111,6 +116,8 @@ const styles = StyleSheet.create({
   passwordRow: { flexDirection: 'row', alignItems: 'center' },
   passwordInput: { flex: 1, paddingRight: 64 },
   showButton: { position: 'absolute', right: 12, paddingVertical: 10 },
+  forgotLink: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  forgotText: { fontSize: 13, fontWeight: '600' },
   showText: { fontSize: 13, fontWeight: '600' },
   error: { marginTop: 12, fontSize: 13, lineHeight: 20 },
   retry: { marginTop: 12, fontSize: 13, fontWeight: '600' },

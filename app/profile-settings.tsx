@@ -15,6 +15,13 @@ export default function ProfileSettingsScreen() {
           <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>设置</Text>
           <View style={styles.headerButton} />
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="账号与安全" onPress={() => router.push('/account-security')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-account-security">
+          <View style={styles.rowCopy}>
+            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>账号与安全</Text>
+            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>管理密码与账号验证方式</Text>
+          </View>
+          <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="隐私设置" onPress={() => router.push('/profile-privacy')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-privacy">
           <View style={styles.rowCopy}>
             <Text style={[styles.rowTitle, { color: theme.colors.text }]}>隐私设置</Text>
