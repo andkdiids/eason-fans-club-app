@@ -82,6 +82,11 @@ export type CantoneseProgressLesson = {
   teachingCompletedAt: string | null
   questionsCompletedAt: string | null
   completedAt: string | null
+  answeredQuestionIds: string[]
+  answeredQuestionCount: number
+  correctAttemptCount: number
+  correctQuestionCount: number
+  wrongQuestionCount: number
 }
 
 export type CantoneseServerProgress = {
@@ -294,6 +299,11 @@ export function parseCantoneseProgressResponse(payload: unknown, source: 'SERVER
       teachingCompletedAt: text(item.teachingCompletedAt),
       questionsCompletedAt: text(item.questionsCompletedAt),
       completedAt: text(item.completedAt),
+      answeredQuestionIds: stringList(item.answeredQuestionIds),
+      answeredQuestionCount: finiteNumber(item.answeredQuestionCount),
+      correctAttemptCount: finiteNumber(item.correctAttemptCount),
+      correctQuestionCount: finiteNumber(item.correctQuestionCount),
+      wrongQuestionCount: finiteNumber(item.wrongQuestionCount),
     }]
   })
   return { source, contractValid: true, lessons }

@@ -2,13 +2,17 @@ import { useCallback, useMemo, useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { ApiError } from '@/src/api/client'
+import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
+import { resolveCantoneseLessonAccess } from '@/src/features/cantonese/server-course'
+import type { CantoneseCourseSnapshot, CantoneseServerProgress } from '@/src/features/cantonese/server-course'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { allLessons, nextLessonInReview, nextUnlockedLesson } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import type { LearningProgress, MistakeRecord } from '@/src/features/cantonese/domain'
 import { ActionButton, CantonesePage, PageHeader, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
-import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
+import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 function formatDuration(seconds: number) {
   const safe = Math.max(0, Math.floor(seconds))
@@ -18,8 +22,90 @@ function formatDuration(seconds: number) {
 }
 
 export default function LessonResultScreen() {
-  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  if (!isLocalCantoneseFixtureEnabled()) return <ServerLessonResultScreen />
   return <LocalLessonResultFixtureScreen />
+}
+
+function ServerLessonResultScreen() {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const { lessonId } = useLocalSearchParams<{ lessonId?: string }>()
+  const { status: authStatus, user } = useAuth()
+  const [course, setCourse] = useState<CantoneseCourseSnapshot | null>(null)
+  const [progress, setProgress] = useState<CantoneseServerProgress | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    if (authStatus === 'booting' || authStatus === 'restoring') return
+    if (!user?.id) {
+      setError(authStatus === 'network-error' ? '登录状态暂时无法恢复，请检查网络后重试。' : '登录后即可读取课程结果。')
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError(null)
+    try {
+      const [courseResult, progressResult] = await Promise.all([getCantoneseCourse(), getCantoneseProgress(user.id)])
+      if (!courseResult.approvedOnly || !progressResult.contractValid) throw new ApiError(502, 'INVALID_COURSE_PROGRESS', '课程结果暂时无法读取')
+      setCourse(courseResult)
+      setProgress(progressResult)
+    } catch (cause) {
+      setCourse(null)
+      setProgress(null)
+      setError(cause instanceof ApiError && cause.status === 401 ? '登录状态已失效，请重新登录后重试。' : resultErrorText(cause))
+    } finally {
+      setLoading(false)
+    }
+  }, [authStatus, user])
+
+  useFocusEffect(useCallback(() => { void load() }, [load]))
+
+  const lesson = course?.lessons.find((item) => item.id === lessonId)
+  const lessonProgress = progress?.lessons.find((item) => item.lessonId === lessonId)
+  const nextLesson = course && progress && lesson ? course.lessons.find((item) =>
+    item.id !== lesson.id && resolveCantoneseLessonAccess(course.lessons, progress)[item.id] === 'AVAILABLE') : undefined
+  const answered = lessonProgress?.answeredQuestionCount ?? 0
+  const correct = lessonProgress?.correctQuestionCount ?? 0
+  const wrong = lessonProgress?.wrongQuestionCount ?? 0
+  const percent = answered > 0 ? Math.round(correct * 100 / answered) : 0
+
+  if (loading) return <CantonesePage><PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} /><View style={styles.empty}><StatusLine>正在读取服务器结果…</StatusLine></View></CantonesePage>
+  if (error) return <CantonesePage><PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} /><View style={styles.empty}><StatusLine tone="danger">{error}</StatusLine><ActionButton label="重新读取" onPress={() => void load()} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
+  if (!lesson || !lessonProgress?.completedAt) return <CantonesePage><PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} /><View style={styles.empty}><StatusLine>暂时没有找到已完成的课程结果。</StatusLine><ActionButton label="返回课程" onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
+
+  return <CantonesePage>
+    <PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} />
+    <ScrollView contentContainerStyle={styles.content}>
+      <Text accessibilityRole="header" style={[styles.headline, { color: theme.colors.text }]}>完成</Text>
+      <Text style={[styles.lessonName, { color: theme.colors.textMuted }]}>第 {String(lesson.lessonNumber).padStart(2, '0')} 课　{lesson.title}</Text>
+      <View style={styles.scoreRow}>
+        <Text style={[styles.score, { color: theme.colors.text }]}>{correct} / {answered}</Text>
+        <Text style={[styles.scoreLabel, { color: theme.colors.textMuted }]}>本课答对题目</Text>
+      </View>
+      <View style={[styles.metrics, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]}>
+        <Metric value={`${percent}%`} label="本课最新正确率" />
+        <View style={[styles.metricDivider, { backgroundColor: theme.colors.border }]} />
+        <Metric value={`${wrong}`} label="曾答错题目" />
+      </View>
+      {wrong ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>{wrong} 道错题已保存在服务器，可继续复习。</Text> : <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>这课暂时没有错题记录。</Text>}
+      <View style={styles.actions}>
+        {nextLesson ? <ActionButton label="继续下一课" onPress={() => router.replace({ pathname: '/cantonese/server-lesson/[lessonId]', params: { lessonId: nextLesson.id } })} /> : null}
+        {wrong ? <ActionButton label="复习错题" secondary onPress={() => router.push('/cantonese/review')} /> : null}
+        <ActionButton label="返回课程列表" secondary onPress={() => router.replace('/cantonese')} />
+      </View>
+    </ScrollView>
+  </CantonesePage>
+}
+
+function resultErrorText(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 403) return '当前账号暂时不能读取课程结果。'
+    if (error.status === 429) return '请求太频繁，请稍后重试。'
+    if (error.status >= 500) return '服务器暂时无法读取结果，请稍后重试。'
+    if (error.status === 0) return '网络暂时不可用，请联网后重试。'
+  }
+  return '课程结果暂时无法读取，请稍后重试。'
 }
 
 function LocalLessonResultFixtureScreen() {

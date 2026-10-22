@@ -1,20 +1,142 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
+import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { getCantoneseReviewQueue, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
+import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { correctAnswerForExercise, dateKeyForShanghai } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import type { MistakeRecord } from '@/src/features/cantonese/domain'
 import { CantonesePage, Hairline, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
-import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
+import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 type Filter = 'today' | 'recent' | 'mastered'
 
 export default function MistakesScreen() {
-  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  if (!isLocalCantoneseFixtureEnabled()) return <ServerMistakesScreen />
   return <LocalMistakesFixtureScreen />
+}
+
+function ServerMistakesScreen() {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const { status: authStatus, user } = useAuth()
+  const audio = useLearningAudioProvider()
+  const stopAudio = audio.stop
+  const [items, setItems] = useState<CantoneseReviewItem[]>([])
+  const [filter, setFilter] = useState<Filter>('today')
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [serverOffset, setServerOffset] = useState(0)
+
+  const load = useCallback(async () => {
+    if (authStatus === 'booting' || authStatus === 'restoring') return
+    if (!user?.id) {
+      setItems([])
+      setLoading(false)
+      setLoadError(authStatus === 'network-error' ? '登录状态暂时无法恢复，请检查网络后重试。' : '登录后即可读取个人错题。')
+      return
+    }
+    setLoading(true)
+    setLoadError(null)
+    try {
+      const state = filter === 'mastered' ? 'MASTERED' : filter === 'recent' ? 'DUE' : 'ALL'
+      const next = await getCantoneseReviewQueue(state, 50)
+      const filtered = filter === 'today'
+        ? next.filter((item) => item.lastWrongAt && dateKeyForShanghai(item.lastWrongAt) === dateKeyForShanghai(new Date()))
+        : next
+      setItems(filtered)
+      setServerOffset(next.length)
+      setHasMore(next.length === 50)
+    } catch (cause) {
+      setItems([])
+      setHasMore(false)
+      setLoadError(mistakeErrorText(cause))
+    } finally {
+      setLoading(false)
+    }
+  }, [authStatus, filter, user?.id])
+
+  useFocusEffect(useCallback(() => {
+    void load()
+    return () => { void stopAudio() }
+  }, [load, stopAudio]))
+
+  const loadMore = async () => {
+    if (!user?.id || loadingMore) return
+    setLoadingMore(true)
+    setLoadError(null)
+    try {
+      const state = filter === 'mastered' ? 'MASTERED' : filter === 'recent' ? 'DUE' : 'ALL'
+      const next = await getCantoneseReviewQueue(state, 50, undefined, serverOffset)
+      const filtered = filter === 'today'
+        ? next.filter((item) => item.lastWrongAt && dateKeyForShanghai(item.lastWrongAt) === dateKeyForShanghai(new Date()))
+        : next
+      setItems((current) => [...current, ...filtered.filter((item) => !current.some((existing) => existing.questionId === item.questionId))])
+      setServerOffset((current) => current + next.length)
+      setHasMore(next.length === 50)
+    } catch (cause) {
+      setLoadError(mistakeErrorText(cause))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const title = filter === 'today' ? '今天答错' : filter === 'recent' ? '最近需要复习' : '已掌握'
+  return <CantonesePage>
+    <PageHeader title="错题集" onBack={() => router.back()} />
+    <View style={[styles.tabs, { borderBottomColor: theme.colors.border }]}>
+      <FilterButton selected={filter === 'today'} label="今天" onPress={() => setFilter('today')} />
+      <FilterButton selected={filter === 'recent'} label="最近" onPress={() => setFilter('recent')} />
+      <FilterButton selected={filter === 'mastered'} label="已掌握" onPress={() => setFilter('mastered')} />
+    </View>
+    <ScrollView contentContainerStyle={styles.content}>
+      <SectionLabel>{title}</SectionLabel>
+      {loading ? <StatusLine>正在读取服务器错题…</StatusLine> : loadError && !items.length ? <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.empty}><StatusLine tone="danger">{loadError}　点击重试</StatusLine></Pressable> : items.length ? items.map((item, index) => <View key={item.questionId}>
+        <View style={styles.serverRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={'复习错题：' + (item.knowledge[0]?.text || item.prompt)} onPress={() => router.push({ pathname: '/cantonese/review', params: { questionId: item.questionId } })} style={({ pressed }) => [styles.rowText, { opacity: pressed ? 0.65 : 1 }]}>
+            {item.knowledge.map((knowledge, knowledgeIndex) => <View key={`${item.questionId}:${knowledgeIndex}`} style={styles.knowledge}>
+              {knowledge.text ? <Text style={[styles.phrase, { color: theme.colors.text }]}>{knowledge.text}</Text> : null}
+              {knowledge.jyutping ? <Text style={[styles.detail, { color: theme.colors.accent }]}>{knowledge.jyutping}</Text> : null}
+              {knowledge.meaning ? <Text style={[styles.meaning, { color: theme.colors.textMuted }]}>{knowledge.meaning}</Text> : null}
+            </View>)}
+            <Text style={[styles.detail, { color: theme.colors.text }]}>{item.prompt}</Text>
+            {wrongAnswerText(item.lastWrongAnswer) ? <Text style={[styles.meaning, { color: theme.colors.textMuted }]}>上次选择：{wrongAnswerText(item.lastWrongAnswer)}</Text> : null}
+            {item.correctAnswer.length ? <Text style={[styles.meaning, { color: theme.colors.textMuted }]}>正确答案：{item.correctAnswer.join(' / ')}</Text> : null}
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{item.wrongCount} 次答错 · {item.mastery === 'MASTERED' ? '已掌握' : '待复习'}</Text>
+          </Pressable>
+          {item.knowledge.find((knowledge) => knowledge.audioId)?.audioId ? <Pressable accessibilityRole="button" accessibilityLabel="播放粤语标准音" onPress={() => void audio.play(item.knowledge.find((knowledge) => knowledge.audioId)!.audioId!, { approvedReadyServerAsset: true })} style={styles.audioAction}><Text style={{ color: theme.colors.accent }}>▶</Text></Pressable> : null}
+          <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+        </View>
+        {index < items.length - 1 ? <Hairline /> : null}
+      </View>) : <View style={styles.empty}><StatusLine>{filter === 'today' ? '今天还没有错题。' : filter === 'mastered' ? '还没有已掌握的错题。' : '错题会留在这里，之后可以再练。'}</StatusLine></View>}
+      {audio.error ? <StatusLine tone="danger">标准粤语音暂时无法播放，请稍后重试。</StatusLine> : null}
+      {hasMore ? <Pressable accessibilityRole="button" disabled={loadingMore} onPress={() => void loadMore()} style={styles.loadMore}><Text style={{ color: theme.colors.accent, fontWeight: '600' }}>{loadingMore ? '正在读取…' : '加载更多'}</Text></Pressable> : null}
+      {loadError && items.length ? <StatusLine tone="danger">{loadError}</StatusLine> : null}
+    </ScrollView>
+  </CantonesePage>
+}
+
+function wrongAnswerText(value: unknown) {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) return value.join(' / ')
+  return ''
+}
+
+function mistakeErrorText(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return '登录状态已失效，请重新登录后查看。'
+    if (error.status === 403) return '当前账号暂时不能读取个人错题。'
+    if (error.status === 429) return '请求太频繁，请稍后重试。'
+    if (error.status >= 500) return '服务器暂时无法读取错题，请稍后重试。'
+    if (error.status === 0) return '网络暂时不可用，请联网后重试。'
+  }
+  return '错题记录暂时无法读取，请重试。'
 }
 
 function LocalMistakesFixtureScreen() {
@@ -120,4 +242,8 @@ const styles = StyleSheet.create({
   meta: { fontSize: 12, marginTop: 2 },
   chevron: { fontSize: 25 },
   empty: { paddingVertical: 16 },
+  serverRow: { minHeight: 82, flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 12 },
+  knowledge: { gap: 2 },
+  audioAction: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  loadMore: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 })

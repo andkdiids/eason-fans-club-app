@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { getCantoneseReviewQueue, submitCantoneseAnswer, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { playableExercises, selectReviewMistakes } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
@@ -9,15 +11,139 @@ import { createLearningProgressRepository } from '@/src/features/cantonese/repos
 import type { LearningExercise, MistakeRecord, SavedPhrase } from '@/src/features/cantonese/domain'
 import { ExerciseRenderer, type ExerciseResponse } from '@/src/features/cantonese/components/ExerciseRenderer'
 import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/components/FeedbackSheet'
-import { ActionButton, CantonesePage, PageHeader, ProgressTrack, StatusLine } from '@/src/features/cantonese/components/ui'
+import { ActionButton, CantonesePage, PageHeader, ProgressTrack, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
-import { isLocalCantoneseFixtureEnabled, LocalFixtureUnavailable } from '@/src/features/cantonese/components/LocalFixtureGate'
+import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/components/LocalFixtureGate'
 
 type ReviewItem = { record: MistakeRecord; exercise: LearningExercise }
 
 export default function ReviewScreen() {
-  if (!isLocalCantoneseFixtureEnabled()) return <LocalFixtureUnavailable />
+  if (!isLocalCantoneseFixtureEnabled()) return <ServerReviewScreen />
   return <LocalReviewFixtureScreen />
+}
+
+function ServerReviewScreen() {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const { questionId } = useLocalSearchParams<{ questionId?: string }>()
+  const { status: authStatus, user } = useAuth()
+  const audio = useLearningAudioProvider()
+  const stopAudio = audio.stop
+  const [items, setItems] = useState<CantoneseReviewItem[]>([])
+  const [index, setIndex] = useState(0)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [feedback, setFeedback] = useState<FeedbackState | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [completed, setCompleted] = useState(false)
+  const [correctCount, setCorrectCount] = useState(0)
+  const [wrongCount, setWrongCount] = useState(0)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    if (authStatus === 'booting' || authStatus === 'restoring') return
+    if (!user?.id) {
+      setErrorMessage(authStatus === 'network-error' ? '登录状态暂时无法恢复，请检查网络后重试。' : '登录后即可复习个人错题。')
+      setItems([])
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setErrorMessage(null)
+    setCompleted(false)
+    setIndex(0)
+    setCorrectCount(0)
+    setWrongCount(0)
+    setSelectedIds([])
+    try {
+      setItems(await getCantoneseReviewQueue(questionId ? 'ALL' : 'DUE', questionId ? 1 : 8, questionId))
+    } catch (cause) {
+      setItems([])
+      setErrorMessage(reviewErrorText(cause))
+    } finally {
+      setLoading(false)
+    }
+  }, [authStatus, questionId, user?.id])
+
+  useFocusEffect(useCallback(() => {
+    void load()
+    return () => { void stopAudio() }
+  }, [load, stopAudio]))
+
+  const current = items[index]
+
+  const checkAnswer = async () => {
+    if (!current || !selectedIds.length || saving) return
+    setSaving(true)
+    setErrorMessage(null)
+    try {
+      const result = await submitCantoneseAnswer(current.questionId, selectedIds, 'REVIEW')
+      if (result.correct) setCorrectCount((value) => value + 1)
+      else setWrongCount((value) => value + 1)
+      setFeedback({ advance: true, response: {
+        correct: result.correct,
+        answer: result.answer,
+        correctAnswer: result.correctAnswer,
+        ...(result.explanation ? { explanation: result.explanation } : {}),
+      } })
+    } catch (cause) {
+      setErrorMessage(reviewErrorText(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const continueReview = () => {
+    setFeedback(null)
+    setSelectedIds([])
+    if (index + 1 >= items.length) setCompleted(true)
+    else setIndex((value) => value + 1)
+  }
+
+  if (loading) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.center}><StatusLine>正在读取服务器复习队列…</StatusLine></View></CantonesePage>
+
+  if (errorMessage && !items.length) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.empty}><StatusLine tone="danger">{errorMessage}</StatusLine><ActionButton label="重新读取" onPress={() => void load()} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
+
+  if (completed) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.finish}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>复习完成</Text><Text style={[styles.finishScore, { color: theme.colors.text }]}>{correctCount} / {correctCount + wrongCount}</Text><Text style={[styles.finishNote, { color: theme.colors.textMuted }]}>本轮答题已由服务器保存。</Text><ActionButton label="返回学习首页" onPress={() => router.replace('/cantonese')} /><ActionButton label="再复习一次" secondary onPress={() => void load()} /></View></CantonesePage>
+
+  if (!current) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.empty}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>{questionId ? '这道错题暂不可用' : '目前没有待复习题'}</Text><StatusLine>答错且仍可复习的题目会从已审核课程中载入。</StatusLine><ActionButton label="查看错题集" onPress={() => router.push('/cantonese/mistakes')} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
+
+  return <CantonesePage>
+    <PageHeader title="复习" onBack={() => router.back()} />
+    <View style={styles.progressHeader}><ProgressTrack value={index + 1} total={items.length} /><Text style={[styles.progressText, { color: theme.colors.textMuted }]}>{index + 1} / {items.length}</Text></View>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.serverContent}>
+      <SectionLabel>{current.type === 'MULTI_SELECT' ? '选择所有正确选项' : current.type === 'LISTENING' ? '听音选择' : '选择答案'}</SectionLabel>
+      <Text accessibilityRole="header" style={[styles.prompt, { color: theme.colors.text }]}>{current.prompt}</Text>
+      {current.knowledge.map((item, itemIndex) => <View key={`${current.questionId}:${itemIndex}`} style={[styles.knowledge, { borderColor: theme.colors.border }]}>
+        {item.text ? <Text style={[styles.knowledgeText, { color: theme.colors.text }]}>{item.text}</Text> : null}
+        {item.jyutping ? <Text style={[styles.knowledgeJyutping, { color: theme.colors.textMuted }]}>{item.jyutping}</Text> : null}
+        {item.meaning ? <Text style={[styles.knowledgeMeaning, { color: theme.colors.textMuted }]}>{item.meaning}</Text> : null}
+        {item.audioId ? <Pressable accessibilityRole="button" accessibilityLabel="播放粤语标准音" onPress={() => void audio.play(item.audioId!, { approvedReadyServerAsset: true })} style={[styles.audioButton, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text }}>▶　播放标准音</Text></Pressable> : null}
+      </View>)}
+      {current.options.map((option) => {
+        const selected = selectedIds.includes(option.id)
+        return <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected }} disabled={saving} onPress={() => setSelectedIds(current.type === 'MULTI_SELECT' ? selected ? selectedIds.filter((id) => id !== option.id) : [...selectedIds, option.id] : [option.id])} style={[styles.option, { borderColor: selected ? theme.colors.accent : theme.colors.border, opacity: saving ? 0.6 : 1 }]}>
+          <Text style={{ color: theme.colors.text }}>{selected ? '✓　' : ''}{option.text}</Text>
+        </Pressable>
+      })}
+      {audio.error ? <StatusLine tone="danger">标准粤语音暂时无法播放，可以重试或继续答题。</StatusLine> : null}
+      {errorMessage ? <StatusLine tone="danger">{errorMessage}</StatusLine> : null}
+      <Pressable accessibilityRole="button" disabled={!selectedIds.length || saving} onPress={() => void checkAnswer()} style={[styles.submit, { backgroundColor: theme.colors.text, opacity: !selectedIds.length || saving ? 0.5 : 1 }]}><Text style={{ color: theme.colors.background, fontWeight: '700' }}>{saving ? '正在判分…' : '检查答案'}</Text></Pressable>
+    </ScrollView>
+    <FeedbackSheet feedback={feedback} onContinue={continueReview} />
+  </CantonesePage>
+}
+
+function reviewErrorText(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return '登录状态已失效，请重新登录后继续。'
+    if (error.status === 403) return '当前账号暂时不能读取个人复习记录。'
+    if (error.status === 404) return '这道题已暂时下架。'
+    if (error.status === 429) return '请求太频繁，请稍后重试。'
+    if (error.status >= 500) return '服务器暂时无法读取复习记录，请稍后重试。'
+    if (error.status === 0) return '网络暂时不可用，请联网后重试。'
+  }
+  return '复习记录暂时无法读取，请稍后重试。'
 }
 
 function LocalReviewFixtureScreen() {
@@ -162,6 +288,14 @@ const styles = StyleSheet.create({
   empty: { flex: 1, justifyContent: 'center', paddingHorizontal: 25, gap: 16 },
   progressHeader: { paddingHorizontal: 20, paddingTop: 13, gap: 7 },
   progressText: { textAlign: 'right', fontSize: 12 },
+  serverContent: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 34, gap: 11 },
   content: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 34 },
   prompt: { fontSize: 18, lineHeight: 27, marginBottom: 5 },
+  knowledge: { gap: 5, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, marginBottom: 7 },
+  knowledgeText: { fontSize: 20, lineHeight: 29, fontWeight: '600' },
+  knowledgeJyutping: { fontSize: 16, lineHeight: 23 },
+  knowledgeMeaning: { fontSize: 14, lineHeight: 21 },
+  audioButton: { minHeight: 44, alignSelf: 'flex-start', borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, justifyContent: 'center', paddingHorizontal: 12, marginTop: 6 },
+  option: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 13, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, marginBottom: 7 },
+  submit: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 8, marginTop: 8 },
 })

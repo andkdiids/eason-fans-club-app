@@ -102,6 +102,17 @@ test('progress parser uses authoritative Server states and fails closed for miss
   assert.equal(parsed.lessons[2].prerequisiteLessonId, 'lesson-02')
 })
 
+test('progress parser preserves Server answer receipts and current per-question correctness', () => {
+  const parsed = parseCantoneseProgressResponse({ code: 'OK', lessons: [
+    { lessonId: 'lesson-01', lessonNumber: 1, state: 'AVAILABLE', answeredQuestionIds: ['q1', 'q2'], answeredQuestionCount: 2, correctAttemptCount: 3, correctQuestionCount: 1, wrongQuestionCount: 2 },
+  ] })
+  assert.deepEqual(parsed.lessons[0].answeredQuestionIds, ['q1', 'q2'])
+  assert.equal(parsed.lessons[0].answeredQuestionCount, 2)
+  assert.equal(parsed.lessons[0].correctAttemptCount, 3)
+  assert.equal(parsed.lessons[0].correctQuestionCount, 1)
+  assert.equal(parsed.lessons[0].wrongQuestionCount, 2)
+})
+
 test('offline progress cache cannot unlock a lesson that the last Server snapshot kept locked', () => {
   const lessons = parseCantoneseCourseResponse(response()).lessons
   const cached = parseCantoneseProgressResponse({ code: 'OK', lessons: [
@@ -173,7 +184,7 @@ test('formal course routes use authenticated server data and refresh without loc
   assert.match(screen, /离线不会开放新课程/)
 })
 
-test('lesson runner hydrates Server progress and records ordered milestones without score evidence', () => {
+test('lesson runner submits answers for Server grading, restores progress, and shows feedback only after response', () => {
   const screen = readFileSync(join(process.cwd(), 'app', 'cantonese', 'server-lesson', '[lessonId].tsx'), 'utf8')
   assert.match(screen, /getCantoneseProgress/)
   assert.match(screen, /updateCantoneseLessonProgress\(user\.id, lessonId, 'START'\)/)
@@ -185,10 +196,30 @@ test('lesson runner hydrates Server progress and records ordered milestones with
   assert.match(screen, /不需要評分/)
   assert.match(screen, /progress\?\.source === 'CACHE'/)
   assert.match(screen, /Promise\.allSettled/)
+  assert.match(screen, /submitCantoneseAnswer\(current\.question\.id, selectedIds\)/)
+  assert.match(screen, /FeedbackSheet/)
+  assert.match(screen, /currentSequenceIndex/)
+  assert.match(screen, /submittedQuestionIds/)
+  assert.doesNotMatch(screen, /question\.explanation \? <Text/)
   assert.doesNotMatch(screen, /completedLessonIds|lessonNumber\s*-\s*1|lessonIndex\s*-\s*1/)
   const resolver = readFileSync(join(process.cwd(), 'src', 'features', 'cantonese', 'server-course.ts'), 'utf8').split('export function resolveCantoneseLessonAccess')[1]
   assert.doesNotMatch(resolver, /lessonNumber|sortOrder|index\s*-\s*1/)
   assert.doesNotMatch(screen, /speech\/assess|uploadRecording|accuracyScore|pronunciationScore/i)
+})
+
+test('learning answer and review APIs use the shared authenticated ApiClient and no local answer key', () => {
+  const api = readFileSync(join(process.cwd(), 'src', 'features', 'cantonese', 'api', 'course.ts'), 'utf8')
+  const review = readFileSync(join(process.cwd(), 'app', 'cantonese', 'review.tsx'), 'utf8')
+  const mistakes = readFileSync(join(process.cwd(), 'app', 'cantonese', 'mistakes.tsx'), 'utf8')
+  assert.match(api, /apiClient\.post<unknown>\(.*authenticated:\s*true/s)
+  assert.match(api, /const ANSWER_ENDPOINT = '\/api\/learning\/cantonese\/questions'/)
+  assert.match(api, /encodeURIComponent\(questionId\)/)
+  assert.match(api, /\/answer/)
+  assert.match(api, /api\/learning\/cantonese\/review/)
+  assert.match(review, /submitCantoneseAnswer\(current\.questionId, selectedIds, 'REVIEW'\)/)
+  assert.match(review, /FeedbackSheet/)
+  assert.match(mistakes, /getCantoneseReviewQueue/)
+  assert.match(mistakes, /正确答案：\{item\.correctAnswer\.join/)
 })
 
 test('all legacy local course screens are gated to explicit development fixtures', () => {

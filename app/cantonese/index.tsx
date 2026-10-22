@@ -6,6 +6,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { CantonesePage, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
 import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
+import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/components/LocalFixtureGate'
 import { useAppTheme } from '@/src/theme'
 
 const COURSE_NAME = '番茄酱牛腩面不吃辣'
@@ -49,9 +50,7 @@ export default function CantoneseHomeScreen() {
       setProgress(nextProgress)
     } catch (cause) {
       setSnapshot(null)
-      setError(cause instanceof ApiError && cause.status === 401
-        ? '登录状态已失效，请重新登录后重试。'
-        : '当前无法加载正式课程，请检查网络后重试。')
+      setError(courseLoadErrorText(cause))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -72,6 +71,11 @@ export default function CantoneseHomeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
       >
         <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>从九声六调开始，一步一步学粤语。</Text>
+        <View style={[styles.actions, { borderBottomColor: theme.colors.border }]}>
+          {isLocalCantoneseFixtureEnabled() ? <HomeAction label="发音基础预览" onPress={() => router.push('/cantonese/foundation')} /> : null}
+          <HomeAction label="复习" onPress={() => router.push('/cantonese/review')} />
+          <HomeAction label="错题" onPress={() => router.push('/cantonese/mistakes')} />
+        </View>
 
         <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
           <SectionLabel>课程</SectionLabel>
@@ -123,6 +127,18 @@ export default function CantoneseHomeScreen() {
   )
 }
 
+function courseLoadErrorText(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return '登录状态已失效，请重新登录后重试。'
+    if (error.status === 403) return '当前账号暂时不能读取正式课程。'
+    if (error.status === 404) return '课程暂时不可用，请稍后刷新。'
+    if (error.status === 429) return '请求太频繁，请稍后重试。'
+    if (error.status >= 500) return '服务器暂时无法读取正式课程，请稍后重试。'
+    if (error.status === 0) return '网络暂时不可用，请检查连接后重试。'
+  }
+  return '课程数据暂时无法读取，请稍后重试。'
+}
+
 function accessLabel(access: CourseAccess) {
   switch (access) {
     case 'NOT_RELEASED': return '暂未开放'
@@ -132,9 +148,18 @@ function accessLabel(access: CourseAccess) {
   }
 }
 
+function HomeAction({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useAppTheme()
+  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.action, { opacity: pressed ? 0.65 : 1 }]}>
+    <Text style={{ color: theme.colors.accent, fontWeight: '600' }}>{label}　›</Text>
+  </Pressable>
+}
+
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 36, flexGrow: 1 },
   subtitle: { fontSize: 14, lineHeight: 22, marginBottom: 26 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: 11, marginTop: -12, marginBottom: 22 },
+  action: { minHeight: 44, justifyContent: 'center' },
   section: { paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   loading: { minHeight: 92, justifyContent: 'center', alignItems: 'center', gap: 10 },
   state: { minHeight: 110, justifyContent: 'center', gap: 10 },

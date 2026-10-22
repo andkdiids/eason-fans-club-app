@@ -224,7 +224,20 @@ function safeSession(value: unknown, lessonId: string): LessonSessionSnapshot | 
     return Boolean(record && typeof record.exerciseId === 'string' && typeof record.correct === 'boolean' && typeof record.answer === 'string' && typeof record.answeredAt === 'string')
   })
   if (answers.length !== item.answers.length || answers.length !== item.currentExerciseIndex) return null
-  return { lessonId, currentExerciseIndex: item.currentExerciseIndex as number, answers, ...(item.wrongExerciseIds === undefined ? {} : { wrongExerciseIds: stringList(item.wrongExerciseIds) }), ...(item.mode === 'FIRST' || item.mode === 'REVIEW' ? { mode: item.mode } : {}), startedAt: item.startedAt, updatedAt: item.updatedAt }
+  const selectedOptionsByQuestion = objectValue(item.selectedOptionsByQuestion)
+  const safeSelections = selectedOptionsByQuestion ? Object.fromEntries(Object.entries(selectedOptionsByQuestion)
+    .filter((entry): entry is [string, unknown[]] => Array.isArray(entry[1]))
+    .map(([questionId, ids]) => [questionId, ids.filter((id): id is string => typeof id === 'string')])) : undefined
+  const currentSequenceIndex = Number.isInteger(item.currentSequenceIndex) && (item.currentSequenceIndex as number) >= 0
+    ? item.currentSequenceIndex as number : undefined
+  return {
+    lessonId, currentExerciseIndex: item.currentExerciseIndex as number, answers,
+    ...(currentSequenceIndex === undefined ? {} : { currentSequenceIndex }),
+    ...(safeSelections === undefined ? {} : { selectedOptionsByQuestion: safeSelections }),
+    ...(item.wrongExerciseIds === undefined ? {} : { wrongExerciseIds: stringList(item.wrongExerciseIds) }),
+    ...(item.mode === 'FIRST' || item.mode === 'REVIEW' ? { mode: item.mode } : {}),
+    startedAt: item.startedAt, updatedAt: item.updatedAt,
+  }
 }
 
 function resultScorePercent(result: LessonResultSnapshot) {

@@ -121,6 +121,8 @@ export type LessonSessionSnapshot = {
   lessonId: string
   mode?: 'FIRST' | 'REVIEW'
   currentExerciseIndex: number
+  currentSequenceIndex?: number
+  selectedOptionsByQuestion?: Record<string, string[]>
   answers: AnswerRecord[]
   wrongExerciseIds?: string[]
   startedAt: string

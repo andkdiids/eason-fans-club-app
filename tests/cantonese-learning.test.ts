@@ -134,6 +134,20 @@ test('legacy completed lesson can persist a review session without clearing old 
   assert.equal(reviewed.activityLessonCount, 2)
 })
 
+test('Server lesson resume snapshots persist sequence position and selected answer by user', async () => {
+  const storage = new MemoryDriver()
+  const snapshot: LessonSessionSnapshot = {
+    lessonId: 'lesson-05', currentExerciseIndex: 0, currentSequenceIndex: 4,
+    selectedOptionsByQuestion: { question_05_02: ['option_b'] }, answers: [],
+    startedAt: '2026-10-22T03:00:00.000Z', updatedAt: '2026-10-22T03:02:00.000Z',
+  }
+  const userA = createLearningProgressRepository('server-learner-a', storage)
+  const userB = createLearningProgressRepository('server-learner-b', storage)
+  await userA.saveSession(snapshot)
+  assert.deepEqual(await createLearningProgressRepository('server-learner-a', storage).getSession('lesson-05'), snapshot)
+  assert.equal(await userB.getSession('lesson-05'), null)
+})
+
 test('choice, match, and order evaluators distinguish correct and wrong responses', () => {
   const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
   const choice = lesson.exercises.find((exercise) => exercise.type === 'CHOICE')
