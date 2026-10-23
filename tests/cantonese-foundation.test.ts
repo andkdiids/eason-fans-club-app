@@ -133,16 +133,16 @@ test('completed foundation can count as the first lesson in the existing daily p
   assert.equal(foundationLessonResult(emptyFoundationProgress(), 'beginner'), null)
 })
 
-test('Beta entry exposes the bundled foundation while legacy local course fixtures remain dev-only', () => {
+test('Beta entry exposes the bundled foundation and restores the original local course for Release', () => {
   const home = readFileSync(join(process.cwd(), 'app/cantonese/index.tsx'), 'utf8')
   const lesson = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   const course = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
   assert.match(home, /getCantoneseCourse/)
   assert.match(home, /snapshot\.source === 'LOCAL_BUNDLED_V2'/)
   assert.match(home, /发音基础/)
-  assert.doesNotMatch(home, /CANTONESE_BEGINNER_COURSE|FOUNDATION_TITLE/)
-  assert.match(lesson, /isLocalCantoneseFixtureEnabled/)
-  assert.match(course, /isLocalCantoneseFixtureEnabled/)
+  assert.match(home, /CANTONESE_BEGINNER_COURSE/)
+  assert.match(home, /FOUNDATION_TITLE|\/cantonese\/foundation/)
+  assert.doesNotMatch(lesson + course, /isLocalCantoneseFixtureEnabled|LocalFixtureUnavailable/)
   const foundationScreen = readFileSync(join(process.cwd(), 'app/cantonese/foundation.tsx'), 'utf8')
   assert.doesNotMatch(foundationScreen, /isLocalCantoneseFixtureEnabled|LocalFixtureUnavailable/)
 })

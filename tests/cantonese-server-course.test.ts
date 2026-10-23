@@ -186,7 +186,9 @@ test('course routes use an approved V2 Server response or the bundled local fall
   assert.match(screen, /useFocusEffect/)
   assert.match(screen, /RefreshControl/)
   assert.match(screen, /!next\.approvedOnly/)
-  assert.doesNotMatch(screen, /CANTONESE_BEGINNER_COURSE|CANTONESE_V2|v2-candidate-bank/)
+  assert.match(screen, /CANTONESE_BEGINNER_COURSE/)
+  assert.match(screen, /groupCantoneseLessonsByUnit/)
+  assert.doesNotMatch(screen, /CANTONESE_V2|v2-candidate-bank/)
   assert.match(api, /\/api\/learning\/cantonese\/course/)
   assert.match(api, /authenticated:\s*true/)
   assert.match(api, /LOCAL_BUNDLED_V2/)
@@ -250,14 +252,18 @@ test('learning answer and review APIs use the shared authenticated ApiClient and
   assert.match(mistakes, /正确答案：\{item\.correctAnswer\.join/)
 })
 
-test('legacy local previews stay development-only while V2 foundation is a Beta route', () => {
-  const legacyRoutes = [
-    'course/[courseId].tsx', 'lesson/[lessonId].tsx', 'result.tsx',
-    'review.tsx', 'mistakes.tsx', 'saved.tsx', 'debug.tsx', 'gallery.tsx',
+test('legacy previews stay development-only while the original course and V2 foundation are Beta routes', () => {
+  const legacyPreviewRoutes = [
+    'result.tsx',
+    'review.tsx', 'mistakes.tsx', 'debug.tsx', 'gallery.tsx',
   ]
-  for (const route of legacyRoutes) {
+  for (const route of legacyPreviewRoutes) {
     const source = readFileSync(join(process.cwd(), 'app', 'cantonese', route), 'utf8')
     assert.match(source, /isLocalCantoneseFixtureEnabled/, route)
+  }
+  for (const route of ['course/[courseId].tsx', 'lesson/[lessonId].tsx']) {
+    const source = readFileSync(join(process.cwd(), 'app', 'cantonese', route), 'utf8')
+    assert.doesNotMatch(source, /isLocalCantoneseFixtureEnabled|LocalFixtureUnavailable/, route)
   }
 })
 

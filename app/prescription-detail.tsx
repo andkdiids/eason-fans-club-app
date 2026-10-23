@@ -28,7 +28,7 @@ export default function PrescriptionDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { width: screenWidth } = useWindowDimensions()
-  const { status } = useAuth()
+  const { status, user } = useAuth()
   const { date } = useLocalSearchParams<{ date?: string }>()
   const [draw, setDraw] = useState<PrescriptionDraw | null>(null)
   const [loading, setLoading] = useState(true)
@@ -77,7 +77,7 @@ export default function PrescriptionDetailScreen() {
       }} /> : null}
       {draw?.lyric ? <>
         <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
-          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} />
+          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} />
         </View>
         <View style={styles.metadata}>
           <Text style={[styles.song, { color: theme.colors.text }]}>{draw.lyric.songTitle}</Text>
@@ -89,7 +89,7 @@ export default function PrescriptionDetailScreen() {
             <Text style={[styles.reward, { color: theme.colors.accent }]}>当日获得 +{draw.points}</Text>
           </View>
           {draw.prescriptionCode ? <Text style={[styles.code, { color: theme.colors.textMuted }]}>RX {draw.prescriptionCode}</Text> : null}
-          <PrescriptionSaveAction draw={draw} />
+          <PrescriptionSaveAction draw={draw} uid={user?.uid} avatarUrl={user?.avatarUrl} />
         </View>
       </> : null}
     </ScrollView>

@@ -4,6 +4,8 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { CantonesePage, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
+import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
+import { groupCantoneseLessonsByUnit } from '@/src/features/cantonese/course-units'
 import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
 import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
 import { useAppTheme } from '@/src/theme'
@@ -57,6 +59,7 @@ export default function CantoneseHomeScreen() {
   }, [load]))
 
   const access = snapshot && progress ? resolveCantoneseLessonAccess(snapshot.lessons, progress) : {}
+  const lessonUnits = snapshot ? groupCantoneseLessonsByUnit(snapshot.lessons) : []
 
   return (
     <CantonesePage>
@@ -70,10 +73,25 @@ export default function CantoneseHomeScreen() {
           <HomeAction label="发音基础" onPress={() => router.push('/cantonese/foundation')} />
           <HomeAction label="复习" onPress={() => router.push('/cantonese/review')} />
           <HomeAction label="错题" onPress={() => router.push('/cantonese/mistakes')} />
+          <HomeAction label="收藏" onPress={() => router.push('/cantonese/saved')} />
         </View>
 
         <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
           <SectionLabel>课程</SectionLabel>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`打开原有课程：${CANTONESE_BEGINNER_COURSE.title}，5课`}
+            onPress={() => router.push({ pathname: '/cantonese/course/[courseId]', params: { courseId: CANTONESE_BEGINNER_COURSE.id } })}
+            style={({ pressed }) => [styles.legacyCourseRow, { borderBottomColor: theme.colors.border, opacity: pressed ? 0.65 : 1 }]}
+          >
+            <View style={[styles.number, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={[styles.numberText, { color: theme.colors.textMuted }]}>01</Text></View>
+            <View style={styles.lessonInfo}>
+              <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{CANTONESE_BEGINNER_COURSE.title}</Text>
+              <Text style={[styles.lessonSubtitle, { color: theme.colors.textMuted }]}>{CANTONESE_BEGINNER_COURSE.subtitle} · 5课 · 含九声六调</Text>
+            </View>
+            <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+          </Pressable>
+          <SectionLabel>生活粤语</SectionLabel>
           {loading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取粤语课程…</StatusLine></View> : null}
           {!loading && error ? <View style={styles.state}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>上次服务器同步：已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线不会开放新课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View> : null}
           {!loading && !error && (!snapshot || snapshot.lessons.length === 0) ? (
@@ -82,31 +100,34 @@ export default function CantoneseHomeScreen() {
               <StatusLine>正式课程开放后会自动显示在这里。</StatusLine>
             </View>
           ) : null}
-          {!loading && !error && snapshot?.lessons.map((lesson) => {
-            const lessonAccess = access[lesson.id] ?? 'NOT_RELEASED'
-            const lessonProgress = progress?.lessons.find((item) => item.lessonId === lesson.id)
-            const enabled = lessonAccess === 'AVAILABLE' || lessonAccess === 'COMPLETED'
-            return (
-              <Pressable
-                key={lesson.id}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !enabled }}
-                disabled={!enabled}
-                onPress={() => router.push({ pathname: '/cantonese/server-lesson/[lessonId]', params: { lessonId: lesson.id } })}
-                style={({ pressed }) => [styles.lessonRow, { borderBottomColor: theme.colors.border, opacity: !enabled ? 0.55 : pressed ? 0.65 : 1 }]}
-              >
-                <View style={[styles.number, { backgroundColor: theme.colors.surfaceMuted }]}>
-                  <Text style={[styles.numberText, { color: theme.colors.textMuted }]}>{String(lesson.lessonNumber).padStart(2, '0')}</Text>
-                </View>
-                <View style={styles.lessonInfo}>
-                  <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
-                  {lesson.subtitle ? <Text style={[styles.lessonSubtitle, { color: theme.colors.textMuted }]}>{lesson.subtitle}</Text> : null}
-                  <StatusLine>{lessonProgress?.startedAt && lessonAccess === 'AVAILABLE' ? '继续学习' : accessLabel(lessonAccess)}</StatusLine>
-                </View>
-                {enabled ? <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text> : null}
-              </Pressable>
-            )
-          })}
+          {!loading && !error && lessonUnits.map((unit) => <View key={unit.id} style={styles.unit}>
+            <SectionLabel>{unit.title}</SectionLabel>
+            {unit.lessons.map((lesson) => {
+              const lessonAccess = access[lesson.id] ?? 'NOT_RELEASED'
+              const lessonProgress = progress?.lessons.find((item) => item.lessonId === lesson.id)
+              const enabled = lessonAccess === 'AVAILABLE' || lessonAccess === 'COMPLETED'
+              return (
+                <Pressable
+                  key={lesson.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !enabled }}
+                  disabled={!enabled}
+                  onPress={() => router.push({ pathname: '/cantonese/server-lesson/[lessonId]', params: { lessonId: lesson.id } })}
+                  style={({ pressed }) => [styles.lessonRow, { borderBottomColor: theme.colors.border, opacity: !enabled ? 0.55 : pressed ? 0.65 : 1 }]}
+                >
+                  <View style={[styles.number, { backgroundColor: theme.colors.surfaceMuted }]}>
+                    <Text style={[styles.numberText, { color: theme.colors.textMuted }]}>{String(lesson.lessonNumber).padStart(2, '0')}</Text>
+                  </View>
+                  <View style={styles.lessonInfo}>
+                    <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
+                    {lesson.subtitle ? <Text style={[styles.lessonSubtitle, { color: theme.colors.textMuted }]}>{lesson.subtitle}</Text> : null}
+                    <StatusLine>{lessonProgress?.startedAt && lessonAccess === 'AVAILABLE' ? '继续学习' : accessLabel(lessonAccess)}</StatusLine>
+                  </View>
+                  {enabled ? <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text> : null}
+                </Pressable>
+              )
+            })}
+          </View>)}
         </View>
 
         {snapshot?.lessons.length ? <View style={styles.notice}>
@@ -161,6 +182,8 @@ const styles = StyleSheet.create({
   stateTitle: { fontSize: 17, fontWeight: '700' },
   retry: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
   lessonRow: { minHeight: 82, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 12 },
+  legacyCourseRow: { minHeight: 76, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 10, marginBottom: 13 },
+  unit: { marginBottom: 14 },
   number: { height: 37, width: 37, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   numberText: { fontSize: 12, fontWeight: '700' },
   lessonInfo: { flex: 1, gap: 4 },

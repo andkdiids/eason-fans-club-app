@@ -4,17 +4,19 @@ import { Asset, usePermissions } from 'expo-media-library'
 import { useAppTheme } from '@/src/theme'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { exportPrescriptionPng } from '@/src/lib/prescription-export'
+import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 
 type SaveState = 'idle' | 'saving' | 'success' | 'permission' | 'error'
 
-export function PrescriptionSaveAction({ draw, compact = false }: Readonly<{ draw: PrescriptionDraw; compact?: boolean }>) {
+export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean } & PrescriptionArtworkIdentity>) {
   const theme = useAppTheme()
   const [permission, requestPermission] = usePermissions({ writeOnly: true, granularPermissions: ['photo'] })
   const [state, setState] = useState<SaveState>('idle')
   const [message, setMessage] = useState('')
   const [canAskAgain, setCanAskAgain] = useState(true)
-  const [localUri, setLocalUri] = useState<string | null>(null)
+  const [cachedExport, setCachedExport] = useState<{ key: string; uri: string } | null>(null)
   const [pending, setPending] = useState(false)
+  const exportKey = JSON.stringify([draw.id, draw.dateKey, draw.points, draw.lyric?.id, draw.lyric?.text, draw.lyric?.songTitle, uid, avatarUrl])
 
   const save = async () => {
     if (pending || !draw.lyric?.text || !draw.lyric.songTitle) return
@@ -22,8 +24,11 @@ export function PrescriptionSaveAction({ draw, compact = false }: Readonly<{ dra
     setState('saving')
     setMessage('正在生成处方图片…')
     try {
-      const uri = localUri || exportPrescriptionPng(draw).uri
-      if (!localUri) setLocalUri(uri)
+      let uri = cachedExport?.key === exportKey ? cachedExport.uri : null
+      if (!uri) {
+        uri = (await exportPrescriptionPng(draw, undefined, { uid, avatarUrl })).uri
+        setCachedExport({ key: exportKey, uri })
+      }
       const currentPermission = permission?.status === 'granted' ? permission : await requestPermission()
       if (currentPermission.status !== 'granted') {
         setCanAskAgain(currentPermission.canAskAgain)

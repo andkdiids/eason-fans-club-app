@@ -27,7 +27,7 @@ export default function CheckinScreen() {
   const router = useRouter()
   const { width: screenWidth } = useWindowDimensions()
   const prescriptionArtworkWidth = Math.max(0, Math.min(screenWidth - 72, 360))
-  const { status: authStatus } = useAuth()
+  const { status: authStatus, user } = useAuth()
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
   const [balance, setBalance] = useState<PointsToday | null>(null)
@@ -331,11 +331,11 @@ export default function CheckinScreen() {
             <Text style={[styles.status, { color: prescription.hasDrawn ? theme.colors.success : theme.colors.text }]}>{prescription.hasDrawn ? '今日处方已领取' : '今日未领取处方'}</Text>
             {prescription.draw?.lyric ? <>
               <View style={{ width: prescriptionArtworkWidth, height: prescriptionArtworkWidth * 4 / 3, alignSelf: 'center', overflow: 'hidden', borderRadius: 2, marginTop: 12 }}>
-                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkWidth * 4 / 3} />
+                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkWidth * 4 / 3} uid={user?.uid} avatarUrl={user?.avatarUrl} />
               </View>
               <Text style={[styles.lyric, { color: theme.colors.text }]}>{prescription.draw.lyric.text}</Text>
               <Text style={[styles.detail, { color: theme.colors.textMuted }]}>{prescription.draw.lyric.songTitle}{prescription.draw.lyric.albumTitle ? ' · ' + prescription.draw.lyric.albumTitle : ''}</Text>
-              <PrescriptionSaveAction draw={prescription.draw} compact />
+              <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} avatarUrl={user?.avatarUrl} />
             </> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
             {prescription.hasDrawn && prescription.draw ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{prescription.draw.points} · 累计：{prescription.draw.totalPoints}</Text> : null}
             {prescriptionError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}

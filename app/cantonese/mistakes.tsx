@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { getCantoneseCourse, getCantoneseProgress, getCantoneseReviewQueue, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
@@ -16,6 +16,8 @@ import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/compone
 type Filter = 'today' | 'recent' | 'mastered'
 
 export default function MistakesScreen() {
+  const { source } = useLocalSearchParams<{ source?: string }>()
+  if (source === 'LEGACY_LOCAL') return <LocalMistakesFixtureScreen />
   if (!isLocalCantoneseFixtureEnabled()) return <ServerMistakesScreen />
   return <LocalMistakesFixtureScreen />
 }
@@ -207,7 +209,7 @@ function LocalMistakesFixtureScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={'复习错题：' + mainText}
-                onPress={() => router.push({ pathname: '/cantonese/review', params: { exerciseId: record.exerciseId } })}
+                onPress={() => router.push({ pathname: '/cantonese/review', params: { exerciseId: record.exerciseId, source: 'LEGACY_LOCAL' } })}
                 style={({ pressed }) => [styles.row, { opacity: pressed ? 0.62 : 1 }]}
               >
                 <View style={styles.rowText}>

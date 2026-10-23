@@ -19,5 +19,5 @@ test('Android adaptive icon layers are checked-in artwork assets', () => {
   assert.equal(existsSync(join(root, adaptiveIcon.backgroundImage)), true)
   assert.equal(existsSync(join(root, adaptiveIcon.foregroundImage)), true)
   assert.equal(appConfig.android.package, 'fans.ecfc.app')
-  assert.equal(appConfig.version, '1.0.0-beta.1')
+  assert.equal(appConfig.version, '1.0.0-beta.2')
 })

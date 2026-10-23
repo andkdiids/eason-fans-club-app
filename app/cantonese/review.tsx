@@ -18,6 +18,8 @@ import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/compone
 type ReviewItem = { record: MistakeRecord; exercise: LearningExercise }
 
 export default function ReviewScreen() {
+  const { source } = useLocalSearchParams<{ source?: string }>()
+  if (source === 'LEGACY_LOCAL') return <LocalReviewFixtureScreen />
   if (!isLocalCantoneseFixtureEnabled()) return <ServerReviewScreen />
   return <LocalReviewFixtureScreen />
 }
@@ -279,7 +281,7 @@ function LocalReviewFixtureScreen() {
           <Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>目前没有待复习题</Text>
           <StatusLine>答错的词句会自动进入复习。完成课程时不会被错题挡住。</StatusLine>
           {errorMessage ? <StatusLine tone="danger">{errorMessage}</StatusLine> : null}
-          <ActionButton label="查看错题集" onPress={() => router.push('/cantonese/mistakes')} />
+          <ActionButton label="查看错题集" onPress={() => router.push({ pathname: '/cantonese/mistakes', params: { source: 'LEGACY_LOCAL' } })} />
           <ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} />
         </View>
       )}

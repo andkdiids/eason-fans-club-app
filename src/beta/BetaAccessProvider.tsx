@@ -2,9 +2,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as Crypto from 'expo-crypto'
 import { ApiError, apiClient } from '@/src/api/client'
 import { activateBeta, getMobileConfig, verifyBeta } from '@/src/api/beta'
-import { BETA_CONFIG_CACHE_GRACE_MS, type BetaAccessStatus } from './constants'
+import { APP_BETA_GATE_ENABLED, type BetaAccessStatus } from './constants'
 import { betaAccessErrorMessage, isBetaAccessRetryableError } from './error-message'
 import { withinGrace } from './grace'
+import { isAppBetaGateRequired, mayUseCachedGateDisabledGrace } from './policy'
 import { betaStorage } from './storage'
 
 type BetaAccessContextValue = {
@@ -70,7 +71,7 @@ export function BetaAccessProvider({ children }: PropsWithChildren) {
         config = await getMobileConfig()
         await betaStorage.setConfigCache({ ...config, savedAt: Date.now() })
       } catch (error) {
-        if (cache?.betaAccessRequired === false && Date.now() - cache.savedAt <= BETA_CONFIG_CACHE_GRACE_MS) {
+        if (mayUseCachedGateDisabledGrace(APP_BETA_GATE_ENABLED, cache?.betaAccessRequired === false, withinGrace(cache?.savedAt ?? null))) {
           setStatus('bypassed')
           return
         }
@@ -79,7 +80,7 @@ export function BetaAccessProvider({ children }: PropsWithChildren) {
         return
       }
 
-      if (!config.betaAccessRequired) {
+      if (!isAppBetaGateRequired(APP_BETA_GATE_ENABLED, config.betaAccessRequired)) {
         // Gate OFF never deletes a credential; the server may require it again later.
         setStatus('bypassed')
         return

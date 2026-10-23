@@ -22,8 +22,9 @@ function formatDuration(seconds: number) {
 }
 
 export default function LessonResultScreen() {
-  if (!isLocalCantoneseFixtureEnabled()) return <ServerLessonResultScreen />
-  return <LocalLessonResultFixtureScreen />
+  const { mode } = useLocalSearchParams<{ mode?: string }>()
+  if (mode === 'single' || mode === 'review' || isLocalCantoneseFixtureEnabled()) return <LocalLessonResultFixtureScreen />
+  return <ServerLessonResultScreen />
 }
 
 function ServerLessonResultScreen() {
@@ -186,7 +187,7 @@ function LocalLessonResultFixtureScreen() {
                 label={reviewItinerary && nextReviewLesson ? '继续重温下一课' : nextLesson ? '继续下一课' : '返回课程'}
                 onPress={continueLearning}
               />
-              {retryItems > 0 ? <ActionButton label="复习错题" secondary onPress={() => router.push('/cantonese/review')} /> : null}
+              {retryItems > 0 ? <ActionButton label="复习错题" secondary onPress={() => router.push({ pathname: '/cantonese/review', params: { source: 'LEGACY_LOCAL' } })} /> : null}
             </View>
           </>
         ) : <View style={styles.empty}><StatusLine tone={loadError ? 'danger' : 'muted'}>{loading ? '正在读取本地结果…' : loadError || '还没有完成课程。'}</StatusLine>{loadError ? <ActionButton label="重新读取" onPress={() => void load()} /> : null}<ActionButton label="返回学习首页" onPress={() => router.replace('/cantonese')} /></View>}

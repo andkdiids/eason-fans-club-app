@@ -1,8 +1,10 @@
 import { File, Paths } from 'expo-file-system'
-import { ImageFormat, PaintStyle, Skia, TextAlign } from '@shopify/react-native-skia'
-import type { SkCanvas, SkParagraph } from '@shopify/react-native-skia'
+import { ClipOp, ImageFormat, PaintStyle, Skia, TextAlign } from '@shopify/react-native-skia'
+import type { SkCanvas, SkData, SkImage, SkParagraph } from '@shopify/react-native-skia'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { resolvePrescriptionVisual, seededRandom, type PrescriptionLayout, type PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
+import { resolveMediaUrl } from '@/src/lib/media-url'
+import { prescriptionArtworkUid, type PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 
 export const PRESCRIPTION_EXPORT_WIDTH = 1080
 export const PRESCRIPTION_EXPORT_HEIGHT = 1440
@@ -113,6 +115,57 @@ function drawVinyl(canvas: SkCanvas, spec: PrescriptionVisualSpec) {
   circle(canvas, centerX, centerY, radius * 0.045, '#202226')
 }
 
+async function loadAvatarImage(avatarUrl?: string | null): Promise<{ data: SkData; image: SkImage } | null> {
+  const url = resolveMediaUrl(avatarUrl)
+  if (!url) return null
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 6000)
+  try {
+    const response = await fetch(url, { credentials: 'omit', signal: controller.signal })
+    if (!response.ok) return null
+    const buffer = await response.arrayBuffer()
+    if (!buffer.byteLength || buffer.byteLength > 5 * 1024 * 1024) return null
+    const data = Skia.Data.fromBytes(new Uint8Array(buffer))
+    const image = Skia.Image.MakeImageFromEncoded(data)
+    if (!image) {
+      data.dispose()
+      return null
+    }
+    return { data, image }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+function drawPrescriptionIdentity(canvas: SkCanvas, spec: PrescriptionVisualSpec, image: SkImage | null, uid?: number | null) {
+  const centerX = PRESCRIPTION_EXPORT_WIDTH / 2
+  const centerY = 256
+  const radius = 54
+  if (image) {
+    const clip = Skia.Path.Make()
+    const sourceSize = Math.min(image.width(), image.height())
+    clip.addCircle(centerX, centerY, radius)
+    canvas.save()
+    canvas.clipPath(clip, ClipOp.Intersect, true)
+    canvas.drawImageRect(image, Skia.XYWHRect((image.width() - sourceSize) / 2, (image.height() - sourceSize) / 2, sourceSize, sourceSize), Skia.XYWHRect(centerX - radius, centerY - radius, radius * 2, radius * 2), Skia.Paint())
+    canvas.restore()
+    clip.dispose()
+  } else {
+    circle(canvas, centerX, centerY, radius, spec.palette.accent)
+    const fallback = buildParagraph('E', 64, spec.palette.paper, TextAlign.Center, 800)
+    fallback.layout(radius * 2)
+    fallback.paint(canvas, centerX - radius, centerY - radius + 5)
+    fallback.dispose()
+  }
+  circle(canvas, centerX, centerY, radius, spec.palette.paper, 1, 5)
+  const identity = buildParagraph(prescriptionArtworkUid(uid), 22, spec.palette.ink, TextAlign.Center, 700)
+  identity.layout(360)
+  identity.paint(canvas, centerX - 180, 318)
+  identity.dispose()
+}
+
 function drawLayout(canvas: SkCanvas, spec: PrescriptionVisualSpec) {
   const { palette, layout } = spec
   rect(canvas, 0, 0, 1080, 1440, palette.background)
@@ -172,18 +225,19 @@ export function prescriptionArtworkSpec(draw: PrescriptionDraw, forcedLayout?: P
   }, forcedLayout)
 }
 
-export function exportPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout) {
+export async function exportPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}) {
   const lyric = draw.lyric?.text.trim()
   const songTitle = draw.lyric?.songTitle.trim()
-  const albumTitle = draw.lyric?.albumTitle
   if (!lyric || !songTitle) throw new Error('这份处方暂无完整的歌曲与正文信息。')
+  const avatar = await loadAvatarImage(identity.avatarUrl)
+  try {
   const spec = prescriptionArtworkSpec(draw, forcedLayout)
   const { paper, ink, accent } = spec.palette
   const textWidth = 800
   const title = fitParagraph(`《${songTitle}》`, [76, 70, 64, 58, 52, 46, 40, 34], ink, textWidth, 190, TextAlign.Center, 700)
   const body = fitParagraph(`「${lyric}」`, [44, 42, 40, 38, 36, 34, 32, 30, 28, 26, 24, 22], ink, textWidth, 516, TextAlign.Center, 500)
-  const metaText = [albumTitle, `奖励 +${draw.points}`].filter(Boolean).join('    ·    ')
-  const meta = fitParagraph(metaText || '今日处方', [26, 24, 22], ink, textWidth, 70, TextAlign.Center, 500)
+  const metaText = `本次获得挂号费 +${draw.points}`
+  const meta = fitParagraph(metaText, [32, 30, 28, 26, 24], ink, textWidth, 76, TextAlign.Center, 700)
   if (!title || !body || !meta) {
     title?.dispose()
     body?.dispose()
@@ -201,10 +255,11 @@ export function exportPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: Pre
   const date = buildParagraph(draw.dateKey.replaceAll('-', '.'), 25, paper, TextAlign.Right, 600)
   date.layout(245)
   date.paint(canvas, 735, 102)
+  drawPrescriptionIdentity(canvas, spec, avatar?.image ?? null, identity.uid)
 
   const contentX = 140
   const contentWidth = 800
-  const titleY = 365
+  const titleY = 380
   const bodyY = 585
   const metaY = 1188
   title.layout(textWidth)
@@ -246,6 +301,10 @@ export function exportPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: Pre
     image?.dispose()
     surface.dispose()
     picture.dispose()
+  }
+  } finally {
+    avatar?.image.dispose()
+    avatar?.data.dispose()
   }
 }
 

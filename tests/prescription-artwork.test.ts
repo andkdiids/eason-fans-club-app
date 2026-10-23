@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { findFittingFontSize } from '../src/lib/font-fit'
 import { createPrescriptionSeed, PRESCRIPTION_PALETTE, resolvePrescriptionVisual, seededRandom } from '../src/lib/prescription-visual-spec'
+import { prescriptionArtworkUid } from '../src/lib/prescription-artwork-identity'
 
 const source = (relativePath: string) => readFileSync(join(process.cwd(), relativePath), 'utf8')
 
@@ -25,6 +26,12 @@ test('prescription artwork typography fitting chooses the largest fitting size',
   assert.equal(findFittingFontSize(sizes, () => false), null)
 })
 
+test('prescription artwork exposes the public UID without relying on private account identifiers', () => {
+  assert.equal(prescriptionArtworkUid(123456), 'UID 123456')
+  assert.equal(prescriptionArtworkUid(null), 'UID')
+  assert.equal(prescriptionArtworkUid(Number.NaN), 'UID')
+})
+
 test('history and detail routes use the shared artwork renderer and existing history API', () => {
   const history = source('app/prescription-history.tsx')
   const detail = source('app/prescription-detail.tsx')
@@ -38,19 +45,32 @@ test('history and detail routes use the shared artwork renderer and existing his
   assert.match(detail, /<PrescriptionArtwork/)
   assert.match(checkin, /<PrescriptionArtwork/)
   assert.match(checkin, /<PrescriptionSaveAction/)
+  assert.match(checkin, /uid=\{user\?\.uid\} avatarUrl=\{user\?\.avatarUrl\}/)
+  assert.match(history, /uid=\{user\?\.uid\} avatarUrl=\{user\?\.avatarUrl\}/)
+  assert.match(detail, /uid=\{user\?\.uid\} avatarUrl=\{user\?\.avatarUrl\}/)
   assert.match(sleeve, /export function PrescriptionThumbnail/)
   assert.match(sleeve, /export function PrescriptionArtwork/)
+  assert.match(sleeve, /draw\.lyric\?\.text/)
+  assert.match(sleeve, /本次获得挂号费 \+\{draw\.points\}/)
+  assert.match(sleeve, /prescriptionArtworkUid\(uid\)/)
+  assert.match(sleeve, /<Avatar uri=\{avatarUrl\}/)
   assert.match(artwork, /resolvePrescriptionVisual/)
+  assert.match(artwork, /本次获得挂号费 \+\$\{draw\.points\}/)
+  assert.match(artwork, /drawPrescriptionIdentity\(canvas, spec, avatar\?\.image \?\? null, identity\.uid\)/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_WIDTH = 1080/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_HEIGHT = 1440/)
   assert.match(save, /Asset\.create\(uri\)/)
+  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
+  assert.doesNotMatch(save, /prescriptionApi\.draw|drawPrescription\(/)
   assert.doesNotMatch(sleeve + artwork, /Math\.random\(/)
 })
 
-test('artwork gallery is unreachable as a production UI and export uses local files only', () => {
+test('artwork gallery is unreachable in production and the saved PNG is generated locally with an optional read-only avatar fetch', () => {
   const gallery = source('app/prescription-artwork-gallery.tsx')
   const artwork = source('src/lib/prescription-export.ts')
   assert.match(gallery, /if \(!__DEV__\) return null/)
   assert.match(artwork, /Paths\.cache/)
-  assert.doesNotMatch(artwork, /https?:\/\//)
+  assert.match(artwork, /credentials: 'omit'/)
+  assert.match(artwork, /resolveMediaUrl\(avatarUrl\)/)
+  assert.doesNotMatch(artwork, /prescriptionApi|upload|COS|DATABASE/)
 })
