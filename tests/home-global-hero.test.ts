@@ -59,24 +59,35 @@ test('carousel pages every slide, swipes horizontally, and only shows dots for m
   assert.match(carousel, /accessibilityLabel=\{`私家E院首页展示图，第 \$\{index \+ 1\} 张，共 \$\{slides\.length\} 张`\}/)
 })
 
-test('fallback renders for no slides; current cached slides render before background refresh', () => {
-  assert.match(carousel, /slides\.length === 0 && showFallback \? \(/)
+test('fallback renders immediately for no slides; current cached slides render before background refresh', () => {
+  assert.match(carousel, /slides\.length === 0 \? \(/)
   assert.match(carousel, /home-brand-banner-fallback/)
-  assert.match(carousel, /home-brand-banner-neutral-placeholder/)
+  assert.doesNotMatch(carousel, /home-brand-banner-neutral-placeholder|emptyPlaceholder/)
   assert.match(home, /useState<HomeHeroSlide\[]>\(getCachedGlobalHomeHeroSlides\)/)
-  assert.match(home, /showFallback=\{heroRequestComplete && heroSlides\.length === 0\}/)
+  assert.match(home, /<HomeHeroCarousel slides=\{heroSlides\} fallbackSource=\{HOME_HERO_FALLBACK\}/)
+  assert.doesNotMatch(home, /heroRequestComplete/)
   assert.match(home, /homeApi\.hero\(\)\.then\(async \(slides\)/)
   assert.match(home, /\}\)\.catch\(\(\) => undefined\)/)
   assert.doesNotMatch(home, /setHeroSlides\(\[\]\).*catch|setHeroSlides\(null\)/)
 })
 
-test('remote Hero has no branded loading source; Tab return keeps Home mounted and same image source', () => {
+test('Home keeps the intended Header → Hero → Today order and daily sections', () => {
+  const header = home.indexOf('<View style={styles.header}>')
+  const hero = home.indexOf('<HomeHeroCarousel')
+  const today = home.indexOf('>今天</Text>')
+  assert.ok(header >= 0 && hero > header && today > hero)
+  for (const id of ['home-today-interactions', 'home-status', 'home-ecenter-open', 'home-anywhere-door']) {
+    assert.match(home, new RegExp(`testID="${id}"`))
+  }
+})
+
+test('remote Hero replaces the immediate fallback; Tab return keeps Home mounted and the same image source', () => {
   assert.doesNotMatch(carousel, /defaultSource\s*=/)
   assert.match(carousel, /source=\{\{ uri: item\.imageUrl, cache: 'force-cache' \}\}/)
   assert.match(carousel, /backgroundColor: 'transparent'/)
   assert.doesNotMatch(tabLayout, /unmountOnBlur\s*:\s*true/)
   assert.match(home, /areHomeHeroSlidesEqual\(heroSlidesRef\.current, slides\)/)
-  assert.match(home, /setHeroRequestComplete\(true\)/)
+  assert.match(home, /HOME_HERO_FALLBACK/)
 })
 
 test('cold start hydrates the last successful slide manifest before Home can render', () => {

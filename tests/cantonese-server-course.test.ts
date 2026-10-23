@@ -10,6 +10,7 @@ const response = (overrides: Record<string, unknown> = {}) => ({
     { lessonId: 'lesson-02', lessonNumber: 2, title: '六調辨音', subtitle: null, description: null, sortOrder: 2, prerequisiteLessonId: 'lesson-01' },
     { lessonId: 'lesson-05', lessonNumber: 5, title: '打招呼與基本交流', subtitle: null, description: null, sortOrder: 5, prerequisiteLessonId: 'lesson-04' },
   ],
+  lessons: [],
   courseReadiness: [
     { lessonId: 'lesson-01', status: 'READY', assessmentAvailability: 'READY', questionCount: 2, approvedQuestionCount: 2 },
     { lessonId: 'lesson-02', status: 'READY', assessmentAvailability: 'READY', questionCount: 2, approvedQuestionCount: 2 },
@@ -46,6 +47,25 @@ test('fails closed when statusFilter is missing and never promotes a local candi
   assert.equal(parseCantoneseCourseResponse(null).lessons.length, 0)
   const empty = parseCantoneseCourseResponse({ statusFilter: 'APPROVED_ONLY', code: 'EMPTY_CONTENT', courses: [], courseReadiness: [], lessonContents: [], questions: [], audioAssets: [] })
   assert.deepEqual(empty.lessons, [])
+})
+
+test('malformed HTTP 200 course contracts are not accepted as a legitimate empty catalogue', () => {
+  const validEmpty = parseCantoneseCourseResponse({
+    statusFilter: 'APPROVED_ONLY', code: 'EMPTY_CONTENT', lessons: [], courses: [], courseReadiness: [],
+    lessonContents: [], questions: [], audioAssets: [],
+  })
+  assert.equal(validEmpty.approvedOnly, true)
+  assert.deepEqual(validEmpty.lessons, [])
+
+  for (const malformed of [
+    response({ courses: undefined }),
+    response({ questions: undefined }),
+    response({ audioAssets: undefined }),
+    response({ code: 'OK', courses: [{ lessonId: 'lesson-01' }] }),
+    response({ code: 'UNKNOWN' }),
+  ]) {
+    assert.equal(parseCantoneseCourseResponse(malformed).approvedOnly, false)
+  }
 })
 
 test('access state uses readiness and server prerequisite/progress, not array order', () => {
@@ -181,6 +201,13 @@ test('formal course routes use authenticated server data and refresh without loc
   assert.match(screen, /getCantoneseProgress/)
   assert.match(screen, /resolveCantoneseLessonAccess/)
   assert.match(screen, /Promise\.allSettled/)
+  assert.match(screen, /!loading && error/)
+  assert.match(screen, /if \(!next\.approvedOnly\) throw/)
+  assert.match(screen, /error\.status === 404/)
+  assert.match(screen, /error\.status >= 500/)
+  assert.match(screen, /error\.status === 0/)
+  assert.match(screen, /onPress=\{\(\) => void load\(\)\}/)
+  assert.match(screen, /重试/)
   assert.match(screen, /离线不会开放新课程/)
 })
 

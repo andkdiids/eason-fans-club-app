@@ -239,10 +239,25 @@ function parseAudio(value: unknown): CantoneseReadyAudio | null {
 export function parseCantoneseCourseResponse(payload: unknown): CantoneseCourseSnapshot {
   if (!isRecord(payload)) return { approvedOnly: false, code: null, lessons: [] }
 
+  const collections = [
+    payload.lessons,
+    payload.courses,
+    payload.courseReadiness,
+    payload.lessonContents,
+    payload.questions,
+    payload.audioAssets,
+  ]
+  const collectionsValid = collections.every(Array.isArray)
   const definitions = list(payload.courses).map(parseDefinition).filter((item): item is CantoneseLessonDefinition => item !== null)
   const contents = list(payload.lessonContents).map(parseContent).filter((item): item is CantoneseLessonContent => item !== null)
   const questions = list(payload.questions).map(parseQuestion).filter((item): item is CantoneseLessonQuestion => item !== null)
   const audio = list(payload.audioAssets).map(parseAudio).filter((item): item is CantoneseReadyAudio => item !== null)
+  const recordsValid = collectionsValid
+    && list(payload.courses).every((item) => parseDefinition(item) !== null)
+    && list(payload.courseReadiness).every((item) => isRecord(item) && Boolean(text(item.lessonId)))
+    && list(payload.lessonContents).every((item) => parseContent(item) !== null)
+    && list(payload.questions).every((item) => parseQuestion(item) !== null)
+    && list(payload.audioAssets).every((item) => parseAudio(item) !== null)
   const readiness = readinessMap(payload)
 
   const lessons = definitions
@@ -262,7 +277,9 @@ export function parseCantoneseCourseResponse(payload: unknown): CantoneseCourseS
     .sort((a, b) => a.sortOrder - b.sortOrder || a.lessonNumber - b.lessonNumber)
 
   return {
-    approvedOnly: payload.statusFilter === 'APPROVED_ONLY',
+    approvedOnly: payload.statusFilter === 'APPROVED_ONLY'
+      && (payload.code === 'OK' || payload.code === 'EMPTY_CONTENT')
+      && recordsValid,
     code: text(payload.code),
     lessons,
   }

@@ -8,13 +8,11 @@ const WEB_HERO_AUTOPLAY_MS = 6000
 export function HomeHeroCarousel({
   slides,
   fallbackSource,
-  showFallback,
   onImageLoad,
   onImageError,
 }: {
   slides: readonly HomeHeroSlide[]
   fallbackSource: number
-  showFallback: boolean
   onImageLoad: (imageUrl: string) => void
   onImageError: (imageUrl: string) => void
 }) {
@@ -52,10 +50,8 @@ export function HomeHeroCarousel({
   }, [slides.length, width]))
 
   return <View onLayout={measure} style={styles.frame} testID="home-brand-banner">
-    {slides.length === 0 && showFallback ? (
+    {slides.length === 0 ? (
       <Image source={fallbackSource} resizeMode="cover" accessibilityLabel="私家E院首页展示图" style={styles.image} testID="home-brand-banner-fallback" />
-    ) : slides.length === 0 ? (
-      <View pointerEvents="none" style={styles.emptyPlaceholder} testID="home-brand-banner-neutral-placeholder" />
     ) : (
       <>
         <FlatList
@@ -98,7 +94,6 @@ export function HomeHeroCarousel({
 
 const styles = StyleSheet.create({
   frame: { width: '100%', aspectRatio: 16 / 9, borderRadius: 12, overflow: 'hidden', backgroundColor: 'transparent' },
-  emptyPlaceholder: { width: '100%', height: '100%', backgroundColor: 'transparent' },
   list: { width: '100%', height: '100%' },
   image: { width: '100%', height: '100%' },
   pagination: { position: 'absolute', left: 0, right: 0, bottom: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },

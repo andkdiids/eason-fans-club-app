@@ -62,7 +62,6 @@ export default function HomeScreen() {
   const checkinLock = useRef(false)
   const prescriptionLock = useRef(false)
   const [heroSlides, setHeroSlides] = useState<HomeHeroSlide[]>(getCachedGlobalHomeHeroSlides)
-  const [heroRequestComplete, setHeroRequestComplete] = useState(heroSlides.length > 0)
   const heroSlidesRef = useRef(heroSlides)
   const pendingHeroSlidesRef = useRef<HomeHeroSlide[] | null>(null)
   const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(null)
@@ -149,9 +148,7 @@ export default function HomeScreen() {
       if (preloaded === false || requestId !== loadEpoch.current) return
       pendingHeroSlidesRef.current = slides
       commitHeroSlides(slides)
-    }).catch(() => undefined).finally(() => {
-      if (requestId === loadEpoch.current) setHeroRequestComplete(true)
-    })
+    }).catch(() => undefined)
     if (refresh) setRefreshing(true)
     else if (!hasLoaded.current) setLoading(true)
     setErrorMessage(null)
@@ -280,7 +277,7 @@ export default function HomeScreen() {
         } />
       </View>
 
-      <HomeHeroCarousel slides={heroSlides} fallbackSource={HOME_HERO_FALLBACK} showFallback={heroRequestComplete && heroSlides.length === 0} onImageLoad={handleHeroImageLoad} onImageError={handleHeroImageError} />
+      <HomeHeroCarousel slides={heroSlides} fallbackSource={HOME_HERO_FALLBACK} onImageLoad={handleHeroImageLoad} onImageError={handleHeroImageError} />
 
       <View style={styles.sectionHead}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>今天</Text><Text style={[styles.sectionMeta, { color: theme.colors.textMuted }]}>{checkin?.todayValue || prescription?.todayDateKey || ''}</Text></View>
       <View style={styles.todayRow} testID="home-today-interactions">
