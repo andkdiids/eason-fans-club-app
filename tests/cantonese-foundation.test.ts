@@ -35,7 +35,7 @@ test('foundation starts with teaching and quiz opens only after teaching stages'
 })
 
 test('nine supplied readings are explicit and have server audio IDs', () => {
-  assert.equal(FOUNDATION_NAME, '番茄酱牛腩面不吃辣')
+  assert.equal(FOUNDATION_NAME, '番茄牛腩面不吃辣')
   assert.deepEqual(FOUNDATION_TONES.map(({ character, jyutping }) => [character, jyutping]), [
     ['番', 'faan1'], ['茄', 'ke2'], ['酱', 'zoeng3'], ['牛', 'ngau4'], ['腩', 'naam5'],
     ['面', 'min6'], ['不', 'bat1'], ['吃', 'hek3'], ['辣', 'laat6'],
@@ -133,15 +133,16 @@ test('completed foundation can count as the first lesson in the existing daily p
   assert.equal(foundationLessonResult(emptyFoundationProgress(), 'beginner'), null)
 })
 
-test('official entry is server-backed and local foundation lessons remain dev fixtures', () => {
+test('Beta entry exposes the bundled foundation while legacy local course fixtures remain dev-only', () => {
   const home = readFileSync(join(process.cwd(), 'app/cantonese/index.tsx'), 'utf8')
   const lesson = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   const course = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
   assert.match(home, /getCantoneseCourse/)
-  assert.match(home, /!next\.approvedOnly/)
+  assert.match(home, /snapshot\.source === 'LOCAL_BUNDLED_V2'/)
+  assert.match(home, /发音基础/)
   assert.doesNotMatch(home, /CANTONESE_BEGINNER_COURSE|FOUNDATION_TITLE/)
   assert.match(lesson, /isLocalCantoneseFixtureEnabled/)
   assert.match(course, /isLocalCantoneseFixtureEnabled/)
   const foundationScreen = readFileSync(join(process.cwd(), 'app/cantonese/foundation.tsx'), 'utf8')
-  assert.match(foundationScreen, /isLocalCantoneseFixtureEnabled/)
+  assert.doesNotMatch(foundationScreen, /isLocalCantoneseFixtureEnabled|LocalFixtureUnavailable/)
 })

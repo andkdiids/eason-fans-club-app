@@ -167,7 +167,7 @@ test('dynamic server audio is permitted only when it is in approved READY metada
   assert.equal(isPlayableServerAudio(null, lesson.audio), false)
   assert.equal(lesson.audio[0].status, 'READY')
   const provider = readFileSync(join(process.cwd(), 'src', 'features', 'cantonese', 'audio', 'provider.ts'), 'utf8')
-  assert.ok(provider.indexOf('if (approvedReadyServerAsset) return resolveServer()') < provider.indexOf('const local = resolveLocalCourseAudio(audioId)'))
+  assert.ok(provider.indexOf('const local = resolveLocalCourseAudio(audioId)') < provider.indexOf('if (approvedReadyServerAsset) return resolveServer()'))
   assert.match(provider, /authenticated:\s*true/)
   assert.match(provider, /audioUrl\.startsWith\('https:\/\/'\)/)
 })
@@ -179,7 +179,7 @@ test('question option parser is defensive and never stringifies arbitrary object
   assert.deepEqual(getQuestionOptions({ choices: ['a', 'b'] }), [{ id: '0', label: 'a' }, { id: '1', label: 'b' }])
 })
 
-test('formal course routes use authenticated server data and refresh without local fallback', () => {
+test('course routes use an approved V2 Server response or the bundled local fallback', () => {
   const screen = readFileSync(join(process.cwd(), 'app', 'cantonese', 'index.tsx'), 'utf8')
   const api = readFileSync(join(process.cwd(), 'src', 'features', 'cantonese', 'api', 'course.ts'), 'utf8')
   assert.match(screen, /getCantoneseCourse/)
@@ -189,20 +189,20 @@ test('formal course routes use authenticated server data and refresh without loc
   assert.doesNotMatch(screen, /CANTONESE_BEGINNER_COURSE|CANTONESE_V2|v2-candidate-bank/)
   assert.match(api, /\/api\/learning\/cantonese\/course/)
   assert.match(api, /authenticated:\s*true/)
-  assert.match(api, /lessonId=/)
+  assert.match(api, /LOCAL_BUNDLED_V2/)
   assert.match(api, /\/api\/learning\/cantonese\/progress/)
   assert.match(api, /updateCantoneseLessonProgress/)
   assert.match(api, /SecureStore\.setItemAsync/)
   assert.match(api, /SecureStore\.getItemAsync/)
   assert.match(api, /authenticated:\s*true/)
   assert.ok(api.indexOf('apiClient.get<unknown>(PROGRESS_ENDPOINT') < api.lastIndexOf('readCachedProgress(userId)'))
-  assert.match(api, /if \(!\(error instanceof ApiError\) \|\| \(error\.status !== 0 && error\.status < 500\)\) throw error/)
+  assert.match(api, /canUseLocalCantoneseV2Fallback\(error\.status\)/)
   assert.match(api, /cantonese-progress-v1-/)
   assert.match(screen, /getCantoneseProgress/)
   assert.match(screen, /resolveCantoneseLessonAccess/)
-  assert.match(screen, /Promise\.allSettled/)
+  assert.match(screen, /getCantoneseProgress\(user\.id, next\.source\)/)
   assert.match(screen, /!loading && error/)
-  assert.match(screen, /if \(!next\.approvedOnly\) throw/)
+  assert.match(screen, /next\.source !== 'LOCAL_BUNDLED_V2' && !next\.approvedOnly/)
   assert.match(screen, /error\.status === 404/)
   assert.match(screen, /error\.status >= 500/)
   assert.match(screen, /error\.status === 0/)
@@ -211,10 +211,10 @@ test('formal course routes use authenticated server data and refresh without loc
   assert.match(screen, /离线不会开放新课程/)
 })
 
-test('lesson runner submits answers for Server grading, restores progress, and shows feedback only after response', () => {
+test('lesson runner grades against the Server or local V2 repository and restores progress', () => {
   const screen = readFileSync(join(process.cwd(), 'app', 'cantonese', 'server-lesson', '[lessonId].tsx'), 'utf8')
   assert.match(screen, /getCantoneseProgress/)
-  assert.match(screen, /updateCantoneseLessonProgress\(user\.id, lessonId, 'START'\)/)
+  assert.match(screen, /updateCantoneseLessonProgress\(user\.id, lessonId, 'START', next\.source\)/)
   assert.match(screen, /markTeachingComplete/)
   assert.match(screen, /'QUESTIONS_COMPLETE'/)
   assert.match(screen, /'COMPLETE'/)
@@ -222,8 +222,9 @@ test('lesson runner submits answers for Server grading, restores progress, and s
   assert.match(screen, /question\.type !== 'SPEAKING'/)
   assert.match(screen, /不需要評分/)
   assert.match(screen, /progress\?\.source === 'CACHE'/)
-  assert.match(screen, /Promise\.allSettled/)
-  assert.match(screen, /submitCantoneseAnswer\(current\.question\.id, selectedIds\)/)
+  assert.match(screen, /getCantoneseProgress\(user\.id, next\.source\)/)
+  assert.match(screen, /submitCantoneseAnswer\(current\.question\.id, selectedIds, 'LESSON'/)
+  assert.match(screen, /progress\?\.source === 'LOCAL_ONLY'/)
   assert.match(screen, /FeedbackSheet/)
   assert.match(screen, /currentSequenceIndex/)
   assert.match(screen, /submittedQuestionIds/)
@@ -243,15 +244,15 @@ test('learning answer and review APIs use the shared authenticated ApiClient and
   assert.match(api, /encodeURIComponent\(questionId\)/)
   assert.match(api, /\/answer/)
   assert.match(api, /api\/learning\/cantonese\/review/)
-  assert.match(review, /submitCantoneseAnswer\(current\.questionId, selectedIds, 'REVIEW'\)/)
+  assert.match(review, /submitCantoneseAnswer\(current\.questionId, selectedIds, 'REVIEW', \{ userId: user\?\.id, source: progressSource/)
   assert.match(review, /FeedbackSheet/)
   assert.match(mistakes, /getCantoneseReviewQueue/)
   assert.match(mistakes, /正确答案：\{item\.correctAnswer\.join/)
 })
 
-test('all legacy local course screens are gated to explicit development fixtures', () => {
+test('legacy local previews stay development-only while V2 foundation is a Beta route', () => {
   const legacyRoutes = [
-    'foundation.tsx', 'course/[courseId].tsx', 'lesson/[lessonId].tsx', 'result.tsx',
+    'course/[courseId].tsx', 'lesson/[lessonId].tsx', 'result.tsx',
     'review.tsx', 'mistakes.tsx', 'saved.tsx', 'debug.tsx', 'gallery.tsx',
   ]
   for (const route of legacyRoutes) {

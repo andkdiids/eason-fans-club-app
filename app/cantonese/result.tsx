@@ -46,8 +46,9 @@ function ServerLessonResultScreen() {
     setLoading(true)
     setError(null)
     try {
-      const [courseResult, progressResult] = await Promise.all([getCantoneseCourse(), getCantoneseProgress(user.id)])
-      if (!courseResult.approvedOnly || !progressResult.contractValid) throw new ApiError(502, 'INVALID_COURSE_PROGRESS', '课程结果暂时无法读取')
+      const courseResult = await getCantoneseCourse()
+      const progressResult = await getCantoneseProgress(user.id, courseResult.source)
+      if ((courseResult.source !== 'LOCAL_BUNDLED_V2' && !courseResult.approvedOnly) || !progressResult.contractValid) throw new ApiError(502, 'INVALID_COURSE_PROGRESS', '课程结果暂时无法读取')
       setCourse(courseResult)
       setProgress(progressResult)
     } catch (cause) {
@@ -70,7 +71,7 @@ function ServerLessonResultScreen() {
   const wrong = lessonProgress?.wrongQuestionCount ?? 0
   const percent = answered > 0 ? Math.round(correct * 100 / answered) : 0
 
-  if (loading) return <CantonesePage><PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} /><View style={styles.empty}><StatusLine>正在读取服务器结果…</StatusLine></View></CantonesePage>
+  if (loading) return <CantonesePage><PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} /><View style={styles.empty}><StatusLine>正在读取课程结果…</StatusLine></View></CantonesePage>
   if (error) return <CantonesePage><PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} /><View style={styles.empty}><StatusLine tone="danger">{error}</StatusLine><ActionButton label="重新读取" onPress={() => void load()} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
   if (!lesson || !lessonProgress?.completedAt) return <CantonesePage><PageHeader title="课程结果" onBack={() => router.replace('/cantonese')} /><View style={styles.empty}><StatusLine>暂时没有找到已完成的课程结果。</StatusLine><ActionButton label="返回课程" onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
 
@@ -88,7 +89,7 @@ function ServerLessonResultScreen() {
         <View style={[styles.metricDivider, { backgroundColor: theme.colors.border }]} />
         <Metric value={`${wrong}`} label="曾答错题目" />
       </View>
-      {wrong ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>{wrong} 道错题已保存在服务器，可继续复习。</Text> : <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>这课暂时没有错题记录。</Text>}
+      {progress?.source === 'LOCAL_ONLY' ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>本机保存 · LOCAL_ONLY{wrong ? ` · ${wrong} 道错题可继续复习` : ''}</Text> : wrong ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>{wrong} 道错题已保存在服务器，可继续复习。</Text> : <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>这课暂时没有错题记录。</Text>}
       <View style={styles.actions}>
         {nextLesson ? <ActionButton label="继续下一课" onPress={() => router.replace({ pathname: '/cantonese/server-lesson/[lessonId]', params: { lessonId: nextLesson.id } })} /> : null}
         {wrong ? <ActionButton label="复习错题" secondary onPress={() => router.push('/cantonese/review')} /> : null}

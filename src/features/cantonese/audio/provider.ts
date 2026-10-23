@@ -30,11 +30,11 @@ export async function resolveLearningAudioSource(
     return { uri: response.audioUrl }
   }
 
-  // Approved course assets always resolve through the Server, even if the ID
-  // overlaps with a local fixture. Legacy foundation audio stays exact-allowlisted.
-  if (approvedReadyServerAsset) return resolveServer()
   const local = resolveLocalCourseAudio(audioId)
   if (local) return local as AudioSource
+  // Bundled Beta audio takes precedence. Remote audio remains authenticated
+  // and is available only for approved metadata or the legacy exact allowlist.
+  if (approvedReadyServerAsset) return resolveServer()
   if (!supportedRemoteAudioIds.has(audioId)) return null
   return resolveServer()
 }
@@ -176,20 +176,25 @@ export function useLearningAudioProvider(): LearningAudioProvider {
       return 'AUDIO_ASSET_REQUIRED'
     }
     if (trace) {
-      trace.add('AUDIO_URL', 'HTTPS_RECEIVED')
-      publishQa(trace)
-      try {
-        if (typeof source === 'object' && source !== null && 'uri' in source && typeof source.uri === 'string') {
-          source = await downloadQaAudio(source.uri, audioId, trace, () => publishQa(trace))
-        } else throw new Error('AUDIO_URL_INVALID')
-      } catch (error) {
-        trace.setDownloadResult(false, trace.snapshot().fileSize)
-        const safeReason = error instanceof Error && ['DOWNLOAD_HTTP_ERROR', 'DOWNLOAD_TOO_LARGE', 'INVALID_MP3', 'FILE_SIZE_MISMATCH', 'AUDIO_URL_INVALID'].includes(error.message)
-          ? error.message : 'DOWNLOAD_ERROR'
-        trace.add('FAILED', safeReason)
-        trace.setFinalState('FAILED')
+      if (typeof source === 'number') {
+        trace.add('AUDIO_URL', 'LOCAL_BUNDLED')
         publishQa(trace)
-        return 'PLAYBACK_FAILED'
+      } else {
+        trace.add('AUDIO_URL', 'HTTPS_RECEIVED')
+        publishQa(trace)
+        try {
+          if (typeof source === 'object' && source !== null && 'uri' in source && typeof source.uri === 'string') {
+            source = await downloadQaAudio(source.uri, audioId, trace, () => publishQa(trace))
+          } else throw new Error('AUDIO_URL_INVALID')
+        } catch (error) {
+          trace.setDownloadResult(false, trace.snapshot().fileSize)
+          const safeReason = error instanceof Error && ['DOWNLOAD_HTTP_ERROR', 'DOWNLOAD_TOO_LARGE', 'INVALID_MP3', 'FILE_SIZE_MISMATCH', 'AUDIO_URL_INVALID'].includes(error.message)
+            ? error.message : 'DOWNLOAD_ERROR'
+          trace.add('FAILED', safeReason)
+          trace.setFinalState('FAILED')
+          publishQa(trace)
+          return 'PLAYBACK_FAILED'
+        }
       }
     }
     try {

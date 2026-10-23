@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { getCantoneseReviewQueue, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
+import { getCantoneseCourse, getCantoneseProgress, getCantoneseReviewQueue, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { correctAnswerForExercise, dateKeyForShanghai } from '@/src/features/cantonese/engine'
@@ -24,6 +24,7 @@ function ServerMistakesScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { status: authStatus, user } = useAuth()
+  const userId = user?.id
   const audio = useLearningAudioProvider()
   const stopAudio = audio.stop
   const [items, setItems] = useState<CantoneseReviewItem[]>([])
@@ -33,10 +34,11 @@ function ServerMistakesScreen() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [serverOffset, setServerOffset] = useState(0)
+  const [progressSource, setProgressSource] = useState<'SERVER' | 'CACHE' | 'LOCAL_ONLY' | null>(null)
 
   const load = useCallback(async () => {
     if (authStatus === 'booting' || authStatus === 'restoring') return
-    if (!user?.id) {
+    if (!userId) {
       setItems([])
       setLoading(false)
       setLoadError(authStatus === 'network-error' ? '登录状态暂时无法恢复，请检查网络后重试。' : '登录后即可读取个人错题。')
@@ -46,7 +48,11 @@ function ServerMistakesScreen() {
     setLoadError(null)
     try {
       const state = filter === 'mastered' ? 'MASTERED' : filter === 'recent' ? 'DUE' : 'ALL'
-      const next = await getCantoneseReviewQueue(state, 50)
+      const course = await getCantoneseCourse()
+      const progress = await getCantoneseProgress(userId, course.source)
+      setProgressSource(progress.source)
+      const next = await getCantoneseReviewQueue(state, 50, undefined, 0, userId, progress.source)
+      if (next.some((item) => item.source === 'LOCAL_ONLY')) setProgressSource('LOCAL_ONLY')
       const filtered = filter === 'today'
         ? next.filter((item) => item.lastWrongAt && dateKeyForShanghai(item.lastWrongAt) === dateKeyForShanghai(new Date()))
         : next
@@ -60,7 +66,7 @@ function ServerMistakesScreen() {
     } finally {
       setLoading(false)
     }
-  }, [authStatus, filter, user?.id])
+  }, [authStatus, filter, userId])
 
   useFocusEffect(useCallback(() => {
     void load()
@@ -68,12 +74,12 @@ function ServerMistakesScreen() {
   }, [load, stopAudio]))
 
   const loadMore = async () => {
-    if (!user?.id || loadingMore) return
+    if (!userId || loadingMore) return
     setLoadingMore(true)
     setLoadError(null)
     try {
       const state = filter === 'mastered' ? 'MASTERED' : filter === 'recent' ? 'DUE' : 'ALL'
-      const next = await getCantoneseReviewQueue(state, 50, undefined, serverOffset)
+      const next = await getCantoneseReviewQueue(state, 50, undefined, serverOffset, userId, progressSource ?? undefined)
       const filtered = filter === 'today'
         ? next.filter((item) => item.lastWrongAt && dateKeyForShanghai(item.lastWrongAt) === dateKeyForShanghai(new Date()))
         : next
@@ -97,7 +103,8 @@ function ServerMistakesScreen() {
     </View>
     <ScrollView contentContainerStyle={styles.content}>
       <SectionLabel>{title}</SectionLabel>
-      {loading ? <StatusLine>正在读取服务器错题…</StatusLine> : loadError && !items.length ? <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.empty}><StatusLine tone="danger">{loadError}　点击重试</StatusLine></Pressable> : items.length ? items.map((item, index) => <View key={item.questionId}>
+      {progressSource === 'LOCAL_ONLY' ? <StatusLine>本机错题记录 · LOCAL_ONLY</StatusLine> : null}
+      {loading ? <StatusLine>正在读取错题…</StatusLine> : loadError && !items.length ? <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.empty}><StatusLine tone="danger">{loadError}　点击重试</StatusLine></Pressable> : items.length ? items.map((item, index) => <View key={item.questionId}>
         <View style={styles.serverRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={'复习错题：' + (item.knowledge[0]?.text || item.prompt)} onPress={() => router.push({ pathname: '/cantonese/review', params: { questionId: item.questionId } })} style={({ pressed }) => [styles.rowText, { opacity: pressed ? 0.65 : 1 }]}>
             {item.knowledge.map((knowledge, knowledgeIndex) => <View key={`${item.questionId}:${knowledgeIndex}`} style={styles.knowledge}>

@@ -1,6 +1,6 @@
 import type { LessonResultSnapshot } from './domain'
 
-export const FOUNDATION_NAME = '番茄酱牛腩面不吃辣'
+export const FOUNDATION_NAME = '番茄牛腩面不吃辣'
 export const FOUNDATION_LESSON_ID = 'foundation.nine-tones'
 export const FOUNDATION_TITLE = '第一课 · 九声六调'
 

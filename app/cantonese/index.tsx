@@ -6,10 +6,9 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { CantonesePage, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
 import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
-import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/components/LocalFixtureGate'
 import { useAppTheme } from '@/src/theme'
 
-const COURSE_NAME = '番茄酱牛腩面不吃辣'
+const COURSE_NAME = '番茄牛腩面不吃辣'
 
 export default function CantoneseHomeScreen() {
   const theme = useAppTheme()
@@ -38,13 +37,9 @@ export default function CantoneseHomeScreen() {
     setError(null)
     try {
       if (!user?.id) throw new ApiError(401, 'UNAUTHENTICATED', '登录后即可读取正式课程')
-      const [courseResult, progressResult] = await Promise.allSettled([getCantoneseCourse(), getCantoneseProgress(user.id)])
-      const nextProgress = progressResult.status === 'fulfilled' && progressResult.value.contractValid ? progressResult.value : null
-      setProgress(nextProgress)
-      if (courseResult.status === 'rejected') throw courseResult.reason
-      if (progressResult.status === 'rejected') throw progressResult.reason
-      const next = courseResult.value
-      if (!next.approvedOnly) throw new Error('COURSE_CONTRACT_NOT_APPROVED_ONLY')
+      const next = await getCantoneseCourse()
+      if (next.source !== 'LOCAL_BUNDLED_V2' && !next.approvedOnly) throw new Error('COURSE_CONTRACT_NOT_APPROVED_ONLY')
+      const nextProgress = await getCantoneseProgress(user.id, next.source)
       if (!nextProgress) throw new Error('PROGRESS_CONTRACT_INVALID')
       setSnapshot(next)
       setProgress(nextProgress)
@@ -72,14 +67,14 @@ export default function CantoneseHomeScreen() {
       >
         <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>从九声六调开始，一步一步学粤语。</Text>
         <View style={[styles.actions, { borderBottomColor: theme.colors.border }]}>
-          {isLocalCantoneseFixtureEnabled() ? <HomeAction label="发音基础预览" onPress={() => router.push('/cantonese/foundation')} /> : null}
+          <HomeAction label="发音基础" onPress={() => router.push('/cantonese/foundation')} />
           <HomeAction label="复习" onPress={() => router.push('/cantonese/review')} />
           <HomeAction label="错题" onPress={() => router.push('/cantonese/mistakes')} />
         </View>
 
         <View style={[styles.section, { borderBottomColor: theme.colors.border }]}>
           <SectionLabel>课程</SectionLabel>
-          {loading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取正式课程…</StatusLine></View> : null}
+          {loading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取粤语课程…</StatusLine></View> : null}
           {!loading && error ? <View style={styles.state}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>上次服务器同步：已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线不会开放新课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View> : null}
           {!loading && !error && (!snapshot || snapshot.lessons.length === 0) ? (
             <View style={styles.state}>
@@ -115,8 +110,8 @@ export default function CantoneseHomeScreen() {
         </View>
 
         {snapshot?.lessons.length ? <View style={styles.notice}>
-          <Text style={[styles.noticeTitle, { color: theme.colors.text }]}>正式课程来自服务器</Text>
-          <StatusLine>只显示已审核发布的课程内容；本机候选教材不会作为正式课程回退展示。</StatusLine>
+          <Text style={[styles.noticeTitle, { color: theme.colors.text }]}>{snapshot.source === 'LOCAL_BUNDLED_V2' ? '本地课程 · LOCAL_ONLY' : '正式课程来自服务器'}</Text>
+          <StatusLine>{snapshot.source === 'LOCAL_BUNDLED_V2' ? '当前使用随 Beta 安装包附带的粤语课程与本机进度，不会同步到服务器。' : '课程与学习进度由服务器提供。'}</StatusLine>
         </View> : null}
 
         {snapshot?.lessons.length && progress?.source === 'CACHE' ? <View style={styles.progressNotice}>

@@ -7,6 +7,7 @@ import { CantonesePage, PageHeader, ProgressTrack, SectionLabel, StatusLine } fr
 import { LocalSpeakingPractice } from '@/src/features/cantonese/components/LocalSpeakingPractice'
 import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/components/FeedbackSheet'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
+import { isLocalCourseAudioAvailable } from '@/src/features/cantonese/audio/catalog'
 import { getCantoneseCourse, getCantoneseProgress, submitCantoneseAnswer, updateCantoneseLessonProgress } from '@/src/features/cantonese/api/course'
 import { getQuestionOptions, isPlayableServerAudio, resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseLesson, type CantoneseLessonContent, type CantoneseLessonQuestion, type CantoneseProgressAction, type CantoneseServerProgress } from '@/src/features/cantonese/server-course'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
@@ -58,22 +59,19 @@ export default function ServerLessonScreen() {
     setError(null)
     setSessionReady(false)
     try {
-      const [courseResult, progressResult, sessionResult] = await Promise.allSettled([
+      if (!user?.id) throw new ApiError(401, 'UNAUTHENTICATED', '请先登录')
+      const [next, sessionResult] = await Promise.all([
         getCantoneseCourse(),
-        user?.id ? getCantoneseProgress(user.id) : Promise.reject(new ApiError(401, 'UNAUTHENTICATED', '请先登录')),
-        sessionRepository ? sessionRepository.getSession(lessonId) : Promise.resolve(null),
+        sessionRepository ? sessionRepository.getSession(lessonId).catch(() => null) : Promise.resolve(null),
       ])
-      const nextProgress = progressResult.status === 'fulfilled' && progressResult.value.contractValid ? progressResult.value : null
+      const nextProgress = await getCantoneseProgress(user.id, next.source)
       setProgress(nextProgress)
-      if (courseResult.status === 'rejected') throw courseResult.reason
-      if (progressResult.status === 'rejected') throw progressResult.reason
-      const next = courseResult.value
-      if (!next.approvedOnly) throw new Error('COURSE_CONTRACT_NOT_APPROVED_ONLY')
+      if (next.source !== 'LOCAL_BUNDLED_V2' && !next.approvedOnly) throw new Error('COURSE_CONTRACT_NOT_APPROVED_ONLY')
       if (!nextProgress) throw new Error('PROGRESS_CONTRACT_INVALID')
       let currentProgress = nextProgress
       const access = resolveCantoneseLessonAccess(next.lessons, currentProgress)[lessonId]
       const lessonProgress = currentProgress.lessons.find((item) => item.lessonId === lessonId)
-      const savedSession = sessionResult.status === 'fulfilled' ? sessionResult.value : null
+      const savedSession = sessionResult
       const nextLesson = next.lessons.find((item) => item.id === lessonId)
       const nextSequence: RunnerItem[] = nextLesson ? [
         ...nextLesson.content.map((content) => ({ kind: 'CONTENT' as const, id: content.id, content })),
@@ -88,9 +86,9 @@ export default function ServerLessonScreen() {
         resumeIndex += 1
       }
       setProgressError(null)
-      if (nextProgress.source === 'SERVER' && access === 'AVAILABLE' && !lessonProgress?.startedAt && user?.id) {
+      if ((nextProgress.source === 'SERVER' || nextProgress.source === 'LOCAL_ONLY') && access === 'AVAILABLE' && !lessonProgress?.startedAt) {
         try {
-          currentProgress = await updateCantoneseLessonProgress(user.id, lessonId, 'START')
+          currentProgress = await updateCantoneseLessonProgress(user.id, lessonId, 'START', next.source)
         } catch {
           setProgressError('学习进度暂时未同步，完成课程时可重试。')
         }
@@ -148,14 +146,14 @@ export default function ServerLessonScreen() {
       startedAt: sessionStartedAt.current,
       updatedAt: new Date().toISOString(),
     }
-    void sessionRepository.saveSession(session).catch(() => setProgressError('续学位置暂时无法保存；服务器答题记录仍已保留。'))
+    void sessionRepository.saveSession(session).catch(() => setProgressError('续学位置暂时无法保存；已提交的答题记录仍已保留。'))
   }, [currentIndex, lessonId, questionSelections, sessionReady, sessionRepository])
 
   const syncProgress = async (action: CantoneseProgressAction) => {
     if (!user?.id) throw new ApiError(401, 'UNAUTHENTICATED', '请先登录')
     setProgressSaving(true)
     try {
-      const updated = await updateCantoneseLessonProgress(user.id, lessonId, action)
+      const updated = await updateCantoneseLessonProgress(user.id, lessonId, action, snapshot?.source ?? (progress?.source === 'LOCAL_ONLY' ? 'LOCAL_ONLY' : undefined))
       setProgress(updated)
       setProgressError(null)
       return updated
@@ -206,7 +204,10 @@ export default function ServerLessonScreen() {
     setAnswerSaving(true)
     setProgressError(null)
     try {
-      const result = await submitCantoneseAnswer(current.question.id, selectedIds)
+      const result = await submitCantoneseAnswer(current.question.id, selectedIds, 'LESSON', {
+        userId: user.id,
+        source: progress?.source === 'LOCAL_ONLY' ? 'LOCAL_ONLY' : snapshot?.source,
+      })
       setSubmittedQuestionIds((ids) => ids.includes(current.question.id) ? ids : [...ids, current.question.id])
       setFeedback({
         advance: true,
@@ -259,7 +260,7 @@ export default function ServerLessonScreen() {
     }
   }
   const playReference = async (audioId: string, lessonAudio: LessonAudioStatus) => {
-    if (!isPlayableServerAudio(audioId, lessonAudio.audio)) return
+    if (!isLocalCourseAudioAvailable(audioId) && !isPlayableServerAudio(audioId, lessonAudio.audio)) return
     userPlaybackStop.current()
     stopAudio()
     const result = await playAudio(audioId, { approvedReadyServerAsset: true })
@@ -267,14 +268,14 @@ export default function ServerLessonScreen() {
   }
 
   if (loading) {
-    return <CantonesePage><PageHeader title="粤语课程" onBack={() => router.back()} /><View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取正式课程…</StatusLine></View></CantonesePage>
+    return <CantonesePage><PageHeader title="粤语课程" onBack={() => router.back()} /><View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取粤语课程…</StatusLine></View></CantonesePage>
   }
 
   if (error) {
     return <CantonesePage><PageHeader title="粤语课程" onBack={() => router.back()} /><View style={styles.center}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>上次服务器同步：已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线状态下不能继续新的课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View></CantonesePage>
   }
 
-  if (!lesson || !snapshot?.approvedOnly || access === 'NOT_RELEASED' || access === null) {
+  if (!lesson || (snapshot?.source !== 'LOCAL_BUNDLED_V2' && !snapshot?.approvedOnly) || access === 'NOT_RELEASED' || access === null) {
     return <CantonesePage><PageHeader title="粤语课程" onBack={() => router.back()} /><View style={styles.center}><Text style={[styles.heading, { color: theme.colors.text }]}>暂未开放</Text><StatusLine>课程正式内容准备好后会自动显示。</StatusLine><Pressable accessibilityRole="button" onPress={() => void load(true)} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>刷新课程</Text></Pressable></View></CantonesePage>
   }
 
@@ -325,7 +326,7 @@ export default function ServerLessonScreen() {
         /> : null}
         {audioError || audio.error ? <StatusLine tone="danger">{audioError || '标准音频暂时无法播放，请重试。'}</StatusLine> : null}
         {progressError ? <StatusLine tone="danger">{progressError}</StatusLine> : null}
-        {progress?.source === 'CACHE' ? <StatusLine>正在显示上次同步的进度；离线状态不会开放新的课程。</StatusLine> : null}
+        {progress?.source === 'LOCAL_ONLY' ? <StatusLine>本机保存的学习进度 · LOCAL_ONLY</StatusLine> : progress?.source === 'CACHE' ? <StatusLine>正在显示上次同步的进度；离线状态不会开放新的课程。</StatusLine> : null}
 
         <View style={styles.navigation}>
           <Pressable accessibilityRole="button" disabled={currentIndex === 0 || progressSaving} onPress={() => { setCurrentIndex((index) => Math.max(0, index - 1)); setProgressError(null); userPlaybackStop.current(); audio.stop() }} style={[styles.navButton, { borderColor: theme.colors.border, opacity: currentIndex === 0 || progressSaving ? 0.4 : 1 }]}>
@@ -335,7 +336,7 @@ export default function ServerLessonScreen() {
             const needsSubmit = Boolean(currentNeedsAnswer && !currentIsAnswered)
             const hasNext = currentIndex < sequence.length - 1
             const disabled = answerSaving || progressSaving || (needsSubmit && !questionSelections[(current as Extract<RunnerItem, { kind: 'QUESTION' }>).question.id]?.length) || (!needsSubmit && !hasNext && questionsRequired && (lesson.questions.length < lesson.approvedQuestionCount || unansweredRequiredQuestion))
-            const label = needsSubmit ? '检查答案' : hasNext ? '下一步' : progressSaving ? '正在同步…' : '完成本课'
+            const label = needsSubmit ? '检查答案' : hasNext ? '下一步' : progressSaving ? '正在保存…' : '完成本课'
             const onPress = needsSubmit ? () => void submitAnswer() : hasNext ? () => void advance() : () => void completeLesson()
             return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.navButton, { backgroundColor: theme.colors.text, borderColor: theme.colors.text, opacity: disabled ? 0.5 : 1 }]}>
               <Text style={{ color: theme.colors.background, fontWeight: '700' }}>{answerSaving ? '正在判分…' : label}</Text>
@@ -363,7 +364,7 @@ function progressErrorText(error: unknown) {
     if (error.status >= 500) return '服务器暂时无法同步进度，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，请联网后重试。'
   }
-  return '学习进度暂时无法同步，请稍后重试。'
+  return '学习进度暂时无法保存，请稍后重试。'
 }
 
 function lessonLoadErrorText(error: unknown) {
@@ -388,7 +389,7 @@ function answerErrorText(error: unknown) {
     if (error.status >= 500) return '服务器暂时无法判分，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，答案尚未提交；联网后可以重试。'
   }
-  return '答案暂时无法提交，请检查网络后重试。'
+  return '答案暂时无法保存，请稍后重试。'
 }
 
 function isGradeableQuestion(question: CantoneseLessonQuestion) {
@@ -407,7 +408,7 @@ function ContentStep({ content, lesson, userId, onPlay, onRegisterUserPlayback, 
   onBeforeRecording: () => void
 }) {
   const theme = useAppTheme()
-  const standardAudioReady = isPlayableServerAudio(content.audioId, lesson.audio)
+  const standardAudioReady = isLocalCourseAudioAvailable(content.audioId ?? '') || isPlayableServerAudio(content.audioId, lesson.audio)
   return (
     <View style={styles.card}>
       <SectionLabel>{content.section ?? content.stageId ?? content.contentType ?? '学习内容'}</SectionLabel>
@@ -445,7 +446,7 @@ function QuestionStep({ question, lesson, speakingContent, selectedIds, answered
 }) {
   const theme = useAppTheme()
   const options = getQuestionOptions(question.options)
-  const listeningReady = isPlayableServerAudio(question.audioId, lesson.audio)
+  const listeningReady = isLocalCourseAudioAvailable(question.audioId ?? '') || isPlayableServerAudio(question.audioId, lesson.audio)
   const choices = question.type === 'TRUE_FALSE' && options.length === 0
     ? [{ id: 'true', label: '正確' }, { id: 'false', label: '錯誤' }]
     : options
@@ -458,7 +459,7 @@ function QuestionStep({ question, lesson, speakingContent, selectedIds, answered
       {question.type === 'LISTENING' && !listeningReady ? <StatusLine>标准音频准备中，此题暂不可用。</StatusLine> : null}
       {question.type === 'LISTENING' && listeningReady && question.audioId ? <Pressable accessibilityRole="button" onPress={() => onPlay(question.audioId!)} style={[styles.audioButton, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text, fontWeight: '600' }}>▶　播放标准音</Text></Pressable> : null}
       {question.type === 'SPEAKING' ? <StatusLine>此题不评分，只做本地录音和自我对比。</StatusLine> : null}
-      {question.type === 'SPEAKING' && speakingContent && userId && isPlayableServerAudio(speakingContent.audioId, lesson.audio) && speakingContent.displayText ? <LocalSpeakingPractice
+      {question.type === 'SPEAKING' && speakingContent && userId && (isLocalCourseAudioAvailable(speakingContent.audioId ?? '') || isPlayableServerAudio(speakingContent.audioId, lesson.audio)) && speakingContent.displayText ? <LocalSpeakingPractice
         userId={userId}
         contentId={speakingContent.id}
         onBeforeRecording={onBeforeRecording}
@@ -475,7 +476,7 @@ function QuestionStep({ question, lesson, speakingContent, selectedIds, answered
           <Text style={{ color: theme.colors.text }}>{selected ? '✓　' : ''}{option.label}</Text>
         </Pressable>
       }) : null}
-      {answered ? <StatusLine>这题已有服务器答题记录。</StatusLine> : null}
+      {answered ? <StatusLine>这题已有答题记录。</StatusLine> : null}
       {question.type === 'UNKNOWN' ? <StatusLine>此题型不参与本课必做进度。</StatusLine> : null}
     </View>
   )

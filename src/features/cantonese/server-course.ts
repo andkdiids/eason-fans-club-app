@@ -68,6 +68,7 @@ export type CantoneseLesson = CantoneseLessonDefinition & {
 }
 
 export type CantoneseCourseSnapshot = {
+  source?: 'SERVER' | 'LOCAL_BUNDLED_V2'
   approvedOnly: boolean
   code: string | null
   lessons: CantoneseLesson[]
@@ -90,7 +91,7 @@ export type CantoneseProgressLesson = {
 }
 
 export type CantoneseServerProgress = {
-  source: 'SERVER' | 'CACHE'
+  source: 'SERVER' | 'CACHE' | 'LOCAL_ONLY'
   contractValid: boolean
   lessons: readonly CantoneseProgressLesson[]
 }
@@ -277,6 +278,7 @@ export function parseCantoneseCourseResponse(payload: unknown): CantoneseCourseS
     .sort((a, b) => a.sortOrder - b.sortOrder || a.lessonNumber - b.lessonNumber)
 
   return {
+    source: 'SERVER',
     approvedOnly: payload.statusFilter === 'APPROVED_ONLY'
       && (payload.code === 'OK' || payload.code === 'EMPTY_CONTENT')
       && recordsValid,

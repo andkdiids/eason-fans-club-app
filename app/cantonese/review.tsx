@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { getCantoneseReviewQueue, submitCantoneseAnswer, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
+import { getCantoneseCourse, getCantoneseProgress, getCantoneseReviewQueue, submitCantoneseAnswer, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { playableExercises, selectReviewMistakes } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
@@ -27,6 +27,7 @@ function ServerReviewScreen() {
   const router = useRouter()
   const { questionId } = useLocalSearchParams<{ questionId?: string }>()
   const { status: authStatus, user } = useAuth()
+  const userId = user?.id
   const audio = useLearningAudioProvider()
   const stopAudio = audio.stop
   const [items, setItems] = useState<CantoneseReviewItem[]>([])
@@ -39,10 +40,11 @@ function ServerReviewScreen() {
   const [correctCount, setCorrectCount] = useState(0)
   const [wrongCount, setWrongCount] = useState(0)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [progressSource, setProgressSource] = useState<'SERVER' | 'CACHE' | 'LOCAL_ONLY' | null>(null)
 
   const load = useCallback(async () => {
     if (authStatus === 'booting' || authStatus === 'restoring') return
-    if (!user?.id) {
+    if (!userId) {
       setErrorMessage(authStatus === 'network-error' ? '登录状态暂时无法恢复，请检查网络后重试。' : '登录后即可复习个人错题。')
       setItems([])
       setLoading(false)
@@ -56,14 +58,19 @@ function ServerReviewScreen() {
     setWrongCount(0)
     setSelectedIds([])
     try {
-      setItems(await getCantoneseReviewQueue(questionId ? 'ALL' : 'DUE', questionId ? 1 : 8, questionId))
+      const course = await getCantoneseCourse()
+      const progress = await getCantoneseProgress(userId, course.source)
+      setProgressSource(progress.source)
+      const queue = await getCantoneseReviewQueue(questionId ? 'ALL' : 'DUE', questionId ? 1 : 8, questionId, 0, userId, progress.source)
+      setItems(queue)
+      if (queue.some((item) => item.source === 'LOCAL_ONLY')) setProgressSource('LOCAL_ONLY')
     } catch (cause) {
       setItems([])
       setErrorMessage(reviewErrorText(cause))
     } finally {
       setLoading(false)
     }
-  }, [authStatus, questionId, user?.id])
+  }, [authStatus, questionId, userId])
 
   useFocusEffect(useCallback(() => {
     void load()
@@ -77,7 +84,7 @@ function ServerReviewScreen() {
     setSaving(true)
     setErrorMessage(null)
     try {
-      const result = await submitCantoneseAnswer(current.questionId, selectedIds, 'REVIEW')
+      const result = await submitCantoneseAnswer(current.questionId, selectedIds, 'REVIEW', { userId: user?.id, source: progressSource ?? undefined })
       if (result.correct) setCorrectCount((value) => value + 1)
       else setWrongCount((value) => value + 1)
       setFeedback({ advance: true, response: {
@@ -104,7 +111,7 @@ function ServerReviewScreen() {
 
   if (errorMessage && !items.length) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.empty}><StatusLine tone="danger">{errorMessage}</StatusLine><ActionButton label="重新读取" onPress={() => void load()} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
 
-  if (completed) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.finish}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>复习完成</Text><Text style={[styles.finishScore, { color: theme.colors.text }]}>{correctCount} / {correctCount + wrongCount}</Text><Text style={[styles.finishNote, { color: theme.colors.textMuted }]}>本轮答题已由服务器保存。</Text><ActionButton label="返回学习首页" onPress={() => router.replace('/cantonese')} /><ActionButton label="再复习一次" secondary onPress={() => void load()} /></View></CantonesePage>
+  if (completed) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.finish}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>复习完成</Text><Text style={[styles.finishScore, { color: theme.colors.text }]}>{correctCount} / {correctCount + wrongCount}</Text><Text style={[styles.finishNote, { color: theme.colors.textMuted }]}>{progressSource === 'LOCAL_ONLY' ? '本机保存 · LOCAL_ONLY' : '本轮答题已由服务器保存。'}</Text><ActionButton label="返回学习首页" onPress={() => router.replace('/cantonese')} /><ActionButton label="再复习一次" secondary onPress={() => void load()} /></View></CantonesePage>
 
   if (!current) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.empty}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>{questionId ? '这道错题暂不可用' : '目前没有待复习题'}</Text><StatusLine>答错且仍可复习的题目会从已审核课程中载入。</StatusLine><ActionButton label="查看错题集" onPress={() => router.push('/cantonese/mistakes')} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
 
@@ -112,6 +119,7 @@ function ServerReviewScreen() {
     <PageHeader title="复习" onBack={() => router.back()} />
     <View style={styles.progressHeader}><ProgressTrack value={index + 1} total={items.length} /><Text style={[styles.progressText, { color: theme.colors.textMuted }]}>{index + 1} / {items.length}</Text></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.serverContent}>
+      {progressSource === 'LOCAL_ONLY' ? <StatusLine>本机复习 · LOCAL_ONLY</StatusLine> : null}
       <SectionLabel>{current.type === 'MULTI_SELECT' ? '选择所有正确选项' : current.type === 'LISTENING' ? '听音选择' : '选择答案'}</SectionLabel>
       <Text accessibilityRole="header" style={[styles.prompt, { color: theme.colors.text }]}>{current.prompt}</Text>
       {current.knowledge.map((item, itemIndex) => <View key={`${current.questionId}:${itemIndex}`} style={[styles.knowledge, { borderColor: theme.colors.border }]}>

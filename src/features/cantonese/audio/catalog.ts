@@ -26,10 +26,24 @@ export const LOCAL_COURSE_AUDIO: Record<string, LocalCourseAudioAsset> = {
   'life.confirmation.i-am-xiaoming': null,
 }
 
+function bundledV2Audio() {
+  // Keep Node unit tests independent of Metro's .mp3 loader while the literal
+  // module require remains statically discoverable by Metro.
+  if (typeof navigator === 'undefined' || navigator.product !== 'ReactNative') return null
+  try {
+    // Metro requires a literal require here to bundle all referenced MP3 assets.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('./local-v2-manifest').LOCAL_CANTONESE_V2_AUDIO as Record<string, { asset: number }>
+  } catch {
+    return null
+  }
+}
+
 export function resolveLocalCourseAudio(audioId: string): Exclude<LocalCourseAudioAsset, null> | null {
-  return Object.prototype.hasOwnProperty.call(LOCAL_COURSE_AUDIO, audioId)
-    ? LOCAL_COURSE_AUDIO[audioId]
-    : null
+  if (Object.prototype.hasOwnProperty.call(LOCAL_COURSE_AUDIO, audioId) && LOCAL_COURSE_AUDIO[audioId] !== null) {
+    return LOCAL_COURSE_AUDIO[audioId]
+  }
+  return bundledV2Audio()?.[audioId]?.asset ?? null
 }
 
 export function isLocalCourseAudioAvailable(audioId: string) {
