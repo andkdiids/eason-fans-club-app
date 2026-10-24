@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Redirect, useRouter } from 'expo-router'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
-import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import type { LearningExercise } from '@/src/features/cantonese/domain'
 import { ExerciseRenderer } from '@/src/features/cantonese/components/ExerciseRenderer'
@@ -20,7 +20,7 @@ function ExerciseGalleryFixtureScreen() {
   const router = useRouter()
   const audio = useLearningAudioProvider()
   const [feedback, setFeedback] = useState<FeedbackState | null>(null)
-  const course = CANTONESE_BEGINNER_COURSE
+  const course = CANTONESE_LEGACY_LIFE_COURSE
   const lesson = course.units[0].lessons[0]
   const exercises = useMemo(() => {
     const listen: LearningExercise = {

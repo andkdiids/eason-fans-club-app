@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { createAngelGiftApi } from '@/src/api/angel-gift'
+import type { ApiClient } from '@/src/api/client'
+import { classifyEcenterFeature, ECENTER_NATIVE_ROUTES } from '@/src/lib/phase6a'
+
+const badge = { id: 'badge-1', name: '示例勋章', imageUrl: null, rarity: 'COMMON', isHidden: false, isOwned: true, obtainedAt: null }
+const page = {
+  moduleName: '天使的礼物', moduleSubtitle: '', isAuthenticated: true,
+  user: { balance: 127, todayCount: 1, totalCount: 4 },
+  campaign: {
+    id: 'campaign-1', title: '本期主题', subtitle: null, description: null, status: 'ACTIVE', startsAt: null, endsAt: null,
+    drawCost: 27, dailyDrawLimit: null, totalDrawLimit: null, prizePoolValid: true,
+    collection: { visibleBadges: [badge], visibleOwnedCount: 1, visibleTotalCount: 1, collectionComplete: true, hiddenRevealedCount: 0, collectionRewardRevealed: false },
+  },
+  upcomingCampaign: null, history: [], historyHasMore: false,
+}
+
+test('ANGEL_GIFT_ENTRY_VISIBLE: E院中心 routes the existing row into the native screen', () => {
+  assert.equal(ECENTER_NATIVE_ROUTES.ANGEL_GIFT, '/angel-gift')
+  assert.equal(classifyEcenterFeature({ featureKey: 'ANGEL_GIFT', label: '天使的礼物', href: '/angel-gift' }), 'native')
+})
+
+test('ANGEL_GIFT_STATUS_LOAD and ANGEL_GIFT_BEARER_AUTH use authenticated ApiClient GET', async () => {
+  const calls: { path: string; authenticated: boolean }[] = []
+  const client = {
+    get: async (path: string, options?: { authenticated?: boolean }) => {
+      calls.push({ path, authenticated: options?.authenticated === true })
+      return { ok: true, data: page }
+    },
+    post: async () => { throw new Error('unexpected request') },
+  } as unknown as ApiClient
+  const result = await createAngelGiftApi(client).status()
+  assert.equal(result.campaign?.id, 'campaign-1')
+  assert.deepEqual(calls, [{ path: '/api/angel-gift', authenticated: true }])
+})
+
+test('ANGEL_GIFT_DRAW_REQUEST/401_REFRESH send only server inputs through authenticated ApiClient', async () => {
+  let body: unknown
+  let auth = false
+  const draw = {
+    id: 'draw-1', campaignId: 'campaign-1', campaignTitle: '本期主题', drawCost: 27, prizeType: 'BADGE', prizeName: '示例勋章',
+    badge, rewardAmount: null, resultType: 'BADGE', isNewBadge: true, isDuplicate: false, duplicateQuantity: 0,
+    balanceBefore: 127, balanceAfter: 100, drawAt: '2026-10-24T00:00:00.000Z',
+  }
+  const client = {
+    get: async () => { throw new Error('unexpected request') },
+    post: async (path: string, value: unknown, options?: { authenticated?: boolean }) => {
+      assert.equal(path, '/api/angel-gift')
+      body = value
+      auth = options?.authenticated === true
+      return { ok: true, data: { duplicateRequest: false, draws: [draw], draw, balance: 100, duplicateTotal: 0, duplicateRequired: null, page } }
+    },
+  } as unknown as ApiClient
+  const result = await createAngelGiftApi(client).draw({ campaignId: 'campaign-1', idempotencyKey: 'test-idempotency' })
+  assert.equal(auth, true)
+  assert.deepEqual(body, { campaignId: 'campaign-1', idempotencyKey: 'test-idempotency', drawCount: 1 })
+  assert.equal(result.draw.id, 'draw-1')
+  assert.equal(result.page?.user?.balance, 127)
+  const clientSource = await readFile('src/api/client.ts', 'utf8')
+  assert.match(clientSource, /error\.status !== 401[\s\S]*refreshIfNeeded/u)
+})
+
+test('ANGEL_GIFT_COLLECTION, HIDDEN_RESULT and paginated history use server response contracts', async () => {
+  const file = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
+  const api = await readFile('src/api/angel-gift.ts', 'utf8')
+  assert.match(file, /visibleBadges\.some\(\(badge\) => badge\.id === drawResult\.badge\?\.id && badge\.isHidden\)/u)
+  assert.match(file, /hiddenRevealedCount/u)
+  assert.match(file, /collectionComplete/u)
+  assert.match(file, /angelGiftApi\.history\(campaign\.id, nextPage\)/u)
+  assert.equal((api.match(/authenticated: true/g) || []).length, 3)
+})
+
+test('ANGEL_GIFT_DRAW_LOADING_LOCK, RESULT, ERROR and NO_CLIENT_RANDOM/REWARD', async () => {
+  const file = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
+  assert.match(file, /drawLock\.current \|\| !canDraw/u)
+  assert.match(file, /setDrawResult\(result\.draw\)/u)
+  assert.match(file, /errorText\(error, '本次抽取未能完成/u)
+  assert.doesNotMatch(file, /Math\.random|setBalance|balance\s*[-+]=/u)
+  assert.doesNotMatch(file, /hardcoded|mock success|模拟成功/iu)
+  assert.match(file, /randomUUID\(\)/u)
+})
+
+test('Cantonese does not add a second beta gate', async () => {
+  const file = await readFile('app/cantonese/index.tsx', 'utf8')
+  assert.doesNotMatch(file, /BetaAccess|beta-gate|invite/i)
+})

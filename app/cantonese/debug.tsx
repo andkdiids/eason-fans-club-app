@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { Redirect, useRouter } from 'expo-router'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import { allLessons } from '@/src/features/cantonese/engine'
 import { CantonesePage, ActionButton, Hairline, PageHeader, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
@@ -21,7 +21,7 @@ function LearningDebuggerFixtureScreen() {
   const userId = user?.id
   const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
   const [notice, setNotice] = useState<string | null>(null)
-  const course = CANTONESE_BEGINNER_COURSE
+  const course = CANTONESE_LEGACY_LIFE_COURSE
   const lessons = allLessons(course)
 
   const resetLesson = useCallback(async (lessonId: string) => {

@@ -69,6 +69,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
         <Stack.Screen name="messages/index" />
         <Stack.Screen name="messages/[conversationId]" />
         <Stack.Screen name="checkin" />
+        <Stack.Screen name="angel-gift" />
         <Stack.Screen name="checkin-history" />
         <Stack.Screen name="prescription-history" />
         <Stack.Screen name="points-history" />

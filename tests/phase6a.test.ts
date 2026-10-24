@@ -17,6 +17,8 @@ test('Phase 6A bottom navigation has the fixed five-item order', () => {
 test('E院中心 classifies native, route-correction, deferred and admin entries', () => {
   assert.equal(classifyEcenterFeature({ featureKey: 'CHECKIN', label: '每日挂号', href: '/checkin' }), 'native')
   assert.equal(classifyEcenterFeature({ featureKey: 'DAILY_PRESCRIPTION', label: '每日处方', href: '/games/daily-prescription' }), 'route-correction')
+  assert.equal(classifyEcenterFeature({ featureKey: 'ANGEL_GIFT', label: '天使的礼物', href: '/angel-gift' }), 'native')
+  assert.equal(ECENTER_NATIVE_ROUTES.ANGEL_GIFT, '/angel-gift')
   assert.equal(classifyEcenterFeature({ featureKey: 'ANYWHERE_DOOR', label: '随意门', href: '/anywhere-door' }), 'deferred')
   assert.equal(classifyEcenterFeature({ featureKey: 'ADMIN', label: '后台管理', href: '/admin', requiresAdmin: true }), 'admin-only')
   assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/checkin')
@@ -42,6 +44,7 @@ test('E院中心 keeps every planned entry visible without inventing unsupported
   assert.equal(classifyEcenterFeature(features.find((feature) => feature.featureKey === 'SALON')!), 'deferred')
   assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'SALON')!), null)
   assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'CANTONESE')!), '/cantonese')
+  assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'ANGEL_GIFT')!), '/angel-gift')
   assert.equal(features.find((feature) => feature.featureKey === 'SALON')?.href, '/salon')
   assert.equal(ECENTER_NATIVE_ROUTES.STUDIO, '/beethoven')
 })

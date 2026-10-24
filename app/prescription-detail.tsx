@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import type { View as NativeView } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -30,6 +31,9 @@ export default function PrescriptionDetailScreen() {
   const { width: screenWidth } = useWindowDimensions()
   const { status, user } = useAuth()
   const { date } = useLocalSearchParams<{ date?: string }>()
+  const artworkCaptureRef = useRef<NativeView>(null)
+  const [artworkAvatarReady, setArtworkAvatarReady] = useState(false)
+  const onArtworkAvatarReady = useCallback(() => setArtworkAvatarReady(true), [])
   const [draw, setDraw] = useState<PrescriptionDraw | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -56,6 +60,10 @@ export default function PrescriptionDetailScreen() {
 
   const formattedDate = useMemo(() => date?.replaceAll('-', '.') || '', [date])
 
+  useEffect(() => {
+    setArtworkAvatarReady(!user?.avatarUrl)
+  }, [user?.avatarUrl])
+
   if (status !== 'authenticated') return <Screen><View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View></Screen>
   return <Screen>
     <ScrollView contentContainerStyle={styles.content}>
@@ -76,20 +84,18 @@ export default function PrescriptionDetailScreen() {
         }).catch((nextError: unknown) => setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')).finally(() => setLoading(false))
       }} /> : null}
       {draw?.lyric ? <>
-        <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
-          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} />
+        <View ref={artworkCaptureRef} collapsable={false} style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
+          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} onAvatarReady={onArtworkAvatarReady} />
         </View>
         <View style={styles.metadata}>
-          <Text style={[styles.song, { color: theme.colors.text }]}>{draw.lyric.songTitle}</Text>
           {draw.lyric.albumTitle ? <Text style={[styles.album, { color: theme.colors.textMuted }]}>{draw.lyric.albumTitle}</Text> : null}
-          <Text style={[styles.lyric, { color: theme.colors.text }]}>{draw.lyric.text}</Text>
           <View style={[styles.rule, { backgroundColor: theme.colors.border }]} />
           <View style={styles.recordMeta}>
             <Text style={[styles.metaText, { color: theme.colors.textMuted }]}>领取日期　{draw.dateKey}</Text>
             <Text style={[styles.reward, { color: theme.colors.accent }]}>当日获得 +{draw.points}</Text>
           </View>
           {draw.prescriptionCode ? <Text style={[styles.code, { color: theme.colors.textMuted }]}>RX {draw.prescriptionCode}</Text> : null}
-          <PrescriptionSaveAction draw={draw} uid={user?.uid} avatarUrl={user?.avatarUrl} />
+          <PrescriptionSaveAction draw={draw} uid={user?.uid} avatarUrl={user?.avatarUrl} captureTarget={artworkCaptureRef} captureReady={artworkAvatarReady} />
         </View>
       </> : null}
     </ScrollView>
@@ -105,9 +111,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   loadingArtwork: { alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
   metadata: { marginHorizontal: 20, marginTop: 20 },
-  song: { fontSize: 21, lineHeight: 28, fontWeight: '800' },
   album: { marginTop: 3, fontSize: 12 },
-  lyric: { marginTop: 15, fontSize: 16, lineHeight: 27 },
   rule: { height: StyleSheet.hairlineWidth, marginTop: 18, marginBottom: 12 },
   recordMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   metaText: { fontSize: 12 },

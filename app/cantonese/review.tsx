@@ -4,7 +4,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { getCantoneseCourse, getCantoneseProgress, getCantoneseReviewQueue, submitCantoneseAnswer, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
-import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
 import { playableExercises, selectReviewMistakes } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
@@ -185,7 +185,7 @@ function LocalReviewFixtureScreen() {
     try {
       const [records, saved] = await Promise.all([repository.getMistakes(), repository.getSavedItems()])
       const exercises = new Map<string, LearningExercise>()
-      CANTONESE_BEGINNER_COURSE.units.flatMap((unit) => unit.lessons).forEach((lesson) => playableExercises(lesson).forEach((exercise) => exercises.set(exercise.id, exercise)))
+      CANTONESE_LEGACY_LIFE_COURSE.units.flatMap((unit) => unit.lessons).forEach((lesson) => playableExercises(lesson).forEach((exercise) => exercises.set(exercise.id, exercise)))
       const selected = (exerciseId ? records.filter((record) => record.exerciseId === exerciseId) : selectReviewMistakes(records, 8))
         .map((record) => ({ record, exercise: exercises.get(record.exerciseId) }))
         .filter((item): item is ReviewItem => Boolean(item.exercise))
@@ -266,7 +266,7 @@ function LocalReviewFixtureScreen() {
             <ExerciseRenderer
               key={current.exercise.id}
               audio={audio}
-              course={CANTONESE_BEGINNER_COURSE}
+              course={CANTONESE_LEGACY_LIFE_COURSE}
               exercise={current.exercise}
               isSaved={savedIds.includes(current.exercise.knowledgeItemIds[0])}
               onAnswer={(response, advance) => void answer(response, advance)}

@@ -6,7 +6,7 @@ import { ApiError } from '@/src/api/client'
 import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
 import { resolveCantoneseLessonAccess } from '@/src/features/cantonese/server-course'
 import type { CantoneseCourseSnapshot, CantoneseServerProgress } from '@/src/features/cantonese/server-course'
-import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_BEGINNER_COURSE, CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
 import { allLessons, nextLessonInReview, nextUnlockedLesson } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import type { LearningProgress, MistakeRecord } from '@/src/features/cantonese/domain'
@@ -121,7 +121,7 @@ function LocalLessonResultFixtureScreen() {
   const [mistakes, setMistakes] = useState<MistakeRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const lessons = useMemo(() => allLessons(CANTONESE_BEGINNER_COURSE), [])
+  const lessons = useMemo(() => allLessons(CANTONESE_LEGACY_LIFE_COURSE), [])
 
   const load = useCallback(async () => {
     if (!repository) { setLoading(false); return }
@@ -151,7 +151,7 @@ function LocalLessonResultFixtureScreen() {
   const isReview = progress?.lastResultKind === 'REVIEW'
   const retryItems = mistakes.filter((item) => item.lessonId === result?.lessonId && item.mastery !== 'MASTERED').length
   const reviewItinerary = isReview && mode === 'review'
-  const nextReviewLesson = reviewItinerary && result && progress ? nextLessonInReview(CANTONESE_BEGINNER_COURSE, result.lessonId, progress.completedLessonIds) : null
+  const nextReviewLesson = reviewItinerary && result && progress ? nextLessonInReview(CANTONESE_LEGACY_LIFE_COURSE, result.lessonId, progress.completedLessonIds) : null
   const nextLesson = progress ? nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, progress.completedLessonIds) : null
   const continueLearning = () => {
     if (reviewItinerary && nextReviewLesson) {

@@ -1,50 +1,75 @@
 import { useState } from 'react'
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native'
+import type { View as NativeView } from 'react-native'
 import { Asset, usePermissions } from 'expo-media-library'
+import { captureRef } from 'react-native-view-shot'
 import { useAppTheme } from '@/src/theme'
 import type { PrescriptionDraw } from '@/src/types/phase5'
-import { exportPrescriptionPng } from '@/src/lib/prescription-export'
+import { exportPrescriptionPng, PRESCRIPTION_EXPORT_HEIGHT, PRESCRIPTION_EXPORT_WIDTH } from '@/src/lib/prescription-export'
+import { savePrescriptionImage } from '@/src/lib/prescription-save-flow'
 import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 
 type SaveState = 'idle' | 'saving' | 'success' | 'permission' | 'error'
 
-export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean } & PrescriptionArtworkIdentity>) {
+export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl, captureTarget, captureReady = true }: Readonly<{ draw: PrescriptionDraw; compact?: boolean; captureTarget?: { current: NativeView | null }; captureReady?: boolean } & PrescriptionArtworkIdentity>) {
   const theme = useAppTheme()
   const [permission, requestPermission] = usePermissions({ writeOnly: true, granularPermissions: ['photo'] })
   const [state, setState] = useState<SaveState>('idle')
   const [message, setMessage] = useState('')
   const [canAskAgain, setCanAskAgain] = useState(true)
-  const [cachedExport, setCachedExport] = useState<{ key: string; uri: string } | null>(null)
   const [pending, setPending] = useState(false)
-  const exportKey = JSON.stringify([draw.id, draw.dateKey, draw.points, draw.lyric?.id, draw.lyric?.text, draw.lyric?.songTitle, uid, avatarUrl])
 
   const save = async () => {
     if (pending || !draw.lyric?.text || !draw.lyric.songTitle) return
+    if (captureTarget && !captureReady) {
+      setState('error')
+      setMessage('头像仍在加载，请稍后再保存处方。')
+      return
+    }
     setPending(true)
     setState('saving')
-    setMessage('正在生成处方图片…')
+    setMessage('正在准备处方图片…')
     try {
-      let uri = cachedExport?.key === exportKey ? cachedExport.uri : null
-      if (!uri) {
-        uri = (await exportPrescriptionPng(draw, undefined, { uid, avatarUrl })).uri
-        setCachedExport({ key: exportKey, uri })
-      }
-      const currentPermission = permission?.status === 'granted' ? permission : await requestPermission()
-      if (currentPermission.status !== 'granted') {
-        setCanAskAgain(currentPermission.canAskAgain)
+      const result = await savePrescriptionImage({
+        permission: permission ? { status: permission.status, canAskAgain: permission.canAskAgain } : null,
+        requestPermission: async () => {
+          const next = await requestPermission()
+          return { status: next.status, canAskAgain: next.canAskAgain }
+        },
+        capture: async () => {
+          const target = captureTarget?.current
+          if (captureTarget && !target) throw new Error('CAPTURE_TARGET_UNAVAILABLE')
+          if (target) return captureRef(target, {
+            format: 'png',
+            quality: 1,
+            result: 'tmpfile',
+            width: PRESCRIPTION_EXPORT_WIDTH,
+            height: PRESCRIPTION_EXPORT_HEIGHT,
+          })
+          return (await exportPrescriptionPng(draw, undefined, { uid, avatarUrl })).uri
+        },
+        save: async (fileUri) => Asset.create(fileUri),
+      })
+      if (result.status === 'permission-required') {
+        setCanAskAgain(result.canAskAgain)
         setState('permission')
-        setMessage(currentPermission.canAskAgain
+        setMessage(result.canAskAgain
           ? '保存到相册需要照片写入权限；不会读取或上传你的相册。'
           : '照片写入权限已关闭，请在系统设置中允许后重试。')
-        return
+      } else if (result.status === 'permission-error') {
+        setState('error')
+        setMessage('无法确认照片写入权限，请稍后重试。')
+      } else if (result.status === 'capture-error') {
+        setState('error')
+        setMessage('处方卡片生成失败，请重试。')
+      } else if (result.status === 'save-error') {
+        setState('error')
+        setMessage('卡片图片已生成，但未能保存到系统相册；请检查照片权限后重试。')
+      } else {
+        setState('success')
+        setMessage('已保存到相册')
+        if (Platform.OS === 'android') ToastAndroid.show('已保存到相册', ToastAndroid.SHORT)
       }
-      await Asset.create(uri)
-      setState('success')
-      setMessage('已保存到相册')
-      if (Platform.OS === 'android') ToastAndroid.show('已保存到相册', ToastAndroid.SHORT)
-    } catch {
-      setState('error')
-      setMessage('处方图片未能保存到相册，请重试。')
     } finally {
       setPending(false)
     }

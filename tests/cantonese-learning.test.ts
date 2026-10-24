@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CANTONESE_BEGINNER_COURSE } from '../src/features/cantonese/content'
+import { CANTONESE_LEGACY_LIFE_COURSE } from '../src/features/cantonese/content'
 import { advanceStreak, allLessons, dateKeyForShanghai, visibleStreakDays, evaluateChoice, evaluateMatchPair, evaluateOrder, isLessonUnlocked, nextLessonInReview, nextUnlockedLesson, playableExercises, scoredExerciseCorrect, selectReviewMistakes } from '../src/features/cantonese/engine'
 import type { Course, LessonResultSnapshot, LessonSessionSnapshot, MistakeRecord } from '../src/features/cantonese/domain'
 import { validateCourse } from '../src/features/cantonese/schema'
@@ -17,13 +17,13 @@ class MemoryDriver implements LearningKeyValueDriver {
 }
 
 test('course schema requires explicit Traditional Chinese, Jyutping, Mandarin meanings, and short lessons', () => {
-  assert.deepEqual(validateCourse(CANTONESE_BEGINNER_COURSE), [])
-  const lessons = allLessons(CANTONESE_BEGINNER_COURSE)
+  assert.deepEqual(validateCourse(CANTONESE_LEGACY_LIFE_COURSE), [])
+  const lessons = allLessons(CANTONESE_LEGACY_LIFE_COURSE)
   assert.equal(lessons.length, 5)
   assert.ok(lessons.every((lesson) => lesson.exercises.length >= 6 && lesson.exercises.length <= 10))
-  assert.ok(CANTONESE_BEGINNER_COURSE.knowledgeItems.every((item) => item.text.length > 0 && item.jyutping.length > 0 && item.meaning.length > 0))
+  assert.ok(CANTONESE_LEGACY_LIFE_COURSE.knowledgeItems.every((item) => item.text.length > 0 && item.jyutping.length > 0 && item.meaning.length > 0))
 
-  const malformed = JSON.parse(JSON.stringify(CANTONESE_BEGINNER_COURSE)) as Course
+  const malformed = JSON.parse(JSON.stringify(CANTONESE_LEGACY_LIFE_COURSE)) as Course
   malformed.knowledgeItems[0].jyutping = ''
   const order = malformed.units[0].lessons[0].exercises.find((exercise) => exercise.type === 'ORDER')
   if (order?.type === 'ORDER') order.answerTokenIds = [order.answerTokenIds[0], order.answerTokenIds[0]]
@@ -33,7 +33,7 @@ test('course schema requires explicit Traditional Chinese, Jyutping, Mandarin me
 })
 
 test('course schema rejects ambiguous answers, malformed Jyutping, and unrecorded listening', () => {
-  const malformed = JSON.parse(JSON.stringify(CANTONESE_BEGINNER_COURSE)) as Course
+  const malformed = JSON.parse(JSON.stringify(CANTONESE_LEGACY_LIFE_COURSE)) as Course
   malformed.knowledgeItems[0].jyutping = 'nei hou2'
   const choice = malformed.units[0].lessons[0].exercises.find((exercise) => exercise.type === 'CHOICE')
   if (choice?.type === 'CHOICE') choice.choices[0].text = choice.choices[1].text
@@ -54,19 +54,19 @@ test('all native feature routes exist and use the shared app theme', () => {
 })
 
 test('lesson unlocks follow completion order', () => {
-  const lessons = allLessons(CANTONESE_BEGINNER_COURSE)
-  assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[0].id, []), true)
-  assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[1].id, []), false)
-  assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[1].id, [lessons[0].id]), true)
-  assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lessons[1].id, [lessons[1].id]), true)
-  assert.equal(nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, [] )?.id, lessons[0].id)
-  assert.equal(nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, [lessons[0].id])?.id, lessons[1].id)
+  const lessons = allLessons(CANTONESE_LEGACY_LIFE_COURSE)
+  assert.equal(isLessonUnlocked(CANTONESE_LEGACY_LIFE_COURSE, lessons[0].id, []), true)
+  assert.equal(isLessonUnlocked(CANTONESE_LEGACY_LIFE_COURSE, lessons[1].id, []), false)
+  assert.equal(isLessonUnlocked(CANTONESE_LEGACY_LIFE_COURSE, lessons[1].id, [lessons[0].id]), true)
+  assert.equal(isLessonUnlocked(CANTONESE_LEGACY_LIFE_COURSE, lessons[1].id, [lessons[1].id]), true)
+  assert.equal(nextUnlockedLesson(CANTONESE_LEGACY_LIFE_COURSE, [] )?.id, lessons[0].id)
+  assert.equal(nextUnlockedLesson(CANTONESE_LEGACY_LIFE_COURSE, [lessons[0].id])?.id, lessons[1].id)
 })
 
 test('all five completed legacy lessons remain replayable without the foundation record', () => {
-  const lessons = allLessons(CANTONESE_BEGINNER_COURSE)
+  const lessons = allLessons(CANTONESE_LEGACY_LIFE_COURSE)
   assert.equal(lessons.length, 5)
-  for (const lesson of lessons) assert.equal(isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lesson.id, [lesson.id]), true)
+  for (const lesson of lessons) assert.equal(isLessonUnlocked(CANTONESE_LEGACY_LIFE_COURSE, lesson.id, [lesson.id]), true)
   const courseScreen = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
   const lessonScreen = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   assert.match(courseScreen, /const unlocked = isCompleted \|\|/)
@@ -75,14 +75,14 @@ test('all five completed legacy lessons remain replayable without the foundation
 })
 
 test('full-course review advances through all five completed lessons without granting first-time unlocks', () => {
-  const lessons = allLessons(CANTONESE_BEGINNER_COURSE)
+  const lessons = allLessons(CANTONESE_LEGACY_LIFE_COURSE)
   const allCompleted = lessons.map((lesson) => lesson.id)
   for (let index = 0; index < lessons.length - 1; index += 1) {
-    assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[index].id, allCompleted)?.id, lessons[index + 1].id)
+    assert.equal(nextLessonInReview(CANTONESE_LEGACY_LIFE_COURSE, lessons[index].id, allCompleted)?.id, lessons[index + 1].id)
   }
-  assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[4].id, allCompleted), null)
-  assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[0].id, [lessons[0].id]), null)
-  assert.equal(nextLessonInReview(CANTONESE_BEGINNER_COURSE, lessons[0].id, []), null)
+  assert.equal(nextLessonInReview(CANTONESE_LEGACY_LIFE_COURSE, lessons[4].id, allCompleted), null)
+  assert.equal(nextLessonInReview(CANTONESE_LEGACY_LIFE_COURSE, lessons[0].id, [lessons[0].id]), null)
+  assert.equal(nextLessonInReview(CANTONESE_LEGACY_LIFE_COURSE, lessons[0].id, []), null)
   const courseScreen = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
   const lessonScreen = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   const resultScreen = readFileSync(join(process.cwd(), 'app/cantonese/result.tsx'), 'utf8')
@@ -95,8 +95,8 @@ test('full-course review advances through all five completed lessons without gra
 test('replay result preserves first completion and one-time activity while updating review metrics', async () => {
   const storage = new MemoryDriver()
   const repository = createLearningProgressRepository('reviewer', storage)
-  const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
-  const first: LessonResultSnapshot = { courseId: CANTONESE_BEGINNER_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: 5, exerciseCount: 5, correctCount: 4, wrongCount: 1, elapsedSeconds: 120, completedAt: '2026-09-23T04:00:00.000Z' }
+  const lesson = allLessons(CANTONESE_LEGACY_LIFE_COURSE)[0]
+  const first: LessonResultSnapshot = { courseId: CANTONESE_LEGACY_LIFE_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: 5, exerciseCount: 5, correctCount: 4, wrongCount: 1, elapsedSeconds: 120, completedAt: '2026-09-23T04:00:00.000Z' }
   const original = await repository.completeLesson(lesson.id, first)
   assert.equal(original.lessonRecords?.[lesson.id].firstCompletedAt, first.completedAt)
   assert.equal(original.lessonRecords?.[lesson.id].bestScorePercent, 80)
@@ -119,7 +119,7 @@ test('replay result preserves first completion and one-time activity while updat
 test('legacy completed lesson can persist a review session without clearing old progress', async () => {
   const storage = new MemoryDriver()
   const repository = createLearningProgressRepository('legacy-reviewer', storage)
-  const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
+  const lesson = allLessons(CANTONESE_LEGACY_LIFE_COURSE)[0]
   const store = new ChunkedLearningStore(storage, 'ecfc.learning.v1.legacy-reviewer')
   await store.write('progress', { completedLessonIds: [lesson.id], streakDays: 3, activityLessonCount: 2 })
   const snapshot: LessonSessionSnapshot = { lessonId: lesson.id, mode: 'REVIEW', currentExerciseIndex: 0, answers: [], startedAt: '2026-09-24T00:00:00.000Z', updatedAt: '2026-09-24T00:00:00.000Z' }
@@ -127,7 +127,7 @@ test('legacy completed lesson can persist a review session without clearing old 
   assert.deepEqual(await createLearningProgressRepository('legacy-reviewer', storage).getSession(lesson.id), snapshot)
   assert.deepEqual((await repository.getProgress()).completedLessonIds, [lesson.id])
   assert.equal((await repository.getProgress()).lessonRecords, undefined)
-  const replay: LessonResultSnapshot = { courseId: CANTONESE_BEGINNER_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: 5, exerciseCount: 5, correctCount: 5, wrongCount: 0, elapsedSeconds: 120, completedAt: '2026-09-24T04:00:00.000Z' }
+  const replay: LessonResultSnapshot = { courseId: CANTONESE_LEGACY_LIFE_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: 5, exerciseCount: 5, correctCount: 5, wrongCount: 0, elapsedSeconds: 120, completedAt: '2026-09-24T04:00:00.000Z' }
   const reviewed = await repository.completeLesson(lesson.id, replay)
   assert.equal(reviewed.lessonRecords?.[lesson.id].firstCompletedAt, null)
   assert.equal(reviewed.lessonRecords?.[lesson.id].reviewCount, 1)
@@ -149,7 +149,7 @@ test('Server lesson resume snapshots persist sequence position and selected answ
 })
 
 test('choice, match, and order evaluators distinguish correct and wrong responses', () => {
-  const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
+  const lesson = allLessons(CANTONESE_LEGACY_LIFE_COURSE)[0]
   const choice = lesson.exercises.find((exercise) => exercise.type === 'CHOICE')
   const match = lesson.exercises.find((exercise) => exercise.type === 'MATCH')
   const order = lesson.exercises.find((exercise) => exercise.type === 'ORDER')
@@ -193,7 +193,7 @@ test('local repository persists resume, progress, mistakes, streak, and saved ph
   const driver = new MemoryDriver()
   const firstUser = createLearningProgressRepository('user-a', driver)
   const secondUser = createLearningProgressRepository('user-b', driver)
-  const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
+  const lesson = allLessons(CANTONESE_LEGACY_LIFE_COURSE)[0]
   const exercise = lesson.exercises[2]
   const startedAt = '2026-09-23T02:00:00.000Z'
   const snapshot: LessonSessionSnapshot = { lessonId: lesson.id, currentExerciseIndex: 4, answers: lesson.exercises.slice(0, 4).map((item) => ({ exerciseId: item.id, correct: true, answer: '完成', answeredAt: startedAt })), startedAt, updatedAt: startedAt }
@@ -223,7 +223,7 @@ test('local repository persists resume, progress, mistakes, streak, and saved ph
   assert.equal((await firstUser.getSavedItems()).length, 0)
 
   const completedAt = '2026-09-23T04:00:00.000Z'
-  const result: LessonResultSnapshot = { courseId: CANTONESE_BEGINNER_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: lesson.exercises.length, exerciseCount: lesson.exercises.length, correctCount: 6, wrongCount: 1, elapsedSeconds: 205, completedAt }
+  const result: LessonResultSnapshot = { courseId: CANTONESE_LEGACY_LIFE_COURSE.id, lessonId: lesson.id, lessonTitle: lesson.title, answeredCount: lesson.exercises.length, exerciseCount: lesson.exercises.length, correctCount: 6, wrongCount: 1, elapsedSeconds: 205, completedAt }
   const progress = await firstUser.completeLesson(lesson.id, result)
   assert.deepEqual(progress.completedLessonIds, [lesson.id])
   assert.equal(progress.streakDays, 1)
@@ -269,7 +269,7 @@ test('audio slots never pretend a missing recording is playable', () => {
   assert.equal(isLocalCourseAudioAvailable('life.greeting.morning'), false)
   assert.equal(resolveLocalCourseAudio('life.greeting.morning'), null)
   assert.equal(resolveLocalCourseAudio('unknown.audio'), null)
-  const lesson = allLessons(CANTONESE_BEGINNER_COURSE)[0]
+  const lesson = allLessons(CANTONESE_LEGACY_LIFE_COURSE)[0]
   const listening = { id: 'test-listen', type: 'LISTEN_CHOICE' as const, prompt: '听录音选择', knowledgeItemIds: ['greeting_morning'], audioId: 'life.greeting.morning', choices: [{ id: 'morning', text: '早晨' }, { id: 'bye', text: '拜拜' }], correctChoiceId: 'morning' }
   const withListening = { ...lesson, exercises: [...lesson.exercises, listening] }
   assert.equal(playableExercises(withListening).length, lesson.exercises.length)

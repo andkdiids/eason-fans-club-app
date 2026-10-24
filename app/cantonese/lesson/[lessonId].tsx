@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_BEGINNER_COURSE, CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
 import { findLesson, isLessonUnlocked, makeLessonResult, playableExercises, scoredExerciseCorrect } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
@@ -27,7 +27,7 @@ function LocalLessonFixtureScreen() {
   const userId = user?.id
   const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
   const foundationRepository = useMemo(() => userId ? createSecureFoundationRepository(userId) : null, [userId])
-  const lessonEntry = findLesson(CANTONESE_BEGINNER_COURSE, lessonId || '')
+  const lessonEntry = findLesson(CANTONESE_LEGACY_LIFE_COURSE, lessonId || '')
   const lesson = lessonEntry?.lesson || null
   const exercises = useMemo(() => lesson ? playableExercises(lesson) : [], [lesson])
   const audio = useLearningAudioProvider()
@@ -76,7 +76,12 @@ function LocalLessonFixtureScreen() {
           return
         }
         setFoundationRequired(false)
-        if (!isLessonUnlocked(CANTONESE_BEGINNER_COURSE, lesson.id, progress.completedLessonIds)) {
+        if (!alreadyCompleted && !storedSession) {
+          setErrorMessage('旧版生活课已并入生活粤语。请从课程列表继续学习。')
+          setPhase('error')
+          return
+        }
+        if (!isLessonUnlocked(CANTONESE_LEGACY_LIFE_COURSE, lesson.id, progress.completedLessonIds)) {
           setPhase('locked')
           return
         }
@@ -287,7 +292,7 @@ function LocalLessonFixtureScreen() {
           <ExerciseRenderer
             key={exercise.id}
             audio={audio}
-            course={CANTONESE_BEGINNER_COURSE}
+            course={CANTONESE_LEGACY_LIFE_COURSE}
             exercise={exercise}
             isSaved={savedIds.includes(currentKnowledgeId)}
             onAnswer={(response, advance) => void submitAnswer(response, advance)}

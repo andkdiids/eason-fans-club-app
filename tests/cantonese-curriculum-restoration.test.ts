@@ -2,22 +2,36 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { CANTONESE_BEGINNER_COURSE } from '../src/features/cantonese/content'
+import { CANTONESE_BEGINNER_COURSE, CANTONESE_LEGACY_LIFE_COURSE } from '../src/features/cantonese/content'
 import { groupCantoneseLessonsByUnit } from '../src/features/cantonese/course-units'
 import { FOUNDATION_TONES } from '../src/features/cantonese/foundation'
 import { LOCAL_CANTONESE_V2_COURSE } from '../src/features/cantonese/local-v2-content'
 
 const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
-test('the existing course, unit, five lessons, and 九声六调 remain available in the Beta app', () => {
+test('the active beginner course is tones-only while old life lessons remain available for review history', () => {
   assert.equal(CANTONESE_BEGINNER_COURSE.title, '粤语入门')
-  assert.equal(CANTONESE_BEGINNER_COURSE.units[0]?.title, '第一次讲粤语')
-  assert.deepEqual(CANTONESE_BEGINNER_COURSE.units[0]?.lessons.map((lesson) => lesson.title), ['你好', '我、你、佢', '我叫……', '係 / 唔係', '综合复习'])
+  assert.equal(CANTONESE_BEGINNER_COURSE.subtitle, '九声六调与发音基础')
+  assert.deepEqual(CANTONESE_BEGINNER_COURSE.units, [])
+  assert.equal(CANTONESE_LEGACY_LIFE_COURSE.units[0]?.title, '第一次讲粤语')
+  assert.equal(CANTONESE_BEGINNER_COURSE.knowledgeItems, CANTONESE_LEGACY_LIFE_COURSE.knowledgeItems)
+  assert.deepEqual(CANTONESE_LEGACY_LIFE_COURSE.units[0]?.lessons.map((lesson) => lesson.title), ['你好', '我、你、佢', '我叫……', '係 / 唔係', '综合复习'])
   assert.equal(FOUNDATION_TONES.length, 9)
   const home = source('app/cantonese/index.tsx')
+  const course = source('app/cantonese/course/[courseId].tsx')
+  const review = source('app/cantonese/review.tsx')
+  const mistakes = source('app/cantonese/mistakes.tsx')
+  const saved = source('app/cantonese/saved.tsx')
+  const legacyLesson = source('app/cantonese/lesson/[lessonId].tsx')
   assert.match(home, /CANTONESE_BEGINNER_COURSE/)
   assert.match(home, /\/cantonese\/course\/\[courseId\]/)
   assert.match(home, /\/cantonese\/foundation/)
+  assert.match(home, /1课/)
+  assert.match(course, /FOUNDATION_TITLE/)
+  assert.match(review, /CANTONESE_LEGACY_LIFE_COURSE/)
+  assert.match(mistakes, /CANTONESE_LEGACY_LIFE_COURSE/)
+  assert.match(saved, /CANTONESE_BEGINNER_COURSE\.knowledgeItems/)
+  assert.match(legacyLesson, /!alreadyCompleted && !storedSession/)
   assert.doesNotMatch(home, /BetaGateScreen|BetaAccessProvider/)
 })
 

@@ -51,7 +51,7 @@ const l5 = [
   { id: 'l5-choice-answer', type: 'CHOICE', prompt: '有人确认「你係咪小明呀？」，回答“是”可以说什么？', knowledgeItemIds: ['phrase_is_xiaoming', 'grammar_is'], choices: [{ id: 'yes', text: '係，我係小明。' }, { id: 'no', text: '早晨。' }, { id: 'bye', text: '拜拜。' }, { id: 'question', text: '你叫咩名呀？' }], correctChoiceId: 'yes' },
 ] satisfies LearningExercise[]
 
-export const CANTONESE_BEGINNER_COURSE: Course = {
+export const CANTONESE_LEGACY_LIFE_COURSE: Course = {
   id: 'cantonese-beginner-life',
   title: '粤语入门',
   subtitle: '生活里常用的几句话',
@@ -91,4 +91,12 @@ export const CANTONESE_BEGINNER_COURSE: Course = {
       ],
     },
   ],
+}
+
+// Preserve existing life-language data for saved mistakes and review history.
+// The active "粤语入门" course itself contains only the Foundation lesson.
+export const CANTONESE_BEGINNER_COURSE: Course = {
+  ...CANTONESE_LEGACY_LIFE_COURSE,
+  subtitle: '九声六调与发音基础',
+  units: [],
 }
