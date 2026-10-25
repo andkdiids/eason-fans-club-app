@@ -1,0 +1,104 @@
+import { ApiError } from '@/src/api/client'
+import { resolveMediaUrl } from '@/src/lib/media-url'
+
+export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+export type ReviewDecision = 'APPROVE' | 'REJECT'
+
+export type AdminReviewItem = {
+  id: string
+  status: ReviewStatus
+  title: string
+  body: string
+  summary: string
+  category: string | null
+  createdAt: string
+  rejectReason: string | null
+  author: { name: string; uid: number | null; avatarUrl: string | null }
+  media: { id: string; src: string }[]
+}
+
+export type AdminReviewPage = {
+  items: AdminReviewItem[]
+  targetItem: AdminReviewItem | null
+  page: number
+  total: number
+  hasMore: boolean
+  counts: { pending: number; approved: number; rejected: number }
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+}
+
+function nonNegative(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0
+}
+
+function status(value: unknown): ReviewStatus | null {
+  return value === 'PENDING' || value === 'APPROVED' || value === 'REJECTED' ? value : null
+}
+
+function optionalText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+function parseItem(value: unknown): AdminReviewItem | null {
+  const row = record(value)
+  const author = record(row?.author)
+  const itemStatus = status(row?.status)
+  if (row?.sourceType !== 'POST' || typeof row.sourceId !== 'string' || !row.sourceId || !itemStatus || !author) return null
+  return {
+    id: row.sourceId,
+    status: itemStatus,
+    title: typeof row.title === 'string' ? row.title : '',
+    body: typeof row.body === 'string' ? row.body : '',
+    summary: typeof row.summary === 'string' ? row.summary : '',
+    category: optionalText(row.category),
+    createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
+    rejectReason: optionalText(row.rejectReason),
+    author: {
+      name: typeof author.name === 'string' ? author.name : 'E院用户',
+      uid: typeof author.uid === 'number' ? author.uid : null,
+      avatarUrl: resolveMediaUrl(optionalText(author.avatarUrl)),
+    },
+    media: Array.isArray(row.media) ? row.media.flatMap((entry) => {
+      const image = record(entry)
+      const src = resolveMediaUrl(optionalText(image?.src))
+      return image && typeof image.id === 'string' && src ? [{ id: image.id, src }] : []
+    }) : [],
+  }
+}
+
+export function normalizeAdminReviewPage(payload: unknown): AdminReviewPage {
+  const root = record(payload)
+  const types = root?.types
+  if (!root || !Array.isArray(types) || !types.some((type) => record(type)?.type === 'POST')) {
+    throw new ApiError(403, 'FORBIDDEN', '当前账号没有帖子审核权限')
+  }
+  if (!Array.isArray(root.items)) throw new ApiError(502, 'INVALID_REVIEW_RESPONSE', '审核列表格式无效')
+  const counts = record(root.counts)
+  return {
+    items: root.items.flatMap((value) => { const item = parseItem(value); return item ? [item] : [] }),
+    targetItem: parseItem(root.targetItem),
+    page: Math.max(1, nonNegative(root.page)),
+    total: nonNegative(root.total),
+    hasMore: root.hasMore === true,
+    counts: {
+      pending: nonNegative(counts?.pending),
+      approved: nonNegative(counts?.approved),
+      rejected: nonNegative(counts?.rejected),
+    },
+  }
+}
+
+export function reviewPageAfterDecision(page: AdminReviewPage, sourceId: string, decision: ReviewDecision): AdminReviewPage {
+  const item = page.items.find((candidate) => candidate.id === sourceId)
+  if (!item || item.status !== 'PENDING') return page
+  const destination = decision === 'APPROVE' ? 'approved' : 'rejected'
+  return {
+    ...page,
+    items: page.items.filter((candidate) => candidate.id !== sourceId),
+    total: Math.max(0, page.total - 1),
+    counts: { ...page.counts, pending: Math.max(0, page.counts.pending - 1), [destination]: page.counts[destination] + 1 },
+  }
+}

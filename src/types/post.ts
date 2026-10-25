@@ -60,9 +60,21 @@ export type PostSummary = {
   replyCount: number
   viewCount: number
   favoriteCount?: number
+  favoritedByMe?: boolean
   likedByMe?: boolean
   isPinned?: boolean
+  activityPinned?: boolean
   isFeatured?: boolean
+  activity?: {
+    id: string
+    type: string
+    title: string
+    startsAt?: string | null
+    endsAt?: string | null
+    rewardPoints?: number | null
+    rewardBadgeIds?: string[]
+    rewardBadgeCount?: number
+  } | null
   topics: PostTopic[]
   board: PostBoard
   author: PostAuthor
@@ -76,19 +88,44 @@ export type PostReply = {
   updatedAt?: string
   parentId?: string | null
   isPinned?: boolean
+  canDelete?: boolean
   likeCount: number
   liked?: boolean
   stickerUrl?: string | null
+  topicActivitySubmission?: {
+    id: string
+    status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+    rejectReason?: string | null
+    alreadyCounted: boolean
+  }
   author: PostAuthor
   replies?: PostReply[]
 }
 
 export type PostDetail = PostSummary & {
   richContent?: RichTextContent | null
+  boardId?: string
+  canManagePosts?: boolean
+  canManageReplies?: boolean
+  canEdit?: boolean
   media: PostMedia[]
   replies: PostReply[]
   moderationStatus?: string
   publishedAt?: string | null
+}
+
+export type EditablePostResponse = {
+  canEdit: boolean
+  post: {
+    id: string
+    title: string
+    content: string
+    richContent: RichTextContent | null
+    boardId: string
+    moderationStatus: string
+    status: string
+    media: (PostMedia & { broken?: boolean })[]
+  }
 }
 
 export type PostListResponse = {
@@ -111,4 +148,16 @@ export type PostReplyPageResponse = {
   hasMore: boolean
   sort: 'floor' | 'latest' | 'hot'
   direction: 'asc' | 'desc'
+  topicActivity: null | {
+    id: string
+    title: string
+    startsAt: string | null
+    endsAt: string | null
+    participationRule: string | null
+    rewardGrantMode: 'IMMEDIATE' | 'SCHEDULED'
+    rewardGrantAt: string | null
+    rewardPoints: number | null
+    rewardBadgeIds: unknown
+    canReview: boolean
+  }
 }

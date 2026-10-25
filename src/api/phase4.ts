@@ -1,6 +1,7 @@
 import { apiClient } from '@/src/api/client'
-import type { PostSummary } from '@/src/types/post'
+import type { PostSummary, RichTextContent } from '@/src/types/post'
 import { formatPublicUid } from '@/src/lib/user-identity'
+import { coarseProfileIpRegion } from '@/src/lib/profile-ip-region'
 import type {
   DraftResponse,
   DraftWriteResponse,
@@ -23,16 +24,16 @@ function query(params: Record<string, string | number | null | undefined>) {
 
 export const phase4Api = {
   boards: () => apiClient.get<{ boards: Phase4Board[] }>('/api/boards', { authenticated: true }),
-  createPost: (body: { boardId: string; title: string; content: string; imageUrls?: string[]; topicNames?: string[] }) => apiClient.post<{ post: { id: string }; detailUrl: string; moderationStatus: string; message: string }>('/api/posts', body, { authenticated: true }),
+  createPost: (body: { boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls?: string[]; topicNames?: string[] }) => apiClient.post<{ post: { id: string }; detailUrl: string; moderationStatus: string; message: string }>('/api/posts', body, { authenticated: true }),
   uploadContentImage: (form: FormData) => apiClient.post<{ url: string; mimeType: string }>('/api/uploads/content-image', form, { authenticated: true }),
   draft: () => apiClient.get<DraftResponse>('/api/posts/draft', { authenticated: true }),
-  saveDraft: (body: { expectedVersion: number | null; boardId: string; title: string; content: string; imageUrls: string[] }) => apiClient.put<DraftWriteResponse>('/api/posts/draft', body, { authenticated: true }),
+  saveDraft: (body: { expectedVersion: number | null; boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls: string[] }) => apiClient.put<DraftWriteResponse>('/api/posts/draft', body, { authenticated: true }),
   deleteDraft: () => apiClient.delete<{ ok: boolean }>('/api/posts/draft', { authenticated: true }),
   search: (keyword: string, page = 1) => apiClient.get<SearchResponse>(`/api/search${query({ q: keyword, page })}`, { authenticated: true }),
   me: () => apiClient.get<{ profile: Record<string, unknown> | null }>('/api/users/me', { authenticated: true }),
   publicModules: (uid: number, module: 'posts' | 'badges' | 'replies' | 'recent-messages' = 'posts', page = 1, groupId?: string | null) => apiClient.get<PublicModuleResponse>(`/api/users/${encodeURIComponent(formatPublicUid(uid))}/public-modules${query({ module, page, groupId })}`, { authenticated: true }),
   friendsSearch: (keyword: string) => apiClient.get<{ results: Record<string, unknown>[] }>(`/api/friends/list${query({ q: keyword })}`, { authenticated: true }),
-  friends: (groupId?: string | null) => apiClient.get<FriendListResponse>(`/api/friends/list${query({ directory: 1, page: 1, pageSize: 50, groupId })}`, { authenticated: true }),
+  friends: (groupId?: string | null, page = 1, pageSize = 50) => apiClient.get<FriendListResponse>(`/api/friends/list${query({ page, pageSize, groupId })}`, { authenticated: true }),
   receivedRequests: () => apiClient.get<FriendRequestsResponse>('/api/friends/requests/received', { authenticated: true }),
   sentRequests: () => apiClient.get<FriendRequestsResponse>('/api/friends/requests/sent', { authenticated: true }),
   sendFriendRequest: (uid: number, reason: string) => apiClient.post<{ ok?: boolean; message?: string }>('/api/friends/requests', { uid, reason }, { authenticated: true }),
@@ -50,8 +51,10 @@ export function profileFromRecord(record: Record<string, unknown>): MobileProfil
     uid: Number(record.uid || 0),
     nickname: String(record.nickname || record.displayName || profile.displayName || '院友'),
     avatarUrl: typeof record.avatarUrl === 'string' ? record.avatarUrl : typeof profile.avatarUrl === 'string' ? profile.avatarUrl : null,
+    backgroundUrl: typeof record.backgroundUrl === 'string' ? record.backgroundUrl : typeof profile.backgroundUrl === 'string' ? profile.backgroundUrl : null,
     displayName: typeof record.displayName === 'string' ? record.displayName : typeof profile.displayName === 'string' ? profile.displayName : null,
     bio: typeof record.bio === 'string' ? record.bio : typeof profile.bio === 'string' ? profile.bio : null,
+    ipRegion: coarseProfileIpRegion(record.ipRegion),
     gender: typeof record.gender === 'string' ? record.gender : null,
     customGender: typeof record.customGender === 'string' ? record.customGender : null,
     level: typeof record.level === 'number' ? record.level : null,
@@ -62,11 +65,15 @@ export function profileFromRecord(record: Record<string, unknown>): MobileProfil
   }
 }
 
-export function normalizeSearchPost(input: PostSummary | Record<string, unknown>): PostSummary {
+export function normalizeSearchPost(input: PostSummary | Record<string, unknown>): PostSummary & { coverUrl?: string | null } {
   const value = input as Record<string, unknown>
   const author = (value.author || value.User || {}) as Record<string, unknown>
   const profile = (author.profile || author.Profile || {}) as Record<string, unknown>
   const board = (value.board || value.Board || {}) as Record<string, unknown>
+  const cover = (value.cover || value.coverMedia || {}) as Record<string, unknown>
+  const media = Array.isArray(value.media) ? value.media as Record<string, unknown>[] : []
+  const firstImage = media.find((item) => item.type === 'image')
+  const contentImages = Array.isArray(value.contentImages) ? value.contentImages : []
   return {
     id: String(value.id || ''),
     title: String(value.title || ''),
@@ -76,6 +83,7 @@ export function normalizeSearchPost(input: PostSummary | Record<string, unknown>
     likeCount: Number(value.likeCount || 0),
     replyCount: Number(value.replyCount || 0),
     viewCount: Number(value.viewCount || 0),
+    coverUrl: typeof cover.url === 'string' ? cover.url : typeof firstImage?.thumbnail === 'string' ? firstImage.thumbnail : typeof firstImage?.url === 'string' ? firstImage.url : typeof contentImages[0] === 'string' ? contentImages[0] : null,
     topics: Array.isArray(value.topics) ? value.topics as PostSummary['topics'] : [],
     board: { name: String(board.name || '广场'), slug: String(board.slug || '') },
     author: { id: String(author.id || ''), uid: typeof author.uid === 'number' ? author.uid : undefined, nickname: String(author.nickname || author.displayName || '院友'), avatarUrl: typeof author.avatarUrl === 'string' ? author.avatarUrl : typeof profile.avatarUrl === 'string' ? profile.avatarUrl : null },

@@ -1,57 +1,87 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { ApiError, apiClient } from '@/src/api/client'
 import { forumApi } from '@/src/api/forum'
+import { repliesApi } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { CategoryTabs } from '@/src/components/CategoryTabs'
+import { Divider } from '@/src/components/Divider'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
-import { PostCard } from '@/src/components/PostCard'
+import { PlazaMasonryFeed } from '@/src/components/PlazaMasonryFeed'
+import type { PlazaMasonryFeedHandle } from '@/src/components/PlazaMasonryFeed'
+import type { PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
+import { PlazaPrimaryHeader, type PlazaPrimaryMode } from '@/src/components/PlazaPrimaryHeader'
 import { Screen } from '@/src/components/Screen'
+import { useTabInteraction } from '@/src/components/TabInteractionContext'
+import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot, subscribePostLikeSnapshots, togglePostLikeSnapshot } from '@/src/lib/post-like-state'
+import { postLikeErrorMessage } from '@/src/lib/post-like-error'
+import { subscribePostMutations } from '@/src/lib/post-mutation-events'
+import { normalizePlazaPost } from '@/src/lib/plaza-card-layout'
+import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import type { DiscoveryMode, ForumBoard, TrendingTopic } from '@/src/types/forum'
 import type { PostSummary } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
 
-const modeOptions: { key: DiscoveryMode; label: string }[] = [
-  { key: 'recommend', label: '推荐' },
-  { key: 'latest', label: '最新' },
-  { key: 'hot', label: '热门' },
-]
-
-function normalizePost(post: PostSummary) {
-  return { ...post, content: post.content || post.contentPreview || '' }
-}
-
-function ChoiceChip({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
-  const theme = useAppTheme()
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.chip, { borderColor: active ? theme.colors.accent : theme.colors.border, backgroundColor: active ? theme.colors.accentSoft : theme.colors.surface }]}>
-      <Text style={[styles.chipText, { color: active ? theme.colors.accent : theme.colors.textMuted }]}>{label}</Text>
-    </Pressable>
-  )
+function normalizePost(post: PostSummary): PlazaDisplayPost {
+  return normalizePlazaPost(post)
 }
 
 export default function SquareScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { status, signOut } = useAuth()
-  const [posts, setPosts] = useState<PostSummary[]>([])
+  const { register } = useTabInteraction()
+  const reduceMotion = useReduceMotion()
+  const feedRef = useRef<PlazaMasonryFeedHandle>(null)
+  const [posts, setPosts] = useState<PlazaDisplayPost[]>([])
   const [boards, setBoards] = useState<ForumBoard[]>([])
   const [trendingTopics, setTrendingTopics] = useState<TrendingTopic[]>([])
   const [selectedBoard, setSelectedBoard] = useState('all')
-  const [mode, setMode] = useState<DiscoveryMode>('recommend')
+  const [primaryMode, setPrimaryMode] = useState<PlazaPrimaryMode>('recommend')
   const [cursor, setCursor] = useState<string | null>(null)
   const [feedSeed, setFeedSeed] = useState<string | null>(null)
   const [seenPostIds, setSeenPostIds] = useState<string[]>([])
   const [seenAuthorIds, setSeenAuthorIds] = useState<string[]>([])
   const [hasMore, setHasMore] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [initialLoading, setInitialLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [likeError, setLikeError] = useState<string | null>(null)
+  const [likePendingIds, setLikePendingIds] = useState<Set<string>>(() => new Set())
+  const likeMutationGuard = useRef(new PostLikeMutationGuard())
+  const requestSequence = useRef(0)
+  const refreshInFlight = useRef(false)
+  const paginationInFlight = useRef(false)
+  const mode: DiscoveryMode = primaryMode === 'latest' ? 'latest' : 'recommend'
 
-  const loadFeed = useCallback(async (reset: boolean) => {
-    if (reset) setRefreshing(true)
-    else setLoading(true)
+  const loadFeed = useCallback(async (kind: 'initial' | 'refresh' | 'more') => {
+    if (primaryMode === 'friends') {
+      setInitialLoading(false)
+      setRefreshing(false)
+      setLoadingMore(false)
+      return
+    }
+    const reset = kind !== 'more'
+    if (kind === 'refresh' && refreshInFlight.current) return
+    if (kind === 'more' && (paginationInFlight.current || refreshInFlight.current || !hasMore)) return
+    const sequence = ++requestSequence.current
+    if (kind === 'initial') {
+      setInitialLoading(true)
+      setRefreshing(false)
+      setLoadingMore(false)
+    } else if (kind === 'refresh') {
+      refreshInFlight.current = true
+      setInitialLoading(false)
+      setLoadingMore(false)
+      setRefreshing(true)
+    } else {
+      paginationInFlight.current = true
+      setLoadingMore(true)
+    }
     setErrorMessage(null)
     try {
       const response = await forumApi.discover({
@@ -63,6 +93,7 @@ export default function SquareScreen() {
         seenPostIds: reset ? [] : seenPostIds,
         seenAuthorIds: reset ? [] : seenAuthorIds,
       })
+      if (sequence !== requestSequence.current) return
       const nextPosts = response.posts.map(normalizePost)
       setBoards(response.boards)
       setTrendingTopics(response.trendingTopics || [])
@@ -73,98 +104,163 @@ export default function SquareScreen() {
       setSeenPostIds((current) => [...new Set([...current, ...nextPosts.map((post) => post.id)])].slice(-500))
       setSeenAuthorIds((current) => [...new Set([...current, ...nextPosts.map((post) => post.author.id)])].slice(-500))
     } catch (error) {
+      if (sequence !== requestSequence.current) return
       if (error instanceof ApiError && error.status === 401) {
         await signOut()
         return
       }
       setErrorMessage(error instanceof ApiError ? error.message : '广场暂时无法加载')
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (kind === 'refresh') refreshInFlight.current = false
+      if (kind === 'more') paginationInFlight.current = false
+      if (sequence === requestSequence.current) {
+        if (kind === 'initial') setInitialLoading(false)
+        if (kind === 'refresh') setRefreshing(false)
+        if (kind === 'more') setLoadingMore(false)
+      }
     }
-  }, [cursor, feedSeed, mode, selectedBoard, seenAuthorIds, seenPostIds, signOut])
+  }, [cursor, feedSeed, hasMore, mode, primaryMode, selectedBoard, seenAuthorIds, seenPostIds, signOut])
 
   useEffect(() => {
     if (status !== 'authenticated') return
+    requestSequence.current += 1
     setPosts([])
     setCursor(null)
     setFeedSeed(null)
     setSeenPostIds([])
     setSeenAuthorIds([])
-    void loadFeed(true)
-  // Reset only when the selected feed changes. loadFeed also depends on the
-  // current cursor, so including it here would restart the feed after every
-  // successful page append.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, selectedBoard, status])
+    if (primaryMode === 'friends') {
+      setInitialLoading(false)
+      setRefreshing(false)
+      setLoadingMore(false)
+      return
+    }
+    void loadFeed('initial')
+    // Reset only when the selected feed changes; pagination state is intentionally not a reset dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primaryMode, mode, selectedBoard, status])
+
+  const onOpenPost = useCallback((post: PlazaDisplayPost) => {
+    router.push(postDetailRoute(post.id, post.author.uid))
+  }, [router])
+  const onRefresh = useCallback(() => { void loadFeed('refresh') }, [loadFeed])
+  const onLoadMore = useCallback(() => { void loadFeed('more') }, [loadFeed])
+  const onRetry = useCallback(() => { void loadFeed('initial') }, [loadFeed])
+  const selectBoard = useCallback((boardKey: string) => {
+    setSelectedBoard(boardKey)
+    feedRef.current?.scrollToTop(!reduceMotion)
+  }, [reduceMotion])
+  const selectPrimaryMode = useCallback((nextMode: PlazaPrimaryMode) => {
+    setSelectedBoard('all')
+    setPrimaryMode(nextMode)
+    feedRef.current?.scrollToTop(!reduceMotion)
+  }, [reduceMotion])
+  const onLikePost = useCallback(async (post: PlazaDisplayPost) => {
+    if (!likeMutationGuard.current.begin(post.id)) return
+    const before = { likedByMe: Boolean(post.likedByMe), likeCount: post.likeCount }
+    const optimistic = togglePostLikeSnapshot(before)
+    setLikePendingIds((current) => new Set(current).add(post.id))
+    setLikeError(null)
+    setPosts((current) => current.map((item) => item.id === post.id ? { ...item, ...optimistic } : item))
+    publishPostLikeSnapshot(post.id, optimistic)
+    try {
+      const response = optimistic.likedByMe ? await repliesApi.likePost(post.id) : await repliesApi.unlikePost(post.id)
+      const confirmed = confirmPostLikeSnapshot(response)
+      setPosts((current) => current.map((item) => item.id === post.id ? { ...item, ...confirmed } : item))
+      publishPostLikeSnapshot(post.id, confirmed)
+    } catch (error) {
+      setPosts((current) => current.map((item) => item.id === post.id ? { ...item, ...before } : item))
+      publishPostLikeSnapshot(post.id, before)
+      setLikeError(postLikeErrorMessage(error, status === 'authenticated', Boolean(apiClient.getAccessToken())))
+    } finally {
+      likeMutationGuard.current.end(post.id)
+      setLikePendingIds((current) => {
+        const next = new Set(current)
+        next.delete(post.id)
+        return next
+      })
+    }
+  }, [status])
+
+  useEffect(() => subscribePostLikeSnapshots((postId, snapshot) => {
+    setPosts((current) => current.map((item) => item.id === postId ? { ...item, ...snapshot } : item))
+  }), [])
+  useEffect(() => subscribePostMutations((event) => {
+    setPosts((current) => event.type === 'deleted'
+      ? current.filter((item) => item.id !== event.postId)
+      : current.map((item) => item.id === event.postId ? { ...item, ...event.patch } : item))
+    if (event.type === 'updated' && event.patch.isPinned !== undefined) void loadFeed('refresh')
+  }), [loadFeed])
+  const scrollToTop = useCallback(() => feedRef.current?.scrollToTop(!reduceMotion), [reduceMotion])
+  const refreshAndScroll = useCallback(() => {
+    feedRef.current?.scrollToTop(!reduceMotion)
+    onRefresh()
+  }, [onRefresh, reduceMotion])
+  const tabHandlers = useMemo(() => ({ reselect: scrollToTop, doublePress: refreshAndScroll }), [refreshAndScroll, scrollToTop])
+  useEffect(() => register('index', tabHandlers), [register, tabHandlers])
 
   if (status !== 'authenticated') {
     return <Screen><ErrorView title="需要登录" message="登录后即可查看广场内容。" /></Screen>
   }
 
-  const listHeader = (
-    <View>
-      <View style={styles.header}>
-        <View style={styles.titleRow}><View><Text style={[styles.title, { color: theme.colors.text }]}>广场</Text><Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>发现 E 院里的新动态</Text></View><View style={styles.headerActions}><Pressable onPress={() => router.push('/checkin')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>挂号</Text></Pressable><Pressable onPress={() => router.push('/entertainment')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>娱乐</Text></Pressable><Pressable onPress={() => router.push('/search')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>搜索</Text></Pressable><Pressable onPress={() => router.push('/create-post')}><Text style={[styles.headerAction, { color: theme.colors.accent }]}>发帖</Text></Pressable></View></View>
-      </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-        <ChoiceChip active={selectedBoard === 'all'} label="全部" onPress={() => setSelectedBoard('all')} />
-        {boards.map((board) => <ChoiceChip key={board.id} active={selectedBoard === board.slug} label={board.name} onPress={() => setSelectedBoard(board.slug)} />)}
+  const boardItems = [{ key: 'all', label: '全部' }, ...boards.map((board) => ({ key: board.slug, label: board.name }))]
+  const listHeader = <>
+    {likeError ? <Text accessibilityRole="alert" style={[styles.likeError, { color: theme.colors.danger }]}>{likeError}</Text> : null}
+    <>
+      <CategoryTabs testID="plaza-board-tabs" items={boardItems} selectedKey={selectedBoard} onSelect={selectBoard} />
+      <Divider />
+    </>
+    {primaryMode !== 'friends' && trendingTopics.length ? <View style={styles.trendingRow}>
+      <Text style={[styles.trendingLabel, { color: theme.colors.textMuted }]}>话题</Text>
+      <ScrollView horizontal style={styles.topicScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topicRow}>
+        {trendingTopics.map((topic) => <Pressable key={topic.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/topic/[topicId]', params: { topicId: topic.id } })}>
+          <Text numberOfLines={1} style={[styles.topic, { color: theme.colors.textMuted }]}>#{topic.name}</Text>
+        </Pressable>)}
+        <Pressable accessibilityRole="button" onPress={() => router.push('/topic/index')}>
+          <Text style={[styles.allTopics, { color: theme.colors.accent }]}>全部</Text>
+        </Pressable>
       </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-        {modeOptions.map((option) => <ChoiceChip key={option.key} active={mode === option.key} label={option.label} onPress={() => setMode(option.key)} />)}
-      </ScrollView>
-      {trendingTopics.length ? (
-        <View style={styles.trendingBlock}>
-          <View style={styles.trendingHeader}><Text style={[styles.sectionLabel, { color: theme.colors.textMuted }]}>正在讨论</Text><Pressable onPress={() => router.push('/topic/index')}><Text style={[styles.topicLink, { color: theme.colors.accent }]}>全部话题</Text></Pressable></View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topicRow}>
-            {trendingTopics.map((topic) => (
-              <Pressable key={topic.id} onPress={() => router.push({ pathname: '/topic/[topicId]', params: { topicId: topic.id } })}>
-                <Text style={[styles.topicLink, { color: theme.colors.accent }]}>#{topic.name}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
-    </View>
-  )
+    </View> : null}
+  </>
+  const listEmpty = primaryMode === 'friends'
+    ? <View testID="plaza-friends-feed-gap" style={styles.feedState}><EmptyView message="好友动态暂不可用，当前没有可复用的好友帖子数据源。" /></View>
+    : initialLoading
+    ? <View style={styles.feedState}><ActivityIndicator color={theme.colors.accent} /></View>
+    : errorMessage
+      ? <View style={styles.feedState}><ErrorView message={errorMessage} onRetry={onRetry} /></View>
+      : <View style={styles.feedState}><EmptyView message="还没有公开帖子" /></View>
 
-  return (
-    <Screen edges={['top']}>
-      <FlatList
-        contentContainerStyle={posts.length === 0 ? styles.emptyList : styles.list}
-        data={posts}
-        keyExtractor={(item) => item.id}
-        ListHeaderComponent={listHeader}
-        ListEmptyComponent={loading ? <ActivityIndicator color={theme.colors.accent} style={styles.emptySpinner} /> : errorMessage ? <ErrorView message={errorMessage} onRetry={() => void loadFeed(true)} /> : <EmptyView message="还没有公开帖子" />}
-        ListFooterComponent={loading && posts.length > 0 ? <ActivityIndicator color={theme.colors.accent} style={styles.footer} /> : null}
-        onEndReached={() => { if (hasMore && !loading) void loadFeed(false) }}
-        onEndReachedThreshold={0.45}
-        onRefresh={() => void loadFeed(true)}
+  return <Screen edges={['top']}>
+    <View style={styles.page}>
+      <PlazaPrimaryHeader mode={primaryMode} onModeChange={selectPrimaryMode} onScrollToTop={scrollToTop} />
+      <Divider />
+      <PlazaMasonryFeed
+        ref={feedRef}
+        posts={posts}
         refreshing={refreshing}
-        renderItem={({ item }) => <PostCard onPress={() => router.push({ pathname: '/post/[postId]', params: { postId: item.id } })} post={item} />}
+        onRefresh={onRefresh}
+        onLoadMore={onLoadMore}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        feedKey={`${primaryMode}:${mode}:${selectedBoard}`}
+        onOpenPost={onOpenPost}
+        onLikePost={onLikePost}
+        likePendingIds={likePendingIds}
+        listHeaderComponent={listHeader}
+        listEmptyComponent={listEmpty}
       />
-    </Screen>
-  )
+    </View>
+  </Screen>
 }
 
 const styles = StyleSheet.create({
-  list: { paddingBottom: 24 },
-  emptyList: { flexGrow: 1, paddingBottom: 24 },
-  header: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 10 },
-  titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  headerActions: { flexDirection: 'row', gap: 12, paddingTop: 5 },
-  headerAction: { fontSize: 14, fontWeight: '700' },
-  title: { fontSize: 26, fontWeight: '800' },
-  subtitle: { marginTop: 4, fontSize: 13 },
-  chipRow: { gap: 8, paddingHorizontal: 16, paddingVertical: 7 },
-  chip: { paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderRadius: 2 },
-  chipText: { fontSize: 13, fontWeight: '600' },
-  trendingBlock: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
-  sectionLabel: { fontSize: 12, marginBottom: 6 },
-  trendingHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  topicRow: { gap: 12 },
-  topicLink: { fontSize: 13, fontWeight: '600' },
-  footer: { paddingVertical: 18 },
-  emptySpinner: { paddingVertical: 28 },
+  page: { flex: 1 },
+  trendingRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 12 },
+  topicScroll: { flexGrow: 0, flexShrink: 1 },
+  trendingLabel: { fontSize: 11, fontWeight: '600' },
+  topicRow: { alignItems: 'center', gap: 16, paddingRight: 8 },
+  topic: { maxWidth: 128, fontSize: 11 },
+  allTopics: { fontSize: 11, fontWeight: '600' },
+  feedState: { alignItems: 'center', paddingHorizontal: 16, paddingTop: 24, paddingBottom: 18 },
+  likeError: { paddingHorizontal: 16, paddingVertical: 6, fontSize: 12 },
 })

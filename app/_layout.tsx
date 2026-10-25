@@ -1,37 +1,59 @@
 import { Stack, useRouter, useSegments } from 'expo-router'
-import { useEffect } from 'react'
+import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/src/auth/AuthProvider'
 import { BetaAccessProvider, useBetaAccess } from '@/src/beta/BetaAccessProvider'
 import { BetaGateScreen } from '@/src/beta/BetaGateScreen'
+import { isAuthRestoring, shouldRedirectToLogin } from '@/src/auth/lifecycle'
+import { BrandedLaunchScreen } from '@/src/components/BrandedLaunchScreen'
+import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
-import { useAppTheme } from '@/src/theme'
+import { Screen } from '@/src/components/Screen'
+import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
+import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
+import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 function NavigationGuard() {
   const router = useRouter()
   const segments = useSegments()
-  const { status } = useAuth()
+  const { status, authReady } = useAuth()
   const inAuthGroup = segments[0] === '(auth)'
 
   useEffect(() => {
-    if (status === 'booting') return
+    if (!authReady || isAuthRestoring(status) || status === 'network-error') return
     if (status === 'authenticated' && inAuthGroup) {
       router.replace('/(tabs)')
       return
     }
-    if (status !== 'authenticated' && !inAuthGroup) router.replace('/(auth)/login')
-  }, [inAuthGroup, router, status])
+    if (shouldRedirectToLogin(status) && !inAuthGroup) router.replace('/(auth)/login')
+  }, [authReady, inAuthGroup, router, status])
 
   return null
 }
 
-function RootNavigator() {
+function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
   const theme = useAppTheme()
-  const { status } = useAuth()
-  if (status === 'booting') return <LoadingView />
+  const { status, authReady, errorMessage, retryRestore } = useAuth()
+
+  useEffect(() => {
+    if (authReady && !isAuthRestoring(status) && homeHeroCacheReady) onBootstrapReady()
+  }, [authReady, homeHeroCacheReady, onBootstrapReady, status])
+
+  if (!authReady || isAuthRestoring(status)) return <LoadingView label="正在恢复登录状态…" />
+  if (!homeHeroCacheReady) return <LoadingView label="正在准备首页展示…" />
+  if (status === 'network-error') {
+    return <Screen><ErrorView title="登录状态暂时无法恢复" message={errorMessage || '暂时无法连接认证服务，请稍后重试。'} onRetry={() => void retryRestore()} /></Screen>
+  }
 
   return (
     <>
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <NavigationGuard />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.background } }}>
         <Stack.Screen name="(auth)" />
@@ -44,35 +66,91 @@ function RootNavigator() {
         <Stack.Screen name="user/[uid]" />
         <Stack.Screen name="contacts" />
         <Stack.Screen name="friend-requests" />
+        <Stack.Screen name="messages/index" />
+        <Stack.Screen name="messages/[conversationId]" />
         <Stack.Screen name="checkin" />
+        <Stack.Screen name="angel-gift" />
         <Stack.Screen name="checkin-history" />
         <Stack.Screen name="prescription-history" />
         <Stack.Screen name="points-history" />
         <Stack.Screen name="badges" />
         <Stack.Screen name="badges/[badgeId]" />
         <Stack.Screen name="badge-series/[seriesId]" />
+        <Stack.Screen name="profile-history" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
+        <Stack.Screen name="profile-settings" />
+        <Stack.Screen name="admin" />
+        <Stack.Screen name="profile-privacy" />
+        <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
       </Stack>
     </>
   )
 }
 
-function BetaAwareRoot() {
+function BetaAwareRoot({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
   const { status } = useBetaAccess()
+
+  useEffect(() => {
+    if (status !== 'booting' && status !== 'valid' && status !== 'bypassed') onBootstrapReady()
+  }, [onBootstrapReady, status])
+
   if (status === 'booting') return <LoadingView label="正在检查 Android 内测资格…" />
   if (status !== 'valid' && status !== 'bypassed') return <BetaGateScreen />
   return (
     <AuthProvider>
-      <RootNavigator />
+      <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
     </AuthProvider>
   )
 }
 
 export default function RootLayout() {
+  const [bootstrapReady, setBootstrapReady] = useState(false)
+  const [homeHeroCacheReady, setHomeHeroCacheReady] = useState(false)
+  const [launchHidden, setLaunchHidden] = useState(false)
+  const nativeSplashHidden = useRef(false)
+  const authBootstrapReady = useRef(false)
+  const markBootstrapReady = useCallback(() => {
+    authBootstrapReady.current = true
+    if (homeHeroCacheReady) setBootstrapReady(true)
+  }, [homeHeroCacheReady])
+  const hideBrandedLaunch = useCallback(() => setLaunchHidden(true), [])
+
+  useEffect(() => {
+    let active = true
+    void hydrateGlobalHomeHeroCache().finally(() => {
+      if (!active) return
+      setHomeHeroCacheReady(true)
+      if (authBootstrapReady.current) setBootstrapReady(true)
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (nativeSplashHidden.current) return
+      nativeSplashHidden.current = true
+      void SplashScreen.hideAsync().catch(() => undefined)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
   return (
-    <SafeAreaProvider>
-      <BetaAccessProvider>
-        <BetaAwareRoot />
-      </BetaAccessProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={styles.root}>
+      <ThemePreferenceProvider>
+        <SafeAreaProvider>
+          <BetaAccessProvider>
+            <RootOverlayPortalProvider>
+              <View style={styles.root}>
+                <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+                {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
+              </View>
+            </RootOverlayPortalProvider>
+          </BetaAccessProvider>
+        </SafeAreaProvider>
+      </ThemePreferenceProvider>
+    </GestureHandlerRootView>
   )
 }
+
+const styles = {
+  root: { flex: 1 },
+} as const

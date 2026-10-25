@@ -156,11 +156,13 @@ test('mistakes, rankings and expert search use only stable Phase 1 endpoints', (
 
 test('entertainment navigation uses normalized Expo Router index routes', () => {
   const square = source('app/(tabs)/index.tsx')
+  const checkin = source('app/checkin.tsx')
   const home = source('app/entertainment/index.tsx')
   const listen = source('app/entertainment/listen/index.tsx')
   const play = source('app/entertainment/listen/play.tsx')
-  assert.match(square, /router\.push\('\/entertainment'\)/)
-  assert.match(square, /router\.push\('\/checkin'\)/)
+  assert.doesNotMatch(square, /router\.push\('\/(?:entertainment|checkin)'\)/)
+  assert.ok(checkin.length > 0)
+  assert.ok(home.length > 0)
   assert.match(home, /router\.push\('\/entertainment\/listen'\)/)
   assert.match(play, /router\.replace\('\/entertainment\/listen'\)/)
   assert.doesNotMatch(`${square}${home}${listen}${play}`, /\/entertainment\/index|\/entertainment\/listen\/index/)

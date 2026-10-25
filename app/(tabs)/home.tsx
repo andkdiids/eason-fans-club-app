@@ -1,0 +1,349 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useFocusEffect, useRouter } from 'expo-router'
+import Svg, { Circle, Path } from 'react-native-svg'
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import { ApiError } from '@/src/api/client'
+import { checkinApi } from '@/src/api/checkin'
+import { homeApi } from '@/src/api/home'
+import { pointsApi } from '@/src/api/points'
+import { prescriptionApi } from '@/src/api/prescription'
+import { useAuth } from '@/src/auth/AuthProvider'
+import { canLoadAuthenticatedData } from '@/src/auth/lifecycle'
+import { ErrorView } from '@/src/components/ErrorView'
+import { AppHeader } from '@/src/components/AppHeader'
+import { Avatar } from '@/src/components/Avatar'
+import { useEcenterCenter } from '@/src/components/EcenterSheet'
+import { HomeHeroCarousel } from '@/src/components/HomeHeroCarousel'
+import { Screen } from '@/src/components/Screen'
+import { useTabInteraction } from '@/src/components/TabInteractionContext'
+import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
+import { useReduceMotion } from '@/src/lib/use-reduce-motion'
+import { areHomeHeroSlidesEqual, forgetCachedGlobalHomeHeroImage, getCachedGlobalHomeHeroSlides, rememberGlobalHomeHeroSlides, type HomeHeroSlide } from '@/src/lib/home-hero'
+import { persistGlobalHomeHeroSlides } from '@/src/lib/home-hero-storage'
+import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types/phase5'
+import { useAppTheme, useAppearancePreference } from '@/src/theme'
+import type { HomeReadOnlySnapshot } from '@/src/lib/phase6a'
+
+const numberFormat = new Intl.NumberFormat('zh-CN')
+const HOME_HERO_FALLBACK = require('../../assets/images/home-hero-fallback.png')
+
+function formatNumber(value: number | null) {
+  return value === null ? '—' : numberFormat.format(value)
+}
+
+function ThemeToggleGlyph({ isDark, color }: { isDark: boolean; color: string }) {
+  return (
+    <Svg accessibilityElementsHidden width={24} height={24} viewBox="0 0 24 24">
+      {isDark ? (
+        <>
+          <Circle cx={12} cy={12} r={4.1} fill="none" stroke={color} strokeWidth={1.7} />
+          <Path d="M12 2.5v2.1M12 19.4v2.1M2.5 12h2.1M19.4 12h2.1M5.28 5.28l1.49 1.49m10.46 10.46 1.49 1.49m0-13.44-1.49 1.49M6.77 17.23l-1.49 1.49" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" />
+        </>
+      ) : (
+        <Path d="M20.15 14.05A8.5 8.5 0 0 1 9.95 3.85 8.75 8.75 0 1 0 20.15 14.05Z" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </Svg>
+  )
+}
+
+export default function HomeScreen() {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const { status, authReady, user } = useAuth()
+  const { open: openEcenter, dismiss: dismissEcenter, setHomeFocused } = useEcenterCenter()
+  const { toggleResolvedAppearanceAt } = useAppearancePreference()
+  const { register } = useTabInteraction()
+  const reduceMotion = useReduceMotion()
+  const themeButtonScale = useSharedValue(1)
+  const scrollRef = useRef<ScrollView>(null)
+  const loadEpoch = useRef(0)
+  const hasLoaded = useRef(false)
+  const checkinLock = useRef(false)
+  const prescriptionLock = useRef(false)
+  const [heroSlides, setHeroSlides] = useState<HomeHeroSlide[]>(getCachedGlobalHomeHeroSlides)
+  const heroSlidesRef = useRef(heroSlides)
+  const pendingHeroSlidesRef = useRef<HomeHeroSlide[] | null>(null)
+  const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(null)
+  const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
+  const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
+  const [points, setPoints] = useState<PointsToday | null>(null)
+  const [checkinPending, setCheckinPending] = useState(false)
+  const [prescriptionPending, setPrescriptionPending] = useState(false)
+  const [checkinError, setCheckinError] = useState<string | null>(null)
+  const [prescriptionError, setPrescriptionError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useFocusEffect(useCallback(() => {
+    setHomeFocused(true)
+    return () => {
+      setHomeFocused(false)
+      dismissEcenter()
+    }
+  }, [dismissEcenter, setHomeFocused]))
+
+  const scrollToTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion }), [reduceMotion])
+  const tabHandlers = useMemo(() => ({ reselect: scrollToTop }), [scrollToTop])
+
+  const toggleTheme = useCallback(() => {
+    toggleResolvedAppearanceAt()
+  }, [toggleResolvedAppearanceAt])
+  const themeButtonFeedbackStyle = useAnimatedStyle(() => ({ transform: [{ scale: themeButtonScale.value }] }))
+  const pressThemeButtonIn = useCallback(() => {
+    // SharedValue is mutated intentionally; the press feedback runs on the UI thread.
+    // eslint-disable-next-line react-hooks/immutability
+    themeButtonScale.value = withTiming(0.96, { duration: 80, easing: Easing.out(Easing.quad) })
+  }, [themeButtonScale])
+  const pressThemeButtonOut = useCallback(() => {
+    // eslint-disable-next-line react-hooks/immutability
+    themeButtonScale.value = withTiming(1, { duration: 80, easing: Easing.out(Easing.quad) })
+  }, [themeButtonScale])
+
+  useEffect(() => register('home', tabHandlers), [register, tabHandlers])
+
+  const commitHeroSlides = useCallback((slides: HomeHeroSlide[]) => {
+    heroSlidesRef.current = slides
+    setHeroSlides(slides)
+  }, [])
+
+  const handleHeroImageLoad = useCallback((imageUrl: string) => {
+    const pending = pendingHeroSlidesRef.current
+    if (pending?.[0]?.imageUrl === imageUrl) {
+      rememberGlobalHomeHeroSlides(pending)
+      persistGlobalHomeHeroSlides(pending)
+      pendingHeroSlidesRef.current = null
+    }
+  }, [])
+
+  const handleHeroImageError = useCallback((imageUrl: string) => {
+    const pending = pendingHeroSlidesRef.current
+    if (pending?.some((slide) => slide.imageUrl === imageUrl)) {
+      pendingHeroSlidesRef.current = null
+      commitHeroSlides(getCachedGlobalHomeHeroSlides())
+      return
+    }
+    const cached = getCachedGlobalHomeHeroSlides()
+    if (cached.some((slide) => slide.imageUrl === imageUrl)) {
+      const remaining = forgetCachedGlobalHomeHeroImage(imageUrl)
+      persistGlobalHomeHeroSlides(remaining)
+      commitHeroSlides(remaining)
+    }
+  }, [commitHeroSlides])
+
+  const load = useCallback(async (refresh = false) => {
+    if (!canLoadAuthenticatedData(status, authReady)) {
+      setLoading(false)
+      setRefreshing(false)
+      return
+    }
+    if (checkinLock.current || prescriptionLock.current) return
+    const requestId = ++loadEpoch.current
+    // Keep the last successful image visible while the global slide list refreshes independently.
+    void homeApi.hero().then(async (slides) => {
+      if (requestId !== loadEpoch.current || slides.length === 0 || areHomeHeroSlidesEqual(heroSlidesRef.current, slides)) return
+      let preloaded: boolean | void = false
+      try { preloaded = await Image.prefetch(slides[0].imageUrl) } catch { return }
+      if (preloaded === false || requestId !== loadEpoch.current) return
+      pendingHeroSlidesRef.current = slides
+      commitHeroSlides(slides)
+    }).catch(() => undefined)
+    if (refresh) setRefreshing(true)
+    else if (!hasLoaded.current) setLoading(true)
+    setErrorMessage(null)
+    const [homeResult, checkinResult, prescriptionResult, pointsResult] = await Promise.allSettled([
+      homeApi.get(),
+      checkinApi.status(),
+      prescriptionApi.status(),
+      pointsApi.today(),
+    ])
+    if (requestId !== loadEpoch.current) return
+    if (homeResult.status === 'fulfilled') setSnapshot(homeResult.value)
+    if (checkinResult.status === 'fulfilled') setCheckin(checkinResult.value)
+    if (prescriptionResult.status === 'fulfilled') setPrescription(prescriptionResult.value)
+    if (pointsResult.status === 'fulfilled') setPoints(pointsResult.value)
+    if (homeResult.status === 'rejected' && checkinResult.status === 'rejected' && prescriptionResult.status === 'rejected') {
+      const firstError = [homeResult, checkinResult, prescriptionResult].find((result) => result.status === 'rejected')
+      const reason = firstError && firstError.status === 'rejected' ? firstError.reason : null
+      setErrorMessage(reason instanceof ApiError && reason.status === 401 ? '首页数据暂时无法读取，请稍后重试。' : reason instanceof ApiError ? reason.message : '首页数据暂时无法加载')
+    }
+    hasLoaded.current = true
+    setLoading(false)
+    setRefreshing(false)
+  }, [authReady, commitHeroSlides, status])
+
+  useEffect(() => {
+    heroSlidesRef.current = heroSlides
+  }, [heroSlides])
+
+  useFocusEffect(useCallback(() => {
+    if (canLoadAuthenticatedData(status, authReady)) void load()
+  }, [authReady, load, status]))
+
+  const syncPoints = useCallback(() => {
+    void pointsApi.today().then(setPoints).catch(() => undefined)
+  }, [])
+
+  const createCheckin = useCallback(async () => {
+    if (checkinLock.current || !checkin || checkin.checkedToday) return
+    checkinLock.current = true
+    loadEpoch.current += 1
+    setCheckinPending(true)
+    setCheckinError(null)
+    try {
+      // Mood and message are optional in the canonical check-in flow.
+      const result = await checkinApi.create({ moodKey: null, moodType: null, message: '' })
+      setCheckin(result)
+      void checkinApi.status().then((current) => {
+        if (current.checkedToday) setCheckin(current)
+      }).catch(() => undefined)
+      syncPoints()
+    } catch (error) {
+      let recovered = false
+      if (isMutationRecoveryCandidate(error)) {
+        try {
+          const current = await checkinApi.status()
+          setCheckin(current)
+          recovered = checkinMutationCompleted(current)
+          if (recovered) syncPoints()
+        } catch { recovered = false }
+      }
+      if (!recovered) setCheckinError(error instanceof ApiError ? error.message : '挂号未完成，请稍后重试')
+    } finally {
+      checkinLock.current = false
+      setCheckinPending(false)
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [checkin, syncPoints])
+
+  const drawPrescription = useCallback(async () => {
+    if (prescriptionLock.current || !prescription || prescription.hasDrawn) return
+    prescriptionLock.current = true
+    loadEpoch.current += 1
+    setPrescriptionPending(true)
+    setPrescriptionError(null)
+    try {
+      const result = await prescriptionApi.draw()
+      setPrescription(result)
+      syncPoints()
+    } catch (error) {
+      let recovered = false
+      if (isMutationRecoveryCandidate(error)) {
+        try {
+          const current = await prescriptionApi.status()
+          setPrescription(current)
+          recovered = prescriptionMutationCompleted(current)
+          if (recovered) syncPoints()
+        } catch { recovered = false }
+      }
+      if (!recovered) setPrescriptionError(error instanceof ApiError ? error.message : '今日处方未完成，请稍后重试')
+    } finally {
+      prescriptionLock.current = false
+      setPrescriptionPending(false)
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [prescription, syncPoints])
+
+  if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看首页。" /></Screen>
+
+  const balance = points?.currentBalance ?? checkin?.points ?? prescription?.totalPoints ?? null
+  return <Screen edges={['top']}>
+    <ScrollView
+      ref={scrollRef}
+      contentContainerStyle={styles.content}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
+    >
+      <View style={styles.header}>
+        <AppHeader title="私家E院" subtitle="ECFC · 听见 Eason，也听见自己" horizontalPadding={0} actions={
+          <View style={styles.headerActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={theme.isDark ? '切换为浅色模式' : '切换为深色模式'}
+              onPressIn={pressThemeButtonIn}
+              onPressOut={pressThemeButtonOut}
+              onPress={toggleTheme}
+              style={({ pressed }) => [styles.headerActionButton, { opacity: pressed ? 0.74 : 1 }]}
+              testID="home-theme-toggle"
+            >
+              <Animated.View style={[styles.themeIconSlot, themeButtonFeedbackStyle]}><ThemeToggleGlyph isDark={theme.isDark} color={theme.colors.textMuted} /></Animated.View>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="打开我的资料" onPress={() => router.push('/profile')} style={styles.headerAvatar} testID="home-profile-link">
+              <Avatar uri={user?.avatarUrl} label={user?.nickname} size={30} />
+            </Pressable>
+          </View>
+        } />
+      </View>
+
+      <HomeHeroCarousel slides={heroSlides} fallbackSource={HOME_HERO_FALLBACK} onImageLoad={handleHeroImageLoad} onImageError={handleHeroImageError} />
+
+      <View style={styles.sectionHead}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>今天</Text><Text style={[styles.sectionMeta, { color: theme.colors.textMuted }]}>{checkin?.todayValue || prescription?.todayDateKey || ''}</Text></View>
+      <View style={styles.todayRow} testID="home-today-interactions">
+        <Pressable accessibilityRole="button" accessibilityLabel={checkin?.checkedToday ? '查看每日挂号' : '进行每日挂号'} accessibilityState={{ disabled: !checkin || checkinPending }} disabled={!checkin || checkinPending} onPress={() => checkin?.checkedToday ? router.push('/checkin') : void createCheckin()} style={({ pressed }) => [styles.todayTile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, transform: [{ scale: pressed ? 0.97 : 1 }] }]} testID="home-today-checkin">
+          <Text style={[styles.todayEyebrow, { color: theme.colors.textMuted }]}>每日挂号</Text>
+          <Text numberOfLines={2} style={[styles.todayState, { color: theme.colors.text }]}>{checkin?.checkedToday ? '今日已挂号' : checkin ? '今日还未挂号' : loading ? '正在读取状态' : '状态暂不可用'}</Text>
+          {checkinPending ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text numberOfLines={2} style={[styles.todayHint, { color: checkin?.checkedToday ? theme.colors.textMuted : theme.colors.accent }]}>{checkin?.checkedToday ? (checkin.todayCheckIn ? `今日 +${formatNumber(checkin.todayCheckIn.points)} 挂号费` : '查看今日记录 ›') : checkin ? '轻触完成挂号 ›' : '下拉重试'}</Text>}
+          {checkinError ? <Text numberOfLines={2} style={[styles.todayError, { color: theme.colors.danger }]}>{checkinError}</Text> : null}
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={prescription?.hasDrawn ? '查看今日处方' : '领取每日处方'} accessibilityState={{ disabled: !prescription || prescriptionPending }} disabled={!prescription || prescriptionPending} onPress={() => prescription?.hasDrawn ? router.push('/checkin') : void drawPrescription()} style={({ pressed }) => [styles.todayTile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, transform: [{ scale: pressed ? 0.97 : 1 }] }]} testID="home-today-prescription">
+          <Text style={[styles.todayEyebrow, { color: theme.colors.textMuted }]}>每日处方</Text>
+          <Text numberOfLines={2} style={[styles.todayState, { color: theme.colors.text }]}>{prescription?.hasDrawn ? prescription.draw?.lyric?.songTitle || '今日处方已领取' : prescription ? '今日处方待领取' : loading ? '正在读取状态' : '状态暂不可用'}</Text>
+          {prescriptionPending ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text numberOfLines={2} style={[styles.todayHint, { color: prescription?.hasDrawn ? theme.colors.textMuted : theme.colors.accent }]}>{prescription?.hasDrawn ? prescription.draw?.lyric?.text || '查看完整处方 ›' : prescription ? '轻触领取处方 ›' : '下拉重试'}</Text>}
+          {prescriptionError ? <Text numberOfLines={2} style={[styles.todayError, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}
+        </Pressable>
+      </View>
+      <Pressable accessibilityRole="button" onPress={() => router.push('/points-history')} style={[styles.statusRow, { borderBottomColor: theme.colors.border }]} testID="home-status">
+        <Text numberOfLines={1} style={[styles.statusText, { color: theme.colors.textMuted }]}>医保余额 <Text style={{ color: theme.colors.text }}>{balance === null ? '—' : formatNumber(balance)}</Text></Text>
+        <Text numberOfLines={1} style={[styles.statusText, { color: theme.colors.textMuted }]}>今日 <Text style={{ color: theme.colors.text }}>{points ? `+${formatNumber(points.todayEarned)}` : '—'}</Text>　›</Text>
+      </Pressable>
+
+      <Pressable accessibilityRole="button" onPress={openEcenter} style={({ pressed }) => [styles.ecenterEntry, { borderBottomColor: theme.colors.border, opacity: pressed ? 0.68 : 1 }]} testID="home-ecenter-open">
+        <View><Text style={[styles.ecenterTitle, { color: theme.colors.text }]}>E院中心</Text><Text style={[styles.ecenterSubtitle, { color: theme.colors.textMuted }]}>所有功能都在这里</Text></View><Text style={[styles.ecenterArrow, { color: theme.colors.accent }]}>›</Text>
+      </Pressable>
+
+      <View style={styles.discovery} testID="home-anywhere-door">
+        <View style={styles.sectionHead}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>随便看看</Text><Text style={[styles.sectionMeta, { color: theme.colors.textMuted }]}>院里正在发生</Text></View>
+        {snapshot?.anywhereDoor ? <View style={[styles.discoveryStory, { borderLeftColor: theme.colors.accent }]}><Text style={[styles.discoveryEyebrow, { color: theme.colors.textMuted }]}>随意门 · 最新公开动态</Text><Text numberOfLines={2} style={[styles.discoveryTitle, { color: theme.colors.text }]}>{snapshot.anywhereDoor.title}</Text><Text style={[styles.discoveryMeta, { color: theme.colors.textMuted }]}>@{snapshot.anywhereDoor.authorUsername}</Text></View> : null}
+        <Pressable accessibilityRole="button" onPress={() => router.push('/entertainment')} style={({ pressed }) => [styles.discoveryLink, { opacity: pressed ? 0.65 : 1 }]} testID="home-discovery-entertainment"><Text style={[styles.discoveryLinkText, { color: theme.colors.accent }]}>去娱乐天空逛逛　›</Text></Pressable>
+      </View>
+
+      {errorMessage ? <View style={styles.error}><Text style={[styles.errorText, { color: theme.colors.danger }]}>{errorMessage}</Text><Pressable onPress={() => void load(true)}><Text style={[styles.retry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
+    </ScrollView>
+  </Screen>
+}
+
+const styles = StyleSheet.create({
+  content: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 16, paddingBottom: 36 },
+  header: { paddingTop: 4, paddingBottom: 12 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  headerActionButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  themeIconSlot: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
+  headerAvatar: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  sectionHead: { marginTop: 19, marginBottom: 9, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  sectionTitle: { fontSize: 18, fontWeight: '800' },
+  sectionMeta: { fontSize: 11 },
+  todayRow: { flexDirection: 'row', gap: 8 },
+  todayTile: { flex: 1, minWidth: 0, minHeight: 136, borderWidth: 1, borderRadius: 11, padding: 12, justifyContent: 'space-between' },
+  todayEyebrow: { fontSize: 11, fontWeight: '700' },
+  todayState: { fontSize: 15, lineHeight: 20, fontWeight: '700', marginTop: 5 },
+  todayHint: { fontSize: 11, lineHeight: 16, fontWeight: '600', marginTop: 6 },
+  todayError: { fontSize: 10, lineHeight: 14, marginTop: 4 },
+  statusRow: { minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  statusText: { fontSize: 12 },
+  ecenterEntry: { minHeight: 74, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth },
+  ecenterTitle: { fontSize: 16, fontWeight: '700' },
+  ecenterSubtitle: { fontSize: 11, marginTop: 3 },
+  ecenterArrow: { fontSize: 25, lineHeight: 27, paddingHorizontal: 7 },
+  discovery: { marginTop: 2 },
+  discoveryStory: { borderLeftWidth: 2, paddingLeft: 12, paddingVertical: 5 },
+  discoveryEyebrow: { fontSize: 11 },
+  discoveryTitle: { fontSize: 14, lineHeight: 20, fontWeight: '700', marginTop: 4 },
+  discoveryMeta: { fontSize: 11, marginTop: 5 },
+  discoveryLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  discoveryLinkText: { fontSize: 12, fontWeight: '700' },
+  error: { alignItems: 'center', paddingVertical: 14 },
+  errorText: { fontSize: 13, textAlign: 'center' },
+  retry: { fontSize: 13, fontWeight: '700', marginTop: 7 },
+})

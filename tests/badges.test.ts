@@ -131,12 +131,13 @@ test('badge adapter sends Bearer requests and exact mutation payloads', async ()
   assert.deepEqual(calls[6].body, { badgeIds: ['badge-b', 'badge-a'] })
 })
 
-test('Badge Phase 1 keeps profile regression coverage and adds a minimal entry point', () => {
+test('Badge Phase 1 keeps an in-profile badge wall and its standalone native center', () => {
   const profile = source('src/components/FullProfileView.tsx')
   const center = source('app/badges.tsx')
   const detail = source('app/badges/[badgeId].tsx')
   const series = source('app/badge-series/[seriesId].tsx')
-  assert.match(profile, /router\.push\('\/badges'\)/)
+  assert.match(profile, /<ProfileBadgeGridRow badges=\{item\.items\} columns=\{columns\}/)
+  assert.doesNotMatch(profile, /router\.push\('\/badges'\)/)
   assert.match(center, /useFocusEffect/)
   assert.match(center, /重新加载|ErrorView/)
   assert.match(detail, /progress/)

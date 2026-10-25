@@ -11,8 +11,17 @@ export function normalizeBaseUrl(value: string | undefined) {
   }
 }
 
+// This is public client configuration, not a credential. Environment values
+// still take precedence for local/staging builds, while standalone APK builds
+// remain connected when an ignored .env.local is not present in a worktree.
+export const DEFAULT_PUBLIC_API_BASE_URL = 'https://ecfc.fans'
+
+export function resolveApiBaseUrl(value?: string) {
+  return normalizeBaseUrl(value || DEFAULT_PUBLIC_API_BASE_URL)
+}
+
 export const env = {
-  apiBaseUrl: normalizeBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL),
+  apiBaseUrl: resolveApiBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL),
 } as const
 
 export function isApiConfigured() {

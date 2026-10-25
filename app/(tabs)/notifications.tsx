@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { notificationsApi } from '@/src/api/notifications'
@@ -79,10 +79,11 @@ export default function NotificationsScreen() {
         hasTarget: Boolean(target.route),
       })
     }
-    navigateResolvedNotification(target, {
+    const navigated = navigateResolvedNotification(target, {
       markRead: item.isRead ? undefined : () => notificationsApi.markRead(item.id, item.source),
       navigate: (route) => router.push(route),
     })
+    if (!navigated) Alert.alert('无法打开通知', target.message || '内容已不存在。')
   }
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看通知。" /></Screen>

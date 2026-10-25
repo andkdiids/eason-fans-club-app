@@ -1,11 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
+import Svg, { Path } from 'react-native-svg'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ApiError, apiClient } from '@/src/api/client'
+import { activitiesApi } from '@/src/api/activities'
 import { postsApi } from '@/src/api/posts'
-import { repliesApi, type ReplySort } from '@/src/api/replies'
+import { profileApi } from '@/src/api/profile'
+import { repliesApi, type ReplySort, type TopicReviewFilter } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
+import { DetailActionItem } from '@/src/components/DetailActionItem'
+import { DETAIL_ACTION_ICON_SIZE } from '@/src/lib/detail-action-layout'
+import { PostLikeButton } from '@/src/components/PostLikeButton'
+import { PostCollectionActions } from '@/src/components/PostCollectionActions'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { RichTextRenderer } from '@/src/components/RichTextRenderer'
@@ -13,9 +22,19 @@ import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { clearReplyDraft, getReplyDraft, setReplyDraft } from '@/src/lib/reply-drafts'
+import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot, subscribePostLikeSnapshots, togglePostLikeSnapshot } from '@/src/lib/post-like-state'
 import { profileRouteForUid } from '@/src/lib/user-identity'
+import { navigateToPostAuthorProfile } from '@/src/lib/post-author-navigation'
+import { publishPostDeleted, publishPostMutation, subscribePostMutations } from '@/src/lib/post-mutation-events'
+import { canDeleteReplyAction, postActionVisibility } from '@/src/lib/post-action-policy'
+import { publicAuthorUidFromRoute } from '@/src/lib/post-detail-navigation'
+import { postLikeErrorMessage } from '@/src/lib/post-like-error'
+import { richTextImageSources } from '@/src/lib/rich-content-editor'
 import type { PostDetail, PostReply } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
+
+const DETAIL_STAR_PATH = 'M12 2.75 14.9 8.6l6.45.94-4.68 4.56 1.1 6.43L12 17.5l-5.77 3.03 1.1-6.43-4.68-4.56 6.45-.94L12 2.75Z'
+const DETAIL_COMMENT_PATH = 'M20.25 11.5a7.75 7.75 0 0 1-7.75 7.75H6l-3.25 2v-6A7.75 7.75 0 1 1 20.25 11.5Z'
 
 function authorAvatar(post: PostDetail) {
   return post.author.avatarUrl || post.author.profile?.avatarUrl || post.author.Profile?.avatarUrl || null
@@ -27,7 +46,15 @@ function updateReplyTree(replies: PostReply[], id: string, updater: (reply: Post
     : { ...reply, replies: reply.replies ? updateReplyTree(reply.replies, id, updater) : reply.replies })
 }
 
-function CommentRow({ reply, onReply, onLike }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void }) {
+function removeReplyTree(replies: PostReply[], id: string): PostReply[] {
+  return replies.filter((reply) => reply.id !== id).map((reply) => ({ ...reply, replies: reply.replies ? removeReplyTree(reply.replies, id) : reply.replies }))
+}
+
+function replyTreeContains(reply: PostReply, id: string): boolean {
+  return reply.id === id || Boolean(reply.replies?.some((child) => replyTreeContains(child, id)))
+}
+
+function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManageReplies, deletingReplyId, canReviewTopicActivity, reviewing, onReview }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void; onDelete: (reply: PostReply) => void; currentUserId?: string; canManageReplies: boolean; deletingReplyId: string | null; canReviewTopicActivity: boolean; reviewing: boolean; onReview: (reply: PostReply, status: 'APPROVED' | 'REJECTED') => void }) {
   const theme = useAppTheme()
   const router = useRouter()
   return (
@@ -38,34 +65,66 @@ function CommentRow({ reply, onReply, onLike }: { reply: PostReply; onReply: (re
       </View>
       <Text style={[styles.commentContent, { color: theme.colors.text }]}>{reply.content}</Text>
       <View style={styles.commentActions}>
-        <Pressable onPress={() => onLike(reply)}><Text style={[styles.actionText, { color: reply.liked ? theme.colors.accent : theme.colors.textMuted }]}>♥ {reply.likeCount || 0}</Text></Pressable>
+        <Pressable onPress={() => onLike(reply)} style={styles.commentLike} accessibilityRole="button" accessibilityState={{ selected: Boolean(reply.liked) }}>
+          <SymbolView name={{ ios: reply.liked ? 'heart.fill' : 'heart', android: reply.liked ? 'favorite' : 'favorite_border', web: reply.liked ? 'favorite' : 'favorite_border' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={reply.liked ? theme.colors.accent : theme.colors.textMuted} size={14} />
+          <Text style={[styles.actionText, { color: theme.colors.textMuted }]}>{reply.likeCount || 0}</Text>
+        </Pressable>
         <Pressable onPress={() => onReply(reply)}><Text style={[styles.actionText, { color: theme.colors.textMuted }]}>回复</Text></Pressable>
+        {(reply.canDelete || canDeleteReplyAction(reply.author.id, currentUserId, canManageReplies)) ? <Pressable disabled={deletingReplyId === reply.id} onPress={() => onDelete(reply)}><Text style={[styles.actionText, { color: theme.colors.danger }]}>{deletingReplyId === reply.id ? '删除中…' : '删除'}</Text></Pressable> : null}
       </View>
-      {reply.replies?.length ? <View style={[styles.children, { borderLeftColor: theme.colors.border }]}>{reply.replies.map((child) => <CommentRow key={child.id} reply={child} onReply={onReply} onLike={onLike} />)}</View> : null}
+      {reply.topicActivitySubmission ? <View style={styles.topicReviewRow}>
+        <Text style={[styles.topicReviewStatus, { color: reply.topicActivitySubmission.status === 'APPROVED' ? theme.colors.success : reply.topicActivitySubmission.status === 'REJECTED' ? theme.colors.danger : theme.colors.textMuted }]}>{reply.topicActivitySubmission.status === 'APPROVED' ? '已通过' : reply.topicActivitySubmission.status === 'REJECTED' ? '未通过' : reply.topicActivitySubmission.status === 'WITHDRAWN' ? '已撤回' : '待审核'}</Text>
+        {canReviewTopicActivity && reply.topicActivitySubmission.status === 'PENDING' ? <>
+          {reply.topicActivitySubmission.alreadyCounted ? <Text style={[styles.topicReviewHint, { color: theme.colors.textMuted }]}>已计入本活动</Text> : null}
+          <Pressable disabled={reviewing} accessibilityRole="button" onPress={() => onReview(reply, 'APPROVED')}><Text style={[styles.topicReviewAction, { color: theme.colors.success }]}>{reviewing ? '处理中…' : '通过'}</Text></Pressable>
+          <Pressable disabled={reviewing} accessibilityRole="button" onPress={() => onReview(reply, 'REJECTED')}><Text style={[styles.topicReviewAction, { color: theme.colors.danger }]}>拒绝</Text></Pressable>
+        </> : null}
+        {reply.topicActivitySubmission.status === 'REJECTED' && reply.topicActivitySubmission.rejectReason ? <Text style={[styles.topicReviewHint, { color: theme.colors.danger }]}>原因：{reply.topicActivitySubmission.rejectReason}</Text> : null}
+      </View> : null}
+      {reply.replies?.length ? <View style={[styles.children, { borderLeftColor: theme.colors.border }]}>{reply.replies.map((child) => <CommentRow key={child.id} reply={child} onReply={onReply} onLike={onLike} onDelete={onDelete} currentUserId={currentUserId} canManageReplies={canManageReplies} deletingReplyId={deletingReplyId} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewing} onReview={onReview} />)}</View> : null}
     </View>
   )
 }
 
+function MenuAction({ label, onPress, destructive = false, disabled = false }: { label: string; onPress: () => void; destructive?: boolean; disabled?: boolean }) {
+  const theme = useAppTheme()
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.menuAction, { opacity: disabled ? 0.5 : 1 }]}><Text style={{ color: destructive ? theme.colors.danger : theme.colors.text, fontSize: 14, fontWeight: destructive ? '600' : '500' }}>{label}</Text></Pressable>
+}
+
 export default function PostDetailScreen() {
   const theme = useAppTheme()
+  const insets = useSafeAreaInsets()
   const router = useRouter()
-  const { postId } = useLocalSearchParams<{ postId: string }>()
-  const { status, signOut } = useAuth()
+  const { postId, authorUid: authorUidParam } = useLocalSearchParams<{ postId: string; authorUid?: string | string[] }>()
+  const { status, authReady, user, signOut } = useAuth()
   const [post, setPost] = useState<PostDetail | null>(null)
   const [replies, setReplies] = useState<PostReply[]>([])
   const [pinned, setPinned] = useState<PostReply | null>(null)
   const [replyPage, setReplyPage] = useState(1)
   const [replyHasMore, setReplyHasMore] = useState(false)
   const [replySort, setReplySort] = useState<ReplySort>('floor')
+  const [topicReviewFilter, setTopicReviewFilter] = useState<TopicReviewFilter>('ALL')
+  const [canReviewTopicActivity, setCanReviewTopicActivity] = useState(false)
+  const [reviewingSubmissionId, setReviewingSubmissionId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingReplies, setLoadingReplies] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [sending, setSending] = useState(false)
   const [liking, setLiking] = useState(false)
+  const [favoriting, setFavoriting] = useState(false)
+  const [postMenuVisible, setPostMenuVisible] = useState(false)
+  const [managementBusy, setManagementBusy] = useState(false)
+  const [deletingReplyId, setDeletingReplyId] = useState<string | null>(null)
+  const [collectionActionsVisible, setCollectionActionsVisible] = useState(false)
   const [content, setContent] = useState(() => postId ? getReplyDraft(postId) : '')
+  const [composerExpanded, setComposerExpanded] = useState(false)
   const [replyingTo, setReplyingTo] = useState<PostReply | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
+  const postLikeGuard = useRef(new PostLikeMutationGuard())
+  const favoriteMutationLock = useRef(false)
+  const repliesListRef = useRef<FlatList<PostReply>>(null)
+  const commentsAnchorY = useRef(0)
 
   const handleAuthError = useCallback(async (error: unknown) => {
     if (error instanceof ApiError && error.status === 401) {
@@ -79,9 +138,10 @@ export default function PostDetailScreen() {
     if (!postId) return
     setLoadingReplies(true)
     try {
-      const response = await repliesApi.list(postId, { page: nextPage, sort, direction: sort === 'latest' ? 'desc' : 'asc', pageSize: 20 })
+      const response = await repliesApi.list(postId, { page: nextPage, sort, direction: sort === 'latest' ? 'desc' : 'asc', pageSize: 20, topicStatus: topicReviewFilter })
       setPinned(response.pinned)
       setReplies((current) => replace ? response.replies : [...current, ...response.replies.filter((item) => !current.some((existing) => existing.id === item.id))])
+      setCanReviewTopicActivity(Boolean(response.topicActivity?.canReview))
       setReplyPage(response.page)
       setReplyHasMore(response.hasMore)
     } catch (error) {
@@ -89,7 +149,7 @@ export default function PostDetailScreen() {
     } finally {
       setLoadingReplies(false)
     }
-  }, [handleAuthError, postId, replySort])
+  }, [handleAuthError, postId, replySort, topicReviewFilter])
 
   const load = useCallback(async (refresh = false) => {
     if (!postId) return
@@ -114,21 +174,50 @@ export default function PostDetailScreen() {
     if (status === 'authenticated') void load()
   }, [load, status])
 
+  useEffect(() => {
+    if (status !== 'authenticated' || !post?.id) return
+    // View history is best-effort and owner-private; it must never affect auth
+    // state or the otherwise working post detail experience.
+    void profileApi.recordView('POST', post.id).catch(() => undefined)
+  }, [post?.id, status])
+
+  useEffect(() => subscribePostLikeSnapshots((changedPostId, snapshot) => {
+    if (changedPostId === postId) setPost((current) => current ? { ...current, ...snapshot } : current)
+  }), [postId])
+
+  useEffect(() => subscribePostMutations((event) => {
+    if (event.type !== 'updated' || event.postId !== postId) return
+    setPost((current) => current ? { ...current, ...event.patch } : current)
+    if (event.patch.title !== undefined || event.patch.content !== undefined) void load(true)
+  }), [load, postId])
+
   const commentRows = useMemo(() => pinned ? [pinned, ...replies] : replies, [pinned, replies])
+  const postActions = post ? postActionVisibility({ viewerId: user?.id, authorId: post.author.id, canEdit: post.canEdit, canManagePosts: post.canManagePosts }) : null
+  const authorPublicUid = post?.author.uid ?? publicAuthorUidFromRoute(authorUidParam)
+  const authorProfileRoute = profileRouteForUid(authorPublicUid)
+  const openPostAuthorProfile = useCallback(() => {
+    if (!authorPublicUid || !authorProfileRoute) return
+    navigateToPostAuthorProfile(authorPublicUid, (route) => router.push(route))
+  }, [authorProfileRoute, authorPublicUid, router])
 
   const togglePostLike = async () => {
-    if (!post || liking) return
+    if (!authReady || status !== 'authenticated' || !user || !post || !postLikeGuard.current.begin(post.id)) return
     setLiking(true)
-    const nextLiked = !post.likedByMe
-    setPost({ ...post, likedByMe: nextLiked, likeCount: Math.max(0, post.likeCount + (nextLiked ? 1 : -1)) })
+    const before = { likedByMe: Boolean(post.likedByMe), likeCount: post.likeCount }
+    const optimistic = togglePostLikeSnapshot(before)
+    setPost((current) => current ? { ...current, ...optimistic } : current)
+    publishPostLikeSnapshot(post.id, optimistic)
     try {
-      const response = nextLiked ? await repliesApi.likePost(post.id) : await repliesApi.unlikePost(post.id)
-      setPost((current) => current ? { ...current, likedByMe: response.isLiked, likeCount: response.likeCount } : current)
+      const response = optimistic.likedByMe ? await repliesApi.likePost(post.id) : await repliesApi.unlikePost(post.id)
+      const confirmed = confirmPostLikeSnapshot(response)
+      setPost((current) => current ? { ...current, ...confirmed } : current)
+      publishPostLikeSnapshot(post.id, confirmed)
     } catch (error) {
-      setPost((current) => current ? { ...current, likedByMe: !nextLiked, likeCount: Math.max(0, current.likeCount + (nextLiked ? -1 : 1)) } : current)
-      if (await handleAuthError(error)) return
-      setErrorMessage(error instanceof ApiError ? error.message : '点赞失败，请稍后重试')
+      setPost((current) => current ? { ...current, ...before } : current)
+      publishPostLikeSnapshot(post.id, before)
+      setErrorMessage(postLikeErrorMessage(error, status === 'authenticated', Boolean(apiClient.getAccessToken())))
     } finally {
+      postLikeGuard.current.end(post.id)
       setLiking(false)
     }
   }
@@ -143,7 +232,6 @@ export default function PostDetailScreen() {
       if (pinned?.id === reply.id) setPinned((current) => current ? { ...current, liked: response.isLiked, likeCount: response.likeCount } : current)
     } catch (error) {
       setReplies((current) => updateReplyTree(current, reply.id, (item) => ({ ...item, liked: !nextLiked, likeCount: Math.max(0, item.likeCount + (nextLiked ? -1 : 1)) })))
-      if (await handleAuthError(error)) return
       setErrorMessage(error instanceof ApiError ? error.message : '点赞失败，请稍后重试')
     }
   }
@@ -156,9 +244,12 @@ export default function PostDetailScreen() {
       const parentId = replyingTo ? replyingTo.parentId || replyingTo.id : undefined
       await repliesApi.create(post.id, text, parentId)
       setContent('')
+      setComposerExpanded(false)
+      Keyboard.dismiss()
       clearReplyDraft(post.id)
       setReplyingTo(null)
       setPost((current) => current ? { ...current, replyCount: current.replyCount + 1 } : current)
+      publishPostMutation({ type: 'updated', postId: post.id, patch: { replyCount: post.replyCount + 1 } })
       await loadReplies(1, true)
     } catch (error) {
       if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '回复失败，请稍后重试')
@@ -172,24 +263,156 @@ export default function PostDetailScreen() {
     setReplySort(sort)
   }
 
+  const togglePostFavorite = async () => {
+    if (!authReady || status !== 'authenticated' || !user || !post || favoriteMutationLock.current) return
+    favoriteMutationLock.current = true
+    setFavoriting(true)
+    try {
+      const result = await postsApi.setFavorite(post.id, !Boolean(post.favoritedByMe))
+      setPost((current) => current ? { ...current, favoritedByMe: result.isFavorited, favoriteCount: result.favoriteCount } : current)
+    } catch (error) {
+      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '收藏操作暂时失败，请稍后重试')
+    } finally {
+      favoriteMutationLock.current = false
+      setFavoriting(false)
+    }
+  }
+
+  const reviewTopicSubmission = useCallback((reply: PostReply, nextStatus: 'APPROVED' | 'REJECTED') => {
+    const submission = reply.topicActivitySubmission
+    if (!canReviewTopicActivity || !submission || reviewingSubmissionId) return
+    const alreadyCounted = nextStatus === 'APPROVED' && submission.alreadyCounted
+    const message = nextStatus === 'APPROVED'
+      ? alreadyCounted ? '该用户已计入本活动；本次通过不会重复累计活动次数或重复获得奖励。仍要通过这条评论吗？' : '确认通过这条活动参与评论？'
+      : '确认拒绝这条活动参与评论？'
+    Alert.alert(nextStatus === 'APPROVED' ? '通过参与评论' : '拒绝参与评论', message, [
+      { text: '取消', style: 'cancel' },
+      { text: nextStatus === 'APPROVED' ? '通过' : '拒绝', style: nextStatus === 'REJECTED' ? 'destructive' : 'default', onPress: () => {
+        setReviewingSubmissionId(submission.id)
+        void activitiesApi.reviewSubmission(submission.id, nextStatus).then((result) => {
+          const update = (item: PostReply): PostReply => item.topicActivitySubmission?.id === submission.id
+            ? { ...item, topicActivitySubmission: { ...item.topicActivitySubmission, status: result.submission.status, rejectReason: result.submission.rejectReason, alreadyCounted: result.alreadyCounted } }
+            : item
+          setReplies((current) => updateReplyTree(current, reply.id, update))
+          setPinned((current) => current?.id === reply.id ? update(current) : current)
+        }).catch(async (error) => {
+          if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '审核操作失败，请稍后重试')
+        }).finally(() => setReviewingSubmissionId(null))
+      } },
+    ])
+  }, [canReviewTopicActivity, handleAuthError, reviewingSubmissionId])
+
+  const deleteReply = (reply: PostReply) => {
+    const parentPostId = post?.id
+    const deleteNow = async () => {
+      setDeletingReplyId(reply.id)
+      try {
+        const result = await repliesApi.remove(reply.id)
+        setReplies((current) => removeReplyTree(current, reply.id))
+        if (pinned && replyTreeContains(reply, pinned.id)) setPinned(null)
+        setPost((current) => current ? { ...current, replyCount: result.replyCount } : current)
+        if (parentPostId) publishPostMutation({ type: 'updated', postId: parentPostId, patch: { replyCount: result.replyCount } })
+      } catch (error) {
+        setErrorMessage(error instanceof ApiError ? error.message : '删除评论失败，请稍后重试')
+      } finally {
+        setDeletingReplyId(null)
+      }
+    }
+    Alert.alert(reply.parentId ? '删除这条回复？' : '删除这条评论？', reply.parentId ? '此操作会移除该回复。' : '这条评论及其楼中楼回复会一并删除。', [
+      { text: '取消', style: 'cancel' },
+      { text: '删除', style: 'destructive', onPress: () => { void deleteNow() } },
+    ])
+  }
+
+  const deletePost = () => {
+    if (!post) return
+    const targetPostId = post.id
+    setPostMenuVisible(false)
+    Alert.alert('删除帖子？', '删除后，这条帖子将从内容列表中移除。', [
+      { text: '取消', style: 'cancel' },
+      { text: '删除', style: 'destructive', onPress: () => {
+        void (async () => {
+          try {
+            await postsApi.delete(targetPostId)
+            publishPostDeleted(targetPostId)
+            router.back()
+          } catch (error) {
+            setErrorMessage(error instanceof ApiError ? error.message : '删除帖子失败，请稍后重试')
+          }
+        })()
+      } },
+    ])
+  }
+
+  const togglePostState = async (field: 'isPinned' | 'isFeatured') => {
+    if (!post || !post.canManagePosts || managementBusy) return
+    const targetPostId = post.id
+    const value = !Boolean(post[field])
+    setManagementBusy(true)
+    setPostMenuVisible(false)
+    try {
+      const response = await postsApi.setManagementState(targetPostId, { [field]: value })
+      const patch = { isPinned: response.post.isPinned, isFeatured: response.post.isFeatured }
+      setPost((current) => current ? { ...current, ...patch } : current)
+      publishPostMutation({ type: 'updated', postId: targetPostId, patch })
+    } catch (error) {
+      setErrorMessage(error instanceof ApiError ? error.message : '帖子管理操作失败，请刷新后重试')
+    } finally {
+      setManagementBusy(false)
+    }
+  }
+
+  const scrollToComments = () => {
+    Keyboard.dismiss()
+    repliesListRef.current?.scrollToOffset({ offset: Math.max(0, commentsAnchorY.current), animated: true })
+  }
+
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看帖子详情。" /></Screen>
   if (loading) return <LoadingView label="正在加载帖子…" />
   if (notFound) return <Screen><ErrorView title="内容不存在或已不可见" message="这条帖子可能已被删除、过期或不再公开。" /></Screen>
   if (errorMessage && !post) return <Screen><ErrorView message={errorMessage} onRetry={() => void load()} /></Screen>
   if (!post) return <Screen><ErrorView message="帖子暂时无法加载" onRetry={() => void load()} /></Screen>
 
+  const inlineImageSources = richTextImageSources(post.richContent)
+
   const header = (
     <View style={styles.content}>
-      <Pressable disabled={!post.author.uid} onPress={() => { const route = profileRouteForUid(post.author.uid); if (route) router.push(route) }} style={styles.authorRow}>
-        <Avatar label={post.author.nickname} size={46} uri={authorAvatar(post)} />
-        <View style={styles.authorText}><Text style={[styles.author, { color: theme.colors.text }]}>{post.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(post.createdAt)} · {post.board.name}</Text></View>
-      </Pressable>
+      <View style={styles.authorRow} testID="post-detail-author-identity">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`查看${post.author.nickname}的头像和个人主页`}
+          disabled={!authorProfileRoute}
+          hitSlop={4}
+          onPress={openPostAuthorProfile}
+          style={styles.authorAvatarTarget}
+          testID="post-detail-author-avatar"
+        >
+          <Avatar label={post.author.nickname} size={46} uri={authorAvatar(post)} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`查看${post.author.nickname}的个人主页`}
+          disabled={!authorProfileRoute}
+          hitSlop={4}
+          onPress={openPostAuthorProfile}
+          style={styles.authorTextTarget}
+          testID="post-detail-author-name"
+        >
+          <Text numberOfLines={1} style={[styles.author, { color: theme.colors.text }]}>{post.author.nickname}</Text>
+          <Text numberOfLines={1} style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(post.createdAt)} · {post.board.name}</Text>
+        </Pressable>
+      </View>
+      {post.author.id === user?.id ? (
+        <View style={styles.collectionActionRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel="加入合集" hitSlop={6} onPress={() => setCollectionActionsVisible(true)} style={[styles.collectionAction, { borderColor: theme.colors.border }]} testID="post-detail-add-own-collection"><Text style={{ color: theme.colors.text, fontSize: 12 }}>加入合集</Text></Pressable>
+        </View>
+      ) : null}
       <Text style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
       <View style={styles.topics}>{post.topics.map((topic) => <Text key={topic.id} style={[styles.topic, { color: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}>#{topic.name}</Text>)}</View>
       <RichTextRenderer content={post.richContent} fallbackText={post.content} />
-      {post.media.length ? <View style={styles.media}>{post.media.map((media) => { const uri = resolveMediaUrl(media.url); if (!uri) return null; const aspectRatio = media.width && media.height ? media.width / media.height : 1.5; return <Image key={media.id} accessibilityLabel="帖子图片" resizeMode="contain" source={{ uri }} style={[styles.mediaImage, { aspectRatio }]} /> })}</View> : null}
-      <View style={[styles.stats, { borderColor: theme.colors.border }]}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {post.replyCount}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>浏览 {post.viewCount}</Text><Pressable onPress={() => void togglePostLike()}><Text style={[styles.likeButton, { color: post.likedByMe ? theme.colors.accent : theme.colors.textMuted }]}>♥ {post.likeCount}</Text></Pressable></View>
-      <View style={styles.replyHeader}><Text style={[styles.replyHeading, { color: theme.colors.text }]}>评论</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{post.replyCount} 条</Text></View>
+      {post.media.some((media) => !inlineImageSources.has(media.url) && !inlineImageSources.has(resolveMediaUrl(media.url) || '')) ? <View style={styles.media}>{post.media.map((media) => { const uri = resolveMediaUrl(media.url); if (!uri || inlineImageSources.has(media.url) || inlineImageSources.has(uri)) return null; const aspectRatio = media.width && media.height ? media.width / media.height : 1.5; return <Image key={media.id} accessibilityLabel="帖子图片" resizeMode="contain" source={{ uri }} style={[styles.mediaImage, { aspectRatio }]} /> })}</View> : null}
+      <View style={[styles.stats, { borderColor: theme.colors.border }]}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {post.replyCount}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>浏览 {post.viewCount}</Text></View>
+      <View onLayout={(event) => { commentsAnchorY.current = event.nativeEvent.layout.y }} style={styles.replyHeader} testID="post-comments-anchor"><Text style={[styles.replyHeading, { color: theme.colors.text }]}>评论</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{post.replyCount} 条</Text></View>
       <View style={styles.sortRow}>
         {([['floor', '楼层'], ['latest', '最新'], ['hot', '热门']] as const).map(([sort, label]) => (
           <Pressable key={sort} onPress={() => changeReplySort(sort)} style={[styles.sortChip, { borderColor: replySort === sort ? theme.colors.accent : theme.colors.border, backgroundColor: replySort === sort ? theme.colors.accentSoft : theme.colors.surface }]}>
@@ -197,15 +420,23 @@ export default function PostDetailScreen() {
           </Pressable>
         ))}
       </View>
+      {canReviewTopicActivity ? <View style={styles.topicReviewFilters} accessibilityLabel="话题活动审核筛选">
+        {([['ALL', '全部'], ['PENDING', '待审核'], ['APPROVED', '已通过'], ['REJECTED', '已拒绝']] as const).map(([filter, label]) => (
+          <Pressable key={filter} accessibilityRole="button" accessibilityState={{ selected: topicReviewFilter === filter }} onPress={() => setTopicReviewFilter(filter)} style={[styles.sortChip, { borderColor: topicReviewFilter === filter ? theme.colors.accent : theme.colors.border, backgroundColor: topicReviewFilter === filter ? theme.colors.accentSoft : theme.colors.surface }]}>
+            <Text style={{ color: topicReviewFilter === filter ? theme.colors.accent : theme.colors.textMuted, fontSize: 12 }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View> : null}
       {errorMessage ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
     </View>
   )
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topSpacer} /></View>
+    <Screen edges={['top']}>
+      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text>{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : <View pointerEvents="none" style={styles.topSpacer} />}</View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
+          ref={repliesListRef}
           contentContainerStyle={commentRows.length ? styles.list : styles.emptyList}
           data={commentRows}
           keyExtractor={(item) => item.id}
@@ -216,38 +447,108 @@ export default function PostDetailScreen() {
           onEndReachedThreshold={0.4}
           onRefresh={() => void load(true)}
           refreshing={refreshing}
-          renderItem={({ item }) => <CommentRow reply={item} onReply={setReplyingTo} onLike={(reply) => { void toggleReplyLike(reply) }} />}
+          renderItem={({ item }) => <CommentRow reply={item} onReply={setReplyingTo} onLike={(reply) => { void toggleReplyLike(reply) }} onDelete={deleteReply} currentUserId={user?.id} canManageReplies={Boolean(post.canManageReplies)} deletingReplyId={deletingReplyId} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewingSubmissionId === item.topicActivitySubmission?.id} onReview={reviewTopicSubmission} />}
         />
-        <View style={[styles.composer, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border }]}>
+        <View style={[styles.composer, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
           {replyingTo ? <View style={styles.replyingRow}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {replyingTo.author.nickname}</Text><Pressable onPress={() => setReplyingTo(null)}><Text style={{ color: theme.colors.accent }}>取消</Text></Pressable></View> : null}
-          <View style={styles.inputRow}><TextInput accessibilityLabel="评论内容" editable={!sending} multiline maxLength={5000} onChangeText={(value) => { setContent(value); if (postId) setReplyDraft(postId, value) }} placeholder="写下你的回复…" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { borderColor: theme.colors.border, color: theme.colors.text }]} value={content} /><Pressable disabled={sending || content.trim().length < 2} onPress={() => void submitReply()} style={[styles.sendButton, { backgroundColor: sending || content.trim().length < 2 ? theme.colors.surfaceMuted : theme.colors.accent }]}><Text style={{ color: sending || content.trim().length < 2 ? theme.colors.textMuted : '#FFFFFF', fontWeight: '700' }}>{sending ? '…' : '发送'}</Text></Pressable></View>
+          <View style={styles.actionBar} testID="post-detail-bottom-action-bar">
+            <View style={[styles.replyTriggerArea, { backgroundColor: theme.colors.surfaceMuted }]}>
+              {composerExpanded ? <>
+                <TextInput autoFocus accessibilityLabel="评论内容" editable={!sending} multiline maxLength={5000} onChangeText={(value) => { setContent(value); if (postId) setReplyDraft(postId, value) }} placeholder="说点什么..." placeholderTextColor={theme.colors.textMuted} style={[styles.replyInput, { color: theme.colors.text }]} value={content} />
+                {content.trim().length >= 2 ? <Pressable accessibilityRole="button" disabled={sending} onPress={() => void submitReply()} style={styles.inlineSend}>
+                  <Text style={{ color: sending ? theme.colors.textMuted : theme.colors.accent, fontSize: 12, fontWeight: '600' }}>{sending ? '…' : '发送'}</Text>
+                </Pressable> : null}
+              </> : <Pressable accessibilityRole="button" onPress={() => setComposerExpanded(true)} style={styles.replyTrigger} testID="post-detail-reply-trigger">
+                <Text numberOfLines={1} style={{ color: theme.colors.textMuted, fontSize: 13 }}>说点什么...</Text>
+              </Pressable>}
+            </View>
+            <DetailActionItem testID="post-detail-like-item">
+              <PostLikeButton
+                liked={Boolean(post.likedByMe)}
+                count={post.likeCount}
+                pending={liking}
+                disabled={!authReady || status !== 'authenticated' || !user}
+                size={DETAIL_ACTION_ICON_SIZE}
+                iconSlotSize={28}
+                countFontSize={15}
+                countLineHeight={20}
+                emptyLabel="点赞"
+                onPress={() => void togglePostLike()}
+              />
+            </DetailActionItem>
+            <DetailActionItem
+              accessibilityLabel={post.favoritedByMe ? '取消收藏' : '收藏'}
+              disabled={favoriting || !authReady || status !== 'authenticated' || !user}
+              icon={<Svg width={DETAIL_ACTION_ICON_SIZE} height={DETAIL_ACTION_ICON_SIZE} viewBox="0 0 24 24" accessible={false}><Path d={DETAIL_STAR_PATH} fill={post.favoritedByMe ? theme.colors.accent : 'none'} stroke={post.favoritedByMe ? theme.colors.accent : theme.colors.textMuted} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>}
+              label="收藏"
+              count={post.favoriteCount}
+              onPress={() => void togglePostFavorite()}
+              testID="post-detail-favorite-item"
+            />
+            <DetailActionItem
+              accessibilityLabel={post.replyCount > 0 ? `查看评论，${post.replyCount} 条` : '查看评论'}
+              icon={<Svg width={DETAIL_ACTION_ICON_SIZE} height={DETAIL_ACTION_ICON_SIZE} viewBox="0 0 24 24" accessible={false}><Path d={DETAIL_COMMENT_PATH} fill="none" stroke={theme.colors.textMuted} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>}
+              label="评论"
+              count={post.replyCount}
+              onPress={scrollToComments}
+              testID="post-detail-comment-action"
+            />
+          </View>
         </View>
       </KeyboardAvoidingView>
+      <Modal visible={postMenuVisible} transparent animationType="fade" onRequestClose={() => setPostMenuVisible(false)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭帖子操作菜单" onPress={() => setPostMenuVisible(false)} style={styles.menuBackdrop}>
+          <Pressable onPress={(event) => event.stopPropagation()} style={[styles.menuSheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="post-detail-menu">
+            <Text style={[styles.menuTitle, { color: theme.colors.text }]}>帖子操作</Text>
+            {postActions?.edit ? <MenuAction label="编辑帖子" onPress={() => { setPostMenuVisible(false); router.push({ pathname: '/create-post', params: { editPostId: post.id } }) }} /> : null}
+            {postActions?.pin || postActions?.feature ? <>
+              <MenuAction label={post.isPinned ? '取消置顶' : '置顶帖子'} onPress={() => { void togglePostState('isPinned') }} disabled={managementBusy} />
+              <MenuAction label={post.isFeatured ? '取消精华' : '设为精华'} onPress={() => { void togglePostState('isFeatured') }} disabled={managementBusy} />
+            </> : null}
+            {postActions?.delete ? <MenuAction destructive label="删除帖子" onPress={deletePost} /> : null}
+            <Pressable accessibilityRole="button" onPress={() => setPostMenuVisible(false)} style={styles.menuCancel}><Text style={{ color: theme.colors.textMuted }}>取消</Text></Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+      <PostCollectionActions visible={collectionActionsVisible} postId={post.id} onClose={() => setCollectionActionsVisible(false)} />
     </Screen>
   )
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 16 },
-  back: { fontSize: 15, fontWeight: '600' },
-  topTitle: { fontSize: 16, fontWeight: '700' },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  back: { fontSize: 14, fontWeight: '600' },
+  topTitle: { fontSize: 15, fontWeight: '600' },
   topSpacer: { width: 48 },
-  content: { paddingHorizontal: 16, paddingBottom: 8 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  authorText: { flex: 1 },
+  menuTrigger: { width: 48, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 2 },
+  menuBackdrop: { flex: 1, justifyContent: 'flex-end', padding: 16, paddingBottom: 24, backgroundColor: '#0007' },
+  menuSheet: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 14, gap: 2 },
+  menuTitle: { fontSize: 15, fontWeight: '700', paddingHorizontal: 8, paddingVertical: 10 },
+  menuAction: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 8 },
+  menuCancel: { minHeight: 44, alignItems: 'center', justifyContent: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#80808044', marginTop: 4 },
+  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 1 },
+  authorAvatarTarget: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  authorTextTarget: { flex: 1, minWidth: 0, minHeight: 48, justifyContent: 'center', paddingVertical: 4 },
+  collectionActionRow: { flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 2 },
+  collectionAction: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6 },
   author: { fontSize: 14, fontWeight: '700' },
   meta: { fontSize: 12 },
-  title: { marginTop: 20, fontSize: 24, lineHeight: 32, fontWeight: '800' },
+  title: { marginTop: 18, fontSize: 23, lineHeight: 31, fontWeight: '700' },
   topics: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 12 },
   topic: { paddingHorizontal: 7, paddingVertical: 4, fontSize: 12 },
   media: { gap: 10, marginTop: 10 },
   mediaImage: { width: '100%', maxHeight: 420, backgroundColor: '#00000008' },
   stats: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 20, paddingTop: 14, borderTopWidth: 1 },
-  likeButton: { fontSize: 13, fontWeight: '700' },
   replyHeader: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 26, marginBottom: 4 },
   replyHeading: { fontSize: 18, fontWeight: '700' },
   sortRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  topicReviewFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  topicReviewRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 8, paddingVertical: 7 },
+  topicReviewStatus: { fontSize: 12, fontWeight: '600' },
+  topicReviewHint: { fontSize: 11 },
+  topicReviewAction: { fontSize: 12, fontWeight: '700', paddingHorizontal: 4, paddingVertical: 3 },
   sortChip: { borderWidth: 1, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 2 },
   inlineError: { marginTop: 8, fontSize: 13 },
   list: { paddingBottom: 18 },
@@ -264,10 +565,13 @@ const styles = StyleSheet.create({
   commentContent: { marginTop: 8, fontSize: 14, lineHeight: 22 },
   commentActions: { flexDirection: 'row', gap: 18, marginTop: 8 },
   actionText: { fontSize: 12 },
+  commentLike: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 },
   children: { marginTop: 10, marginLeft: 16, paddingLeft: 10, borderLeftWidth: 1 },
-  composer: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, borderTopWidth: 1 },
+  composer: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6, borderTopWidth: 1 },
   replyingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4, paddingBottom: 6 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  input: { flex: 1, minHeight: 42, maxHeight: 110, paddingHorizontal: 11, paddingTop: 10, paddingBottom: 9, borderWidth: 1, borderRadius: 2, fontSize: 14 },
-  sendButton: { justifyContent: 'center', alignItems: 'center', minWidth: 58, minHeight: 42, paddingHorizontal: 10, borderRadius: 2 },
+  actionBar: { width: '100%', height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 0 },
+  replyTriggerArea: { flex: 1, minWidth: 0, height: 44, borderRadius: 8, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 11 },
+  replyTrigger: { flex: 1, minWidth: 0, height: 44, justifyContent: 'center' },
+  replyInput: { flex: 1, minWidth: 0, height: 40, maxHeight: 40, paddingVertical: 7, fontSize: 13, lineHeight: 18 },
+  inlineSend: { minHeight: 34, justifyContent: 'center', paddingLeft: 5 },
 })

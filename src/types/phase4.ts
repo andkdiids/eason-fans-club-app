@@ -75,7 +75,7 @@ export type SearchResponse = {
 export type PublicModuleResponse = {
   items: Record<string, unknown>[]
   pagination?: { page: number; pageSize: number; total: number; totalPages: number; hasMore: boolean }
-  groups?: { id: string; name: string; sortOrder?: number }[]
+  groups?: { id: string; name: string; sortOrder?: number; itemCount?: number; previewPostIds?: string[] }[]
   visibility?: { visible: boolean }
 }
 
@@ -86,6 +86,7 @@ export type MobileProfile = {
   avatarUrl: string | null
   backgroundUrl?: string | null
   bio?: string | null
+  ipRegion?: string | null
   displayName?: string | null
   gender?: string | null
   customGender?: string | null

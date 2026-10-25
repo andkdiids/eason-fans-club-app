@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { createAngelGiftApi } from '@/src/api/angel-gift'
+import { ApiClient, ApiError, type ApiClient as ApiClientType } from '@/src/api/client'
+import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
+import { classifyEcenterFeature, ECENTER_NATIVE_ROUTES } from '@/src/lib/phase6a'
+
+const badge = { id: 'badge-1', name: '示例勋章', imageUrl: null, rarity: 'COMMON', isHidden: false, isOwned: true, obtainedAt: null }
+const page = {
+  moduleName: '天使的礼物', moduleSubtitle: '', isAuthenticated: true,
+  user: { balance: 127, todayCount: 1, totalCount: 4 },
+  campaign: {
+    id: 'campaign-1', title: '本期主题', subtitle: null, description: null, status: 'ACTIVE', startsAt: null, endsAt: null,
+    drawCost: 27, dailyDrawLimit: null, totalDrawLimit: null, prizePoolValid: true,
+    collection: { visibleBadges: [badge], visibleOwnedCount: 1, visibleTotalCount: 1, collectionComplete: true, hiddenRevealedCount: 0, collectionRewardRevealed: false },
+  },
+  upcomingCampaign: null, history: [], historyHasMore: false,
+}
+
+test('ANGEL_GIFT_ENTRY_VISIBLE: E院中心 routes the existing row into the native screen', () => {
+  assert.equal(ECENTER_NATIVE_ROUTES.ANGEL_GIFT, '/angel-gift')
+  assert.equal(classifyEcenterFeature({ featureKey: 'ANGEL_GIFT', label: '天使的礼物', href: '/angel-gift' }), 'native')
+})
+
+test('ANGEL_GIFT_STATUS_LOAD and ANGEL_GIFT_BEARER_AUTH use authenticated ApiClient GET', async () => {
+  const calls: { path: string; authenticated: boolean }[] = []
+  const client = {
+    get: async (path: string, options?: { authenticated?: boolean }) => {
+      calls.push({ path, authenticated: options?.authenticated === true })
+      return { ok: true, data: page }
+    },
+    post: async () => { throw new Error('unexpected request') },
+  } as unknown as ApiClientType
+  const result = await createAngelGiftApi(client).status()
+  assert.equal(result.campaign?.id, 'campaign-1')
+  assert.deepEqual(calls, [{ path: '/api/angel-gift', authenticated: true }])
+})
+
+test('ANGEL_GIFT_DRAW_REQUEST/401_REFRESH send only server inputs through authenticated ApiClient', async () => {
+  let body: unknown
+  let auth = false
+  const draw = {
+    id: 'draw-1', campaignId: 'campaign-1', campaignTitle: '本期主题', drawCost: 27, prizeType: 'BADGE', prizeName: '示例勋章',
+    badge, rewardAmount: null, resultType: 'BADGE', isNewBadge: true, isDuplicate: false, duplicateQuantity: 0,
+    balanceBefore: 127, balanceAfter: 100, drawAt: '2026-10-24T00:00:00.000Z',
+  }
+  const client = {
+    get: async () => { throw new Error('unexpected request') },
+    post: async (path: string, value: unknown, options?: { authenticated?: boolean }) => {
+      assert.equal(path, '/api/angel-gift')
+      body = value
+      auth = options?.authenticated === true
+      return { ok: true, data: { duplicateRequest: false, draws: [draw], draw, balance: 100, duplicateTotal: 0, duplicateRequired: null, page } }
+    },
+  } as unknown as ApiClientType
+  const result = await createAngelGiftApi(client).draw({ campaignId: 'campaign-1', idempotencyKey: 'test-idempotency' })
+  assert.equal(auth, true)
+  assert.deepEqual(body, { campaignId: 'campaign-1', idempotencyKey: 'test-idempotency', drawCount: 1 })
+  assert.equal(result.draw.id, 'draw-1')
+  assert.equal(result.page?.user?.balance, 127)
+  const clientSource = await readFile('src/api/client.ts', 'utf8')
+  assert.match(clientSource, /error\.status !== 401[\s\S]*refreshIfNeeded/u)
+})
+
+test('ANGEL_GIFT_STATUS expired Bearer uses shared 401 refresh and retries with the replacement token', async () => {
+  const client = new ApiClient('https://api.example.test')
+  let refreshCount = 0
+  client.configureAuthSession({
+    getRefreshToken: async () => 'fixture-refresh-token',
+    saveRefreshToken: async () => {},
+    clearRefreshToken: async () => {},
+    refresh: async () => {
+      refreshCount += 1
+      return {
+        accessToken: 'fixture-renewed-access',
+        refreshToken: 'fixture-rotated-refresh',
+        accessTokenExpiresAt: '2030-01-01T00:00:00.000Z',
+        refreshTokenExpiresAt: '2030-02-01T00:00:00.000Z',
+      }
+    },
+  })
+  client.setAccessToken('fixture-expired-access')
+  const originalFetch = globalThis.fetch
+  const calls: { path: string; authorization: string | null; credentials: RequestCredentials | undefined }[] = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({
+      path: String(url),
+      authorization: new Headers(init?.headers).get('authorization'),
+      credentials: init?.credentials as RequestCredentials | undefined,
+    })
+    return calls.length === 1
+      ? Response.json({ ok: false, code: 'UNAUTHENTICATED' }, { status: 401 })
+      : Response.json({ ok: true, data: page })
+  }
+  try {
+    const result = await createAngelGiftApi(client).status()
+    assert.equal(result.campaign?.id, 'campaign-1')
+    assert.equal(refreshCount, 1)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].path, calls[1].path)
+    assert.equal(calls[0].authorization, 'Bearer fixture-expired-access')
+    assert.equal(calls[1].authorization, 'Bearer fixture-renewed-access')
+    assert.ok(calls.every((call) => call.credentials === 'omit'))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('ANGEL_GIFT_COLLECTION, HIDDEN_RESULT and paginated history use server response contracts', async () => {
+  const file = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
+  const api = await readFile('src/api/angel-gift.ts', 'utf8')
+  assert.match(file, /visibleBadges\.some\(\(badge\) => badge\.id === drawResult\.badge\?\.id && badge\.isHidden\)/u)
+  assert.match(file, /hiddenRevealedCount/u)
+  assert.match(file, /collectionComplete/u)
+  assert.match(file, /angelGiftApi\.history\(campaign\.id, nextPage\)/u)
+  assert.equal((api.match(/authenticated: true/g) || []).length, 3)
+})
+
+test('ANGEL_GIFT_DRAW_LOADING_LOCK, RESULT, ERROR and NO_CLIENT_RANDOM/REWARD', async () => {
+  const file = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
+  assert.match(file, /drawLock\.current \|\| !canDraw/u)
+  assert.match(file, /setDrawResult\(result\.draw\)/u)
+  assert.match(file, /angelGiftErrorPresentation\(error, '本次抽取未能完成/u)
+  assert.doesNotMatch(file, /Math\.random|setBalance|balance\s*[-+]=/u)
+  assert.doesNotMatch(file, /hardcoded|mock success|模拟成功/iu)
+  assert.match(file, /randomUUID\(\)/u)
+})
+
+test('ANGEL_GIFT_ERRORS_DISTINGUISH_NETWORK_AUTH_ACCESS_SERVER_AND_CONTRACT', () => {
+  assert.equal(angelGiftErrorPresentation(new ApiError(0, 'NETWORK_ERROR', 'network'), 'fallback').kind, 'NETWORK')
+  assert.equal(angelGiftErrorPresentation(new ApiError(401, 'UNAUTHENTICATED', 'expired'), 'fallback').kind, 'AUTH')
+  const rejectedAfterRefresh = new ApiError(401, 'UNAUTHENTICATED', 'still unauthorized')
+  rejectedAfterRefresh.authRetryDiagnostic = { initialStatus: 401, refreshAttempted: true, retryTokenPresent: true, retryStatus: 401 }
+  assert.equal(angelGiftErrorPresentation(rejectedAfterRefresh, 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(403, 'FORBIDDEN', 'forbidden'), 'fallback').kind, 'ACCESS')
+  assert.equal(angelGiftErrorPresentation(new ApiError(404, 'NOT_FOUND', 'missing'), 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(405, 'METHOD_NOT_ALLOWED', 'method'), 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(503, 'SERVER_ERROR', 'server'), 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(200, 'API_CONTRACT_ERROR', 'bad contract'), 'fallback').kind, 'CONTRACT')
+})
+
+test('Cantonese does not add a second beta gate', async () => {
+  const file = await readFile('app/cantonese/index.tsx', 'utf8')
+  assert.doesNotMatch(file, /BetaAccess|beta-gate|invite/i)
+})

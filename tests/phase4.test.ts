@@ -6,6 +6,7 @@ import { ApiClient } from '../src/api/client'
 import { filterContactFriends, matchesContactSearch, sortContactFriends } from '../src/lib/contact-search'
 import { resolveImageFilename, resolveImageMimeType } from '../src/lib/image-upload'
 import { formatPublicUid, profileRouteForUid, userIdentityKey } from '../src/lib/user-identity'
+import { postDetailRoute } from '../src/lib/post-detail-navigation'
 
 const root = join(process.cwd())
 const source = (relativePath: string) => readFileSync(join(root, relativePath), 'utf8')
@@ -42,7 +43,7 @@ test('Phase 4 screens expose real loading, empty/error, retry, and navigation st
   }
   assert.match(create, /setTimeout\(\(\) => \{ void saveRef\.current\(\) \}, 1000\)/)
   assert.match(search, /requestSerial/)
-  assert.match(profile, /\/post\/\[postId\]/)
+  assert.match(profile, /postDetailRoute\(postId, profile\?\.uid\)/)
   assert.match(contactSearch, /Intl\.Collator\('zh-CN'/)
   assert.match(requests, /acceptFriendRequest|rejectFriendRequest/)
 })
@@ -146,16 +147,20 @@ test('all implemented profile entry points use the canonical public UID route', 
   const detail = source('app/post/[postId].tsx')
   const contacts = source('app/contacts.tsx')
   const requests = source('app/friend-requests.tsx')
-  const profile = source('src/components/FullProfileView.tsx')
   const api = source('src/api/phase4.ts')
+  const profileApi = source('src/api/profile.ts')
 
   assert.match(search, /profileRouteForUid\(item\.uid\)/)
   assert.match(postCard, /profileRouteForUid\(post\.author\.uid\)/)
-  assert.match(detail, /profileRouteForUid\(post\.author\.uid\)/)
+  assert.match(detail, /publicAuthorUidFromRoute\(authorUidParam\)/)
+  assert.match(source('app/(tabs)/index.tsx'), /postDetailRoute\(post\.id, post\.author\.uid\)/)
+  assert.match(search, /postDetailRoute\(item\.id, item\.author\.uid\)/)
+  assert.deepEqual(postDetailRoute('post-1', 42), { pathname: '/post/[postId]', params: { postId: 'post-1', authorUid: '42' } })
   assert.match(detail, /profileRouteForUid\(reply\.author\.uid\)/)
   assert.match(contacts, /profileRouteForUid\(item\.uid\)/)
   assert.match(requests, /profileRouteForUid\(person\.uid\)/)
-  assert.match(profile, /friendsSearch\(formatPublicUid\(uid\)\)/)
+  assert.match(profileApi, /\/api\/friends\/list\?q=\$\{publicUserPath\(uid\)\}/)
+  assert.match(profileApi, /profileFromRecord|publicUserPath\(uid\)/)
   assert.match(api, /api\/users\/\$\{encodeURIComponent\(formatPublicUid\(uid\)\)\}\/public-modules/)
 })
 
@@ -164,7 +169,7 @@ test('search and profile dynamic lists use stable entity keys', () => {
   const profile = source('src/components/FullProfileView.tsx')
   assert.match(search, /keyExtractor=\{userIdentityKey\}/)
   assert.match(search, /keyExtractor=\{userIdentityKey\}[\s\S]*renderItem=\{\(\{ item \}\) => <Pressable onPress=.*profileRouteForUid/)
-  assert.match(profile, /key=\{badge\.id \|\| badge\.iconUrl \|\| badge\.imageUrl/)
+  assert.match(profile, /key=\{badge\.id\}/)
   assert.doesNotMatch(profile, /badge\.name\}-\$\{index\}/)
 })
 
@@ -196,7 +201,7 @@ test('contact search composes with group scope and preserves recent or A-Z order
 test('contacts UI keeps search scoped, race-safe, and preserves friend identity semantics', () => {
   const contacts = source('app/contacts.tsx')
   const profile = source('src/components/FullProfileView.tsx')
-  assert.match(contacts, /phase4Api\.friends\(selectedGroup\)/)
+  assert.match(contacts, /phase4Api\.friends\(selectedGroup, requestedPage, 50\)/)
   assert.doesNotMatch(contacts, /friendsSearch\(search/)
   assert.match(contacts, /setTimeout\(\(\) => setSearchQuery\(searchInput\.trim\(\)\), 300\)/)
   assert.match(contacts, /serial !== requestSerial\.current/)
@@ -204,6 +209,7 @@ test('contacts UI keeps search scoped, race-safe, and preserves friend identity 
   assert.match(contacts, /profileRouteForUid\(item\.uid\)/)
   assert.match(contacts, /keyExtractor=\{\(item\) => item\.id\}/)
   assert.match(contacts, /setFriendGroup\(groupTarget\.id, groupId\)/)
-  assert.match(profile, /deleteFriend\(profile\.id\)/)
+  assert.match(profile, /profileApi\.unfollow\(profile\.id\)/)
+  assert.doesNotMatch(profile, /deleteFriend\(profile\.id\)/)
   assert.match(contacts, /UNGROUPED_FRIEND_GROUP_ID = '__ungrouped__'/)
 })

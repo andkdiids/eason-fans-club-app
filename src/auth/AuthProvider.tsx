@@ -31,6 +31,7 @@ async function saveAuthResponse(response: AuthResponse) {
 
 export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>('booting')
+  const [authReady, setAuthReady] = useState(false)
   const [user, setUser] = useState<UserSummary | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -39,6 +40,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     apiClient.clearAccessToken()
     setUser(null)
     setErrorMessage('登录状态已失效，请重新登录')
+    setAuthReady(true)
     setStatus('unauthenticated')
   }, [])
 
@@ -53,7 +55,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [handleSessionExpired])
 
   const restore = useCallback(async () => {
-    setStatus('booting')
+    setAuthReady(false)
+    setStatus('restoring')
     setErrorMessage(null)
 
     let storedRefreshToken: string | null = null
@@ -61,6 +64,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       storedRefreshToken = await authStorage.getRefreshToken()
     } catch (error) {
       setErrorMessage(statusMessage(error))
+      setAuthReady(true)
       setStatus('network-error')
       return
     }
@@ -68,6 +72,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (!storedRefreshToken) {
       apiClient.clearAccessToken()
       setUser(null)
+      setAuthReady(true)
       setStatus('unauthenticated')
       return
     }
@@ -80,12 +85,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
       const me = await getCurrentUser()
       if (!me.user) throw unauthorizedError()
       setUser(me.user)
+      setAuthReady(true)
       setStatus('authenticated')
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         await authStorage.deleteRefreshToken().catch(() => undefined)
         apiClient.clearAccessToken()
         setUser(null)
+        setAuthReady(true)
         setStatus('unauthenticated')
         setErrorMessage('登录状态已失效，请重新登录')
         return
@@ -94,6 +101,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       // A timeout, network failure, or 5xx does not prove that the refresh
       // session is invalid. Keep the rotated token and offer a retry.
       setErrorMessage(statusMessage(error))
+      setAuthReady(true)
       setStatus('network-error')
     }
   }, [])
@@ -112,14 +120,17 @@ export function AuthProvider({ children }: PropsWithChildren) {
       const me = await getCurrentUser()
       if (!me.user) throw unauthorizedError()
       setUser(me.user)
+      setAuthReady(true)
       setStatus('authenticated')
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         await authStorage.deleteRefreshToken().catch(() => undefined)
         apiClient.clearAccessToken()
         setUser(null)
+        setAuthReady(true)
         setStatus('unauthenticated')
       } else {
+        setAuthReady(true)
         setStatus(isTransientAuthError(error) ? 'network-error' : 'unauthenticated')
       }
       setErrorMessage(statusMessage(error))
@@ -142,18 +153,20 @@ export function AuthProvider({ children }: PropsWithChildren) {
       apiClient.clearAccessToken()
       setUser(null)
       setErrorMessage(null)
+      setAuthReady(true)
       setStatus('unauthenticated')
     }
   }, [])
 
   const value = useMemo<AuthContextValue>(() => ({
     status,
+    authReady,
     user,
     errorMessage,
     signIn,
     signOut,
     retryRestore: restore,
-  }), [errorMessage, restore, signIn, signOut, status, user])
+  }), [authReady, errorMessage, restore, signIn, signOut, status, user])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

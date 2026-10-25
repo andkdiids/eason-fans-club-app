@@ -2,7 +2,7 @@
   "expo": {
     "name": "私家E院",
     "slug": "eason-fans-club",
-    "version": "1.0.0-beta.1",
+    "version": "1.0.0-beta.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ecfc",
@@ -13,10 +13,11 @@
     },
     "android": {
       "package": "fans.ecfc.app",
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#01131C",
-        "foregroundImage": "./assets/images/icon.png",
-        "monochromeImage": "./assets/images/icon.png"
+        "backgroundImage": "./assets/images/android-icon-background-full.png",
+        "foregroundImage": "./assets/images/android-icon-foreground-safe-overlay.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -30,15 +31,43 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/splash-background.png",
+          "imageWidth": 1,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#FFFFFF"
         }
       ],
       "expo-secure-store",
-      "expo-audio",
-      "expo-asset"
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "允许私家E院录制仅保存在本机的粤语跟读音频。",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false
+        }
+      ],
+      "expo-asset",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "私家E院需要相机权限以扫描二维码。",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      "./plugins/withOptionalCameraFeature",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "允许私家E院访问照片以选择参考图。",
+          "savePhotosPermission": "允许私家E院将拼豆作品保存到照片。",
+          "granularPermissions": ["photo"]
+        }
+      ]
     ],
+    "extra": {
+      "APP_BETA_GATE_ENABLED": "YES"
+    },
     "experiments": {
       "typedRoutes": true
     }

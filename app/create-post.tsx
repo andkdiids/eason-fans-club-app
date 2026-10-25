@@ -2,15 +2,23 @@ import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { phase4Api } from '@/src/api/phase4'
+import { postsApi } from '@/src/api/posts'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
+import { TextCardEditor } from '@/src/components/TextCardEditor'
+import { PostRichTextEditor } from '@/src/components/PostRichTextEditor'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { publishPostMutation } from '@/src/lib/post-mutation-events'
+import { DEFAULT_TEXT_CARD_TEMPLATE_ID } from '@/src/lib/text-card-templates'
+import { emptyRichContent, isRichTextContent, plainTextToRichContent, removeRichTextImage, richContentToPlainText } from '@/src/lib/rich-content-editor'
+import type { RichTextContent } from '@/src/types/post'
 import type { CloudDraft, Phase4Board } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
 
@@ -24,6 +32,7 @@ type Attachment = {
   type: string
   size?: number
   remoteUrl?: string
+  remoteMediaId?: string
   state: 'ready' | 'uploading' | 'uploaded' | 'failed'
   error?: string
 }
@@ -42,11 +51,17 @@ function draftAttachments(draft: CloudDraft | null): Attachment[] {
 export default function CreatePostScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status } = useAuth()
+  const params = useLocalSearchParams<{ editPostId?: string | string[] }>()
+  const editPostId = typeof params.editPostId === 'string' ? params.editPostId : Array.isArray(params.editPostId) ? params.editPostId[0] : undefined
+  const { status, user } = useAuth()
   const [boards, setBoards] = useState<Phase4Board[]>([])
   const [boardId, setBoardId] = useState('')
   const [title, setTitle] = useState('')
-  const [content, setContent] = useState('')
+  const [richContent, setRichContent] = useState<RichTextContent>(emptyRichContent)
+  const [textCardText, setTextCardText] = useState('')
+  const [textCardTextEdited, setTextCardTextEdited] = useState(false)
+  const [textCardTemplateId, setTextCardTemplateId] = useState(DEFAULT_TEXT_CARD_TEMPLATE_ID)
+  const [textCardEditorOpen, setTextCardEditorOpen] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [draftVersion, setDraftVersion] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
@@ -57,30 +72,79 @@ export default function CreatePostScreen() {
   const hydrated = useRef(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveRef = useRef<() => Promise<void>>(async () => undefined)
+  const editBaseline = useRef<string | null>(null)
+
+  const currentEditSnapshot = () => JSON.stringify({
+    boardId,
+    title,
+    richContent,
+    attachments: attachments.map(({ remoteMediaId, remoteUrl, name }) => ({ remoteMediaId, remoteUrl, name })),
+  })
+
+  const requestBack = () => {
+    if (!editPostId || editBaseline.current === currentEditSnapshot() || publishing) {
+      router.back()
+      return
+    }
+    Alert.alert('放弃本次编辑？', '尚未保存的修改将不会提交。', [
+      { text: '继续编辑', style: 'cancel' },
+      { text: '放弃并返回', style: 'destructive', onPress: () => router.back() },
+    ])
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
     setErrorMessage(null)
     try {
-      const [boardResponse, draftResponse] = await Promise.all([phase4Api.boards(), phase4Api.draft()])
-      const availableBoards = boardResponse.boards.filter((item) => item.isActive !== false && !item.isAnnouncement)
-      setBoards(availableBoards)
-      const draft = draftResponse.draft
-      setBoardId(draft?.boardId || availableBoards[0]?.id || '')
-      setTitle(draft?.title || '')
-      setContent(draft?.content || '')
-      setAttachments(draftAttachments(draft))
-      setDraftVersion(draft?.version ?? null)
+      if (editPostId) {
+        const boardResponse = await phase4Api.boards()
+        const availableBoards = boardResponse.boards.filter((item) => item.isActive !== false)
+        setBoards(availableBoards)
+        const { post } = await postsApi.editable(editPostId)
+        if (!post.boardId || !post.id) throw new ApiError(404, 'POST_NOT_FOUND', '帖子不存在或无权编辑')
+        setBoardId(post.boardId)
+        setTitle(post.title || '')
+        const nextRich = isRichTextContent(post.richContent) ? post.richContent : plainTextToRichContent(post.content || '')
+        setRichContent(nextRich)
+        const nextAttachments = post.media.map((media, index) => ({
+          id: `existing-${media.id}`,
+          uri: media.url,
+          name: `image-${(media.sortOrder ?? index) + 1}.webp`,
+          type: 'image/webp',
+          remoteUrl: media.url,
+          remoteMediaId: media.id,
+          state: 'uploaded' as const,
+          error: media.broken ? '原图链接可能已失效' : undefined,
+        }))
+        setAttachments(nextAttachments)
+        setDraftVersion(null)
+        editBaseline.current = JSON.stringify({
+          boardId: post.boardId,
+          title: post.title || '',
+          richContent: nextRich,
+          attachments: nextAttachments.map(({ remoteMediaId, remoteUrl, name }) => ({ remoteMediaId, remoteUrl, name })),
+        })
+      } else {
+        const [boardResponse, draftResponse] = await Promise.all([phase4Api.boards(), phase4Api.draft()])
+        const availableBoards = boardResponse.boards.filter((item) => item.isActive !== false && !item.isAnnouncement)
+        setBoards(availableBoards)
+        const draft = draftResponse.draft
+        setBoardId(draft?.boardId || availableBoards[0]?.id || '')
+        setTitle(draft?.title || '')
+        setRichContent(isRichTextContent(draft?.richContent) ? draft.richContent : plainTextToRichContent(draft?.content || ''))
+        setAttachments(draftAttachments(draft))
+        setDraftVersion(draft?.version ?? null)
+      }
       hydrated.current = true
     } catch (error) {
       setErrorMessage(error instanceof ApiError ? error.message : '发帖编辑器暂时无法加载')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [editPostId])
 
   const saveDraft = useCallback(async () => {
-    if (!hydrated.current || !boardId) return
+    if (!hydrated.current || !boardId || editPostId) return
     setSaving(true)
     setNotice(null)
     try {
@@ -88,7 +152,8 @@ export default function CreatePostScreen() {
         expectedVersion: draftVersion,
         boardId,
         title,
-        content,
+        content: richContentToPlainText(richContent),
+        richContent,
         imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
       })
       setDraftVersion(response.draft.version)
@@ -99,7 +164,7 @@ export default function CreatePostScreen() {
     } finally {
       setSaving(false)
     }
-  }, [attachments, boardId, content, draftVersion, title])
+  }, [attachments, boardId, draftVersion, editPostId, richContent, title])
 
   useEffect(() => {
     saveRef.current = saveDraft
@@ -110,11 +175,15 @@ export default function CreatePostScreen() {
   }, [load, status])
 
   useEffect(() => {
-    if (!hydrated.current || !boardId) return
+    if (!textCardTextEdited) setTextCardText(title)
+  }, [textCardTextEdited, title])
+
+  useEffect(() => {
+    if (!hydrated.current || !boardId || editPostId) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => { void saveRef.current() }, 1000)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
-  }, [attachments, boardId, content, title])
+  }, [attachments, boardId, editPostId, richContent, title])
 
   const pickImages = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
@@ -144,7 +213,11 @@ export default function CreatePostScreen() {
     setAttachments((current) => [...current, ...next])
   }
 
-  const removeImage = (id: string) => setAttachments((current) => current.filter((item) => item.id !== id))
+  const removeImage = (id: string) => {
+    const target = attachments.find((item) => item.id === id)
+    if (target?.remoteUrl) setRichContent((current) => removeRichTextImage(current, target.remoteUrl!))
+    setAttachments((current) => current.filter((item) => item.id !== id))
+  }
 
   const uploadOne = async (item: Attachment) => {
     if (item.remoteUrl) return item.remoteUrl
@@ -165,21 +238,100 @@ export default function CreatePostScreen() {
     }
   }
 
+  const pickRichImage = async () => {
+    if (attachments.length >= MAX_IMAGES) {
+      setErrorMessage(`最多添加 ${MAX_IMAGES} 张图片`)
+      return null
+    }
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!permission.granted) {
+      Alert.alert('需要照片权限', '允许访问照片后，才能插入图片。')
+      return null
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: false, quality: 0.82 })
+    if (result.canceled || !result.assets?.length) return null
+    const asset = result.assets[0]
+    if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE) {
+      setErrorMessage('图片超过 20MB，请选择较小的图片')
+      return null
+    }
+    const type = resolveImageMimeType(asset.mimeType, asset.uri)
+    const name = resolveImageFilename(asset.fileName, asset.uri, type)
+    const attachment: Attachment = { id: `rich-image-${Date.now()}`, uri: asset.uri, name, type, size: asset.fileSize, state: 'uploading' }
+    setAttachments((current) => [...current, attachment])
+    try {
+      const form = new FormData()
+      form.append('file', new File(asset.uri), name)
+      const response = await phase4Api.uploadContentImage(form)
+      setAttachments((current) => current.map((item) => item.id === attachment.id ? { ...item, uri: response.url, remoteUrl: response.url, state: 'uploaded' } : item))
+      setErrorMessage(null)
+      return response.url
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : '图片上传失败，请稍后重试'
+      setAttachments((current) => current.map((item) => item.id === attachment.id ? { ...item, state: 'failed', error: message } : item))
+      setErrorMessage(message)
+      return null
+    }
+  }
+
+  const addAndUploadTextCard = async (uri: string, filename: string) => {
+    const existingTextCard = attachments.find((item) => item.name.startsWith('ecfc-text-card-v1-'))
+    const nonTextCardCount = attachments.filter((item) => !item.name.startsWith('ecfc-text-card-v1-')).length
+    if (!existingTextCard && nonTextCardCount >= MAX_IMAGES) throw new ApiError(400, 'TOO_MANY_IMAGES', '图片数量已达上限，请先移除一张图片')
+    const attachment: Attachment = {
+      id: `text-card-${Date.now()}`,
+      uri,
+      name: filename,
+      type: 'image/png',
+      state: 'ready',
+    }
+    setAttachments((current) => [...current.filter((item) => !item.name.startsWith('ecfc-text-card-v1-')), attachment])
+    setErrorMessage(null)
+    await uploadOne(attachment)
+    setNotice('文字卡片已生成并上传')
+  }
+
+  const retryTextCardUpload = async () => {
+    const attachment = attachments.find((item) => item.name.startsWith('ecfc-text-card-v1-'))
+    if (!attachment) return false
+    try {
+      await uploadOne(attachment)
+      setNotice('文字卡片已上传')
+      return true
+    } catch {
+      return false
+    }
+  }
+
   const publish = async () => {
     if (publishing) return
     const cleanTitle = title.trim()
-    const cleanContent = content.trim()
+    const cleanContent = richContentToPlainText(richContent)
     if (!boardId) return setErrorMessage('请选择可发布分区')
     if (cleanTitle.length < 3) return setErrorMessage('标题不能少于 3 个字')
     if (cleanContent.length < 5) return setErrorMessage('正文不能少于 5 个字')
     setErrorMessage(null)
     setPublishing(true)
     try {
+      if (editPostId) {
+        const keepMediaIds = attachments.flatMap((item) => item.remoteMediaId ? [item.remoteMediaId] : [])
+        const addImageUrls: string[] = []
+        for (const item of attachments) {
+          if (item.remoteMediaId) continue
+          addImageUrls.push(await uploadOne(item))
+        }
+        await postsApi.update(editPostId, { boardId, title: cleanTitle, content: cleanContent, richContent, keepMediaIds, addImageUrls })
+        publishPostMutation({ type: 'updated', postId: editPostId, patch: { title: cleanTitle, content: cleanContent, contentPreview: cleanContent } })
+        editBaseline.current = currentEditSnapshot()
+        setNotice('帖子已更新')
+        router.back()
+        return
+      }
       const urls: string[] = []
       for (const item of attachments) urls.push(await uploadOne(item))
-      const response = await phase4Api.createPost({ boardId, title: cleanTitle, content: cleanContent, imageUrls: urls })
+      const response = await phase4Api.createPost({ boardId, title: cleanTitle, content: cleanContent, richContent, imageUrls: urls })
       await phase4Api.deleteDraft().catch(() => undefined)
-      router.replace({ pathname: '/post/[postId]', params: { postId: response.post.id } })
+      router.replace(postDetailRoute(response.post.id, user?.uid))
     } catch (error) {
       setErrorMessage(error instanceof ApiError ? error.message : '发布失败，当前内容已保留')
     } finally {
@@ -192,12 +344,22 @@ export default function CreatePostScreen() {
   if (errorMessage && !boards.length) return <Screen><ErrorView message={errorMessage} onRetry={() => void load()} /></Screen>
   if (!boards.length) return <Screen><EmptyView message="暂无可发布分区" /></Screen>
 
+  if (textCardEditorOpen) return <TextCardEditor
+    text={textCardText}
+    templateId={textCardTemplateId}
+    onTextChange={(value) => { setTextCardText(value); setTextCardTextEdited(true) }}
+    onTemplateChange={setTextCardTemplateId}
+    onBack={() => setTextCardEditorOpen(false)}
+    onGenerated={addAndUploadTextCard}
+    onRetryUpload={retryTextCardUpload}
+  />
+
   return (
     <Screen edges={['top']}>
       <View style={styles.topBar}>
-        <Pressable onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
-        <Text style={[styles.topTitle, { color: theme.colors.text }]}>发帖</Text>
-        <Pressable onPress={() => router.push('/drafts')}><Text style={[styles.action, { color: theme.colors.accent }]}>草稿</Text></Pressable>
+        <Pressable onPress={requestBack}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
+        <Text style={[styles.topTitle, { color: theme.colors.text }]}>{editPostId ? '编辑帖子' : '发帖'}</Text>
+        {editPostId ? <View style={styles.topActionSpacer} /> : <Pressable onPress={() => router.push('/drafts')}><Text style={[styles.action, { color: theme.colors.accent }]}>草稿</Text></Pressable>}
       </View>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -208,8 +370,14 @@ export default function CreatePostScreen() {
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>标题</Text>
           <TextInput maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>正文</Text>
-          <TextInput multiline maxLength={20000} onChangeText={setContent} placeholder="写下你想分享的内容" placeholderTextColor={theme.colors.textMuted} style={[styles.editor, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} textAlignVertical="top" value={content} />
-          <View style={styles.sectionHeader}><Text style={[styles.label, { color: theme.colors.textMuted }]}>图片 {attachments.length}/{MAX_IMAGES}</Text><Pressable disabled={attachments.length >= MAX_IMAGES} onPress={() => void pickImages()}><Text style={{ color: attachments.length >= MAX_IMAGES ? theme.colors.textMuted : theme.colors.accent }}>从相册选择</Text></Pressable></View>
+          <PostRichTextEditor value={richContent} onChange={setRichContent} onPickImage={pickRichImage} disabled={publishing} />
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.label, { color: theme.colors.textMuted }]}>图片 {attachments.length}/{MAX_IMAGES}</Text>
+            <View style={styles.attachmentActions}>
+              <Pressable disabled={attachments.length >= MAX_IMAGES} onPress={() => void pickImages()}><Text style={{ color: attachments.length >= MAX_IMAGES ? theme.colors.textMuted : theme.colors.accent }}>从相册选择</Text></Pressable>
+              <Pressable disabled={attachments.length >= MAX_IMAGES && !attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-'))} onPress={() => { if (!textCardText.trim()) setTextCardText(title); setTextCardEditorOpen(true) }}><Text style={{ color: attachments.length >= MAX_IMAGES && !attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-')) ? theme.colors.textMuted : theme.colors.accent }}>{attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-')) ? '编辑文字卡片' : '文字卡片'}</Text></Pressable>
+            </View>
+          </View>
           <View style={styles.imageGrid}>
             {attachments.map((item) => <View key={item.id} style={styles.imageCell}>
               <Image source={{ uri: resolveMediaUrl(item.uri) || item.uri }} style={styles.preview} />
@@ -221,8 +389,8 @@ export default function CreatePostScreen() {
           {notice ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{notice}{saving ? '…' : ''}</Text> : null}
           {errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
           <View style={styles.buttons}>
-            <Pressable disabled={saving || publishing} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>
-            <Pressable disabled={publishing} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>发布</Text>}</Pressable>
+            {editPostId ? null : <Pressable disabled={saving || publishing} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
+            <Pressable disabled={publishing} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : '发布'}</Text>}</Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -237,6 +405,7 @@ const styles = StyleSheet.create({
   back: { fontSize: 15, fontWeight: '600' },
   topTitle: { fontSize: 17, fontWeight: '800' },
   action: { fontSize: 14, fontWeight: '600' },
+  topActionSpacer: { width: 36 },
   content: { padding: 16, paddingBottom: 40 },
   label: { marginTop: 12, marginBottom: 8, fontSize: 13, fontWeight: '600' },
   chips: { gap: 8, paddingBottom: 4 },
@@ -244,6 +413,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 46, paddingHorizontal: 12, borderWidth: 1, borderRadius: 2, fontSize: 16 },
   editor: { minHeight: 180, padding: 12, borderWidth: 1, borderRadius: 2, fontSize: 15, lineHeight: 23 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  attachmentActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   imageCell: { width: '31%', aspectRatio: 1, position: 'relative' },
   preview: { width: '100%', height: '100%', backgroundColor: '#777' },

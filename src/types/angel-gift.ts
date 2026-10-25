@@ -1,0 +1,95 @@
+export type AngelGiftVisibleBadge = {
+  id: string
+  name: string
+  imageUrl: string | null
+  rarity: string
+  isHidden: boolean
+  isReward?: boolean
+  isOwned: boolean
+  obtainedAt: string | null
+}
+
+export type AngelGiftDraw = {
+  id: string
+  campaignId: string
+  campaignTitle: string
+  drawCost: number
+  prizeType: string
+  prizeName: string
+  badge: { id: string; name: string; imageUrl: string | null; rarity: string | null } | null
+  rewardAmount: number | null
+  resultType: string
+  isNewBadge: boolean
+  isDuplicate: boolean
+  duplicateQuantity: number
+  balanceBefore: number
+  balanceAfter: number
+  drawAt: string
+}
+
+export type AngelGiftHistoryItem = {
+  id: string
+  kind: 'DRAW' | 'RECYCLE'
+  createdAt: string
+  result?: string
+  rewardAmount?: number | null
+  balanceAfter?: number
+}
+
+export type AngelGiftHistoryPage = {
+  items: AngelGiftHistoryItem[]
+  page: number
+  pageSize: number
+  hasMore: boolean
+}
+
+export type AngelGiftCampaign = {
+  id: string
+  title: string
+  subtitle: string | null
+  description: string | null
+  status: string
+  startsAt: string | null
+  endsAt: string | null
+  drawCost: number
+  dailyDrawLimit: number | null
+  totalDrawLimit: number | null
+  prizePoolValid: boolean
+  collection: {
+    visibleBadges: AngelGiftVisibleBadge[]
+    visibleOwnedCount: number
+    visibleTotalCount: number
+    collectionComplete: boolean
+    hiddenRevealedCount: number
+    collectionRewardRevealed: boolean
+  }
+}
+
+export type AngelGiftPageData = {
+  moduleName: string
+  moduleSubtitle: string
+  isAuthenticated: boolean
+  user: { balance: number; todayCount: number; totalCount: number } | null
+  campaign: AngelGiftCampaign | null
+  upcomingCampaign: {
+    id: string
+    title: string
+    subtitle: string | null
+    description: string | null
+    startsAt: string | null
+    endsAt: string | null
+    visualUrl: string | null
+  } | null
+  history: AngelGiftHistoryItem[]
+  historyHasMore: boolean
+}
+
+export type AngelGiftDrawResponse = {
+  duplicateRequest: boolean
+  draws: AngelGiftDraw[]
+  draw: AngelGiftDraw
+  balance: number
+  duplicateTotal: number
+  duplicateRequired: number | null
+  page: AngelGiftPageData | null
+}

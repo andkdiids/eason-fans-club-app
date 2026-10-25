@@ -1,26 +1,30 @@
 import { Tabs } from 'expo-router'
-import { SymbolView } from 'expo-symbols'
-import { Text, type ColorValue } from 'react-native'
+import { AppTabBar } from '@/src/components/AppTabBar'
+import { EcenterProvider } from '@/src/components/EcenterSheet'
+import { TabInteractionProvider } from '@/src/components/TabInteractionContext'
 import { useAppTheme } from '@/src/theme'
-
-function tabIcon(name: 'home' | 'notifications' | 'person', color: ColorValue, size: number) {
-  return <SymbolView name={{ ios: name === 'home' ? 'house' : name === 'person' ? 'person' : 'bell', android: name, web: name }} tintColor={color} size={size} fallback={<Text style={{ color, fontSize: size }}>•</Text>} />
-}
 
 export default function TabLayout() {
   const theme = useAppTheme()
-  return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: theme.colors.accent,
-        tabBarInactiveTintColor: theme.colors.textMuted,
-        tabBarStyle: { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border },
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: '广场', tabBarLabel: '广场', tabBarIcon: ({ color, size }) => tabIcon('home', color, size) }} />
-      <Tabs.Screen name="notifications" options={{ title: '通知', tabBarLabel: '通知', tabBarIcon: ({ color, size }) => tabIcon('notifications', color, size) }} />
-      <Tabs.Screen name="profile" options={{ title: '我的', tabBarLabel: '我的', tabBarIcon: ({ color, size }) => tabIcon('person', color, size) }} />
-    </Tabs>
-  )
+  return <TabInteractionProvider>
+    <EcenterProvider>
+      <Tabs
+        initialRouteName="home"
+        tabBar={(props) => <AppTabBar {...props} />}
+        screenOptions={{
+          headerShown: false,
+          sceneStyle: { backgroundColor: theme.colors.background },
+          tabBarStyle: { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, borderTopWidth: 0 },
+        }}
+      >
+        <Tabs.Screen name="easmusic" options={{ title: 'EasMusic', tabBarLabel: 'EasMusic' }} />
+        <Tabs.Screen name="index" options={{ title: 'E院广场', tabBarLabel: 'E院广场' }} />
+        <Tabs.Screen name="home" options={{ title: '首页', tabBarLabel: '首页' }} />
+        <Tabs.Screen name="active-syndrome" options={{ title: '活跃症', tabBarLabel: '活跃症' }} />
+        <Tabs.Screen name="profile" options={{ title: '我的', tabBarLabel: '我的' }} />
+        <Tabs.Screen name="center" options={{ href: null, title: 'E院中心' }} />
+        <Tabs.Screen name="notifications" options={{ href: null, title: '通知' }} />
+      </Tabs>
+    </EcenterProvider>
+  </TabInteractionProvider>
 }

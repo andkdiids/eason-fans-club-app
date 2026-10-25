@@ -57,6 +57,43 @@ test('accepted friend request opens the actor profile with a normalized public U
   assert.equal(target.resolvedRoute, '/user/00008')
 })
 
+test('new FOLLOW notifications open the follower profile rather than the legacy request inbox', () => {
+  const target = resolveNotificationRoute(notification({
+    type: 'FOLLOW',
+    actorUid: 42,
+    title: '你有新的关注者',
+    key: null,
+    link: '/users/internal-user-id',
+    targetUrl: '/users/internal-user-id',
+  }))
+  assert.equal(target.targetKind, 'profile')
+  assert.deepEqual(target.route, { pathname: '/user/[uid]', params: { uid: '00042' } })
+})
+
+test('admin post-review notices deep-link to the native review detail while other review kinds are not misrouted', () => {
+  const review = resolveNotificationRoute(notification({ type: 'REVIEW', category: 'review', key: null, link: '/admin/review?type=post&targetId=post-1', targetUrl: '/admin/review?type=post&targetId=post-1' }))
+  assert.equal(review.targetKind, 'admin-review')
+  assert.deepEqual(review.route, { pathname: '/admin/reviews/[id]', params: { id: 'post-1' } })
+  const unsupported = resolveNotificationRoute(notification({ type: 'REVIEW', category: 'review', key: null, link: '/admin/review?type=today&targetId=today-1', targetUrl: '/admin/review?type=today&targetId=today-1' }))
+  assert.equal(unsupported.route, null)
+  assert.match(unsupported.message || '', /此类审核暂未接入移动端/)
+})
+
+test('normal-user post moderation results retain the post detail destination', () => {
+  const target = resolveNotificationRoute(notification({ type: 'ADMIN', category: 'system', key: 'post-review-result:post-1', link: '/posts/post-1', targetUrl: '/posts/post-1' }))
+  assert.equal(target.targetKind, 'post')
+  assert.deepEqual(target.route, { pathname: '/post/[postId]', params: { postId: 'post-1' } })
+})
+
+test('conversation targets open the native message detail and missing post targets show safe feedback', () => {
+  const message = resolveNotificationRoute(notification({ type: 'MESSAGE', category: 'message', key: null, link: '/messages/conversation-1', targetUrl: '/messages/conversation-1' }))
+  assert.equal(message.targetKind, 'message')
+  assert.deepEqual(message.route, { pathname: '/messages/[conversationId]', params: { conversationId: 'conversation-1' } })
+  const missingPost = resolveNotificationRoute(notification({ type: 'ADMIN', key: null, link: '/posts/', targetUrl: '/posts/' }))
+  assert.equal(missingPost.route, null)
+  assert.equal(missingPost.message, '内容已不存在。')
+})
+
 test('friend accepted safely falls back to requests when the actor public UID is unavailable', () => {
   const target = resolveNotificationRoute(notification({
     key: 'friend-request-accepted:request-1',
@@ -74,6 +111,14 @@ test('post and comment reply notifications retain post navigation', () => {
       params: { postId: link.includes('post-1') ? 'post-1' : 'post-2' },
     })
   }
+})
+
+test('topic form review and admin-reply notifications open the activity and focus the exact submission', () => {
+  const link = '/activities/activity-42?submissionId=form-93'
+  const target = resolveNotificationRoute(notification({ type: 'ACTIVITY', category: 'activity', key: 'topic-activity-form-reply:reply-1', link, targetUrl: link }))
+  assert.equal(target.targetKind, 'topic-activity')
+  assert.deepEqual(target.route, { pathname: '/activities/[activityId]', params: { activityId: 'activity-42', submissionId: 'form-93' } })
+  assert.equal(target.resolvedRoute, link)
 })
 
 test('mark-read failure never blocks navigation', async () => {
@@ -118,5 +163,6 @@ test('notification screen uses push for Android back and keeps read navigation n
   assert.doesNotMatch(screen, /router\.replace/)
   assert.match(screen, /markRead: item\.isRead \? undefined/)
   assert.match(screen, /\[NOTIFICATION_NAV\]/)
+  assert.match(screen, /Alert\.alert\('无法打开通知'/)
   assert.doesNotMatch(screen, /accessToken|refreshToken|Authorization|Cookie|password|Secret/)
 })

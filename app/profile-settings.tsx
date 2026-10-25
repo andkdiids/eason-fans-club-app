@@ -1,0 +1,48 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useRouter } from 'expo-router'
+import { Screen } from '@/src/components/Screen'
+import { useAppTheme } from '@/src/theme'
+
+export default function ProfileSettingsScreen() {
+  const router = useRouter()
+  const theme = useAppTheme()
+
+  return (
+    <Screen>
+      <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
+        <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="返回个人主页" hitSlop={8} onPress={() => router.back()} style={styles.headerButton}><Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text></Pressable>
+          <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>设置</Text>
+          <View style={styles.headerButton} />
+        </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="账号与安全" onPress={() => router.push('/account-security')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-account-security">
+          <View style={styles.rowCopy}>
+            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>账号与安全</Text>
+            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>管理密码与账号验证方式</Text>
+          </View>
+          <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="隐私设置" onPress={() => router.push('/profile-privacy')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-privacy">
+          <View style={styles.rowCopy}>
+            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>隐私设置</Text>
+            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>管理个人主页内容的可见范围</Text>
+          </View>
+          <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+        </Pressable>
+      </View>
+    </Screen>
+  )
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: { height: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
+  headerButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  backGlyph: { fontSize: 32, lineHeight: 34 },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700' },
+  row: { minHeight: 68, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, borderBottomWidth: StyleSheet.hairlineWidth },
+  rowCopy: { flex: 1, gap: 3 },
+  rowTitle: { fontSize: 15, fontWeight: '600' },
+  rowDescription: { fontSize: 12 },
+  chevron: { fontSize: 24, marginLeft: 12 },
+})
