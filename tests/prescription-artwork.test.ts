@@ -76,6 +76,8 @@ test('today, history, detail, Profile collection, preview and save share the sam
   assert.doesNotMatch(save, /captureRef|captureTarget/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS\.width/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_HEIGHT = PRESCRIPTION_DESIGN_CANVAS\.height/)
+  assert.match(artwork, /Skia\.Surface\.Make\(geometry\.width, geometry\.height\)/)
+  assert.doesNotMatch(artwork, /Skia\.Surface\.MakeOffscreen\(geometry\.width, geometry\.height\)/)
   assert.match(artwork, /Paths\.cache/)
   assert.match(artwork, /credentials: 'omit'/)
 })
@@ -91,6 +93,8 @@ test('fixed artwork text and font size do not depend on device dimensions or sys
   assert.match(artwork, /fitParagraph\('「' \+ lyric \+ '」'/)
   assert.match(artwork, /geometry\.title\.maxLines/)
   assert.match(artwork, /geometry\.quote\.maxLines/)
+  assert.match(sleeve, /处方图片暂时无法生成 · 点击重试/)
+  assert.match(sleeve, /onError=\{\(\) => \{ setUri\(null\); setFailed\(true\) \}\}/)
 })
 
 test('history records preserve the real date, reward and lyrics for the shared renderer', () => {

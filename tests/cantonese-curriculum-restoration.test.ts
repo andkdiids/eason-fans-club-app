@@ -9,10 +9,11 @@ import { LOCAL_CANTONESE_V2_COURSE } from '../src/features/cantonese/local-v2-co
 
 const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
-test('the active beginner course is tones-only while old life lessons remain available for review history', () => {
+test('the original beginner course restores six-tone teaching followed by its five historical life lessons', () => {
   assert.equal(CANTONESE_BEGINNER_COURSE.title, '粤语入门')
-  assert.equal(CANTONESE_BEGINNER_COURSE.subtitle, '九声六调与发音基础')
-  assert.deepEqual(CANTONESE_BEGINNER_COURSE.units, [])
+  assert.equal(CANTONESE_BEGINNER_COURSE.subtitle, '生活里常用的几句话')
+  assert.equal(CANTONESE_BEGINNER_COURSE.units[0]?.title, '第一次讲粤语')
+  assert.deepEqual(CANTONESE_BEGINNER_COURSE.units[0]?.lessons.map((lesson) => lesson.title), ['你好', '我、你、佢', '我叫……', '係 / 唔係', '综合复习'])
   assert.equal(CANTONESE_LEGACY_LIFE_COURSE.units[0]?.title, '第一次讲粤语')
   assert.equal(CANTONESE_BEGINNER_COURSE.knowledgeItems, CANTONESE_LEGACY_LIFE_COURSE.knowledgeItems)
   assert.deepEqual(CANTONESE_LEGACY_LIFE_COURSE.units[0]?.lessons.map((lesson) => lesson.title), ['你好', '我、你、佢', '我叫……', '係 / 唔係', '综合复习'])
@@ -26,8 +27,9 @@ test('the active beginner course is tones-only while old life lessons remain ava
   assert.match(home, /CANTONESE_BEGINNER_COURSE/)
   assert.match(home, /\/cantonese\/course\/\[courseId\]/)
   assert.match(home, /\/cantonese\/foundation/)
-  assert.match(home, /1课/)
+  assert.match(home, /6课 · 含九声六调/)
   assert.match(course, /FOUNDATION_TITLE/)
+  assert.match(course, /const totalLessons = 1 \+ course\.units\.reduce/)
   assert.match(review, /CANTONESE_LEGACY_LIFE_COURSE/)
   assert.match(mistakes, /CANTONESE_LEGACY_LIFE_COURSE/)
   assert.match(saved, /CANTONESE_BEGINNER_COURSE\.knowledgeItems/)

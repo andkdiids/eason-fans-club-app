@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Image, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import { prescriptionArtworkSpec, prescriptionArtworkCacheKey, exportPrescriptionPng } from '@/src/lib/prescription-export'
 import type { PrescriptionLayout, PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
 import type { PrescriptionDraw } from '@/src/types/phase5'
@@ -19,6 +19,7 @@ type Props = Readonly<{
 export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: suppliedSpec, uid, avatarUrl }: Props) {
   const [uri, setUri] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
   const identity = useMemo<PrescriptionArtworkIdentity>(() => ({ uid, avatarUrl }), [avatarUrl, uid])
   const layout = suppliedSpec?.layout || forcedLayout
   const cacheKey = prescriptionArtworkCacheKey(draw, layout, identity)
@@ -40,7 +41,7 @@ export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: su
       if (mounted) setFailed(true)
     })
     return () => { mounted = false }
-  }, [cacheKey])
+  }, [cacheKey, retry])
 
   return (
     <View
@@ -52,9 +53,21 @@ export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: su
             accessibilityLabel={(draw.lyric?.songTitle || '每日处方') + '处方图片'}
             resizeMode="contain"
             source={{ uri }}
+            onError={() => { setUri(null); setFailed(true) }}
             style={{ width: '100%', height: '100%' }}
           />
-        : <View style={{ width: '100%', height: '100%', backgroundColor: visual.palette.paper }} />}
+        : failed
+          ? <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="处方图片暂时无法生成，点击重试"
+              onPress={() => setRetry((value) => value + 1)}
+              style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: visual.palette.paper }}
+            >
+              <Text style={{ color: visual.palette.ink, fontSize: 12, textAlign: 'center' }}>处方图片暂时无法生成 · 点击重试</Text>
+            </Pressable>
+          : <View style={{ width: '100%', height: '100%', backgroundColor: visual.palette.paper, alignItems: 'center', justifyContent: 'center' }}>
+              <ActivityIndicator accessibilityLabel="正在生成处方图片" />
+            </View>}
     </View>
   )
 }

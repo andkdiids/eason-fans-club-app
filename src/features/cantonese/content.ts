@@ -93,10 +93,7 @@ export const CANTONESE_LEGACY_LIFE_COURSE: Course = {
   ],
 }
 
-// Preserve existing life-language data for saved mistakes and review history.
-// The active "粤语入门" course itself contains only the Foundation lesson.
-export const CANTONESE_BEGINNER_COURSE: Course = {
-  ...CANTONESE_LEGACY_LIFE_COURSE,
-  subtitle: '九声六调与发音基础',
-  units: [],
-}
+// Restore the course structure that existed before the beta flow split the
+// Foundation lesson from the five original life-language lessons. The course
+// screen presents Foundation first, then these five lessons under one course ID.
+export const CANTONESE_BEGINNER_COURSE: Course = CANTONESE_LEGACY_LIFE_COURSE

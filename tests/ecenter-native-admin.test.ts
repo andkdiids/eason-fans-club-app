@@ -43,7 +43,7 @@ test('direct native admin route fails closed, checks fresh authenticated permiss
   assert.match(admin, /router\.canGoBack\(\)\) router\.back\(\)/)
   assert.match(admin, /router\.replace\('\/\(tabs\)\/home'\)/)
   assert.doesNotMatch(admin, /WebView|WebBrowser|Linking\.openURL/)
-  assert.match(admin, /暂无已接入的移动端管理功能/)
+  assert.match(admin, /当前账号没有已授权的后台模块/)
 })
 
 test('Home focus owns sheet visibility and tab departure dismisses it without unmounting cached icons', () => {

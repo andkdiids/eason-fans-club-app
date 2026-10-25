@@ -238,7 +238,11 @@ async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: Pres
     canvas.restore()
 
     const picture = recorder.finishRecordingAsPicture()
-    const surface = Skia.Surface.MakeOffscreen(geometry.width, geometry.height)
+    // Prescription export is an offscreen PNG, not a visible GPU surface. The
+    // GPU-backed MakeOffscreen path can create a transparent snapshot on some
+    // Android Release devices even though it works in development. Use Skia's
+    // deterministic CPU-backed surface for the fixed design canvas.
+    const surface = Skia.Surface.Make(geometry.width, geometry.height)
     brand.dispose()
     title.dispose()
     quote.dispose()
