@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { createAngelGiftApi } from '@/src/api/angel-gift'
-import { ApiError, type ApiClient } from '@/src/api/client'
+import { ApiClient, ApiError, type ApiClient as ApiClientType } from '@/src/api/client'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
 import { classifyEcenterFeature, ECENTER_NATIVE_ROUTES } from '@/src/lib/phase6a'
 
@@ -31,7 +31,7 @@ test('ANGEL_GIFT_STATUS_LOAD and ANGEL_GIFT_BEARER_AUTH use authenticated ApiCli
       return { ok: true, data: page }
     },
     post: async () => { throw new Error('unexpected request') },
-  } as unknown as ApiClient
+  } as unknown as ApiClientType
   const result = await createAngelGiftApi(client).status()
   assert.equal(result.campaign?.id, 'campaign-1')
   assert.deepEqual(calls, [{ path: '/api/angel-gift', authenticated: true }])
@@ -53,7 +53,7 @@ test('ANGEL_GIFT_DRAW_REQUEST/401_REFRESH send only server inputs through authen
       auth = options?.authenticated === true
       return { ok: true, data: { duplicateRequest: false, draws: [draw], draw, balance: 100, duplicateTotal: 0, duplicateRequired: null, page } }
     },
-  } as unknown as ApiClient
+  } as unknown as ApiClientType
   const result = await createAngelGiftApi(client).draw({ campaignId: 'campaign-1', idempotencyKey: 'test-idempotency' })
   assert.equal(auth, true)
   assert.deepEqual(body, { campaignId: 'campaign-1', idempotencyKey: 'test-idempotency', drawCount: 1 })
@@ -61,6 +61,50 @@ test('ANGEL_GIFT_DRAW_REQUEST/401_REFRESH send only server inputs through authen
   assert.equal(result.page?.user?.balance, 127)
   const clientSource = await readFile('src/api/client.ts', 'utf8')
   assert.match(clientSource, /error\.status !== 401[\s\S]*refreshIfNeeded/u)
+})
+
+test('ANGEL_GIFT_STATUS expired Bearer uses shared 401 refresh and retries with the replacement token', async () => {
+  const client = new ApiClient('https://api.example.test')
+  let refreshCount = 0
+  client.configureAuthSession({
+    getRefreshToken: async () => 'fixture-refresh-token',
+    saveRefreshToken: async () => {},
+    clearRefreshToken: async () => {},
+    refresh: async () => {
+      refreshCount += 1
+      return {
+        accessToken: 'fixture-renewed-access',
+        refreshToken: 'fixture-rotated-refresh',
+        accessTokenExpiresAt: '2030-01-01T00:00:00.000Z',
+        refreshTokenExpiresAt: '2030-02-01T00:00:00.000Z',
+      }
+    },
+  })
+  client.setAccessToken('fixture-expired-access')
+  const originalFetch = globalThis.fetch
+  const calls: { path: string; authorization: string | null; credentials: RequestCredentials | undefined }[] = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({
+      path: String(url),
+      authorization: new Headers(init?.headers).get('authorization'),
+      credentials: init?.credentials as RequestCredentials | undefined,
+    })
+    return calls.length === 1
+      ? Response.json({ ok: false, code: 'UNAUTHENTICATED' }, { status: 401 })
+      : Response.json({ ok: true, data: page })
+  }
+  try {
+    const result = await createAngelGiftApi(client).status()
+    assert.equal(result.campaign?.id, 'campaign-1')
+    assert.equal(refreshCount, 1)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[0].path, calls[1].path)
+    assert.equal(calls[0].authorization, 'Bearer fixture-expired-access')
+    assert.equal(calls[1].authorization, 'Bearer fixture-renewed-access')
+    assert.ok(calls.every((call) => call.credentials === 'omit'))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('ANGEL_GIFT_COLLECTION, HIDDEN_RESULT and paginated history use server response contracts', async () => {
