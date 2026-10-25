@@ -253,6 +253,21 @@ test('relationship failure remains a compact local retry and never invents NONE'
   assert.doesNotMatch(profileSource, /relationshipState\s*=\s*'NONE'/)
 })
 
+test('V7 relationship failure removes stale counts and retry reloads only authoritative relationship data', () => {
+  assert.match(profileV7Source, /relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false/)
+  assert.match(profileV7Source, /followerCount: ready && typeof response\?\.counts\?\.followers === 'number' \? response\.counts\.followers : undefined/)
+  assert.match(profileV7Source, /followingCount: ready && typeof response\?\.counts\?\.following === 'number' \? response\.counts\.following : undefined/)
+  assert.match(profileV7Source, /onPress=\{\(\) => void loadSocial\(profile\)\}/)
+  assert.doesNotMatch(profileV7Source, /followerCount: response\?\.counts\?\.followers \?\? current/)
+})
+
+test('V7 pull refresh preserves the selected collection and reloads its content', () => {
+  assert.match(profileV7Source, /profileRefreshViewRef = useRef\(\{ activeTab, selectedMuseumCollection \}\)/)
+  assert.match(profileV7Source, /if \(asRefresh\) \{[\s\S]*?const currentView = profileRefreshViewRef\.current[\s\S]*?if \(currentView\.activeTab === 'collections'\)[\s\S]*?loadContent\(currentView\.selectedMuseumCollection\)[\s\S]*?return\s*\}/)
+  assert.match(profileV7Source, /onRefresh=\{\(\) => void loadProfile\(true\)\}/)
+  assert.match(profileV7Source, /profileRefreshViewRef\.current = \{ activeTab, selectedMuseumCollection \}/)
+})
+
 test('fallback hero height is width-based, compact without a cover, and larger with a real cover', () => {
   assert.equal(profileHeroHeight(360, false), 220)
   assert.equal(profileHeroHeight(360, true), 266)

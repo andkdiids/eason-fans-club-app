@@ -227,6 +227,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const publicLibrariesRequestRef = useRef(0)
   const relationMutationLock = useRef(false)
   const loadMoreLock = useRef(false)
+  const profileRefreshViewRef = useRef({ activeTab, selectedMuseumCollection })
+  useEffect(() => {
+    profileRefreshViewRef.current = { activeTab, selectedMuseumCollection }
+  }, [activeTab, selectedMuseumCollection])
 
   const columns = profileWallColumnCount(windowWidth)
   const coverHeight = useMemo(() => {
@@ -414,10 +418,14 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setPublicGroupStatus(groupsResult.status === 'rejected' || favoritesResult.status === 'rejected' ? 'error' : 'loaded')
   }, [isSelf, uid])
 
-  const loadSocial = useCallback(async (targetProfile: ProfileUiData, invalidateOnRelationshipError = false) => {
+  const loadSocial = useCallback(async (targetProfile: ProfileUiData) => {
     const requestId = ++socialRequestRef.current
     if (!targetProfile.id) {
       setRelationshipError('关系信息暂时无法加载。')
+      setRelationshipLoading(false)
+      setProfile((current) => current && current.id === targetProfile.id
+        ? { ...current, relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false }
+        : current)
       return false
     }
     setRelationshipLoading(!isSelf)
@@ -431,10 +439,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (!current || current.id !== targetProfile.id) return current
       return {
         ...current,
-        relationshipState: ready ? nextState || undefined : invalidateOnRelationshipError ? undefined : current.relationshipState,
-        canMessage: response?.relationship?.canMessage === true,
-        followerCount: response?.counts?.followers ?? current.followerCount,
-        followingCount: response?.counts?.following ?? current.followingCount,
+        relationshipState: ready ? nextState || undefined : undefined,
+        canMessage: ready && response?.relationship?.canMessage === true,
+        followerCount: ready && typeof response?.counts?.followers === 'number' ? response.counts.followers : undefined,
+        followingCount: ready && typeof response?.counts?.following === 'number' ? response.counts.following : undefined,
       }
     })
     if (!ready) setRelationshipError('关系信息暂时无法加载。')
@@ -442,12 +450,13 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     return ready
   }, [isSelf])
 
+
   const loadProfile = useCallback(async (asRefresh = false) => {
     const requestId = ++profileRequestRef.current
     if (asRefresh) setRefreshing(true)
     else setProfileLoading(true)
     setProfileError(null)
-    setNotFound(false)
+    if (!asRefresh) setNotFound(false)
     try {
       const raw = isSelf ? (await profileApi.me()).profile : (await profileApi.lookup(uid)).results[0] || null
       if (requestId !== profileRequestRef.current) return
@@ -459,6 +468,24 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       const next = normalizeProfileRecord(raw, isSelf ? user?.id : null)
       if (!next.uid) throw new ApiError(0, 'INVALID_PROFILE', '个人资料暂时无法加载')
       if (isSelf) next.relationshipState = 'SELF'
+
+      if (asRefresh) {
+        next.followerCount = undefined
+        next.followingCount = undefined
+        setProfile(next)
+        void loadSocial(next)
+        const currentView = profileRefreshViewRef.current
+        if (currentView.activeTab === 'collections') {
+          if (currentView.selectedMuseumCollection) {
+            void loadContent(currentView.selectedMuseumCollection)
+          } else {
+            void loadContent('badges', 1, false, true)
+            if (isSelf) void loadContent('prescriptions', 1, false, true)
+          }
+        }
+        return
+      }
+
       setProfile(next)
       setContent(initialContent())
       setGroupLists({ OWN_POSTS: [] })
@@ -485,7 +512,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (requestId !== profileRequestRef.current) return
       const failure = classifyProfileLoadFailure(error instanceof ApiError ? error.status : null, error instanceof ApiError ? error.code : null)
       setProfileError(failure === 'not-found' ? '用户不存在或不可见。' : '个人主页暂时无法加载，请重试。')
-      setProfile(null)
+      if (!asRefresh) setProfile(null)
     } finally {
       if (requestId === profileRequestRef.current) {
         setProfileLoading(false)
@@ -493,6 +520,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       }
     }
   }, [isSelf, loadContent, loadPublicLibraries, loadSocial, pagerX, uid, user])
+
 
   useEffect(() => {
     void loadProfile()
@@ -636,7 +664,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     try {
       if (operation === 'follow') await profileApi.follow(profile.id)
       else await profileApi.unfollow(profile.id)
-      const updated = await loadSocial(profile, true)
+      const updated = await loadSocial(profile)
       if (!updated) setRelationshipError('操作已提交，但关系信息暂时无法刷新。请重试。')
     } catch {
       setRelationshipError('关系操作暂时失败，请稍后重试。')
@@ -933,12 +961,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const renderMuseumRow = useCallback(({ item }: { item: PaneRow }) => {
     if (item.key === 'museum') return <CollectionMuseum sections={museumSections} content={content} onOpen={openMuseumCollection} />
     if (item.key === 'badge-row') return <View style={sharedStyles.gridOuter}><ProfileBadgeGridRow badges={item.items} columns={columns} /></View>
-    if (item.key === 'prescription-row') return <View style={sharedStyles.gridOuter}><PrescriptionGridRow records={item.items} columns={columns} /></View>
+    if (item.key === 'prescription-row') return <View style={sharedStyles.gridOuter}><PrescriptionGridRow records={item.items} columns={columns} uid={profile?.uid} avatarUrl={profile?.avatarUrl} /></View>
     if (item.key === 'empty') return <View style={sharedStyles.compactEmpty}><EmptyView message={item.message} /></View>
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}><ActivityIndicator color={theme.colors.accent} size="small" /><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void loadContent(item.contentId)} /></View>
     return null
-  }, [columns, content, loadContent, museumSections, openMuseumCollection, theme.colors.accent, theme.colors.textMuted])
+  }, [columns, content, loadContent, museumSections, openMuseumCollection, profile?.uid, profile?.avatarUrl, theme.colors.accent, theme.colors.textMuted])
 
   useEffect(() => {
     if (pagerWidth !== windowWidth) {

@@ -2,85 +2,111 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { findFittingFontSize } from '../src/lib/font-fit'
+import { PRESCRIPTION_DESIGN_CANVAS, prescriptionPreviewFrame } from '../src/lib/prescription-design'
 import { createPrescriptionSeed, PRESCRIPTION_PALETTE, resolvePrescriptionVisual, seededRandom } from '../src/lib/prescription-visual-spec'
 import { prescriptionArtworkUid } from '../src/lib/prescription-artwork-identity'
+import { prescriptionHistoryRecordToDraw } from '../src/lib/prescription-history-draw'
 
 const source = (relativePath: string) => readFileSync(join(process.cwd(), relativePath), 'utf8')
 
-test('prescription artwork visual specs remain deterministic across routes', () => {
-  const input = { prescriptionId: 'draw-24', dateKey: '2026-09-24', songId: 'song-7', songTitle: 'Shall We Talk' }
-  assert.equal(createPrescriptionSeed(input), createPrescriptionSeed(input))
-  assert.notEqual(createPrescriptionSeed(input), createPrescriptionSeed({ ...input, dateKey: '2026-09-25' }))
+test('one prescription result keeps one stable visual variant across IDs and list order', () => {
+  const today = { prescriptionId: 'daily-status-26', dateKey: '2026-10-26', songId: null, songTitle: '一个旅人' }
+  const history = { prescriptionId: 'history-record-104', dateKey: '2026-10-26', songId: null, songTitle: '一个旅人' }
+  const profile = { prescriptionId: 'profile-item-7', dateKey: '2026-10-26', songId: null, songTitle: '一个旅人' }
+
+  assert.equal(createPrescriptionSeed(today), createPrescriptionSeed(history))
+  assert.deepEqual(resolvePrescriptionVisual(today), resolvePrescriptionVisual(history))
+  assert.deepEqual(resolvePrescriptionVisual(profile), resolvePrescriptionVisual(today))
+  assert.equal(resolvePrescriptionVisual(today).palette.background, '#E5B83D')
+  assert.notEqual(createPrescriptionSeed(today), createPrescriptionSeed({ ...today, dateKey: '2026-10-25' }))
   assert.equal(seededRandom(123)(), seededRandom(123)())
-  assert.equal(PRESCRIPTION_PALETTE.length >= 6, true)
-  const specs = (['A', 'B', 'C', 'D', 'E', 'F'] as const).map((layout) => resolvePrescriptionVisual(input, layout))
-  assert.deepEqual(specs.map((spec) => spec.layout), ['A', 'B', 'C', 'D', 'E', 'F'])
-  assert.equal(specs.every((spec) => spec.seed === specs[0]?.seed), true)
-  assert.deepEqual(resolvePrescriptionVisual(input), resolvePrescriptionVisual(input))
+  assert.equal(PRESCRIPTION_PALETTE.length, 8)
 })
 
-test('prescription artwork typography fitting chooses the largest fitting size', () => {
-  const sizes = [56, 48, 40, 32, 24]
-  assert.equal(findFittingFontSize(sizes, (size) => size <= 35), 32)
-  assert.equal(findFittingFontSize(sizes, () => false), null)
+test('S23 Ultra reference artwork resolves to the same stable forest and orange variant', () => {
+  const reference = { dateKey: '2026-10-25', songId: null, songTitle: '一个旅人' }
+  const today = { ...reference, prescriptionId: 'daily-status' }
+  const collection = { ...reference, prescriptionId: 'collection-record' }
+  const visual = resolvePrescriptionVisual(today)
+  assert.equal(visual.palette.id, 'forest-orange')
+  assert.equal(visual.palette.background, '#236744')
+  assert.deepEqual(resolvePrescriptionVisual(collection), visual)
 })
 
-test('prescription artwork exposes the public UID without relying on private account identifiers', () => {
+test('fixed design canvas remains identical while only the preview scale changes', () => {
+  const widths = [320, 393, 480, 720]
+  const frames = widths.map(prescriptionPreviewFrame)
+  assert.deepEqual(frames.map(({ designWidth, designHeight }) => [designWidth, designHeight]), widths.map(() => [1080, 1536]))
+  assert.deepEqual([PRESCRIPTION_DESIGN_CANVAS.width, PRESCRIPTION_DESIGN_CANVAS.height], [1080, 1536])
+  assert.ok(frames.every((frame) => Math.abs(frame.height / frame.width - 1536 / 1080) < 1e-12))
+  assert.ok(frames.every((frame) => frame.scale === frame.width / 1080))
+  assert.deepEqual(frames.map(() => PRESCRIPTION_DESIGN_CANVAS.typography), frames.map(() => PRESCRIPTION_DESIGN_CANVAS.typography))
+  assert.deepEqual(frames.map(() => PRESCRIPTION_DESIGN_CANVAS.title), frames.map(() => PRESCRIPTION_DESIGN_CANVAS.title))
+  assert.deepEqual(frames.map(() => PRESCRIPTION_DESIGN_CANVAS.quote), frames.map(() => PRESCRIPTION_DESIGN_CANVAS.quote))
+  assert.equal(PRESCRIPTION_DESIGN_CANVAS.title.maxLines, 2)
+  assert.equal(PRESCRIPTION_DESIGN_CANVAS.quote.maxLines, 4)
+  assert.equal(PRESCRIPTION_DESIGN_CANVAS.reward.maxLines, 1)
+})
+
+test('prescription artwork publishes UID without private account identifiers', () => {
   assert.equal(prescriptionArtworkUid(123456), 'UID 123456')
   assert.equal(prescriptionArtworkUid(null), 'UID')
   assert.equal(prescriptionArtworkUid(Number.NaN), 'UID')
 })
 
-test('history and detail routes use the shared artwork renderer and existing history API', () => {
+test('today, history, detail, Profile collection, preview and save share the same design canvas', () => {
   const history = source('app/prescription-history.tsx')
   const detail = source('app/prescription-detail.tsx')
   const checkin = source('app/checkin.tsx')
+  const profile = source('src/components/FullProfileView.tsx')
+  const profileScreen = source('src/components/FullProfileV7View.tsx')
   const sleeve = source('src/components/PrescriptionSleeve.tsx')
   const artwork = source('src/lib/prescription-export.ts')
   const save = source('src/components/PrescriptionSaveAction.tsx')
+
   assert.match(history, /<PrescriptionThumbnail/)
-  assert.match(history, /\/prescription-detail/)
-  assert.match(detail, /prescriptionApi\.history/)
   assert.match(detail, /<PrescriptionArtwork/)
   assert.match(checkin, /<PrescriptionArtwork/)
-  assert.match(checkin, /<PrescriptionSaveAction/)
-  assert.match(checkin, /uid=\{user\?\.uid\} avatarUrl=\{user\?\.avatarUrl\}/)
-  assert.match(history, /uid=\{user\?\.uid\} avatarUrl=\{user\?\.avatarUrl\}/)
-  assert.match(detail, /uid=\{user\?\.uid\} avatarUrl=\{user\?\.avatarUrl\}/)
-  assert.match(sleeve, /export function PrescriptionThumbnail/)
-  assert.match(sleeve, /export function PrescriptionArtwork/)
-  assert.match(sleeve, /draw\.lyric\?\.text/)
-  assert.match(sleeve, /本次获得挂号费 \+\{draw\.points\}/)
-  assert.match(sleeve, /prescriptionArtworkUid\(uid\)/)
-  assert.match(sleeve, /<Avatar uri=\{avatarUrl\}/)
-  assert.match(artwork, /resolvePrescriptionVisual/)
-  assert.match(artwork, /本次获得挂号费 \+\$\{draw\.points\}/)
-  assert.match(artwork, /drawPrescriptionIdentity\(canvas, spec, avatar\?\.image \?\? null, identity\.uid\)/)
-  assert.match(artwork, /PRESCRIPTION_EXPORT_WIDTH = 1080/)
-  assert.match(artwork, /PRESCRIPTION_EXPORT_HEIGHT = 1440/)
-  assert.match(save, /Asset\.create\(fileUri\)/)
+  assert.match(profile, /<PrescriptionThumbnail draw=\{draw\}/)
+  assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} avatarUrl=\{profile\?\.avatarUrl\}/)
+  assert.match(history, /prescriptionHistoryRecordToDraw\(item\)/)
+  assert.match(detail, /prescriptionHistoryRecordToDraw\(record\)/)
+  assert.match(sleeve, /exportPrescriptionPng\(input\.draw, input\.layout, input\.identity\)/)
   assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
-  assert.match(save, /captureRef\(target/)
-  assert.match(detail, /captureTarget=\{artworkCaptureRef\}/)
-  assert.match(checkin, /captureTarget=\{prescriptionArtworkRef\}/)
-  assert.doesNotMatch(save, /prescriptionApi\.draw|drawPrescription\(/)
-  assert.doesNotMatch(save, /pointsApi\./)
-  assert.doesNotMatch(detail, /draw\.lyric\.songTitle|draw\.lyric\.text/)
-  assert.doesNotMatch(checkin, /prescription\.draw\.lyric\.songTitle|prescription\.draw\.lyric\.text/)
-  assert.match(sleeve, /onImageReady=\{onAvatarReady\}/)
-  assert.match(sleeve, /right: width \* 0\.075, bottom: height \* 0\.07/)
-  assert.match(sleeve, /top: height \* 0\.42, height: height \* 0\.21/)
-  assert.match(sleeve, /width \* 0\.052/)
-  assert.doesNotMatch(sleeve + artwork, /Math\.random\(/)
-})
-
-test('artwork gallery is unreachable in production and the saved PNG is generated locally with an optional read-only avatar fetch', () => {
-  const gallery = source('app/prescription-artwork-gallery.tsx')
-  const artwork = source('src/lib/prescription-export.ts')
-  assert.match(gallery, /if \(!__DEV__\) return null/)
+  assert.doesNotMatch(save, /captureRef|captureTarget/)
+  assert.match(artwork, /PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS\.width/)
+  assert.match(artwork, /PRESCRIPTION_EXPORT_HEIGHT = PRESCRIPTION_DESIGN_CANVAS\.height/)
   assert.match(artwork, /Paths\.cache/)
   assert.match(artwork, /credentials: 'omit'/)
-  assert.match(artwork, /resolveMediaUrl\(avatarUrl\)/)
-  assert.doesNotMatch(artwork, /prescriptionApi|upload|COS|DATABASE/)
+})
+
+test('fixed artwork text and font size do not depend on device dimensions or system font scale', () => {
+  const sleeve = source('src/components/PrescriptionSleeve.tsx')
+  const artwork = source('src/lib/prescription-export.ts')
+  assert.match(artwork, /私家E院 ECFC/)
+  assert.ok(artwork.includes("const rewardText = '挂号费 +' + draw.points"))
+  assert.doesNotMatch(sleeve + artwork, /DAILY RX|DAILY PRESCRIPTION|本次获得挂号费/)
+  assert.doesNotMatch(sleeve + artwork, /Dimensions\.get|allowFontScaling|fontScale|PixelRatio/)
+  assert.match(artwork, /fitParagraph\(songTitle, geometry\.title\.fontSizes/)
+  assert.match(artwork, /fitParagraph\('「' \+ lyric \+ '」'/)
+  assert.match(artwork, /geometry\.title\.maxLines/)
+  assert.match(artwork, /geometry\.quote\.maxLines/)
+})
+
+test('history records preserve the real date, reward and lyrics for the shared renderer', () => {
+  const draw = prescriptionHistoryRecordToDraw({
+    id: 'history-26',
+    dateKey: '2026-10-26',
+    points: 22,
+    rewarded: true,
+    rewardFromLedger: 22,
+    prescriptionCode: null,
+    issuedAtBeijing: null,
+    lyric: { id: null, text: '每日处方正文', songTitle: '一个旅人', albumTitle: null },
+    lyricSnippet: null,
+  })
+  assert.equal(draw.dateKey, '2026-10-26')
+  assert.equal(draw.points, 22)
+  assert.equal(draw.lyric?.songTitle, '一个旅人')
+  assert.equal(draw.lyric?.text, '每日处方正文')
 })

@@ -10,7 +10,7 @@ import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantone
 import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
 import { useAppTheme } from '@/src/theme'
 
-const COURSE_NAME = '番茄牛腩面不吃辣'
+const CANTONESE_FEATURE_NAME = '番茄牛腩面不吃辣'
 
 export default function CantoneseHomeScreen() {
   const theme = useAppTheme()
@@ -63,7 +63,7 @@ export default function CantoneseHomeScreen() {
 
   return (
     <CantonesePage>
-      <PageHeader title={COURSE_NAME} />
+      <PageHeader title={CANTONESE_FEATURE_NAME} />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}

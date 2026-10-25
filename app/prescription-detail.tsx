@@ -1,29 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import type { View as NativeView } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
+import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { Screen } from '@/src/components/Screen'
-import type { PrescriptionDraw, PrescriptionHistoryRecord } from '@/src/types/phase5'
+import type { PrescriptionDraw } from '@/src/types/phase5'
+import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
 import { useAppTheme } from '@/src/theme'
-
-function asDraw(item: PrescriptionHistoryRecord): PrescriptionDraw {
-  return {
-    id: item.id,
-    userId: null,
-    dateKey: item.dateKey,
-    points: item.points,
-    totalPoints: 0,
-    prescriptionCode: item.prescriptionCode,
-    issuedAt: item.issuedAtBeijing,
-    issuedAtBeijing: item.issuedAtBeijing,
-    lyric: item.lyric,
-  }
-}
 
 export default function PrescriptionDetailScreen() {
   const theme = useAppTheme()
@@ -31,14 +18,11 @@ export default function PrescriptionDetailScreen() {
   const { width: screenWidth } = useWindowDimensions()
   const { status, user } = useAuth()
   const { date } = useLocalSearchParams<{ date?: string }>()
-  const artworkCaptureRef = useRef<NativeView>(null)
-  const [artworkAvatarReady, setArtworkAvatarReady] = useState(false)
-  const onArtworkAvatarReady = useCallback(() => setArtworkAvatarReady(true), [])
   const [draw, setDraw] = useState<PrescriptionDraw | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const artworkWidth = Math.min(screenWidth - 40, 420)
-  const artworkHeight = artworkWidth * 4 / 3
+  const artworkHeight = artworkWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio
 
   useEffect(() => {
     if (status !== 'authenticated' || !date) return
@@ -49,7 +33,7 @@ export default function PrescriptionDetailScreen() {
       if (!active) return
       const record = history.records.find((item) => item.dateKey === date)
       if (!record) throw new Error('没有找到这一天的处方记录。')
-      setDraw(asDraw(record))
+      setDraw(prescriptionHistoryRecordToDraw(record))
     }).catch((nextError: unknown) => {
       if (active) setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')
     }).finally(() => {
@@ -60,9 +44,6 @@ export default function PrescriptionDetailScreen() {
 
   const formattedDate = useMemo(() => date?.replaceAll('-', '.') || '', [date])
 
-  useEffect(() => {
-    setArtworkAvatarReady(!user?.avatarUrl)
-  }, [user?.avatarUrl])
 
   if (status !== 'authenticated') return <Screen><View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View></Screen>
   return <Screen>
@@ -80,12 +61,12 @@ export default function PrescriptionDetailScreen() {
         void prescriptionApi.history(1, { date, limit: 1 }).then((history) => {
           const record = history.records.find((item) => item.dateKey === date)
           if (!record) throw new Error('没有找到这一天的处方记录。')
-          setDraw(asDraw(record))
+          setDraw(prescriptionHistoryRecordToDraw(record))
         }).catch((nextError: unknown) => setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')).finally(() => setLoading(false))
       }} /> : null}
       {draw?.lyric ? <>
-        <View ref={artworkCaptureRef} collapsable={false} style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
-          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} onAvatarReady={onArtworkAvatarReady} />
+        <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
+          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} />
         </View>
         <View style={styles.metadata}>
           {draw.lyric.albumTitle ? <Text style={[styles.album, { color: theme.colors.textMuted }]}>{draw.lyric.albumTitle}</Text> : null}
@@ -95,7 +76,7 @@ export default function PrescriptionDetailScreen() {
             <Text style={[styles.reward, { color: theme.colors.accent }]}>当日获得 +{draw.points}</Text>
           </View>
           {draw.prescriptionCode ? <Text style={[styles.code, { color: theme.colors.textMuted }]}>RX {draw.prescriptionCode}</Text> : null}
-          <PrescriptionSaveAction draw={draw} uid={user?.uid} avatarUrl={user?.avatarUrl} captureTarget={artworkCaptureRef} captureReady={artworkAvatarReady} />
+          <PrescriptionSaveAction draw={draw} uid={user?.uid} avatarUrl={user?.avatarUrl}  />
         </View>
       </> : null}
     </ScrollView>

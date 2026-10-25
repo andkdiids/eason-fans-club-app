@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
-import type { View as NativeView } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
@@ -12,6 +11,7 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
+import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { Screen } from '@/src/components/Screen'
 import { CHECKIN_MOOD_OPTIONS, CHECKIN_QUICK_MOOD_EMOJIS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, truncateCustomMoodText, validateCustomMoodInput } from '@/src/lib/checkin-mood'
 import { CHECKIN_MESSAGE_MAX_LENGTH } from '@/src/lib/checkin-contract'
@@ -28,6 +28,7 @@ export default function CheckinScreen() {
   const router = useRouter()
   const { width: screenWidth } = useWindowDimensions()
   const prescriptionArtworkWidth = Math.max(0, Math.min(screenWidth - 72, 360))
+  const prescriptionArtworkHeight = prescriptionArtworkWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio
   const { status: authStatus, user } = useAuth()
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
@@ -47,13 +48,6 @@ export default function CheckinScreen() {
   const [customMoodError, setCustomMoodError] = useState<string | null>(null)
   const [messageText, setMessageText] = useState('')
   const previousPresetMoodRef = useRef<string | null>(null)
-  const prescriptionArtworkRef = useRef<NativeView>(null)
-  const [prescriptionAvatarReady, setPrescriptionAvatarReady] = useState(false)
-  const onPrescriptionAvatarReady = useCallback(() => setPrescriptionAvatarReady(true), [])
-
-  useEffect(() => {
-    setPrescriptionAvatarReady(!user?.avatarUrl)
-  }, [user?.avatarUrl])
 
   const syncBalance = useCallback(async () => {
     try {
@@ -338,10 +332,10 @@ export default function CheckinScreen() {
           {prescription ? <>
             <Text style={[styles.status, { color: prescription.hasDrawn ? theme.colors.success : theme.colors.text }]}>{prescription.hasDrawn ? '今日处方已领取' : '今日未领取处方'}</Text>
             {prescription.draw?.lyric ? <>
-              <View ref={prescriptionArtworkRef} collapsable={false} style={{ width: prescriptionArtworkWidth, height: prescriptionArtworkWidth * 4 / 3, alignSelf: 'center', overflow: 'hidden', borderRadius: 2, marginTop: 12 }}>
-                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkWidth * 4 / 3} uid={user?.uid} avatarUrl={user?.avatarUrl} onAvatarReady={onPrescriptionAvatarReady} />
+              <View style={{ width: prescriptionArtworkWidth, height: prescriptionArtworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 2, marginTop: 12 }}>
+                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} />
               </View>
-              <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} avatarUrl={user?.avatarUrl} captureTarget={prescriptionArtworkRef} captureReady={prescriptionAvatarReady} />
+              <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} avatarUrl={user?.avatarUrl} />
             </> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
             {prescription.hasDrawn && prescription.draw ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{prescription.draw.points} · 累计：{prescription.draw.totalPoints}</Text> : null}
             {prescriptionError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}

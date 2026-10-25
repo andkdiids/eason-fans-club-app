@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import {
-  FOUNDATION_NAME, FOUNDATION_QUIZ_START, FOUNDATION_STEP_COUNT, FOUNDATION_TONES,
+  FOUNDATION_MNEMONIC, FOUNDATION_QUIZ_START, FOUNDATION_STEP_COUNT, FOUNDATION_TONES,
   emptyFoundationProgress, foundationLessonResult, nextFoundationProgress, parseFoundationProgress,
 } from '../src/features/cantonese/foundation'
 import { createFoundationRepository } from '../src/features/cantonese/foundation-repository-core'
@@ -35,7 +35,7 @@ test('foundation starts with teaching and quiz opens only after teaching stages'
 })
 
 test('nine supplied readings are explicit and have server audio IDs', () => {
-  assert.equal(FOUNDATION_NAME, '番茄牛腩面不吃辣')
+  assert.equal(FOUNDATION_MNEMONIC, '番茄牛腩面不吃辣')
   assert.deepEqual(FOUNDATION_TONES.map(({ character, jyutping }) => [character, jyutping]), [
     ['番', 'faan1'], ['茄', 'ke2'], ['酱', 'zoeng3'], ['牛', 'ngau4'], ['腩', 'naam5'],
     ['面', 'min6'], ['不', 'bat1'], ['吃', 'hek3'], ['辣', 'laat6'],
@@ -104,12 +104,15 @@ test('completed foundation review starts at step zero, survives restart, and nev
 
 test('foundation screen starts a separate review instead of advancing completed original progress', () => {
   const screen = readFileSync(join(process.cwd(), 'app/cantonese/foundation.tsx'), 'utf8')
-  assert.match(screen, /label="重温课程"/)
+  const home = readFileSync(join(process.cwd(), 'app/cantonese/index.tsx'), 'utf8')
+  assert.match(home, /CANTONESE_FEATURE_NAME = '番茄牛腩面不吃辣'/)
+  assert.doesNotMatch(home, /const COURSE_NAME = '番茄牛腩面不吃辣'/)
+  assert.match(screen, /label="从教学开始重温"/)
   assert.match(screen, /saveReviewSession\(fresh\)/)
   assert.match(screen, /nextFoundationProgress\(reviewProgress, answer\)/)
   assert.match(screen, /clearReviewSession\(\)/)
   assert.match(screen, /历史最好/)
-  assert.match(screen, /从头重温/)
+  assert.match(screen, /从教学重新开始|从头重温/)
 })
 
 test('completed foundation can count as the first lesson in the existing daily progress', async () => {

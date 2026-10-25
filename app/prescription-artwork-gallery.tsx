@@ -1,6 +1,7 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import { PrescriptionArtwork, PrescriptionThumbnail } from '@/src/components/PrescriptionSleeve'
 import { Screen } from '@/src/components/Screen'
+import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
 
@@ -16,7 +17,7 @@ export default function PrescriptionArtworkGalleryScreen() {
   const theme = useAppTheme()
   if (!__DEV__) return null
   const width = 164
-  const height = width * 4 / 3
+  const height = width / PRESCRIPTION_DESIGN_CANVAS.aspectRatio
   return <Screen>
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={[styles.title, { color: theme.colors.text }]}>Prescription Artwork QA</Text>
@@ -31,12 +32,12 @@ export default function PrescriptionArtworkGalleryScreen() {
       {STRESS.map((text, index) => {
         const stressDraw = { ...SAMPLE, id: `qa-stress-${index}`, lyric: { ...SAMPLE.lyric!, songTitle: text, text: index === 3 ? `${SAMPLE.lyric!.text}\n${SAMPLE.lyric!.text}\n${SAMPLE.lyric!.text}` : SAMPLE.lyric!.text } }
         return <View key={text} style={[styles.stressRow, { borderBottomColor: theme.colors.border }]}>
-          <View style={{ width: 70, height: 94, overflow: 'hidden' }}><PrescriptionThumbnail draw={stressDraw} width={70} height={94} /></View>
+          <View style={{ width: 70, height: 70 / PRESCRIPTION_DESIGN_CANVAS.aspectRatio, overflow: 'hidden' }}><PrescriptionThumbnail draw={stressDraw} width={70} height={70 / PRESCRIPTION_DESIGN_CANVAS.aspectRatio} /></View>
           <Text numberOfLines={2} style={[styles.stressText, { color: theme.colors.text }]}>{text}</Text>
         </View>
       })}
       <Text style={[styles.caption, { color: theme.colors.textMuted }]}>Thumbnail、detail、export 共用 prescription visual spec。完整 PNG 在保存链路中离线生成。</Text>
-      <View style={{ width: 104, height: 138, overflow: 'hidden', marginTop: 8 }}><PrescriptionThumbnail draw={SAMPLE} width={104} height={138} /></View>
+      <View style={{ width: 104, height: 104 / PRESCRIPTION_DESIGN_CANVAS.aspectRatio, overflow: 'hidden', marginTop: 8 }}><PrescriptionThumbnail draw={SAMPLE} width={104} height={104 / PRESCRIPTION_DESIGN_CANVAS.aspectRatio} /></View>
     </ScrollView>
   </Screen>
 }

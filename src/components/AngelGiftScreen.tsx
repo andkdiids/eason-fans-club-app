@@ -2,17 +2,14 @@ import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
 import { angelGiftApi } from '@/src/api/angel-gift'
+import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
 import type { AngelGiftDraw, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 
-function errorText(error: unknown, fallback: string) {
-  if (error instanceof ApiError && error.status === 401) return '登录状态暂时无法确认，请返回后重新登录。'
-  return error instanceof ApiError ? error.message : fallback
-}
+
 
 function statusLabel(status: string) {
   if (status === 'ACTIVE') return '进行中'
@@ -84,7 +81,7 @@ export function AngelGiftScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [loadingHistory, setLoadingHistory] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<ReturnType<typeof angelGiftErrorPresentation> | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const drawLock = useRef(false)
@@ -100,7 +97,7 @@ export function AngelGiftScreen() {
       setHistoryPage(1)
       setHistoryHasMore(next.historyHasMore)
     } catch (error) {
-      setLoadError(errorText(error, '天使的礼物暂时无法加载，请稍后重试。'))
+      setLoadError(angelGiftErrorPresentation(error, '天使的礼物暂时无法加载，请稍后重试。'))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -143,7 +140,7 @@ export function AngelGiftScreen() {
         await load(true)
       }
     } catch (error) {
-      setActionError(errorText(error, '本次抽取未能完成，请稍后重试。'))
+      setActionError(angelGiftErrorPresentation(error, '本次抽取未能完成，请稍后重试。').message)
     } finally {
       drawLock.current = false
       setDrawing(false)
@@ -161,7 +158,7 @@ export function AngelGiftScreen() {
       setHistoryPage(result.page)
       setHistoryHasMore(result.hasMore)
     } catch (error) {
-      setHistoryError(errorText(error, '记录暂时无法加载。'))
+      setHistoryError(angelGiftErrorPresentation(error, '记录暂时无法加载。').message)
     } finally {
       setLoadingHistory(false)
     }
@@ -193,12 +190,12 @@ export function AngelGiftScreen() {
         >
           {loadError && !page ? (
             <View style={styles.errorBlock}>
-              <Text style={[styles.sectionHeading, { color: theme.colors.text }]}>暂时无法连接</Text>
-              <Text style={[styles.body, { color: theme.colors.textMuted }]}>{loadError}</Text>
+              <Text style={[styles.sectionHeading, { color: theme.colors.text }]}>{loadError.title}</Text>
+              <Text style={[styles.body, { color: theme.colors.textMuted }]}>{loadError.message}</Text>
               <ActionButton title="重新加载" onPress={() => void load()} disabled={loading} />
             </View>
           ) : null}
-          {loadError && page ? <InlineNotice message={loadError} tone="danger" /> : null}
+          {loadError && page ? <InlineNotice message={loadError.message} tone="danger" /> : null}
           {page?.campaign ? (
             <>
               <View style={styles.campaignHeader}>

@@ -6,26 +6,14 @@ import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { LoadingView } from '@/src/components/LoadingView'
 import { PrescriptionThumbnail } from '@/src/components/PrescriptionSleeve'
+import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
+import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
 import { Screen } from '@/src/components/Screen'
-import type { PrescriptionDraw, PrescriptionHistory, PrescriptionHistoryRecord } from '@/src/types/phase5'
+import type { PrescriptionHistory, PrescriptionHistoryRecord } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
 
 function getErrorMessage(error: unknown) {
   return error instanceof ApiError ? error.message : '历史处方暂时无法加载'
-}
-
-function asDraw(item: PrescriptionHistoryRecord): PrescriptionDraw {
-  return {
-    id: item.id,
-    userId: null,
-    dateKey: item.dateKey,
-    points: item.points,
-    totalPoints: 0,
-    prescriptionCode: item.prescriptionCode,
-    issuedAt: item.issuedAtBeijing,
-    issuedAtBeijing: item.issuedAtBeijing,
-    lyric: item.lyric,
-  }
 }
 
 export default function PrescriptionHistoryScreen() {
@@ -84,15 +72,15 @@ export default function PrescriptionHistoryScreen() {
 
   const records = history?.records || []
   const renderItem = ({ item }: { item: PrescriptionHistoryRecord }) => {
-    const draw = asDraw(item)
+    const draw = prescriptionHistoryRecordToDraw(item)
     return <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${item.lyric?.songTitle || '每日处方'}，${item.dateKey}`}
       onPress={() => router.push({ pathname: '/prescription-detail', params: { date: item.dateKey } })}
       style={[styles.item, { width: cardWidth, marginBottom: 16 }]}
     >
-      <View style={[styles.sleeveFrame, { width: cardWidth, height: cardWidth * 4 / 3, backgroundColor: theme.colors.surfaceMuted }]}>
-        <PrescriptionThumbnail draw={draw} width={cardWidth} height={cardWidth * 4 / 3} uid={user?.uid} avatarUrl={user?.avatarUrl} />
+      <View style={[styles.sleeveFrame, { width: cardWidth, height: cardWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio, backgroundColor: theme.colors.surfaceMuted }]}>
+        <PrescriptionThumbnail draw={draw} width={cardWidth} height={cardWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio} uid={user?.uid} avatarUrl={user?.avatarUrl} />
       </View>
       <Text numberOfLines={1} style={[styles.song, { color: theme.colors.text }]}>{item.lyric?.songTitle || '未命名处方'}</Text>
       <Text numberOfLines={1} style={[styles.date, { color: theme.colors.textMuted }]}>{item.dateKey}</Text>

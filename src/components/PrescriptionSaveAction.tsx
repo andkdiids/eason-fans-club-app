@@ -1,17 +1,15 @@
 import { useState } from 'react'
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native'
-import type { View as NativeView } from 'react-native'
 import { Asset, usePermissions } from 'expo-media-library'
-import { captureRef } from 'react-native-view-shot'
 import { useAppTheme } from '@/src/theme'
 import type { PrescriptionDraw } from '@/src/types/phase5'
-import { exportPrescriptionPng, PRESCRIPTION_EXPORT_HEIGHT, PRESCRIPTION_EXPORT_WIDTH } from '@/src/lib/prescription-export'
+import { exportPrescriptionPng } from '@/src/lib/prescription-export'
 import { savePrescriptionImage } from '@/src/lib/prescription-save-flow'
 import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 
 type SaveState = 'idle' | 'saving' | 'success' | 'permission' | 'error'
 
-export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl, captureTarget, captureReady = true }: Readonly<{ draw: PrescriptionDraw; compact?: boolean; captureTarget?: { current: NativeView | null }; captureReady?: boolean } & PrescriptionArtworkIdentity>) {
+export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean } & PrescriptionArtworkIdentity>) {
   const theme = useAppTheme()
   const [permission, requestPermission] = usePermissions({ writeOnly: true, granularPermissions: ['photo'] })
   const [state, setState] = useState<SaveState>('idle')
@@ -21,11 +19,6 @@ export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl, 
 
   const save = async () => {
     if (pending || !draw.lyric?.text || !draw.lyric.songTitle) return
-    if (captureTarget && !captureReady) {
-      setState('error')
-      setMessage('头像仍在加载，请稍后再保存处方。')
-      return
-    }
     setPending(true)
     setState('saving')
     setMessage('正在准备处方图片…')
@@ -36,18 +29,7 @@ export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl, 
           const next = await requestPermission()
           return { status: next.status, canAskAgain: next.canAskAgain }
         },
-        capture: async () => {
-          const target = captureTarget?.current
-          if (captureTarget && !target) throw new Error('CAPTURE_TARGET_UNAVAILABLE')
-          if (target) return captureRef(target, {
-            format: 'png',
-            quality: 1,
-            result: 'tmpfile',
-            width: PRESCRIPTION_EXPORT_WIDTH,
-            height: PRESCRIPTION_EXPORT_HEIGHT,
-          })
-          return (await exportPrescriptionPng(draw, undefined, { uid, avatarUrl })).uri
-        },
+        capture: async () => (await exportPrescriptionPng(draw, undefined, { uid, avatarUrl })).uri,
         save: async (fileUri) => Asset.create(fileUri),
       })
       if (result.status === 'permission-required') {

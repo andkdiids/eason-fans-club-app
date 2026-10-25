@@ -26,7 +26,7 @@ test('DAILY_RX_CAPTURE_SUCCESS', async () => {
   const result = await savePrescriptionImage({
     permission: granted,
     requestPermission: async () => granted,
-    capture: async () => { captured = true; return 'file:///cache/visible-card.png' },
+    capture: async () => { captured = true; return 'file:///cache/fixed-canvas.png' },
     save: async () => undefined,
   })
   assert.equal(captured, true)
@@ -38,10 +38,10 @@ test('DAILY_RX_SAVE_SUCCESS_PATH', async () => {
   const result = await savePrescriptionImage({
     permission: granted,
     requestPermission: async () => granted,
-    capture: async () => 'file:///cache/card.png',
+    capture: async () => 'file:///cache/fixed-canvas.png',
     save: async (uri) => { savedUri = uri },
   })
-  assert.equal(savedUri, 'file:///cache/card.png')
+  assert.equal(savedUri, 'file:///cache/fixed-canvas.png')
   assert.deepEqual(result, { status: 'saved' })
 })
 
@@ -49,7 +49,7 @@ test('DAILY_RX_SAVE_ERROR_PATH', async () => {
   const result = await savePrescriptionImage({
     permission: granted,
     requestPermission: async () => granted,
-    capture: async () => 'file:///cache/card.png',
+    capture: async () => 'file:///cache/fixed-canvas.png',
     save: async () => { throw new Error('media library failure') },
   })
   assert.deepEqual(result, { status: 'save-error' })
@@ -65,26 +65,20 @@ test('capture failures and non-file URIs cannot be reported as saved', async () 
   assert.deepEqual(await savePrescriptionImage({ ...input, capture: async () => 'content://not-a-capture-file' }), { status: 'capture-error' })
 })
 
-test('DAILY_RX_CARD_CONTAINS_AVATAR_UID_TITLE_LYRIC_REWARD_AND_BOTTOM_RIGHT_DATE', () => {
+test('DAILY_RX_ARTWORK_CONTENT_IS_REAL_AND_FIXED', () => {
+  const artwork = source('src/lib/prescription-export.ts')
   const sleeve = source('src/components/PrescriptionSleeve.tsx')
-  assert.match(sleeve, /<Avatar uri=\{avatarUrl\}/)
-  assert.match(sleeve, /prescriptionArtworkUid\(uid\)/)
-  assert.match(sleeve, /lyric\?\.songTitle/)
-  assert.match(sleeve, /lyricText/)
-  assert.match(sleeve, /本次获得挂号费 \+\{draw\.points\}/)
-  assert.match(sleeve, /right: width \* 0\.075, bottom: height \* 0\.07/)
+  assert.match(artwork, /私家E院 ECFC/)
+  assert.ok(artwork.includes("const rewardText = '挂号费 +' + draw.points"))
+  assert.doesNotMatch(sleeve + artwork, /DAILY RX|本次获得挂号费/)
+  assert.match(sleeve, /<Image/)
+  assert.match(artwork, /PRESCRIPTION_DESIGN_CANVAS/)
 })
 
-test('DAILY_RX_NO_DUPLICATE_TITLE_OUTSIDE_CARD and DAILY_RX_NO_DUPLICATE_LYRIC_OUTSIDE_CARD', () => {
-  const detail = source('app/prescription-detail.tsx')
-  const checkin = source('app/checkin.tsx')
-  assert.doesNotMatch(detail, /draw\.lyric\.songTitle|draw\.lyric\.text/)
-  assert.doesNotMatch(checkin, /prescription\.draw\.lyric\.songTitle|prescription\.draw\.lyric\.text/)
-  assert.match(detail, /<PrescriptionSaveAction/)
-  assert.match(checkin, /<PrescriptionSaveAction/)
-})
-
-test('saving an existing prescription never draws a second prescription or reward', () => {
+test('DAILY_RX_SAVE_USES_THE_SAME_RENDERER_AS_PREVIEW', () => {
   const saveAction = source('src/components/PrescriptionSaveAction.tsx')
-  assert.doesNotMatch(saveAction, /prescriptionApi\.draw|drawPrescription\(|pointsApi\./)
+  const preview = source('src/components/PrescriptionSleeve.tsx')
+  assert.match(saveAction, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
+  assert.match(preview, /exportPrescriptionPng\(input\.draw, input\.layout, input\.identity\)/)
+  assert.doesNotMatch(saveAction, /captureRef|captureTarget|prescriptionApi\.draw|drawPrescription\(|pointsApi\./)
 })

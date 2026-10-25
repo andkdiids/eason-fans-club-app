@@ -14,6 +14,7 @@ export type PrescriptionVisualInput = Readonly<{
   prescriptionId?: string | null
   songId?: string | null
   songTitle?: string | null
+  lyricText?: string | null
 }>
 
 export type PrescriptionVisualSpec = Readonly<{
@@ -42,7 +43,8 @@ export const PRESCRIPTION_PALETTE: readonly PrescriptionPalette[] = [
 const LAYOUTS: readonly PrescriptionLayout[] = ['A', 'B', 'C', 'D', 'E', 'F']
 
 export function createPrescriptionSeed(input: PrescriptionVisualInput) {
-  const identity = [input.prescriptionId || '', input.dateKey, input.songId || input.songTitle || 'no-song'].join('|')
+  const contentIdentity = input.songTitle || input.songId || 'no-song'
+  const identity = ['daily-rx', input.dateKey, contentIdentity].join('|')
   let hash = 2166136261
   for (let index = 0; index < identity.length; index += 1) {
     hash ^= identity.charCodeAt(index)

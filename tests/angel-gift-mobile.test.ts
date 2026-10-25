@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { createAngelGiftApi } from '@/src/api/angel-gift'
-import type { ApiClient } from '@/src/api/client'
+import { ApiError, type ApiClient } from '@/src/api/client'
+import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
 import { classifyEcenterFeature, ECENTER_NATIVE_ROUTES } from '@/src/lib/phase6a'
 
 const badge = { id: 'badge-1', name: '示例勋章', imageUrl: null, rarity: 'COMMON', isHidden: false, isOwned: true, obtainedAt: null }
@@ -76,10 +77,23 @@ test('ANGEL_GIFT_DRAW_LOADING_LOCK, RESULT, ERROR and NO_CLIENT_RANDOM/REWARD', 
   const file = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
   assert.match(file, /drawLock\.current \|\| !canDraw/u)
   assert.match(file, /setDrawResult\(result\.draw\)/u)
-  assert.match(file, /errorText\(error, '本次抽取未能完成/u)
+  assert.match(file, /angelGiftErrorPresentation\(error, '本次抽取未能完成/u)
   assert.doesNotMatch(file, /Math\.random|setBalance|balance\s*[-+]=/u)
   assert.doesNotMatch(file, /hardcoded|mock success|模拟成功/iu)
   assert.match(file, /randomUUID\(\)/u)
+})
+
+test('ANGEL_GIFT_ERRORS_DISTINGUISH_NETWORK_AUTH_ACCESS_SERVER_AND_CONTRACT', () => {
+  assert.equal(angelGiftErrorPresentation(new ApiError(0, 'NETWORK_ERROR', 'network'), 'fallback').kind, 'NETWORK')
+  assert.equal(angelGiftErrorPresentation(new ApiError(401, 'UNAUTHENTICATED', 'expired'), 'fallback').kind, 'AUTH')
+  const rejectedAfterRefresh = new ApiError(401, 'UNAUTHENTICATED', 'still unauthorized')
+  rejectedAfterRefresh.authRetryDiagnostic = { initialStatus: 401, refreshAttempted: true, retryTokenPresent: true, retryStatus: 401 }
+  assert.equal(angelGiftErrorPresentation(rejectedAfterRefresh, 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(403, 'FORBIDDEN', 'forbidden'), 'fallback').kind, 'ACCESS')
+  assert.equal(angelGiftErrorPresentation(new ApiError(404, 'NOT_FOUND', 'missing'), 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(405, 'METHOD_NOT_ALLOWED', 'method'), 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(503, 'SERVER_ERROR', 'server'), 'fallback').kind, 'SERVER')
+  assert.equal(angelGiftErrorPresentation(new ApiError(200, 'API_CONTRACT_ERROR', 'bad contract'), 'fallback').kind, 'CONTRACT')
 })
 
 test('Cantonese does not add a second beta gate', async () => {

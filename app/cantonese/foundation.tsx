@@ -9,7 +9,7 @@ import { isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import {
-  FOUNDATION_LESSON_ID, FOUNDATION_NAME, FOUNDATION_PHRASE_AUDIO_ID, FOUNDATION_QUIZ_START, FOUNDATION_STEP_COUNT,
+  FOUNDATION_LESSON_ID, FOUNDATION_MNEMONIC, FOUNDATION_PHRASE_AUDIO_ID, FOUNDATION_QUIZ_START, FOUNDATION_STEP_COUNT,
   FOUNDATION_TITLE, FOUNDATION_TONES, emptyFoundationProgress, nextFoundationProgress, type FoundationProgress,
   foundationLessonResult,
 } from '@/src/features/cantonese/foundation'
@@ -189,7 +189,7 @@ function FoundationLessonFixtureScreen() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {step === 0 ? <>
             <SectionLabel>从声音开始</SectionLabel>
-            <Text accessibilityRole="header" style={[styles.hero, { color: theme.colors.text }]}>{FOUNDATION_NAME}</Text>
+            <Text accessibilityRole="header" style={[styles.hero, { color: theme.colors.text }]}>{FOUNDATION_MNEMONIC}</Text>
             <Text style={[styles.body, { color: theme.colors.textMuted }]}>先学，再听，再跟着读。熟悉六个声调和三个入声后，才会开始答题。</Text>
             <View style={styles.mnemonic}>{FOUNDATION_TONES.map((item) => <View key={item.audioId} style={styles.mnemonicItem}><Text style={[styles.mnemonicCharacter, { color: theme.colors.text }]}>{item.character}</Text><Text style={[styles.jyutping, { color: theme.colors.textMuted }]}>{item.jyutping}</Text></View>)}</View>
           </> : null}
@@ -219,7 +219,7 @@ function FoundationLessonFixtureScreen() {
 
           {step === 9 ? <>
             <SectionLabel>听一遍</SectionLabel>
-            <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>{FOUNDATION_NAME}</Text>
+            <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>{FOUNDATION_MNEMONIC}</Text>
             <Text style={[styles.body, { color: theme.colors.textMuted }]}>先听整句，再点每个字。留意第 1–6 声和最后三个短促的入声。</Text>
             <AudioButton label="播放整句" onPress={() => void play(FOUNDATION_PHRASE_AUDIO_ID)} />
             {FOUNDATION_TONES.map((item) => <ToneRow key={item.audioId} tone={item} active={activeAudioId === item.audioId} onPlay={() => void play(item.audioId)} />)}
@@ -228,7 +228,7 @@ function FoundationLessonFixtureScreen() {
           {step === 10 ? <>
             <SectionLabel>跟着读</SectionLabel>
             <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>听一遍，跟着读一遍</Text>
-            <Text style={[styles.body, { color: theme.colors.textMuted }]}>{FOUNDATION_NAME}</Text>
+            <Text style={[styles.body, { color: theme.colors.textMuted }]}>{FOUNDATION_MNEMONIC}</Text>
             <AudioButton label="再听整句" onPress={() => void play(FOUNDATION_PHRASE_AUDIO_ID)} />
             <Text style={[styles.note, { color: theme.colors.textMuted }]}>自己跟读即可。本阶段没有录音或发音评分。</Text>
           </> : null}
@@ -283,7 +283,7 @@ function FoundationLessonFixtureScreen() {
             </> : null}
           </View> : null}
           {error && progress ? <StatusLine tone="danger">{error}</StatusLine> : null}
-          <View style={styles.footer}>{completed ? <><ActionButton label="重温课程" disabled={busy} onPress={() => void startReview()} /><ActionButton label="进入课程" secondary onPress={() => router.replace('/cantonese')} /></> : <><ActionButton label={inQuiz ? '继续' : step === 0 ? reviewProgress ? '从头重温' : '开始学习' : step === 12 ? '开始答题' : '继续'} disabled={busy || (inQuiz && selected === null)} onPress={() => void advance(inQuiz ? selected === question?.answer : undefined)} />{reviewProgress && step > 0 ? <ActionButton label="从头重温" secondary disabled={busy} onPress={() => void startReview()} /> : !progress?.completedAt && step > 0 ? <ActionButton label="重新学习" secondary disabled={busy} onPress={() => void restartFirstLearning()} /> : null}</>}</View>
+          <View style={styles.footer}>{completed ? <><ActionButton label="从教学开始重温" disabled={busy} onPress={() => void startReview()} /><ActionButton label="进入课程" secondary onPress={() => router.replace('/cantonese')} /></> : <><ActionButton label={inQuiz ? '继续' : step === 0 ? reviewProgress ? '从头重温' : '开始学习' : step === 12 ? '开始答题' : '继续'} disabled={busy || (inQuiz && selected === null)} onPress={() => void advance(inQuiz ? selected === question?.answer : undefined)} />{reviewProgress && step > 0 ? <ActionButton label="从头重温" secondary disabled={busy} onPress={() => void startReview()} /> : !progress?.completedAt && step > 0 ? <ActionButton label="从教学重新开始" secondary disabled={busy} onPress={() => void restartFirstLearning()} /> : null}</>}</View>
         </ScrollView>
       )}
     </CantonesePage>
