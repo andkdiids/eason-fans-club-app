@@ -68,7 +68,8 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
   const save = source('src/components/PrescriptionSaveAction.tsx')
 
   assert.match(history, /<PrescriptionThumbnail/)
-  assert.match(detail, /<PrescriptionArtwork/)
+  assert.match(detail, /<PrescriptionArtworkViewer/)
+  assert.match(detail, /exportPrescriptionPng\(nextDraw, undefined, \{ uid: user\?\.uid, avatarUrl: user\?\.avatarUrl \}\)/)
   assert.match(checkin, /<PrescriptionArtwork/)
   assert.match(profile, /<PrescriptionThumbnail draw=\{draw\}/)
   assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} avatarUrl=\{profile\?\.avatarUrl\}/)
@@ -177,7 +178,8 @@ test('Profile collection tiles open the shared full viewer and exact-size save r
   assert.match(profile, /onOpen=\{\(record\) => router\.push\(\{ pathname: '\/prescription-detail'/u)
   assert.match(profileV7, /onOpen=\{\(record\) => router\.push\(\{ pathname: '\/prescription-detail'/u)
   assert.match(detail, /<PrescriptionSaveAction/u)
-  assert.match(detail, /<PrescriptionArtwork/u)
+  assert.match(detail, /<PrescriptionArtworkViewer/u)
+  assert.match(detail, /<PrescriptionSaveAction/u)
 })
 test('history records preserve the real date, reward and lyrics for the shared renderer', () => {
   const draw = prescriptionHistoryRecordToDraw({

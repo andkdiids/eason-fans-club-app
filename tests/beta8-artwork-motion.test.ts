@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MIN_TITLE_QUOTE_GAP, resolvePrescriptionVisual } from '../src/lib/prescription-visual-spec'
-import { badgeFoilStyle, filterBadgeMotion, GALAXY_QUALITY, GALAXY_STAR_ARMS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, sampleFrameQuality } from '../src/lib/angel-gift-material'
+import { badgeFoilStyle, filterBadgeMotion, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, sampleFrameQuality } from '../src/lib/angel-gift-material'
 
 const source = (file: string) => readFileSync(file, 'utf8')
 test('procedural artwork varies actual geometry and keeps text, labels and paper safe across 500 results', () => {
@@ -38,19 +38,29 @@ test('the four QA dates differ in paper, vinyl, decorations and composition, not
 })
 
 test('motion calibrates a held phone to zero, filters jitter, wraps angles and clamps tilt', () => {
-  const neutral = filterBadgeMotion(INITIAL_BADGE_MOTION, 62, -18)
+  let state = INITIAL_BADGE_MOTION
+  let neutral = filterBadgeMotion(state, 62, -18, 0, 16)
+  for (let index = 1; index < 25; index += 1) neutral = filterBadgeMotion(neutral.state, 62, -18, 0, 16)
+  state = neutral.state
+  assert.equal(state.calibrationElapsedMs, 400)
+  assert.equal(state.calibrated, true)
   assert.equal(neutral.x, 0); assert.equal(neutral.y, 0)
-  const jitter = filterBadgeMotion(neutral.state, 62.5, -18.5)
-  assert.equal(jitter.x, 0); assert.equal(jitter.y, 0)
-  let state = neutral.state
-  for (let index = 0; index < 100; index += 1) state = filterBadgeMotion(state, 110, 40).state
-  const tilted = filterBadgeMotion(state, 110, 40)
-  assert.equal(tilted.x, -6); assert.equal(tilted.y, 8)
-  assert.ok(filterBadgeMotion(neutral.state, 67, -13).state.filteredX < 5)
-  const crossing = filterBadgeMotion(filterBadgeMotion(INITIAL_BADGE_MOTION, 179, 0).state, -179, 0)
+  const jitter = filterBadgeMotion(state, 62.5, -18.5, 0, 16)
+  assert.ok(Math.abs(jitter.x) < 0.2); assert.ok(Math.abs(jitter.y) < 0.2)
+  for (let index = 0; index < 100; index += 1) state = filterBadgeMotion(state, 110, 40, 0, 16).state
+  const tilted = filterBadgeMotion(state, 110, 40, 0, 16)
+  assert.ok(tilted.x < -2 && tilted.x >= -8)
+  assert.ok(tilted.y > 2 && tilted.y <= 8)
+  assert.ok(filterBadgeMotion(neutral.state, 67, -13, 0, 16).state.filteredX < 5)
+  let crossingState = INITIAL_BADGE_MOTION
+  for (let index = 0; index < 25; index += 1) crossingState = filterBadgeMotion(crossingState, 179, 0, 0, 16).state
+  const crossing = filterBadgeMotion(crossingState, -179, 0, 0, 16)
   assert.ok(Math.abs(crossing.x) < 1)
-  assert.deepEqual(filterBadgeMotion(neutral.state, Number.NaN, 0).state, neutral.state)
-  assert.equal(filterBadgeMotion(INITIAL_BADGE_MOTION, 10, 20, 90).state.neutralX, 20)
+  assert.deepEqual(filterBadgeMotion(state, Number.NaN, 0).state, state)
+  assert.deepEqual(mapDeviceMotionAxes(10, 20, 0), { pitch: 10, roll: 20 })
+  assert.deepEqual(mapDeviceMotionAxes(10, 20, 90), { pitch: 20, roll: -10 })
+  assert.deepEqual(mapDeviceMotionAxes(10, 20, -90), { pitch: -20, roll: 10 })
+  assert.deepEqual(mapDeviceMotionAxes(10, 20, 180), { pitch: -10, roll: -20 })
 })
 
 test('frame timing changes visual complexity while smooth 60/120Hz input keeps high quality', () => {
@@ -66,6 +76,13 @@ test('frame timing changes visual complexity while smooth 60/120Hz input keeps h
   assert.equal(state.level, 0)
   assert.ok(GALAXY_QUALITY[0].stars > GALAXY_QUALITY[1].stars && GALAXY_QUALITY[1].stars > GALAXY_QUALITY[2].stars)
   assert.equal(GALAXY_STAR_ARMS.flat().length, 72)
+  assert.equal(GALAXY_STAR_LAYERS.length, 3)
+  assert.ok(GALAXY_STAR_LAYERS.every((layer) => layer.length >= 36))
+  assert.ok(GALAXY_SHOOTING_STARS.length >= 60)
+  const geometries = [280, 360, 430].map(galaxyPoolGeometry)
+  assert.ok(geometries.every((geometry) => geometry.height === 38 + 220 * geometry.scale))
+  assert.ok(geometries.every((geometry) => geometry.centerY / geometry.scale === 102))
+  assert.ok(geometries.every((geometry) => geometry.scale <= 1.08))
 })
 
 test('foil is stable by badge ID, rarity-specific, subdued when unowned and not a solid-blue card', () => {
@@ -85,11 +102,16 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   const galaxy = source('src/components/angel-gift/GalaxyPool.tsx')
   const clock = source('src/components/angel-gift/useAngelGiftMotion.ts')
   const screen = source('src/components/AngelGiftScreen.tsx')
+  const reveal = source('src/components/angel-gift/AngelGiftReveal.tsx')
   assert.match(material, /<Mask mode="alpha" mask=\{<SkiaImage/)
   assert.match(material, /owned && active && !reduced/)
-  assert.match(material, /active && badge\.isOwned && !reduced && quality < 2/)
-  assert.match(material, /<Animated\.View style=\{tilt\}><BadgeArtwork/)
-  assert.doesNotMatch(material, /<Animated\.View[^>]*styles\.viewer|metalShimmer|tiltSpecular/)
+  assert.match(material, /active && quality < 2/)
+  assert.match(material, /<Animated\.View style=\{\[styles\.viewerBadge/)
+  assert.match(material, /badgeParallax/)
+  assert.match(material, /shadowParallax/)
+  assert.match(material, /<CollectorCardSurface/)
+  assert.match(material, /revealProgress/)
+  assert.doesNotMatch(material, /<Animated\.View[^>]*style=\{tilt\}|metalShimmer|tiltSpecular/)
   assert.match(material, /subscription\?\.remove\(\)/)
   assert.match(material, /filterBadgeMotion/)
   assert.match(material, /size \* 0\.035/)
@@ -99,6 +121,13 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   assert.match(clock, /frames\.setActive\(active && !reduced\)/)
   assert.match(clock, /0\.035 \+ charge\.value/)
   assert.match(galaxy, /GALAXY_STAR_ARMS/)
+  assert.match(galaxy, /galaxyPoolGeometry/)
+  assert.match(galaxy, /GALAXY_STAR_LAYERS/)
+  assert.match(galaxy, /drawing \? '星光正在汇聚'/)
+  assert.match(reveal, /<CollectorCardSurface/)
+  assert.match(reveal, /scheduleOnRN\(onComplete\)/)
+  assert.match(reveal, /revealProgress=\{progress\}/)
+  assert.doesNotMatch(reveal, /#101A29|#101a29/)
   assert.match(galaxy, /Math\.sin\(clock\.value/)
   assert.doesNotMatch(material + galaxy + clock, /setInterval|setTimeout|Math\.random|fps\s*[:=]/i)
   assert.doesNotMatch(material, /setState|setMotion/)

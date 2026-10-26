@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
-import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
+import { PrescriptionArtworkViewer } from '@/src/components/PrescriptionArtworkViewer'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
+import { exportPrescriptionPng } from '@/src/lib/prescription-export'
 import { Screen } from '@/src/components/Screen'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
@@ -19,28 +20,41 @@ export default function PrescriptionDetailScreen() {
   const { status, user } = useAuth()
   const { date } = useLocalSearchParams<{ date?: string }>()
   const [draw, setDraw] = useState<PrescriptionDraw | null>(null)
+  const [artworkUri, setArtworkUri] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const requestId = useRef(0)
   const artworkWidth = Math.min(screenWidth - 40, 420)
   const artworkHeight = artworkWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio
 
-  useEffect(() => {
-    if (status !== 'authenticated' || !date) return
-    let active = true
+  const load = useCallback(async () => {
+    const currentRequest = ++requestId.current
     setLoading(true)
     setError(null)
-    void prescriptionApi.history(1, { date, limit: 1 }).then((history) => {
-      if (!active) return
+    setArtworkUri(null)
+    try {
+      if (!date) throw new Error('没有找到这一天的处方记录。')
+      const history = await prescriptionApi.history(1, { date, limit: 1 })
       const record = history.records.find((item) => item.dateKey === date)
       if (!record) throw new Error('没有找到这一天的处方记录。')
-      setDraw(prescriptionHistoryRecordToDraw(record))
-    }).catch((nextError: unknown) => {
-      if (active) setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')
-    }).finally(() => {
-      if (active) setLoading(false)
-    })
-    return () => { active = false }
-  }, [date, status])
+      const nextDraw = prescriptionHistoryRecordToDraw(record)
+      if (!nextDraw.lyric?.text || !nextDraw.lyric.songTitle) throw new Error('这份处方暂无完整的歌曲与正文信息。')
+      const artwork = await exportPrescriptionPng(nextDraw, undefined, { uid: user?.uid, avatarUrl: user?.avatarUrl })
+      if (requestId.current !== currentRequest) return
+      setDraw(nextDraw)
+      setArtworkUri(artwork.uri)
+    } catch (nextError) {
+      if (requestId.current === currentRequest) setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')
+    } finally {
+      if (requestId.current === currentRequest) setLoading(false)
+    }
+  }, [date, user])
+
+  useEffect(() => {
+    if (status !== 'authenticated') return
+    void load()
+    return () => { requestId.current += 1 }
+  }, [load, status])
 
   const formattedDate = useMemo(() => date?.replaceAll('-', '.') || '', [date])
 
@@ -54,19 +68,10 @@ export default function PrescriptionDetailScreen() {
         <View style={styles.spacer} />
       </View>
       {loading ? <View style={[styles.loadingArtwork, { width: artworkWidth, height: artworkHeight, backgroundColor: theme.colors.surfaceMuted }]}><ActivityIndicator color={theme.colors.accent} /></View> : null}
-      {error ? <ErrorView message={error} onRetry={() => {
-        if (!date) return
-        setLoading(true)
-        setError(null)
-        void prescriptionApi.history(1, { date, limit: 1 }).then((history) => {
-          const record = history.records.find((item) => item.dateKey === date)
-          if (!record) throw new Error('没有找到这一天的处方记录。')
-          setDraw(prescriptionHistoryRecordToDraw(record))
-        }).catch((nextError: unknown) => setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')).finally(() => setLoading(false))
-      }} /> : null}
-      {draw?.lyric ? <>
+      {error ? <ErrorView message={error} onRetry={() => void load()} /> : null}
+      {draw?.lyric && artworkUri ? <>
         <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
-          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} />
+          <PrescriptionArtworkViewer uri={artworkUri} width={artworkWidth} height={artworkHeight} title={draw.lyric.songTitle || '每日处方'} />
         </View>
         <View style={styles.metadata}>
           {draw.lyric.albumTitle ? <Text style={[styles.album, { color: theme.colors.textMuted }]}>{draw.lyric.albumTitle}</Text> : null}

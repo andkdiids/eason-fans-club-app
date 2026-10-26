@@ -22,24 +22,50 @@ export function badgeFoilStyle(id: string, rarity: string, owned: boolean, dark 
   }
 }
 
-export type BadgeMotionState = { neutralX: number; neutralY: number; filteredX: number; filteredY: number; calibrated: boolean }
-export const INITIAL_BADGE_MOTION: BadgeMotionState = { neutralX: 0, neutralY: 0, filteredX: 0, filteredY: 0, calibrated: false }
+export type BadgeMotionState = {
+  neutralX: number; neutralY: number; filteredX: number; filteredY: number; calibrated: boolean
+  calibrationElapsedMs: number; pitchSin: number; pitchCos: number; rollSin: number; rollCos: number
+}
+export const INITIAL_BADGE_MOTION: BadgeMotionState = { neutralX: 0, neutralY: 0, filteredX: 0, filteredY: 0, calibrated: false, calibrationElapsedMs: 0, pitchSin: 0, pitchCos: 0, rollSin: 0, rollCos: 0 }
 const angleDelta = (value: number, neutral: number) => ((value - neutral + 540) % 360) - 180
 
-/** Portrait axes, calibrated to the current hand-held posture, never absolute flat. */
+/** Convert DeviceMotion's beta/gamma body axes into the displayed card axes. */
+export function mapDeviceMotionAxes(beta: number, gamma: number, orientation: number) {
+  if (orientation === 90) return { pitch: gamma, roll: -beta }
+  if (orientation === -90) return { pitch: -gamma, roll: beta }
+  if (orientation === 180) return { pitch: -beta, roll: -gamma }
+  return { pitch: beta, roll: gamma }
+}
+
+/** Calibrates a hand-held posture for 400 ms before applying gentle 2.5D tilt. */
 export function filterBadgeMotion(previous: BadgeMotionState, beta: number, gamma: number, orientation = 0, elapsedMs = 16) {
-  const pitch = orientation === 90 ? gamma : orientation === -90 ? -gamma : orientation === 180 ? -beta : beta
-  const roll = orientation === 90 ? -beta : orientation === -90 ? beta : orientation === 180 ? -gamma : gamma
+  const { pitch, roll } = mapDeviceMotionAxes(beta, gamma, orientation)
   if (![pitch, roll].every(Number.isFinite)) return { state: previous, x: 0, y: 0 }
-  if (!previous.calibrated) return { state: { neutralX: pitch, neutralY: roll, filteredX: 0, filteredY: 0, calibrated: true }, x: 0, y: 0 }
+  if (!previous.calibrated) {
+    const radians = Math.PI / 180
+    const duration = Math.max(1, Math.min(50, elapsedMs))
+    const next = {
+      ...previous,
+      calibrationElapsedMs: previous.calibrationElapsedMs + duration,
+      pitchSin: previous.pitchSin + Math.sin(pitch * radians),
+      pitchCos: previous.pitchCos + Math.cos(pitch * radians),
+      rollSin: previous.rollSin + Math.sin(roll * radians),
+      rollCos: previous.rollCos + Math.cos(roll * radians),
+    }
+    if (next.calibrationElapsedMs < 400) return { state: next, x: 0, y: 0 }
+    const neutralX = Math.atan2(next.pitchSin, next.pitchCos) / radians
+    const neutralY = Math.atan2(next.rollSin, next.rollCos) / radians
+    return { state: { ...next, neutralX, neutralY, calibrated: true }, x: 0, y: 0 }
+  }
   const alpha = 1 - Math.exp(-Math.min(100, Math.max(1, elapsedMs)) / 80)
   const filteredX = previous.filteredX * (1 - alpha) + angleDelta(pitch, previous.neutralX) * alpha
   const filteredY = previous.filteredY * (1 - alpha) + angleDelta(roll, previous.neutralY) * alpha
-  const deadZone = (value: number) => Math.sign(value) * Math.max(0, Math.abs(value) - 1.5)
+  const deadZone = (value: number) => Math.sign(value) * Math.max(0, Math.abs(value) - 0.35)
+  const curve = (value: number) => Math.sign(value) * (Math.abs(value) * 0.48) / (1 + Math.abs(value) / 28)
   return {
     state: { ...previous, filteredX, filteredY },
-    x: Math.max(-6, Math.min(6, -deadZone(filteredX) * 0.42)) || 0,
-    y: Math.max(-8, Math.min(8, deadZone(filteredY) * 0.5)) || 0,
+    x: Math.max(-8, Math.min(8, -curve(deadZone(filteredX)))) || 0,
+    y: Math.max(-8, Math.min(8, curve(deadZone(filteredY)))) || 0,
   }
 }
 
@@ -61,14 +87,63 @@ export function sampleFrameQuality(previous: FrameQuality, frameMs: number): Fra
 }
 
 export const GALAXY_QUALITY = [
-  { stars: 72, arms: 3, nebula: true, foil: true },
-  { stars: 42, arms: 2, nebula: true, foil: true },
-  { stars: 24, arms: 2, nebula: false, foil: false },
+  { stars: 120, arms: 3, nebula: true, foil: true },
+  { stars: 72, arms: 2, nebula: true, foil: true },
+  { stars: 36, arms: 1, nebula: false, foil: false },
 ] as const
 
+export function galaxyPoolGeometry(width: number) {
+  const safeWidth = Number.isFinite(width) ? Math.max(240, width) : 320
+  const scale = Math.min(safeWidth / 320, 1.08)
+  return {
+    height: 38 + 220 * scale,
+    scale,
+    offsetX: (safeWidth - 320 * scale) / 2,
+    offsetY: 0,
+    centerX: safeWidth / 2,
+    centerY: 102 * scale,
+    captionBottom: 14,
+  }
+}
+
+function makeGalaxyStarLayer(layer: number) {
+  let state = (0x51ed270b ^ Math.imul(layer + 1, 0x9e3779b9)) >>> 0
+  const random = () => {
+    state = (Math.imul(state ^ (state >>> 15), 1 | state) + 0x6d2b79f5) >>> 0
+    let value = state
+    value = Math.imul(value ^ (value >>> 7), 61 | value) ^ value
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
+  }
+  return Array.from({ length: 40 }, (_, index) => {
+    const angle = random() * Math.PI * 2
+    const radius = 18 + random() * (70 + layer * 23)
+    const eccentricity = 0.4 + random() * 0.5
+    return { x: 160 + Math.cos(angle) * radius, y: 102 + Math.sin(angle) * radius * eccentricity, size: 0.75 + random() * (layer + 1) * 0.42, phase: random() * Math.PI * 2 }
+  })
+}
+
+export const GALAXY_STAR_LAYERS = [0, 1, 2].map(makeGalaxyStarLayer)
+
+function makeShootingStarSchedule() {
+  let state = 0x4f1bbcdc
+  const random = () => {
+    state = (Math.imul(state ^ (state >>> 15), 1 | state) + 0x6d2b79f5) >>> 0
+    let value = state
+    value = Math.imul(value ^ (value >>> 7), 61 | value) ^ value
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
+  }
+  let at = 8
+  return Array.from({ length: 90 }, () => {
+    at += 12 + random() * 35
+    return { at, duration: 0.42 + random() * 0.38, x: 30 + random() * 260, y: 20 + random() * 150, angle: -0.9 + random() * 1.8 }
+  })
+}
+
+// Deterministic low-frequency visual events with irregular spacing, independent of rewards.
+export const GALAXY_SHOOTING_STARS = makeShootingStarSchedule()
 // Generated once, shared by every frame. Each arm is transformed as one batch.
 export const GALAXY_STAR_ARMS = [0, 1, 2].map((arm) => Array.from({ length: 24 }, (_, index) => {
   const radius = 20 + index * 4.4
   const angle = arm * Math.PI * 2 / 3 + index * 0.31
-  return { x: 160 + Math.cos(angle) * radius, y: 146 + Math.sin(angle) * radius * 0.7 }
+  return { x: 160 + Math.cos(angle) * radius, y: 102 + Math.sin(angle) * radius * 0.7 }
 }))
