@@ -43,6 +43,26 @@ export type AngelGiftHistoryPage = {
   hasMore: boolean
 }
 
+export type AngelGiftDuplicateSummary = Readonly<{
+  total: number
+  required: number | null
+  recyclableCount: number
+  recyclableReward: number
+  recyclableTypeCount: number
+  byBadge: readonly Readonly<{ badgeId: string; badgeName: string; imageUrl: string | null; quantity: number }>[]
+}>
+
+export type AngelGiftRecycleAllResult = Readonly<{
+  duplicateRequest: boolean
+  campaignId: string
+  recycledCount: number
+  recycledTypeCount: number | null
+  rewardAmount: number
+  balance: number
+  duplicateTotal: number
+  page: AngelGiftPageData | null
+}>
+
 export type AngelGiftCampaign = {
   id: string
   title: string
@@ -82,6 +102,7 @@ export type AngelGiftPageData = {
   } | null
   history: AngelGiftHistoryItem[]
   historyHasMore: boolean
+  duplicate: AngelGiftDuplicateSummary | null
 }
 
 export type AngelGiftDrawResponse = {

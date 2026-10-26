@@ -114,7 +114,53 @@ test('ANGEL_GIFT_COLLECTION, HIDDEN_RESULT and paginated history use server resp
   assert.match(file, /hiddenRevealedCount/u)
   assert.match(file, /collectionComplete/u)
   assert.match(file, /angelGiftApi\.history\(campaign\.id, nextPage\)/u)
-  assert.equal((api.match(/authenticated: true/g) || []).length, 3)
+  assert.equal((api.match(/authenticated: true/g) || []).length, 4)
+})
+
+test('ANGEL_GIFT_PHARMACY parses server inventory and uses the authenticated batch endpoint', async () => {
+  const calls: { path: string; body: unknown; authenticated: boolean }[] = []
+  const duplicate = { total: 3, required: 2, recyclableCount: 2, recyclableReward: 16, recyclableTypeCount: 1, byBadge: [{ badgeId: 'badge-1', badgeName: '示例勋章', imageUrl: null, quantity: 3 }] }
+  const pharmacyPage = { ...page, duplicate }
+  const client = {
+    get: async (path: string) => {
+      calls.push({ path, body: null, authenticated: true })
+      return { ok: true, data: pharmacyPage }
+    },
+    post: async (path: string, body: unknown, options?: { authenticated?: boolean }) => {
+      calls.push({ path, body, authenticated: options?.authenticated === true })
+      return { ok: true, data: { duplicateRequest: false, campaignId: 'campaign-1', recycledCount: 2, recycledTypeCount: 1, rewardAmount: 16, balance: 143, duplicateTotal: 1, page: pharmacyPage } }
+    },
+  } as unknown as ApiClientType
+  const api = createAngelGiftApi(client)
+  assert.equal((await api.status()).duplicate?.total, 3)
+  const result = await api.recycleAll('fixture-idempotency-key')
+  assert.equal(result.recycledCount, 2)
+  assert.equal(result.page?.duplicate?.total, 3)
+  assert.deepEqual(calls.at(-1), { path: '/api/angel-gift/recycle/all', body: { idempotencyKey: 'fixture-idempotency-key' }, authenticated: true })
+})
+
+test('ANGEL_GIFT_PHARMACY never presents missing inventory as zero or applies optimistic rewards', async () => {
+  const source = await readFile('src/components/AngelGiftPharmacyScreen.tsx', 'utf8')
+  assert.match(source, /数量暂不可用/u)
+  assert.match(source, /setPage\(next\)/u)
+  assert.match(source, /const result = await angelGiftApi\.recycleAll/u)
+  assert.match(source, /result\.page \|\| await angelGiftApi\.status\(\)/u)
+  assert.match(source, /retryKey\.current = idempotencyKey/u)
+  assert.doesNotMatch(source, /balance\s*[-+]=|setBalance|setPoints/u)
+  assert.match(source, /不能单独选择勋章/u)
+})
+
+test('ANGEL_GIFT_BADGE_VIEWER is owned-only, light, motion-limited and removes its listener', async () => {
+  const source = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
+  assert.match(source, /disabled=\{!badge\.isOwned\}/u)
+  assert.match(source, /selectedBadge\?\.isOwned \? <OwnedBadgeViewer/u)
+  assert.match(source, /DeviceMotion\.isAvailableAsync\(\)/u)
+  assert.match(source, /rotateX\.value = withSpring\(x/u)
+  assert.match(source, /clamp\(\(gammaDegrees \/ 30\) \* 10, -10, 10\)/u)
+  assert.match(source, /subscription\?\.remove\(\)/u)
+  assert.match(source, /rgba\(198, 211, 227, 0\.34\)/u)
+  assert.match(source, /已收入余药架/u)
+  assert.doesNotMatch(source, /styles\.badgeHalo|styles\.revealHalo|badgeSilhouetteOverlay/u)
 })
 
 test('ANGEL_GIFT_DRAW_LOADING_LOCK, RESULT, ERROR and NO_CLIENT_RANDOM/REWARD', async () => {

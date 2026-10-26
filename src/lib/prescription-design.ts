@@ -33,8 +33,8 @@ export const PRESCRIPTION_DESIGN_CANVAS = Object.freeze({
     y: 475,
     width: 690,
     height: 180,
-    maxLines: 2,
-    fontSizes: [98, 90, 82, 74, 66, 58, 50, 42],
+    maxLines: 1,
+    fontSizes: [98, 90, 82, 74, 66, 58, 50, 42, 36, 30, 24],
   },
   quote: {
     x: 154,

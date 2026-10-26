@@ -2,7 +2,7 @@
   "expo": {
     "name": "私家E院",
     "slug": "eason-fans-club",
-    "version": "1.0.0-beta.6",
+    "version": "1.0.0-beta.7",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ecfc",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "fans.ecfc.app",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#01131C",
         "backgroundImage": "./assets/images/android-icon-background-full.png",
@@ -47,6 +47,12 @@
         }
       ],
       "expo-asset",
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "私家E院仅在查看勋章时使用设备动作呈现轻微倾斜效果。"
+        }
+      ],
       [
         "expo-camera",
         {

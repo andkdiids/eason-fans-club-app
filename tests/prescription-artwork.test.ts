@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { PRESCRIPTION_DESIGN_CANVAS, prescriptionPreviewFrame } from '../src/lib/prescription-design'
-import { createPrescriptionSeed, PRESCRIPTION_PALETTE, resolvePrescriptionVisual, seededRandom } from '../src/lib/prescription-visual-spec'
+import { createPrescriptionSeed, PRESCRIPTION_LAYOUTS, PRESCRIPTION_PALETTE, resolvePrescriptionVisual, seededRandom } from '../src/lib/prescription-visual-spec'
 import { prescriptionArtworkUid } from '../src/lib/prescription-artwork-identity'
 import { prescriptionArtworkForeground } from '../src/lib/prescription-artwork-model'
 import { prescriptionHistoryRecordToDraw } from '../src/lib/prescription-history-draw'
@@ -45,7 +45,7 @@ test('fixed design canvas remains identical while only the preview scale changes
   assert.deepEqual(frames.map(() => PRESCRIPTION_DESIGN_CANVAS.typography), frames.map(() => PRESCRIPTION_DESIGN_CANVAS.typography))
   assert.deepEqual(frames.map(() => PRESCRIPTION_DESIGN_CANVAS.title), frames.map(() => PRESCRIPTION_DESIGN_CANVAS.title))
   assert.deepEqual(frames.map(() => PRESCRIPTION_DESIGN_CANVAS.quote), frames.map(() => PRESCRIPTION_DESIGN_CANVAS.quote))
-  assert.equal(PRESCRIPTION_DESIGN_CANVAS.title.maxLines, 2)
+  assert.equal(PRESCRIPTION_DESIGN_CANVAS.title.maxLines, 1)
   assert.equal(PRESCRIPTION_DESIGN_CANVAS.quote.maxLines, 4)
   assert.equal(PRESCRIPTION_DESIGN_CANVAS.reward.maxLines, 1)
 })
@@ -95,15 +95,18 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
 test('fixed artwork text and font size do not depend on device dimensions or system font scale', () => {
   const sleeve = source('src/components/PrescriptionSleeve.tsx')
   const artwork = source('src/lib/prescription-export.ts')
+  const design = source('src/lib/prescription-design.ts')
   const model = source('src/lib/prescription-artwork-model.ts')
   assert.match(model, /私家E院 ECFC/)
   assert.ok(model.includes("reward: '挂号费 +' + draw.points"))
   assert.doesNotMatch(sleeve + artwork + model, /DAILY RX|DAILY PRESCRIPTION|本次获得挂号费/)
   assert.doesNotMatch(sleeve + artwork, /Dimensions\.get|fontScale|PixelRatio/)
   assert.match(sleeve, /allowFontScaling=\{false\}/)
-  assert.match(artwork, /fitParagraph\(foreground\.title, geometry\.title\.fontSizes/)
+  assert.match(artwork, /fitSingleLineParagraph\(foreground\.title, geometry\.title\.fontSizes, ink, geometry\.title\.width\)/)
+  assert.match(artwork, /paragraph\.getMaxIntrinsicWidth\(\)/)
+  assert.match(artwork, /canvas\.scale\(titleScale, 1\)/)
   assert.match(artwork, /fitParagraph\(foreground\.quote, geometry\.quote\.fontSizes/)
-  assert.match(artwork, /geometry\.title\.maxLines/)
+  assert.match(design, /title:\s*\{[^}]*maxLines:\s*1/s)
   assert.match(artwork, /geometry\.quote\.maxLines/)
   for (const stage of ['FONT_LOAD_FAILED', 'IMAGE_LOAD_FAILED', 'SURFACE_CREATE_FAILED', 'CANVAS_DRAW_FAILED', 'SNAPSHOT_FAILED', 'ENCODE_FAILED', 'FILE_WRITE_FAILED', 'UNKNOWN_RENDER_FAILURE']) {
     assert.ok(artwork.includes(stage), 'renderer diagnostics includes ' + stage)
@@ -138,6 +141,43 @@ test('2026-10-26 prescription fixture keeps song, reward and date for screen, co
   assert.deepEqual(resolvePrescriptionVisual({ dateKey: draw.dateKey, songTitle: draw.lyric.songTitle }), resolvePrescriptionVisual({ dateKey: history.dateKey, songTitle: history.lyric?.songTitle }))
   assert.equal(PRESCRIPTION_DESIGN_CANVAS.width, 1080)
   assert.equal(PRESCRIPTION_DESIGN_CANVAS.height, 1536)
+})
+
+test('ten seeded composition families always include a visible vinyl and stay deterministic', () => {
+  const input = { dateKey: '2026-10-26', songId: 'fixture-song', songTitle: '一个旅人' }
+  assert.equal(PRESCRIPTION_LAYOUTS.length, 10)
+  const specs = PRESCRIPTION_LAYOUTS.map((layout) => resolvePrescriptionVisual(input, layout))
+  assert.equal(new Set(specs.map((spec) => spec.layout)).size, 10)
+  assert.ok(specs.every((spec) => spec.vinyls.length >= 1 && spec.vinyls.length <= 2))
+  for (const spec of specs) assert.deepEqual(resolvePrescriptionVisual(input, spec.layout), spec)
+  assert.doesNotMatch(source('src/lib/prescription-visual-spec.ts'), /Math\.random/u)
+})
+
+test('palette and layout resolve independently from device and list order', () => {
+  const specs = Array.from({ length: 180 }, (_, index) => resolvePrescriptionVisual({ dateKey: `2026-10-${String(index + 1).padStart(3, '0')}`, songTitle: 'fixture' }))
+  const paletteByLayout = new Map<string, Set<string>>()
+  const layoutByPalette = new Map<string, Set<string>>()
+  for (const spec of specs) {
+    const palettes = paletteByLayout.get(spec.layout) || new Set<string>()
+    palettes.add(spec.palette.id)
+    paletteByLayout.set(spec.layout, palettes)
+    const layouts = layoutByPalette.get(spec.palette.id) || new Set<string>()
+    layouts.add(spec.layout)
+    layoutByPalette.set(spec.palette.id, layouts)
+  }
+  assert.ok([...paletteByLayout.values()].some((palettes) => palettes.size > 1))
+  assert.ok([...layoutByPalette.values()].some((layouts) => layouts.size > 1))
+})
+
+test('Profile collection tiles open the shared full viewer and exact-size save route', () => {
+  const profile = source('src/components/FullProfileView.tsx')
+  const profileV7 = source('src/components/FullProfileV7View.tsx')
+  const detail = source('app/prescription-detail.tsx')
+  assert.match(profile, /accessibilityLabel=\{`打开每日处方/u)
+  assert.match(profile, /onOpen=\{\(record\) => router\.push\(\{ pathname: '\/prescription-detail'/u)
+  assert.match(profileV7, /onOpen=\{\(record\) => router\.push\(\{ pathname: '\/prescription-detail'/u)
+  assert.match(detail, /<PrescriptionSaveAction/u)
+  assert.match(detail, /<PrescriptionArtwork/u)
 })
 test('history records preserve the real date, reward and lyrics for the shared renderer', () => {
   const draw = prescriptionHistoryRecordToDraw({

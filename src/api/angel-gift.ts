@@ -2,10 +2,12 @@ import { ApiError, apiClient, type ApiClient } from '@/src/api/client'
 import type {
   AngelGiftDraw,
   AngelGiftDrawResponse,
+  AngelGiftDuplicateSummary,
   AngelGiftHistoryItem,
   AngelGiftHistoryPage,
   AngelGiftPageData,
   AngelGiftVisibleBadge,
+  AngelGiftRecycleAllResult,
 } from '@/src/types/angel-gift'
 
 export type AngelGiftApiClient = Pick<ApiClient, 'get' | 'post'>
@@ -41,6 +43,21 @@ function nullableNumber(value: unknown): number | null {
 function booleanValue(value: unknown): boolean {
   if (typeof value !== 'boolean') throw contractError()
   return value
+}
+
+function parseDuplicateSummary(value: unknown): AngelGiftDuplicateSummary {
+  if (!isRecord(value) || !Array.isArray(value.byBadge)) throw contractError()
+  return {
+    total: numberValue(value.total),
+    required: nullableNumber(value.required),
+    recyclableCount: numberValue(value.recyclableCount),
+    recyclableReward: numberValue(value.recyclableReward),
+    recyclableTypeCount: numberValue(value.recyclableTypeCount),
+    byBadge: value.byBadge.map((entry) => {
+      if (!isRecord(entry)) throw contractError()
+      return { badgeId: stringValue(entry.badgeId), badgeName: stringValue(entry.badgeName), imageUrl: nullableString(entry.imageUrl), quantity: numberValue(entry.quantity) }
+    }),
+  }
 }
 
 function parseVisibleBadge(value: unknown): AngelGiftVisibleBadge {
@@ -137,6 +154,8 @@ function parsePageData(value: unknown): AngelGiftPageData {
     upcomingCampaign,
     history: value.history.map(parseHistoryItem),
     historyHasMore: booleanValue(value.historyHasMore),
+    // Older Server responses may not include the shelf; unknown is not displayed as zero.
+    duplicate: value.duplicate === undefined || value.duplicate === null ? null : parseDuplicateSummary(value.duplicate),
   }
 }
 
@@ -202,6 +221,21 @@ function parseHistoryEnvelope(value: unknown): AngelGiftHistoryPage {
   }
 }
 
+function parseRecycleAllEnvelope(value: unknown): AngelGiftRecycleAllResult {
+  if (!isRecord(value) || value.ok !== true || !isRecord(value.data)) throw contractError()
+  const data = value.data
+  return {
+    duplicateRequest: booleanValue(data.duplicateRequest),
+    campaignId: stringValue(data.campaignId),
+    recycledCount: numberValue(data.recycledCount),
+    recycledTypeCount: nullableNumber(data.recycledTypeCount),
+    rewardAmount: numberValue(data.rewardAmount),
+    balance: numberValue(data.balance),
+    duplicateTotal: numberValue(data.duplicateTotal),
+    page: data.page === null ? null : parsePageData(data.page),
+  }
+}
+
 export function createAngelGiftApi(client: AngelGiftApiClient = apiClient) {
   return {
     status: async () => parsePageEnvelope(await client.get<unknown>('/api/angel-gift', { authenticated: true })),
@@ -212,6 +246,11 @@ export function createAngelGiftApi(client: AngelGiftApiClient = apiClient) {
     draw: async (input: { campaignId: string; idempotencyKey: string }) => parseDrawEnvelope(await client.post<unknown>(
       '/api/angel-gift',
       { campaignId: input.campaignId, idempotencyKey: input.idempotencyKey, drawCount: 1 },
+      { authenticated: true },
+    )),
+    recycleAll: async (idempotencyKey: string) => parseRecycleAllEnvelope(await client.post<unknown>(
+      '/api/angel-gift/recycle/all',
+      { idempotencyKey },
       { authenticated: true },
     )),
   }

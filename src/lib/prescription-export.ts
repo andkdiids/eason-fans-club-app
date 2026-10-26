@@ -121,6 +121,24 @@ function fitParagraph(text: string, sizes: readonly number[], color: string, wid
   return null
 }
 
+function fitSingleLineParagraph(text: string, sizes: readonly number[], color: string, width: number) {
+  let smallest: SkParagraph | null = null
+  let smallestWidth = 0
+  for (const size of sizes) {
+    const paragraph = buildParagraph(text, size, color, TextAlign.Center, 800, 1)
+    paragraph.layout(PRESCRIPTION_DESIGN_CANVAS.width * 4)
+    const measuredWidth = paragraph.getMaxIntrinsicWidth()
+    if (measuredWidth <= width) {
+      smallest?.dispose()
+      return { paragraph, measuredWidth, horizontalScale: 1 }
+    }
+    smallest?.dispose()
+    smallest = paragraph
+    smallestWidth = measuredWidth
+  }
+  return smallest ? { paragraph: smallest, measuredWidth: smallestWidth, horizontalScale: Math.min(1, width / Math.max(1, smallestWidth)) } : null
+}
+
 function drawStar(canvas: SkCanvas, x: number, y: number, radius: number, color: string, seed: number) {
   const random = seededRandom(seed)
   const path = Skia.Path.Make()
@@ -141,15 +159,25 @@ function drawStar(canvas: SkCanvas, x: number, y: number, radius: number, color:
 
 function drawVinyl(canvas: SkCanvas, spec: PrescriptionVisualSpec) {
   const { width, height, vinyl } = PRESCRIPTION_DESIGN_CANVAS
-  const centerX = spec.vinylX * width
-  const centerY = spec.vinylY * height
-  const radius = vinyl.radius
-  circle(canvas, centerX, centerY, radius, '#202226')
-  for (let index = 1; index <= 8; index += 1) {
-    circle(canvas, centerX, centerY, radius * (0.96 - index * 0.095), '#AEB2B4', 0.18, 3 + index * 0.4)
+  for (const record of spec.vinyls) {
+    const centerX = record.x * width
+    const centerY = record.y * height
+    const radius = vinyl.radius * record.radiusScale
+    circle(canvas, centerX, centerY, radius, '#202226')
+    for (let index = 1; index <= 8; index += 1) {
+      circle(canvas, centerX, centerY, radius * (0.96 - index * 0.095), '#AEB2B4', 0.18, 3 + index * 0.4)
+    }
+    circle(canvas, centerX, centerY, radius * 0.27, spec.palette.accent)
+    circle(canvas, centerX, centerY, radius * 0.045, '#202226')
   }
-  circle(canvas, centerX, centerY, radius * 0.27, spec.palette.accent)
-  circle(canvas, centerX, centerY, radius * 0.045, '#202226')
+}
+
+function drawAccentBlocks(canvas: SkCanvas, spec: PrescriptionVisualSpec) {
+  for (const block of spec.accentBlocks) {
+    rect(canvas, block.x * PRESCRIPTION_DESIGN_CANVAS.width, block.y * PRESCRIPTION_DESIGN_CANVAS.height,
+      block.width * PRESCRIPTION_DESIGN_CANVAS.width, block.height * PRESCRIPTION_DESIGN_CANVAS.height,
+      spec.palette[block.color], 0.94)
+  }
 }
 
 async function loadAvatarImage(avatarUrl?: string | null): Promise<{ data: SkData; image: SkImage } | null> {
@@ -257,11 +285,16 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
   let quote: SkParagraph | null = null
   let reward: SkParagraph | null = null
   let brand: SkParagraph | null = null
+  let titleWidth = 0
+  let titleScale = 1
   let recorder: ReturnType<typeof Skia.PictureRecorder>
   try { recorder = Skia.PictureRecorder() } catch (error) { throw renderError('UNKNOWN_RENDER_FAILURE', error) }
   let stage: DailyPrescriptionRenderStage = 'FONT_LOAD_FAILED'
   try {
-    title = fitParagraph(foreground.title, geometry.title.fontSizes, ink, geometry.title.width, geometry.title.height, TextAlign.Center, 800, geometry.title.maxLines)
+    const fittedTitle = fitSingleLineParagraph(foreground.title, geometry.title.fontSizes, ink, geometry.title.width)
+    title = fittedTitle?.paragraph || null
+    titleWidth = fittedTitle?.measuredWidth || 0
+    titleScale = fittedTitle?.horizontalScale || 1
     quote = fitParagraph(foreground.quote, geometry.quote.fontSizes, ink, geometry.quote.width, geometry.quote.height, TextAlign.Center, 500, geometry.quote.maxLines)
     const rewardText = foreground.reward
     reward = fitParagraph(rewardText, geometry.reward.fontSizes, ink, geometry.reward.width, geometry.reward.height, TextAlign.Center, 800, geometry.reward.maxLines)
@@ -270,16 +303,17 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     stage = 'CANVAS_DRAW_FAILED'
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, geometry.width, geometry.height))
     rect(canvas, 0, 0, geometry.width, geometry.height, spec.palette.background)
-    rect(canvas, -40, geometry.background.bandY, geometry.width + 80, geometry.background.bandHeight, spec.palette.secondary)
-    rect(canvas, geometry.background.stripeX, geometry.background.stripeY, geometry.background.stripeWidth, geometry.background.stripeHeight, spec.palette.accent, 0.92)
+    drawAccentBlocks(canvas, spec)
     drawVinyl(canvas, spec)
 
-    const paperCenterX = geometry.paper.x + geometry.paper.width / 2
-    const paperCenterY = geometry.paper.y + geometry.paper.height / 2
+    const paperX = spec.paperX
+    const paperY = spec.paperY
+    const paperCenterX = paperX + geometry.paper.width / 2
+    const paperCenterY = paperY + geometry.paper.height / 2
     canvas.save()
     canvas.rotate(spec.paperRotation * 0.16, paperCenterX, paperCenterY)
-    canvas.drawRect(Skia.XYWHRect(geometry.paper.x, geometry.paper.y, geometry.paper.width, geometry.paper.height), paint(paper))
-    canvas.drawRect(Skia.XYWHRect(geometry.paper.x, geometry.paper.y, geometry.paper.width, geometry.paper.height), paint(ink, 0.12, PaintStyle.Stroke, 2))
+    canvas.drawRect(Skia.XYWHRect(paperX, paperY, geometry.paper.width, geometry.paper.height), paint(paper))
+    canvas.drawRect(Skia.XYWHRect(paperX, paperY, geometry.paper.width, geometry.paper.height), paint(ink, 0.12, PaintStyle.Stroke, 2))
 
     brand = buildParagraph(foreground.brand, geometry.header.brandFontSize, ink, TextAlign.Left, 800)
     brand.layout(430)
@@ -287,15 +321,18 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     drawAvatar(canvas, avatarImage, geometry.header.avatarX, geometry.header.avatarY, geometry.header.avatarRadius, accent)
     drawParagraph(canvas, foreground.uid, geometry.header.uidFontSize, ink, TextAlign.Left, geometry.header.uidX, geometry.header.uidY, geometry.header.uidWidth, 700)
 
-    title.layout(geometry.title.width)
-    title.paint(canvas, geometry.title.x, geometry.title.y)
+    canvas.save()
+    canvas.translate(geometry.title.x + geometry.title.width / 2, geometry.title.y + (geometry.title.height - title.getHeight()) / 2)
+    canvas.scale(titleScale, 1)
+    title.paint(canvas, -titleWidth / 2, 0)
+    canvas.restore()
     quote.layout(geometry.quote.width)
     quote.paint(canvas, geometry.quote.x, geometry.quote.y + (geometry.quote.height - quote.getHeight()) / 2)
     rect(canvas, geometry.rewardRule.x, geometry.rewardRule.y, geometry.rewardRule.width, geometry.rewardRule.height, accent, 0.76)
     reward.layout(geometry.reward.width)
     reward.paint(canvas, geometry.reward.x, geometry.reward.y + (geometry.reward.height - reward.getHeight()) / 2)
     drawParagraph(canvas, foreground.date, geometry.date.fontSize, ink, TextAlign.Right, geometry.date.x, geometry.date.y, geometry.date.width, 500)
-    geometry.stars.forEach((position, index) => drawStar(canvas, position.x, position.y, position.radius, index === 0 ? accent : spec.palette.secondary, spec.seed + index * 43))
+    spec.starPositions.forEach((position, index) => drawStar(canvas, position.x, position.y, 31 * position.scale, index === 0 ? accent : spec.palette.secondary, spec.seed + index * 43))
     canvas.restore()
     return { picture: recorder.finishRecordingAsPicture(), spec }
   } catch (error) {
