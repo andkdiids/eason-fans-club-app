@@ -1,0 +1,155 @@
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import type { AdminMobileModuleId } from '@/src/api/admin-center'
+import { useAppTheme } from '@/src/theme'
+
+export type AdminActionKind = 'reward' | 'user-ban' | 'user-unban' | 'admin-save' | 'admin-remove' | 'refund' | 'verify-preview' | 'verify-redeem' | 'lyric-save' | 'lyric-delete' | 'badge-toggle' | 'badge-owners' | 'badge-grant' | 'badge-revoke' | 'topic-save' | 'feedback-status' | 'feedback-reply' | 'changelog-save' | 'changelog-publish' | 'changelog-delete' | 'campaign-status' | 'campaign-detail' | 'campaign-draws'
+
+type Props = Readonly<{
+  visible: boolean
+  moduleId: AdminMobileModuleId
+  title: string
+  item: Record<string, unknown> | null
+  detail: Record<string, unknown> | null
+  draft: Record<string, string>
+  busy: boolean
+  error: string | null
+  message: string | null
+  permissions: string[]
+  onChange: (key: string, value: string) => void
+  onTogglePermission: (key: string) => void
+  onAction: (action: AdminActionKind) => void
+  onClose: () => void
+}>
+
+const PERMISSIONS = [
+  ['user_delete', '永久删除用户'], ['user_manage', '用户管理'], ['post_manage', '帖子管理'], ['reply_manage', '回复管理'],
+  ['clinic_manage', '门诊部管理'], ['board_manage', '板块管理'], ['checkin_manage', '每日挂号管理'], ['daily_message_manage', '病友留言管理'],
+  ['activity_manage', '活动管理'], ['activity_lottery_shipping', '活动抽奖发货'], ['material_redemption_manage', '物料兑换'], ['music_manage', 'EasMusic 管理'],
+  ['rating_manage', '歌颂管理'], ['entertainment_manage', '娱乐中心'], ['achievement_manage', '成就勋章'], ['angel_gift_manage', '天使的礼物'],
+  ['culture_manage', '文化馆'], ['home_manage', '首页装修'], ['today_manage', '今日内容'], ['nav_manage', '导航管理'], ['studio_manage', '创作审核'],
+  ['site_config_manage', '网站外观'], ['account_security_manage', '账号安全'], ['feedback_manage', '反馈管理'], ['changelog_manage', '更新日志'],
+  ['notification_manage', '全站通知'], ['stats_view', '数据统计'], ['admin_manage', '管理员管理'], ['growth_manage', '成长系统'],
+  ['user_reward_manage', '用户奖励'], ['birthday_messages_manage', '生日文案'], ['sticker_manage', '表情包'], ['banned_word_manage', '违禁词'],
+  ['beta_access_manage', '内测准入'], ['cantonese_review', '粤语课程审核'],
+] as const
+
+function text(value: unknown) {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
+}
+
+function detailEntries(item: Record<string, unknown> | null, detail: Record<string, unknown> | null) {
+  const merged = { ...(item || {}), ...(detail || {}) }
+  return Object.entries(merged).flatMap(([key, value]) => {
+    if (/password|secret|token|authorization|cookie|hash/i.test(key) || value == null) return []
+    if (['id', 'User', 'Profile', 'author', 'user'].includes(key) && typeof value === 'object') return []
+    const rendered = text(value) || (typeof value === 'object' ? JSON.stringify(value) : '')
+    return rendered ? [[key, rendered.slice(0, 900)] as [string, string]] : []
+  }).slice(0, 40)
+}
+
+export function AdminRecordActionSheet(props: Props) {
+  const { visible, moduleId, title, item, detail, draft, busy, error, message, permissions, onChange, onTogglePermission, onAction, onClose } = props
+  const theme = useAppTheme()
+  const id = text(item?.id)
+  const createMode = !id && (moduleId === 'entertainment' || moduleId === 'content' || moduleId === 'updates-feedback')
+  const fields: { key: string; label: string; placeholder: string; multiline?: boolean; keyboardType?: 'default' | 'number-pad' }[] =
+    moduleId === 'users' ? [
+      { key: 'registrationFeeAmount', label: '挂号费奖励', placeholder: '正整数；留空为 0', keyboardType: 'number-pad' },
+      { key: 'experienceAmount', label: '经验值奖励', placeholder: '正整数；留空为 0', keyboardType: 'number-pad' },
+      { key: 'reason', label: '操作原因', placeholder: '必填，保留在操作记录中', multiline: true },
+    ] : moduleId === 'materials' ? [
+      { key: 'reason', label: '退款原因', placeholder: '必填', multiline: true },
+      { key: 'verifyToken', label: '核销码', placeholder: '扫描或输入订单核销码' },
+    ] : moduleId === 'entertainment' ? [
+      { key: 'songTitle', label: '歌曲名称', placeholder: '必填' }, { key: 'albumTitle', label: '专辑名称', placeholder: '选填' },
+      { key: 'text', label: '歌词短句', placeholder: '最多 80 字', multiline: true },
+    ] : moduleId === 'badges' ? [
+      { key: 'targetUid', label: '目标 UID', placeholder: '输入用户 UID', keyboardType: 'number-pad' },
+      { key: 'reason', label: '操作原因', placeholder: '手动补发或撤销时必填', multiline: true },
+    ] : moduleId === 'content' ? [
+      { key: 'name', label: '话题名称', placeholder: '中文、英文、数字或下划线' },
+      { key: 'description', label: '话题说明', placeholder: '选填', multiline: true },
+    ] : moduleId === 'admins' ? [
+      { key: 'adminUserId', label: '目标用户 ID', placeholder: '从用户搜索结果复制用户 ID' },
+    ] : moduleId === 'updates-feedback' ? (text(item?.type) === 'UPDATE' || createMode ? [
+      { key: 'title', label: '更新标题', placeholder: '必填' }, { key: 'content', label: '更新内容', placeholder: '至少 5 字', multiline: true },
+    ] : [
+      { key: 'reply', label: '回复内容', placeholder: '回复会发送给用户', multiline: true },
+    ]) : []
+  const entries = detailEntries(item, detail)
+
+  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <View style={[styles.scrim, { backgroundColor: theme.colors.modalScrim }]}>
+      <View style={[styles.sheet, { backgroundColor: theme.colors.surface }]}>
+        <View style={styles.sheetHeader}>
+          <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text }]} numberOfLines={2}>{title}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭详情" onPress={onClose} disabled={busy} style={styles.close}><Text style={{ color: theme.colors.textMuted, fontSize: 20 }}>×</Text></Pressable>
+        </View>
+        {error ? <Text accessibilityRole="alert" style={[styles.notice, { color: theme.colors.danger }]}>{error}</Text> : null}
+        {message ? <Text style={[styles.notice, { color: theme.colors.success }]}>{message}</Text> : null}
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+          {entries.map(([key, value]) => <View key={key} style={[styles.detailRow, { borderBottomColor: theme.colors.border }]}><Text style={[styles.detailKey, { color: theme.colors.textMuted }]}>{key}</Text><Text selectable style={[styles.detailValue, { color: theme.colors.text }]}>{value}</Text></View>)}
+          {moduleId === 'admins' ? <>
+            <Text style={[styles.helper, { color: theme.colors.textMuted }]}>保存将按所选项目替换目标管理员的权限；添加/编辑由 Server 检查等级，不能提升自己或越权修改。</Text>
+            <View style={styles.permissions}>{PERMISSIONS.map(([key, label]) => <Pressable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: permissions.includes(key) }} onPress={() => onTogglePermission(key)} style={[styles.permission, { borderColor: theme.colors.border, backgroundColor: permissions.includes(key) ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: permissions.includes(key) ? theme.colors.text : theme.colors.textMuted }}>{permissions.includes(key) ? '✓ ' : ''}{label}</Text></Pressable>)}</View>
+          </> : null}
+          {fields.map((field) => <View key={field.key} style={styles.fieldBlock}><Text style={[styles.label, { color: theme.colors.text }]}>{field.label}</Text><TextInput accessibilityLabel={field.label} value={draft[field.key] || ''} onChangeText={(value) => onChange(field.key, value)} placeholder={field.placeholder} placeholderTextColor={theme.colors.textMuted} keyboardType={field.keyboardType || 'default'} multiline={field.multiline} maxLength={field.key === 'text' ? 80 : 2000} style={[styles.input, field.multiline && styles.multiline, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.background }]} /></View>)}
+          {moduleId === 'entertainment' ? <View style={styles.switchRow}><Text style={[styles.label, { color: theme.colors.text }]}>在每日处方中启用</Text><Switch value={draft.enabled !== 'false'} onValueChange={(value) => onChange('enabled', String(value))} /></View> : null}
+          {moduleId === 'updates-feedback' && text(item?.type) !== 'UPDATE' && !createMode ? <>
+            <Text style={[styles.label, { color: theme.colors.text }]}>反馈状态</Text>
+            <View style={styles.permissions}>{[['OPEN','待处理'],['PROCESSING','处理中'],['REPLIED','已回复'],['RESOLVED','已解决'],['CLOSED','已关闭']].map(([value,label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: draft.status === value }} onPress={() => onChange('status', value)} style={[styles.permission,{borderColor:theme.colors.border,backgroundColor:draft.status===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:draft.status===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}</View>
+          </> : null}
+          {moduleId === 'updates-feedback' && (text(item?.type) === 'UPDATE' || createMode) ? <>
+            <View style={styles.switchRow}><Text style={[styles.label, { color: theme.colors.text }]}>立即发布</Text><Switch value={draft.publishNow === 'true'} onValueChange={(value) => onChange('publishNow', String(value))} /></View>
+            {id ? <View style={styles.permissions}>{[['DRAFT','草稿'],['PUBLISHED','已发布'],['UNPUBLISHED','已下架']].map(([value,label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: draft.status === value }} onPress={() => onChange('status', value)} style={[styles.permission,{borderColor:theme.colors.border,backgroundColor:draft.status===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:draft.status===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}</View> : null}
+          </> : null}
+          {moduleId === 'badges' && detail ? <Text style={[styles.helper, { color: theme.colors.textMuted }]}>发放与撤销操作会再次确认，并保留 Server 审计记录。</Text> : null}
+        </ScrollView>
+        <View style={[styles.actions, { borderTopColor: theme.colors.border }]}>
+          {moduleId === 'users' ? <>
+            <Action label="发放奖励" disabled={!draft.reason?.trim() || (!Number(draft.experienceAmount || 0) && !Number(draft.registrationFeeAmount || 0))} busy={busy} onPress={() => onAction('reward')} />
+            {text(item?.status) === 'ACTIVE' ? <Action label="封禁账号" destructive disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('user-ban')} /> : null}
+            {text(item?.status) === 'BANNED' ? <Action label="解除封禁" disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('user-unban')} /> : null}
+          </> : null}
+          {moduleId === 'admins' ? <><Action label="保存权限" disabled={!draft.adminUserId?.trim() && !id || !permissions.length} busy={busy} onPress={() => onAction('admin-save')} /><Action label="移除管理员" destructive disabled={!id} busy={busy} onPress={() => onAction('admin-remove')} /></> : null}
+          {moduleId === 'materials' ? <><Action label="查询核销码" disabled={!draft.verifyToken?.trim()} busy={busy} onPress={() => onAction('verify-preview')} /><Action label="确认核销" destructive disabled={!draft.verifyToken?.trim()} busy={busy} onPress={() => onAction('verify-redeem')} /><Action label="退款" destructive disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('refund')} /></> : null}
+          {moduleId === 'entertainment' ? <><Action label={id ? '保存歌词' : '新增歌词'} disabled={!draft.songTitle?.trim() || !draft.text?.trim()} busy={busy} onPress={() => onAction('lyric-save')} /><Action label="删除歌词" destructive disabled={!id} busy={busy} onPress={() => onAction('lyric-delete')} /></> : null}
+          {moduleId === 'badges' ? <><Action label="查看持有用户" disabled={!id} busy={busy} onPress={() => onAction('badge-owners')} /><Action label="启用状态切换" disabled={!id} busy={busy} onPress={() => onAction('badge-toggle')} /><Action label="发放勋章" disabled={!id || !draft.targetUid?.trim() || !draft.reason?.trim()} busy={busy} onPress={() => onAction('badge-grant')} /><Action label="撤销勋章" destructive disabled={!id || !draft.targetUid?.trim()} busy={busy} onPress={() => onAction('badge-revoke')} /></> : null}
+          {moduleId === 'content' ? <Action label={id ? '保存话题' : '创建话题'} disabled={!draft.name?.trim()} busy={busy} onPress={() => onAction('topic-save')} /> : null}
+          {moduleId === 'updates-feedback' ? (text(item?.type) === 'UPDATE' || createMode
+            ? <><Action label={id ? '保存更新' : '创建更新'} disabled={!draft.title?.trim() || !draft.content?.trim()} busy={busy} onPress={() => onAction('changelog-save')} /><Action label="发布/下架" disabled={!id || !draft.status} busy={busy} onPress={() => onAction('changelog-publish')} /><Action label="删除草稿" destructive disabled={!id || draft.status !== 'DRAFT'} busy={busy} onPress={() => onAction('changelog-delete')} /></>
+            : <><Action label="更新状态" disabled={!id || !draft.status} busy={busy} onPress={() => onAction('feedback-status')} /><Action label="发送回复" disabled={!id || !draft.reply?.trim()} busy={busy} onPress={() => onAction('feedback-reply')} /></>) : null}
+        </View>
+      </View>
+    </View>
+  </Modal>
+}
+
+function Action({ label, disabled, busy, destructive, onPress }: Readonly<{ label: string; disabled?: boolean; busy: boolean; destructive?: boolean; onPress: () => void }>) {
+  const theme = useAppTheme()
+  return <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={onPress} style={[styles.action, { borderColor: destructive ? theme.colors.danger : theme.colors.border, opacity: disabled || busy ? 0.45 : 1 }]}><Text style={{ color: destructive ? theme.colors.danger : theme.colors.text, fontWeight: '600' }}>{busy ? '处理中…' : label}</Text></Pressable>
+}
+
+const styles = StyleSheet.create({
+  scrim: { flex: 1, justifyContent: 'flex-end' },
+  sheet: { maxHeight: '92%', borderTopLeftRadius: 14, borderTopRightRadius: 14, paddingBottom: 18 },
+  sheetHeader: { minHeight: 56, paddingHorizontal: 18, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#8885', flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { flex: 1, fontSize: 17, fontWeight: '700' },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  body: { padding: 16, gap: 12 },
+  notice: { paddingHorizontal: 16, paddingTop: 10, fontSize: 13 },
+  detailRow: { paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, gap: 3 },
+  detailKey: { fontSize: 11 },
+  detailValue: { fontSize: 13, lineHeight: 18 },
+  helper: { fontSize: 12, lineHeight: 18 },
+  fieldBlock: { gap: 6 },
+  label: { fontSize: 13, fontWeight: '600' },
+  input: { minHeight: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 7, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14 },
+  multiline: { minHeight: 88, textAlignVertical: 'top' },
+  switchRow: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  permissions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  permission: { minHeight: 40, borderWidth: StyleSheet.hairlineWidth, borderRadius: 7, paddingHorizontal: 10, justifyContent: 'center' },
+  actions: { maxHeight: 160, flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  action: { minHeight: 44, paddingHorizontal: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 7, justifyContent: 'center', alignItems: 'center' },
+})

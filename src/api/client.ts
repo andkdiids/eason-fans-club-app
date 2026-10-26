@@ -48,7 +48,7 @@ const MOBILE_VERSION_HEADER = 'X-ECFC-App-Version'
 const BETA_TOKEN_HEADER = 'X-ECFC-Beta-Token'
 const BETA_INSTALLATION_HEADER = 'X-ECFC-Beta-Installation-Id'
 const MOBILE_CLIENT = 'android'
-const MOBILE_APP_VERSION = '1.0.0-beta.3'
+const MOBILE_APP_VERSION = '1.0.0-beta.5'
 const BETA_FAILURE_CODES = new Set(['BETA_REQUIRED', 'BETA_REVOKED', 'BETA_EXPIRED', 'BETA_CREDENTIAL_INVALID'])
 const BETA_ACCESS_ENDPOINTS = new Set(['/api/mobile/config', '/api/mobile/beta/activate', '/api/mobile/beta/verify'])
 

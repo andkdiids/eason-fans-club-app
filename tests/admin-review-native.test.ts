@@ -37,9 +37,10 @@ test('typed review adapter keeps full body, real author, image, category and tar
   assert.equal(page.targetItem?.id, 'post-1')
 })
 
-test('missing post_manage access fails closed and mixed review types are not exposed on Mobile', () => {
-  assert.throws(() => normalizeAdminReviewPage({ ...pagePayload(), types: [{ type: 'SALON' }] }), /帖子审核权限/)
-  assert.deepEqual(normalizeAdminReviewPage(pagePayload([{ ...post, sourceType: 'SALON' }])).items, [])
+test('native review supports Server-provided review types and fails closed without any type access', () => {
+  assert.throws(() => normalizeAdminReviewPage({ ...pagePayload(), types: [] }), /内容审核权限/)
+  const salon = normalizeAdminReviewPage(pagePayload([{ ...post, sourceType: 'SALON' }]))
+  assert.equal(salon.items[0].sourceType, 'SALON')
 })
 
 test('successful decision removes pending item and updates real counts without full reload', () => {
@@ -52,14 +53,16 @@ test('successful decision removes pending item and updates real counts without f
   const rejected = reviewPageAfterDecision(initial, 'post-1', 'REJECT')
   assert.equal(rejected.counts.rejected, 1)
   assert.equal(reviewPageAfterDecision(initial, 'unknown', 'REJECT'), initial)
+  const mixed = normalizeAdminReviewPage(pagePayload([{ ...post }, { ...post, sourceType: 'SALON' }]))
+  assert.equal(reviewPageAfterDecision(mixed, 'post-1', 'APPROVE', 'POST').items.length, 1)
 })
 
 test('decision event updates only subscribers and can be released on unmount', () => {
   const received: string[] = []
   const unsubscribe = subscribeAdminReviewDecision((event) => received.push(`${event.sourceId}:${event.decision}`))
-  publishAdminReviewDecision({ sourceId: 'post-1', decision: 'APPROVE' })
+  publishAdminReviewDecision({ sourceId: 'post-1', sourceType: 'POST', decision: 'APPROVE' })
   unsubscribe()
-  publishAdminReviewDecision({ sourceId: 'post-2', decision: 'REJECT' })
+  publishAdminReviewDecision({ sourceId: 'post-2', sourceType: 'POST', decision: 'REJECT' })
   assert.deepEqual(received, ['post-1:APPROVE'])
 })
 
@@ -77,7 +80,7 @@ test('three real status tabs have loading, refresh, pagination, retry and empty 
   assert.match(list, /status: 'PENDING'.*待审核.*暂无待审核内容/)
   assert.match(list, /status: 'APPROVED'.*已通过.*暂无已通过记录/)
   assert.match(list, /status: 'REJECTED'.*已拒绝.*暂无已拒绝记录/)
-  assert.match(api, /type: 'post', status, page:/)
+  assert.match(api, /type, status, page:/)
   assert.match(api, /authenticated: true/g)
   assert.match(list, /onEndReached=\{loadMore\}/)
   assert.match(list, /RefreshControl refreshing=\{refreshing\} onRefresh=\{refresh\}/)
@@ -86,7 +89,9 @@ test('three real status tabs have loading, refresh, pagination, retry and empty 
 
 test('pending detail alone exposes confirmed approve and reason-required reject', () => {
   assert.match(api, /apiClient\.patch<unknown>\('\/api\/admin\/review'/)
-  assert.match(api, /sourceType: 'POST', sourceId, decision/)
+  assert.match(api, /sourceType, sourceId, decision/)
+  assert.match(api, /apiClient\.delete\(`/)
+  assert.match(api, /new URLSearchParams\(\{ sourceType, sourceId \}\)/)
   assert.match(detail, /item\.status === 'PENDING' \? <View/)
   assert.match(detail, /Alert\.alert\('通过审核'/)
   assert.match(detail, /disabled=\{!rejectReason\.trim\(\) \|\| busy\}/)

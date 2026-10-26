@@ -80,14 +80,14 @@ export default function CantoneseHomeScreen() {
           <SectionLabel>课程</SectionLabel>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`打开发音基础课程：${CANTONESE_BEGINNER_COURSE.title}，1课`}
+            accessibilityLabel={`打开粤语入门课程：${CANTONESE_BEGINNER_COURSE.title}，6课，含基础发音`}
             onPress={() => router.push({ pathname: '/cantonese/course/[courseId]', params: { courseId: CANTONESE_BEGINNER_COURSE.id } })}
             style={({ pressed }) => [styles.legacyCourseRow, { borderBottomColor: theme.colors.border, opacity: pressed ? 0.65 : 1 }]}
           >
             <View style={[styles.number, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={[styles.numberText, { color: theme.colors.textMuted }]}>01</Text></View>
             <View style={styles.lessonInfo}>
               <Text style={[styles.lessonTitle, { color: theme.colors.text }]}>{CANTONESE_BEGINNER_COURSE.title}</Text>
-              <Text style={[styles.lessonSubtitle, { color: theme.colors.textMuted }]}>{CANTONESE_BEGINNER_COURSE.subtitle} · 1课</Text>
+              <Text style={[styles.lessonSubtitle, { color: theme.colors.textMuted }]}>{CANTONESE_BEGINNER_COURSE.subtitle} · 6课 · 含九声六调</Text>
             </View>
             <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
           </Pressable>

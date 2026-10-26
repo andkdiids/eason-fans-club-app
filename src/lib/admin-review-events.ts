@@ -1,6 +1,6 @@
-import type { ReviewDecision } from '@/src/lib/admin-review'
+import type { ReviewDecision, ReviewSourceType } from '@/src/lib/admin-review'
 
-type DecisionEvent = { sourceId: string; decision: ReviewDecision }
+type DecisionEvent = { sourceId: string; sourceType: ReviewSourceType; decision: ReviewDecision }
 const listeners = new Set<(event: DecisionEvent) => void>()
 
 export function subscribeAdminReviewDecision(listener: (event: DecisionEvent) => void) {
