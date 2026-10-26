@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError, apiClient } from '@/src/api/client'
 import { adminDirectorySearchPath, type AdminMobileModuleId } from '@/src/api/admin-center'
+import { adminWorkbenchApi } from '@/src/api/admin-workbench'
+import { AdminRecordActionSheet, type AdminActionKind } from '@/src/components/admin/AdminRecordActionSheet'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
 import { useAppTheme } from '@/src/theme'
@@ -29,6 +31,8 @@ function isRecord(value: unknown): value is RecordItem {
 function recordsFrom(moduleId: AdminMobileModuleId, payload: unknown): RecordItem[] {
   if (!isRecord(payload)) return []
   const root = isRecord(payload.data) ? payload.data : payload
+  if (moduleId === 'updates-feedback' && Array.isArray(root.changelogs)) return root.changelogs.filter(isRecord)
+  if (moduleId === 'content' && Array.isArray(root.topics)) return root.topics.filter(isRecord)
   const listKey = moduleId === 'users' ? 'users'
     : moduleId === 'admins' ? 'admins'
       : moduleId === 'materials' ? 'orders'
@@ -71,6 +75,7 @@ function itemCopy(moduleId: AdminMobileModuleId, item: RecordItem) {
     return { title: textValue(item.songTitle) || '未命名歌曲', detail: textValue(item.text).replace(/\s+/g, ' ').slice(0, 120) }
   }
   if (moduleId === 'updates-feedback') {
+    if (item.type === 'UPDATE' || item.version) return { title: `${textValue(item.version)} · ${textValue(item.title) || '更新日志'}`, detail: [textValue(item.statusLabel || item.status), textValue(item.typeLabel || item.type), textValue(item.createdAt).slice(0, 10)].filter(Boolean).join(' · ') }
     const user = isRecord(item.user) ? item.user : {}
     return { title: textValue(item.title) || textValue(item.type) || '用户反馈', detail: [textValue(item.status), `UID ${textValue(user.uid || item.uid) || '—'}`, textValue(item.content || item.message).replace(/\s+/g, ' ').slice(0, 120), textValue(item.createdAt).slice(0, 10)].filter(Boolean).join(' · ') }
   }
@@ -101,9 +106,21 @@ export default function AdminModuleScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [searchApplied, setSearchApplied] = useState(false)
+  const [contentView, setContentView] = useState<'boards' | 'topics'>('boards')
+  const [updatesView, setUpdatesView] = useState<'feedback' | 'changelog'>('feedback')
+  const [selectedItem, setSelectedItem] = useState<RecordItem | null>(null)
+  const [selectedDetail, setSelectedDetail] = useState<RecordItem | null>(null)
+  const [actionDraft, setActionDraft] = useState<Record<string, string>>({})
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [actionMessage, setActionMessage] = useState<string | null>(null)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [adminPermissions, setAdminPermissions] = useState<string[]>([])
+  const [recordSheetOpen, setRecordSheetOpen] = useState(false)
+  const actionBusyRef = useRef(false)
   const requestSequence = useRef(0)
 
   const queryRequired = moduleId === 'users' || moduleId === 'admins' || moduleId === 'materials' || moduleId === 'badges' || moduleId === 'entertainment' || moduleId === 'updates-feedback'
+  const queryRequiredNow = queryRequired && !(moduleId === 'updates-feedback' && updatesView === 'changelog')
 
   const load = useCallback(async (nextPage: number, refresh = false, submittedQuery = query, submittedStatus = status) => {
     if (!moduleId) return
@@ -118,7 +135,7 @@ export default function AdminModuleScreen() {
       setError(null)
       return
     }
-    if (queryRequired && !normalized && !submittedStatus) {
+    if (queryRequiredNow && !normalized && !submittedStatus) {
       requestSequence.current += 1
       setPayload(null)
       setSearchApplied(false)
@@ -137,7 +154,9 @@ export default function AdminModuleScreen() {
         const path = adminDirectorySearchPath(moduleId, normalized, nextPage)
         if (!path) return
         result = await apiClient.get(path, { authenticated: true })
-      } else if (moduleId === 'content') result = await apiClient.get(`/api/admin/boards?page=${nextPage}&limit=20`, { authenticated: true })
+      } else if (moduleId === 'content') result = contentView === 'topics'
+        ? await adminWorkbenchApi.topics()
+        : await apiClient.get(`/api/admin/boards?page=${nextPage}&limit=20`, { authenticated: true })
       else if (moduleId === 'materials') {
         const params = new URLSearchParams({ page: String(nextPage), pageSize: '20' })
         if (normalized) params.set('q', normalized)
@@ -149,7 +168,8 @@ export default function AdminModuleScreen() {
       } else if (moduleId === 'entertainment') {
         const params = new URLSearchParams({ page: String(nextPage), pageSize: '20', q: normalized })
         result = await apiClient.get(`/api/admin/entertainment/lyrics?${params.toString()}`, { authenticated: true })
-      } else if (moduleId === 'updates-feedback') {
+      } else if (moduleId === 'updates-feedback' && updatesView === 'changelog') result = await adminWorkbenchApi.changelogs()
+      else if (moduleId === 'updates-feedback') {
         const params = new URLSearchParams({ page: String(nextPage), pageSize: '20' })
         if (normalized) params.set('q', normalized)
         if (submittedStatus) params.set('status', submittedStatus)
@@ -170,10 +190,10 @@ export default function AdminModuleScreen() {
         setRefreshing(false)
       }
     }
-  }, [moduleId, query, queryRequired, status])
+  }, [contentView, moduleId, query, queryRequiredNow, status, updatesView])
 
   useEffect(() => {
-    if (queryRequired && !query.trim() && !status) {
+    if (queryRequiredNow && !query.trim() && !status) {
       requestSequence.current += 1
       setPayload(null)
       setSearchApplied(false)
@@ -181,17 +201,218 @@ export default function AdminModuleScreen() {
       setError(null)
       setLoading(false)
     }
-  }, [moduleId, query, queryRequired, status])
+  }, [contentView, moduleId, query, queryRequiredNow, status, updatesView])
 
   useEffect(() => {
-    if (access === 'allowed' && !queryRequired && moduleId !== 'easmusic-dog') void load(1)
-  }, [access, load, moduleId, queryRequired])
+    if (access === 'allowed' && (!queryRequiredNow || (moduleId === 'updates-feedback' && updatesView === 'changelog')) && moduleId !== 'easmusic-dog') void load(1)
+  }, [access, load, moduleId, queryRequiredNow, updatesView])
 
   const items = useMemo(() => moduleId && payload ? recordsFrom(moduleId, payload) : [], [moduleId, payload])
   const metrics = useMemo(() => metricEntries(payload), [payload])
   const pagination = useMemo(() => paginationFrom(payload), [payload])
   const title = definition?.title || '后台模块'
-  const emptyMessage = queryRequired && !searchApplied ? '输入条件后点击搜索，不会默认加载完整列表。' : '暂无符合条件的记录。'
+  const emptyMessage = queryRequiredNow && !searchApplied ? '输入条件后点击搜索，不会默认加载完整列表。' : '暂无符合条件的记录。'
+
+  const setDraftValue = (key: string, value: string) => setActionDraft((current) => ({ ...current, [key]: value }))
+  const openRecord = (item: RecordItem) => {
+    setSelectedItem(item)
+    setSelectedDetail(null)
+    setActionError(null)
+    setActionMessage(null)
+    setRecordSheetOpen(true)
+    const initialDraft: Record<string, string> = {}
+    if (moduleId === 'entertainment') {
+      initialDraft.songTitle = textValue(item.songTitle)
+      initialDraft.albumTitle = textValue(item.albumTitle)
+      initialDraft.text = textValue(item.text)
+      initialDraft.enabled = String(item.enabled !== false)
+    }
+    if (moduleId === 'updates-feedback' && updatesView === 'feedback') initialDraft.status = textValue(item.status) || 'OPEN'
+    if (moduleId === 'updates-feedback' && updatesView === 'changelog') {
+      initialDraft.title = textValue(item.title)
+      initialDraft.content = textValue(item.content)
+      initialDraft.status = textValue(item.status) || 'DRAFT'
+      initialDraft.type = textValue(item.type) || 'IMPROVEMENT'
+      initialDraft.publishNow = 'false'
+    }
+    if (moduleId === 'content' && contentView === 'topics') {
+      initialDraft.name = textValue(item.name)
+      initialDraft.description = textValue(item.description)
+    }
+    if (moduleId === 'admins') {
+      initialDraft.adminUserId = textValue(item.id)
+      setAdminPermissions(Array.isArray(item.permissions) ? item.permissions.filter((value): value is string => typeof value === 'string') : [])
+    } else setAdminPermissions([])
+    setActionDraft(initialDraft)
+    const id = textValue(item.id)
+    if (!id) return
+    let request: Promise<unknown> | null = null
+    if (moduleId === 'users') request = adminWorkbenchApi.userDetail(id)
+    else if (moduleId === 'updates-feedback' && updatesView === 'feedback') request = adminWorkbenchApi.feedbackDetail(id)
+    if (request) void request.then((result) => {
+      const root = isRecord(result) ? result : {}
+      const next = isRecord(root.preview) ? root.preview : isRecord(root.feedback) ? root.feedback : isRecord(root.user) ? root.user : root
+      setSelectedDetail(next)
+      if (moduleId === 'updates-feedback' && typeof next.status === 'string') setDraftValue('status', next.status)
+    }).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : '详情读取失败'))
+  }
+
+  const openCreate = () => {
+    setSelectedItem(null)
+    setSelectedDetail(null)
+    setActionError(null)
+    setActionMessage(null)
+    setActionDraft(moduleId === 'entertainment' ? { enabled: 'true' }
+      : moduleId === 'updates-feedback' ? { type: 'IMPROVEMENT', status: 'DRAFT', publishNow: 'false' }
+        : {})
+    setAdminPermissions([])
+    setRecordSheetOpen(true)
+  }
+
+  const executeAdminAction = async (action: AdminActionKind) => {
+    if (!moduleId || actionBusyRef.current) return
+    const itemId = textValue(selectedItem?.id) || textValue(selectedItem?.orderNo)
+    actionBusyRef.current = true
+    setActionBusy(true)
+    setActionError(null)
+    setActionMessage(null)
+    try {
+      let result: unknown = null
+      switch (action) {
+        case 'reward': {
+          if (!selectedItem || !actionDraft.reason?.trim()) throw new Error('请先选择用户并填写操作原因')
+          const registrationFeeAmount = Number(actionDraft.registrationFeeAmount || 0)
+          const experienceAmount = Number(actionDraft.experienceAmount || 0)
+          if (!Number.isSafeInteger(registrationFeeAmount) || registrationFeeAmount < 0 || !Number.isSafeInteger(experienceAmount) || experienceAmount < 0 || registrationFeeAmount + experienceAmount <= 0) throw new Error('奖励数值必须是非负整数，且至少一项大于 0')
+          const transactionId = `mobile-admin-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
+          result = await adminWorkbenchApi.grantUserReward({ transactionId, userId: textValue(selectedItem.id), registrationFeeAmount, experienceAmount, reason: actionDraft.reason.trim() })
+          break
+        }
+        case 'user-ban':
+        case 'user-unban': {
+          if (!selectedItem || !itemId || !actionDraft.reason?.trim()) throw new Error('请选择用户并填写操作原因')
+          result = await adminWorkbenchApi.updateUserStatus(itemId, action === 'user-ban' ? 'ban' : 'unban', actionDraft.reason.trim())
+          break
+        }
+        case 'admin-save': {
+          const userId = textValue(selectedItem?.id) || actionDraft.adminUserId?.trim()
+          if (!userId || !adminPermissions.length) throw new Error('请选择目标用户并至少勾选一项权限')
+          result = await adminWorkbenchApi.saveAdmin({ userId, permissions: adminPermissions })
+          break
+        }
+        case 'admin-remove':
+          if (!selectedItem || !itemId) throw new Error('请先选择管理员')
+          result = await adminWorkbenchApi.removeAdmin(itemId)
+          break
+        case 'refund':
+          if (!selectedItem || !itemId || !actionDraft.reason?.trim()) throw new Error('退款前请选择订单并填写原因')
+          result = await adminWorkbenchApi.refundMaterialOrder(itemId, actionDraft.reason.trim())
+          break
+        case 'verify-preview':
+          result = await adminWorkbenchApi.previewMaterialToken(actionDraft.verifyToken?.trim() || '')
+          setSelectedDetail(isRecord(result) && isRecord(result.order) ? result.order : isRecord(result) ? result : null)
+          setActionMessage('已读取核销预览，请核对订单后再确认核销')
+          return
+        case 'verify-redeem':
+          result = await adminWorkbenchApi.redeemMaterialToken(actionDraft.verifyToken?.trim() || '')
+          break
+        case 'lyric-save':
+          result = await adminWorkbenchApi.saveLyric({ songTitle: actionDraft.songTitle?.trim(), albumTitle: actionDraft.albumTitle?.trim() || null, text: actionDraft.text?.trim(), enabled: actionDraft.enabled !== 'false' }, itemId || undefined)
+          break
+        case 'lyric-delete':
+          if (!itemId) throw new Error('请先选择歌词记录')
+          result = await adminWorkbenchApi.deleteLyric(itemId)
+          break
+        case 'badge-toggle':
+          if (!selectedItem || !itemId) throw new Error('请先选择勋章')
+          result = await adminWorkbenchApi.updateBadge(itemId, { isEnabled: selectedItem.isEnabled === false })
+          break
+        case 'badge-owners':
+          if (!itemId) throw new Error('请先选择勋章')
+          result = await adminWorkbenchApi.badgeOwners(itemId)
+          setSelectedDetail(isRecord(result) ? result : null)
+          setActionMessage('持有用户已加载')
+          return
+        case 'badge-grant':
+        case 'badge-revoke': {
+          const uid = Number(actionDraft.targetUid)
+          if (!itemId || !Number.isSafeInteger(uid) || uid <= 0) throw new Error('请输入有效 UID')
+          if (action === 'badge-grant' && !actionDraft.reason?.trim()) throw new Error('发放时请填写原因')
+          const body = { uid, reason: actionDraft.reason?.trim() || undefined, grantReason: actionDraft.reason?.trim() || undefined, sourceType: 'MANUAL', operationId: `mobile-admin-${Date.now()}-${Math.random().toString(16).slice(2, 10)}` }
+          result = action === 'badge-grant' ? await adminWorkbenchApi.grantBadge(itemId, body) : await adminWorkbenchApi.revokeBadge(itemId, body)
+          break
+        }
+        case 'topic-save': {
+          const body = { name: actionDraft.name?.trim(), description: actionDraft.description?.trim() || null, isOfficial: selectedItem?.isOfficial === true, activityId: selectedItem?.activityId || null, coverImage: selectedItem?.coverImage || null, startAt: selectedItem?.startAt || null, endAt: selectedItem?.endAt || null }
+          result = await adminWorkbenchApi.saveTopic(body, itemId || undefined)
+          break
+        }
+        case 'feedback-status':
+          if (!itemId || !actionDraft.status) throw new Error('请选择反馈状态')
+          result = await adminWorkbenchApi.updateFeedbackStatus(itemId, actionDraft.status)
+          break
+        case 'feedback-reply':
+          if (!itemId || !actionDraft.reply?.trim()) throw new Error('请填写回复内容')
+          result = await adminWorkbenchApi.replyFeedback(itemId, actionDraft.reply.trim())
+          setDraftValue('reply', '')
+          break
+        case 'changelog-save': {
+          const body = { title: actionDraft.title?.trim(), content: actionDraft.content?.trim(), type: actionDraft.type || 'IMPROVEMENT', isMajor: actionDraft.isMajor === 'true', ...(itemId ? {} : { publishNow: actionDraft.publishNow === 'true', bump: 'patch' }) }
+          result = itemId ? await adminWorkbenchApi.updateChangelog(itemId, body) : await adminWorkbenchApi.createChangelog(body)
+          break
+        }
+        case 'changelog-publish':
+          if (!itemId || !actionDraft.status) throw new Error('请选择发布状态')
+          result = await adminWorkbenchApi.updateChangelog(itemId, { status: actionDraft.status })
+          break
+        case 'changelog-delete':
+          if (!itemId) throw new Error('请先选择更新草稿')
+          result = await adminWorkbenchApi.deleteChangelog(itemId)
+          break
+        default:
+          throw new Error('该操作暂未接入')
+      }
+      const root = isRecord(result) ? result : {}
+      const next = isRecord(root.user) ? root.user : isRecord(root.feedback) ? root.feedback : isRecord(root.preview) ? root.preview : null
+      if (next) setSelectedDetail(next)
+      setActionMessage(textValue(root.message) || '操作已完成')
+      if (action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
+      await load(page, true)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : '操作失败，请重试')
+    } finally {
+      actionBusyRef.current = false
+      setActionBusy(false)
+    }
+  }
+
+  const onAdminAction = (action: AdminActionKind) => {
+    const confirmations: Partial<Record<AdminActionKind, [string, string]>> = {
+      reward: ['确认发放奖励', '将按填写金额发放挂号费/经验值，并记录操作原因。'],
+      'user-ban': ['确认封禁账号', '该用户将暂时无法登录，Server 会记录管理员和操作原因。'],
+      'user-unban': ['确认解除封禁', '该账号会恢复为正常状态，并记录本次操作。'],
+      'admin-save': ['确认保存管理员权限', '这会按当前勾选项覆盖该管理员权限；Server 会再次检查操作人等级。'],
+      'admin-remove': ['确认移除管理员', '该用户将失去管理员身份，操作会写入 Server 审计记录。'],
+      refund: ['确认退款', '退款会按 Server 订单规则执行并写入操作记录。'],
+      'verify-redeem': ['确认核销订单', '请确认已核对上方核销预览，提交后订单状态将变更。'],
+      'lyric-delete': ['确认删除歌词', '存在抽取历史的内容会由 Server 拒绝删除。'],
+      'badge-toggle': ['确认切换勋章状态', '此操作会影响勋章是否可用。'],
+      'badge-grant': ['确认发放勋章', '请确认目标 UID 和原因；Server 将记录操作人及授予原因。'],
+      'badge-revoke': ['确认撤销勋章', '此操作将撤销所选 UID 的勋章，并记录操作原因。'],
+      'feedback-status': ['确认更新反馈状态', '更新后用户侧反馈状态也会同步。'],
+      'feedback-reply': ['确认发送回复', '回复会发送给用户并生成通知。'],
+      'changelog-save': ['确认保存更新日志', '请确认标题与内容；创建时会按 Web 后台规则生成版本号。'],
+      'changelog-publish': ['确认更新发布状态', '已发布内容会展示给用户。'],
+      'changelog-delete': ['确认删除草稿', '只允许删除草稿，发布内容由 Server 拒绝删除。'],
+      'topic-save': ['确认保存话题', '话题会写入现有 Server 内容配置并刷新相关页面。'],
+    }
+    const confirmation = confirmations[action]
+    if (!confirmation) { void executeAdminAction(action); return }
+    Alert.alert(confirmation[0], confirmation[1], [
+      { text: '取消', style: 'cancel' },
+      { text: '确认', style: ['user-ban','admin-remove','refund','verify-redeem','lyric-delete','badge-revoke','changelog-delete'].includes(action) ? 'destructive' : 'default', onPress: () => { void executeAdminAction(action) } },
+    ])
+  }
 
   return <Screen>
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
@@ -205,35 +426,44 @@ export default function AdminModuleScreen() {
       {access === 'allowed' && definition ? <>
         <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(page, true)} tintColor={theme.colors.accent} />} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[styles.description, { color: theme.colors.textMuted }]}>{definition.description}</Text>
-          {moduleId === 'content' ? <Pressable accessibilityRole="button" onPress={() => router.push('/admin/reviews')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>打开审核中心</Text><Text style={{ color: theme.colors.textMuted }}>›</Text></Pressable> : null}
+          {moduleId === 'content' ? <>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/admin/reviews')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>帖子及其他内容审核</Text><Text style={{ color: theme.colors.textMuted }}>›</Text></Pressable>
+            <View style={styles.statusRow}>{[['boards','板块'],['topics','话题活动']].map(([value,label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: contentView === value }} onPress={() => { setContentView(value as 'boards'|'topics'); setPayload(null); setError(null) }} style={[styles.statusChip,{borderColor:theme.colors.border,backgroundColor:contentView===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:contentView===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}{contentView === 'topics' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.statusChip,{borderColor:theme.colors.accent}]}><Text style={{color:theme.colors.accent}}>＋ 新建话题</Text></Pressable> : null}</View>
+          </> : null}
           {moduleId === 'content-safety' ? <Pressable accessibilityRole="button" onPress={() => router.push('/admin/reviews')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>打开审核中心</Text><Text style={{ color: theme.colors.textMuted }}>›</Text></Pressable> : null}
+          {moduleId === 'admins' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>＋ 添加管理员</Text><Text style={{ color: theme.colors.textMuted }}>先搜索用户并打开其记录，可直接编辑权限</Text></Pressable> : null}
+          {moduleId === 'entertainment' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>＋ 新增歌词处方</Text><Text style={{ color: theme.colors.textMuted }}>编辑或停用既有歌词</Text></Pressable> : null}
+          {moduleId === 'badges' ? <Pressable accessibilityRole="button" onPress={() => router.push('/admin/angel-gift')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>天使的礼物管理</Text><Text style={{ color: theme.colors.textMuted }}>主题、奖池和抽取记录 ›</Text></Pressable> : null}
+          {moduleId === 'updates-feedback' ? <View style={styles.statusRow}>{[['feedback','用户反馈'],['changelog','更新日志']].map(([value,label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: updatesView === value }} onPress={() => { setUpdatesView(value as 'feedback'|'changelog'); setPayload(null); setError(null); setPage(1); setSearchApplied(false) }} style={[styles.statusChip,{borderColor:theme.colors.border,backgroundColor:updatesView===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:updatesView===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}{updatesView === 'changelog' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.statusChip,{borderColor:theme.colors.accent}]}><Text style={{color:theme.colors.accent}}>＋ 新建更新</Text></Pressable> : null}</View> : null}
+          {moduleId === 'materials' ? <Text style={[styles.inlineNotice,{color:theme.colors.textMuted}]}>Web 当前提供订单查询、核销与退款；未发现待审核/发货状态流程。本页不会虚构发货操作。收件资料只在打开订单详情后显示。</Text> : null}
           {moduleId === 'easmusic-dog' ? <View style={[styles.notice, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.itemTitle, { color: theme.colors.text }]}>SERVER_CAPABILITY_MISSING</Text><Text style={[styles.description, { color: theme.colors.textMuted }]}>当前 Server 源码中没有找到对应的管理页面/API/模型。本栏目不提供虚构数据或操作。</Text></View> : null}
-          {queryRequired ? <>
+          {queryRequiredNow && !(moduleId === 'updates-feedback' && updatesView === 'changelog') ? <>
             <View style={styles.searchBlock}>
               <TextInput accessibilityLabel={`搜索${title}`} value={query} onChangeText={setQuery} onSubmitEditing={() => { setPage(1); void load(1, false, query, status) }} returnKeyType="search" maxLength={80} placeholder={moduleId === 'users' || moduleId === 'admins' ? 'UID、昵称或用户名' : '搜索关键词'} placeholderTextColor={theme.colors.textMuted} style={[styles.searchInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} />
               <Pressable accessibilityRole="button" accessibilityLabel={`搜索${title}`} disabled={!query.trim() && !status} onPress={() => { setPage(1); void load(1, false, query, status) }} style={[styles.searchButton, { backgroundColor: theme.colors.accent, opacity: !query.trim() && !status ? 0.45 : 1 }]}><Text style={styles.searchButtonText}>搜索</Text></Pressable>
             </View>
-            {(moduleId === 'materials' || moduleId === 'updates-feedback') ? <View style={styles.statusRow}>{(moduleId === 'materials'
+            {(moduleId === 'materials' || (moduleId === 'updates-feedback' && updatesView === 'feedback')) ? <View style={styles.statusRow}>{(moduleId === 'materials'
               ? [['', '全部'], ['SUCCESS', '待核销'], ['REDEEMED', '已核销'], ['CANCELLED', '已取消'], ['EXPIRED', '已过期'], ['REFUNDED', '已退款']]
               : [['', '全部'], ['OPEN', '待处理'], ['PROCESSING', '处理中'], ['REPLIED', '已回复'], ['RESOLVED', '已解决']]
             ).map(([value, label]) => <Pressable key={value || 'all'} accessibilityRole="button" accessibilityState={{ selected: status === value }} onPress={() => setStatus(value)} style={[styles.statusChip, { borderColor: theme.colors.border, backgroundColor: status === value ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: status === value ? theme.colors.text : theme.colors.textMuted }}>{label}</Text></Pressable>)}</View> : null}
           </> : null}
-          {moduleId === 'updates-feedback' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>更新版本与强制升级配置接口：SERVER_CAPABILITY_MISSING</Text> : null}
-          {moduleId === 'entertainment' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>当前列表接入真实歌词处方库；其他玩法配置仍由 Web Admin 对应页面维护。</Text> : null}
+          {moduleId === 'updates-feedback' && updatesView === 'changelog' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>已接入 Web 更新日志的草稿、发布与下架；未发现独立的 App 最低版本/强制更新配置 API。</Text> : null}
+          {moduleId === 'entertainment' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>歌词处方库支持创建、编辑、停用与安全删除。猜歌、卧底和想听配置仍未接入原生操作。</Text> : null}
           {loading ? <View style={styles.centerInline}><ActivityIndicator color={theme.colors.accent} /></View> : null}
           {error ? <Text accessibilityRole="alert" style={[styles.error, { color: '#B23B3B' }]}>{error}</Text> : null}
           {metrics.length ? <View style={styles.metrics}>{metrics.map(([label, value]) => <View key={label} style={[styles.metric, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.metricValue, { color: theme.colors.text }]}>{value.toLocaleString()}</Text><Text style={[styles.metricLabel, { color: theme.colors.textMuted }]}>{label}</Text></View>)}</View> : null}
           {items.map((item, index) => {
             const copy = itemCopy(moduleId || 'content', item)
             const key = textValue(item.id) || textValue(item.orderNo) || `${copy.title}-${index}`
-            return <View key={key} style={[styles.record, { borderBottomColor: theme.colors.border }]}><Text style={[styles.itemTitle, { color: theme.colors.text }]} numberOfLines={2}>{copy.title}</Text><Text style={[styles.itemDetail, { color: theme.colors.textMuted }]} numberOfLines={3}>{copy.detail || '—'}</Text></View>
+            return <Pressable accessibilityRole="button" accessibilityLabel={`打开${copy.title}`} onPress={() => openRecord(item)} key={key} style={[styles.record, { borderBottomColor: theme.colors.border }]}><Text style={[styles.itemTitle, { color: theme.colors.text }]} numberOfLines={2}>{copy.title}</Text><Text style={[styles.itemDetail, { color: theme.colors.textMuted }]} numberOfLines={3}>{copy.detail || '—'}</Text><Text style={{color:theme.colors.accent}}>查看详情与操作 ›</Text></Pressable>
           })}
           {!loading && !error && !metrics.length && !items.length && moduleId !== 'easmusic-dog' ? <View style={styles.empty}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{emptyMessage}</Text></View> : null}
-          {queryRequired && searchApplied ? <View style={styles.pagination}><Pressable accessibilityRole="button" disabled={page <= 1 || loading} onPress={() => void load(page - 1)} style={[styles.pageButton, { borderColor: theme.colors.border, opacity: page <= 1 ? 0.4 : 1 }]}><Text style={{ color: theme.colors.text }}>上一页</Text></Pressable><Text style={[styles.itemDetail, { color: theme.colors.textMuted }]}>第 {pagination.page || page} 页</Text><Pressable accessibilityRole="button" disabled={!pagination.hasMore || loading} onPress={() => void load(page + 1)} style={[styles.pageButton, { borderColor: theme.colors.border, opacity: !pagination.hasMore ? 0.4 : 1 }]}><Text style={{ color: theme.colors.text }}>下一页</Text></Pressable></View> : null}
+          {queryRequiredNow && searchApplied ? <View style={styles.pagination}><Pressable accessibilityRole="button" disabled={page <= 1 || loading} onPress={() => void load(page - 1)} style={[styles.pageButton, { borderColor: theme.colors.border, opacity: page <= 1 ? 0.4 : 1 }]}><Text style={{ color: theme.colors.text }}>上一页</Text></Pressable><Text style={[styles.itemDetail, { color: theme.colors.textMuted }]}>第 {pagination.page || page} 页</Text><Pressable accessibilityRole="button" disabled={!pagination.hasMore || loading} onPress={() => void load(page + 1)} style={[styles.pageButton, { borderColor: theme.colors.border, opacity: !pagination.hasMore ? 0.4 : 1 }]}><Text style={{ color: theme.colors.text }}>下一页</Text></Pressable></View> : null}
           {moduleId === 'dashboard' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>热帖、板块和活跃用户摘要暂不在移动端展示；以上数字来自 /api/admin/dashboard。</Text> : null}
         </ScrollView>
       </> : null}
       {access === 'allowed' && !definition ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>后台模块不存在</Text></View> : null}
+      {moduleId ? <AdminRecordActionSheet visible={recordSheetOpen} moduleId={moduleId} title={selectedItem ? itemCopy(moduleId,selectedItem).title : moduleId==='entertainment'?'新增歌词处方':moduleId==='content'?'新建话题':moduleId==='admins'?'添加管理员':moduleId==='updates-feedback'?'新建更新日志':'管理记录'} item={selectedItem} detail={selectedDetail} draft={actionDraft} busy={actionBusy} error={actionError} message={actionMessage} permissions={adminPermissions} onChange={setDraftValue} onTogglePermission={(key) => setAdminPermissions((current) => current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key])} onAction={onAdminAction} onClose={() => { if (!actionBusy) setRecordSheetOpen(false) }} /> : null}
     </View>
   </Screen>
 }

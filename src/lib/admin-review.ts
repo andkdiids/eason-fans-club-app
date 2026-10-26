@@ -3,9 +3,11 @@ import { resolveMediaUrl } from '@/src/lib/media-url'
 
 export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 export type ReviewDecision = 'APPROVE' | 'REJECT'
+export type ReviewSourceType = 'POST' | 'SALON' | 'CREATION' | 'STICKER' | 'CONCERT' | 'TODAY'
 
 export type AdminReviewItem = {
   id: string
+  sourceType: ReviewSourceType
   status: ReviewStatus
   title: string
   body: string
@@ -46,9 +48,11 @@ function parseItem(value: unknown): AdminReviewItem | null {
   const row = record(value)
   const author = record(row?.author)
   const itemStatus = status(row?.status)
-  if (row?.sourceType !== 'POST' || typeof row.sourceId !== 'string' || !row.sourceId || !itemStatus || !author) return null
+  const sourceType = row?.sourceType
+  if (!['POST', 'SALON', 'CREATION', 'STICKER', 'CONCERT', 'TODAY'].includes(String(sourceType)) || typeof row?.sourceId !== 'string' || !row.sourceId || !itemStatus || !author) return null
   return {
     id: row.sourceId,
+    sourceType: sourceType as ReviewSourceType,
     status: itemStatus,
     title: typeof row.title === 'string' ? row.title : '',
     body: typeof row.body === 'string' ? row.body : '',
@@ -72,8 +76,8 @@ function parseItem(value: unknown): AdminReviewItem | null {
 export function normalizeAdminReviewPage(payload: unknown): AdminReviewPage {
   const root = record(payload)
   const types = root?.types
-  if (!root || !Array.isArray(types) || !types.some((type) => record(type)?.type === 'POST')) {
-    throw new ApiError(403, 'FORBIDDEN', '当前账号没有帖子审核权限')
+  if (!root || !Array.isArray(types) || types.length === 0) {
+    throw new ApiError(403, 'FORBIDDEN', '当前账号没有内容审核权限')
   }
   if (!Array.isArray(root.items)) throw new ApiError(502, 'INVALID_REVIEW_RESPONSE', '审核列表格式无效')
   const counts = record(root.counts)
@@ -91,13 +95,13 @@ export function normalizeAdminReviewPage(payload: unknown): AdminReviewPage {
   }
 }
 
-export function reviewPageAfterDecision(page: AdminReviewPage, sourceId: string, decision: ReviewDecision): AdminReviewPage {
-  const item = page.items.find((candidate) => candidate.id === sourceId)
+export function reviewPageAfterDecision(page: AdminReviewPage, sourceId: string, decision: ReviewDecision, sourceType?: ReviewSourceType): AdminReviewPage {
+  const item = page.items.find((candidate) => candidate.id === sourceId && (!sourceType || candidate.sourceType === sourceType))
   if (!item || item.status !== 'PENDING') return page
   const destination = decision === 'APPROVE' ? 'approved' : 'rejected'
   return {
     ...page,
-    items: page.items.filter((candidate) => candidate.id !== sourceId),
+    items: page.items.filter((candidate) => candidate.id !== sourceId || (sourceType && candidate.sourceType !== sourceType)),
     total: Math.max(0, page.total - 1),
     counts: { ...page.counts, pending: Math.max(0, page.counts.pending - 1), [destination]: page.counts[destination] + 1 },
   }

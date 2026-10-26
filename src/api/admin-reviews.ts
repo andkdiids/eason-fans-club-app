@@ -1,24 +1,28 @@
 import { ApiError, apiClient } from '@/src/api/client'
-import { normalizeAdminReviewPage, type AdminReviewItem, type AdminReviewPage, type ReviewDecision, type ReviewStatus } from '@/src/lib/admin-review'
+import { normalizeAdminReviewPage, type AdminReviewItem, type AdminReviewPage, type ReviewDecision, type ReviewSourceType, type ReviewStatus } from '@/src/lib/admin-review'
 
 export const adminReviewsApi = {
-  list: (status: ReviewStatus, page = 1, targetId?: string): Promise<AdminReviewPage> => {
-    const query = new URLSearchParams({ type: 'post', status, page: String(Math.max(1, page)) })
+  list: (status: ReviewStatus | 'ALL', page = 1, type: ReviewSourceType | 'ALL' = 'ALL', targetId?: string): Promise<AdminReviewPage> => {
+    const query = new URLSearchParams({ type, status, page: String(Math.max(1, page)) })
     if (targetId) query.set('targetId', targetId)
     return apiClient.get<unknown>(`/api/admin/review?${query.toString()}`, { authenticated: true }).then(normalizeAdminReviewPage)
   },
-  detail: async (sourceId: string): Promise<AdminReviewItem> => {
-    const page = await adminReviewsApi.list('PENDING', 1, sourceId)
+  detail: async (sourceId: string, sourceType: ReviewSourceType): Promise<AdminReviewItem> => {
+    const page = await adminReviewsApi.list('ALL', 1, sourceType, sourceId)
     if (!page.targetItem || page.targetItem.id !== sourceId) throw new ApiError(404, 'REVIEW_NOT_FOUND', '审核内容不存在或已删除')
     return page.targetItem
   },
-  decide: async (sourceId: string, decision: ReviewDecision, rejectReason = ''): Promise<void> => {
+  decide: async (sourceId: string, sourceType: ReviewSourceType, decision: ReviewDecision, rejectReason = ''): Promise<void> => {
     const payload = await apiClient.patch<unknown>('/api/admin/review', {
-      sourceType: 'POST', sourceId, decision,
+      sourceType, sourceId, decision,
       ...(decision === 'REJECT' ? { rejectReason: rejectReason.trim() } : {}),
     }, { authenticated: true })
     if (payload && typeof payload === 'object' && 'ok' in payload && payload.ok === false) {
       throw new ApiError(422, 'REVIEW_FAILED', '审核操作失败，请刷新后重试')
     }
+  },
+  remove: async (sourceId: string, sourceType: ReviewSourceType): Promise<void> => {
+    const query = new URLSearchParams({ sourceType, sourceId })
+    await apiClient.delete(`/api/admin/review?${query.toString()}`, { authenticated: true })
   },
 }
