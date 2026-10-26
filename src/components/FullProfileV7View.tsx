@@ -420,7 +420,16 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
 
   const loadSocial = useCallback(async (targetProfile: ProfileUiData) => {
     const requestId = ++socialRequestRef.current
+    setRelationshipError(null)
+    if (isSelf) {
+      setRelationshipLoading(false)
+      setProfile((current) => current
+        ? { ...current, relationshipState: 'SELF', canMessage: false }
+        : current)
+      return true
+    }
     if (!targetProfile.id) {
+      if (__DEV__) console.warn('[ProfileRelationship]', { method: 'GET', endpoint: '/api/users/:userId/relationship', errorCategory: 'API_CONTRACT_ERROR', responseShape: 'missing internal user id' })
       setRelationshipError('关系信息暂时无法加载。')
       setRelationshipLoading(false)
       setProfile((current) => current && current.id === targetProfile.id
@@ -428,21 +437,54 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
         : current)
       return false
     }
-    setRelationshipLoading(!isSelf)
-    setRelationshipError(null)
-    const [relationship] = await Promise.allSettled([profileApi.relationship(targetProfile.id)])
+    setRelationshipLoading(true)
+    let response: Awaited<ReturnType<typeof profileApi.relationship>>
+    try {
+      response = await profileApi.relationship(targetProfile.id)
+    } catch (error) {
+      if (requestId !== socialRequestRef.current) return false
+      if (__DEV__) {
+        const apiError = error instanceof ApiError ? error : null
+        console.warn('[ProfileRelationship]', {
+          method: 'GET',
+          endpoint: '/api/users/:userId/relationship',
+          errorCategory: apiError?.category || 'NETWORK_ERROR',
+          httpStatus: apiError?.status ?? null,
+          errorCode: apiError?.code || 'UNCLASSIFIED',
+          authRefreshAttempted: Boolean(apiError?.authRetryDiagnostic),
+          authRetryStatus: apiError?.authRetryDiagnostic?.retryStatus ?? null,
+        })
+      }
+      setRelationshipError('关系信息暂时无法加载。')
+      setProfile((current) => current && current.id === targetProfile.id
+        ? { ...current, relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false }
+        : current)
+      setRelationshipLoading(false)
+      return false
+    }
     if (requestId !== socialRequestRef.current) return false
-    const response = relationship.status === 'fulfilled' ? relationship.value : null
-    const nextState = response ? profileRelationStateFromResponse(response) : null
+    const nextState = profileRelationStateFromResponse(response)
     const ready = nextState !== null
+    if (!ready && __DEV__) {
+      console.warn('[ProfileRelationship]', {
+        method: 'GET',
+        endpoint: '/api/users/:userId/relationship',
+        errorCategory: 'API_CONTRACT_ERROR',
+        responseShape: {
+          keys: Object.keys(response),
+          relationshipKeys: response.relationship ? Object.keys(response.relationship) : [],
+          countKeys: response.counts ? Object.keys(response.counts) : [],
+        },
+      })
+    }
     setProfile((current) => {
       if (!current || current.id !== targetProfile.id) return current
       return {
         ...current,
         relationshipState: ready ? nextState || undefined : undefined,
-        canMessage: ready && response?.relationship?.canMessage === true,
-        followerCount: ready && typeof response?.counts?.followers === 'number' ? response.counts.followers : undefined,
-        followingCount: ready && typeof response?.counts?.following === 'number' ? response.counts.following : undefined,
+        canMessage: ready && response.relationship?.canMessage === true,
+        followerCount: ready && typeof response.counts?.followers === 'number' ? response.counts.followers : undefined,
+        followingCount: ready && typeof response.counts?.following === 'number' ? response.counts.following : undefined,
       }
     })
     if (!ready) setRelationshipError('关系信息暂时无法加载。')

@@ -6,7 +6,7 @@ import { ApiError } from '@/src/api/client'
 import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantonese/api/course'
 import { resolveCantoneseLessonAccess } from '@/src/features/cantonese/server-course'
 import type { CantoneseCourseSnapshot, CantoneseServerProgress } from '@/src/features/cantonese/server-course'
-import { CANTONESE_BEGINNER_COURSE, CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_BEGINNER_COURSE, CANTONESE_LOCAL_COURSES } from '@/src/features/cantonese/content'
 import { allLessons, nextLessonInReview, nextUnlockedLesson } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import type { LearningProgress, MistakeRecord } from '@/src/features/cantonese/domain'
@@ -121,7 +121,7 @@ function LocalLessonResultFixtureScreen() {
   const [mistakes, setMistakes] = useState<MistakeRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const lessons = useMemo(() => allLessons(CANTONESE_LEGACY_LIFE_COURSE), [])
+  const lessons = useMemo(() => CANTONESE_LOCAL_COURSES.flatMap((course) => allLessons(course)), [])
 
   const load = useCallback(async () => {
     if (!repository) { setLoading(false); return }
@@ -145,21 +145,22 @@ function LocalLessonResultFixtureScreen() {
   }, [load]))
 
   const result = progress?.lastResult
+  const resultCourse = CANTONESE_LOCAL_COURSES.find((course) => course.id === result?.courseId) || CANTONESE_BEGINNER_COURSE
   const completedLesson = result ? lessons.find((lesson) => lesson.id === result.lessonId) : null
   const percent = result && result.answeredCount ? Math.round(result.correctCount * 100 / result.answeredCount) : 0
   const record = result ? progress?.lessonRecords?.[result.lessonId] : null
   const isReview = progress?.lastResultKind === 'REVIEW'
   const retryItems = mistakes.filter((item) => item.lessonId === result?.lessonId && item.mastery !== 'MASTERED').length
   const reviewItinerary = isReview && mode === 'review'
-  const nextReviewLesson = reviewItinerary && result && progress ? nextLessonInReview(CANTONESE_LEGACY_LIFE_COURSE, result.lessonId, progress.completedLessonIds) : null
-  const nextLesson = progress ? nextUnlockedLesson(CANTONESE_BEGINNER_COURSE, progress.completedLessonIds) : null
+  const nextReviewLesson = reviewItinerary && result && progress ? nextLessonInReview(resultCourse, result.lessonId, progress.completedLessonIds) : null
+  const nextLesson = progress ? nextUnlockedLesson(resultCourse, progress.completedLessonIds) : null
   const continueLearning = () => {
     if (reviewItinerary && nextReviewLesson) {
       router.replace({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: nextReviewLesson.id, mode: 'review' } })
     } else if (nextLesson) {
       router.replace({ pathname: '/cantonese/lesson/[lessonId]', params: { lessonId: nextLesson.id } })
     } else {
-      router.replace({ pathname: '/cantonese/course/[courseId]', params: { courseId: CANTONESE_BEGINNER_COURSE.id } })
+      router.replace({ pathname: '/cantonese/course/[courseId]', params: { courseId: resultCourse.id } })
     }
   }
 
@@ -170,7 +171,7 @@ function LocalLessonResultFixtureScreen() {
         {loading ? <StatusLine>正在读取本地结果…</StatusLine> : result ? (
           <>
             <Text accessibilityRole="header" style={[styles.headline, { color: theme.colors.text }]}>{isReview ? '重温完成' : '完成啦'}</Text>
-            <Text style={[styles.lessonName, { color: theme.colors.textMuted }]}>第 {String((completedLesson?.order || 1) + 1).padStart(2, '0')} 课　{result.lessonTitle}</Text>
+            <Text style={[styles.lessonName, { color: theme.colors.textMuted }]}>第 {String(completedLesson?.order || 1).padStart(2, '0')} 课　{result.lessonTitle}</Text>
             <View style={styles.scoreRow}>
               <Text style={[styles.score, { color: theme.colors.text }]}>{result.correctCount} / {result.answeredCount}</Text>
               <Text style={[styles.scoreLabel, { color: theme.colors.textMuted }]}>答对题数</Text>

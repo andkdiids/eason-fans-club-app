@@ -5,7 +5,7 @@ import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { getCantoneseCourse, getCantoneseProgress, getCantoneseReviewQueue, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
-import { CANTONESE_BEGINNER_COURSE, CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_LOCAL_COURSES } from '@/src/features/cantonese/content'
 import { correctAnswerForExercise, dateKeyForShanghai } from '@/src/features/cantonese/engine'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import type { MistakeRecord } from '@/src/features/cantonese/domain'
@@ -186,7 +186,7 @@ function LocalMistakesFixtureScreen() {
     ? Date.parse(b.lastWrongAt) - Date.parse(a.lastWrongAt)
     : b.wrongCount - a.wrongCount || Date.parse(b.lastWrongAt) - Date.parse(a.lastWrongAt))
 
-  const knowledgeById = new Map(CANTONESE_BEGINNER_COURSE.knowledgeItems.map((item) => [item.id, item]))
+  const knowledgeById = new Map(CANTONESE_LOCAL_COURSES.flatMap((course) => course.knowledgeItems).map((item) => [item.id, item]))
 
   return (
     <CantonesePage>
@@ -200,10 +200,11 @@ function LocalMistakesFixtureScreen() {
         <SectionLabel>{filter === 'today' ? '今天答错' : filter === 'recent' ? '最近需要复习' : '已掌握'}</SectionLabel>
         {loading ? <StatusLine>正在读取本地错题…</StatusLine> : loadError ? <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.empty}><StatusLine tone="danger">{loadError}　点击重试</StatusLine></Pressable> : filtered.length ? filtered.map((record, index) => {
           const item = record.knowledgeItemIds.map((id) => knowledgeById.get(id)).find(Boolean)
-          const exercise = CANTONESE_LEGACY_LIFE_COURSE.units.flatMap((unit) => unit.lessons).flatMap((lesson) => lesson.exercises).find((candidate) => candidate.id === record.exerciseId)
+          const exerciseCourse = CANTONESE_LOCAL_COURSES.find((course) => course.units.some((unit) => unit.lessons.some((lesson) => lesson.exercises.some((candidate) => candidate.id === record.exerciseId))))
+          const exercise = exerciseCourse?.units.flatMap((unit) => unit.lessons).flatMap((lesson) => lesson.exercises).find((candidate) => candidate.id === record.exerciseId)
           const mainText = item?.text || exercise?.prompt || '课程内容'
           const detail = item?.jyutping || record.lastWrongAnswer
-          const correctAnswer = exercise ? correctAnswerForExercise(exercise, CANTONESE_LEGACY_LIFE_COURSE) : ''
+          const correctAnswer = exercise ? correctAnswerForExercise(exercise, exerciseCourse || CANTONESE_LOCAL_COURSES[0]) : ''
           return (
             <View key={record.exerciseId}>
               <Pressable
