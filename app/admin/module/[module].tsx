@@ -20,7 +20,7 @@ const MODULES: Record<AdminMobileModuleId, { title: string; description: string 
   entertainment: { title: '娱乐天空管理', description: '搜索现有歌词处方库记录。' },
   badges: { title: '成就管理', description: '搜索分页查看勋章目录与真实持有统计。' },
   admins: { title: '管理员管理', description: '输入 UID、昵称或用户名后才会查询；不会默认列出管理员。' },
-  'easmusic-dog': { title: 'EasMusic 狗管理', description: '当前 Server 未发现对应的 Admin 页面、API 或数据模型。' },
+  'easmusic-dog': { title: 'EasMusic 管理', description: '暂未开放。当前版本没有对应的管理页面或服务端能力。' },
   'updates-feedback': { title: '更新与反馈', description: '搜索分页查看真实用户反馈。移动端强制更新配置接口尚未提供。' },
 }
 

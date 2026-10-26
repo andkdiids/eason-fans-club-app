@@ -70,7 +70,8 @@ test('all five completed legacy lessons remain replayable without the foundation
   const courseScreen = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
   const lessonScreen = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   assert.match(courseScreen, /const unlocked = isCompleted \|\|/)
-  assert.match(lessonScreen, /!foundation\.completedAt && !alreadyCompleted/)
+  assert.match(lessonScreen, /isLessonUnlocked\(lessonCourse/)
+  assert.doesNotMatch(lessonScreen, /foundationRequired|foundationRepository/)
   assert.match(courseScreen, /已完成 · 重温课程/)
 })
 

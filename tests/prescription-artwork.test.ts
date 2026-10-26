@@ -5,7 +5,9 @@ import test from 'node:test'
 import { PRESCRIPTION_DESIGN_CANVAS, prescriptionPreviewFrame } from '../src/lib/prescription-design'
 import { createPrescriptionSeed, PRESCRIPTION_PALETTE, resolvePrescriptionVisual, seededRandom } from '../src/lib/prescription-visual-spec'
 import { prescriptionArtworkUid } from '../src/lib/prescription-artwork-identity'
+import { prescriptionArtworkForeground } from '../src/lib/prescription-artwork-model'
 import { prescriptionHistoryRecordToDraw } from '../src/lib/prescription-history-draw'
+import type { PrescriptionDraw } from '../src/types/phase5'
 
 const source = (relativePath: string) => readFileSync(join(process.cwd(), relativePath), 'utf8')
 
@@ -54,7 +56,7 @@ test('prescription artwork publishes UID without private account identifiers', (
   assert.equal(prescriptionArtworkUid(Number.NaN), 'UID')
 })
 
-test('today, history, detail, Profile collection, preview and save share the same design canvas', () => {
+test('screen and collection render from the shared fixed-canvas Picture while export stays independent', () => {
   const history = source('app/prescription-history.tsx')
   const detail = source('app/prescription-detail.tsx')
   const checkin = source('app/checkin.tsx')
@@ -62,6 +64,7 @@ test('today, history, detail, Profile collection, preview and save share the sam
   const profileScreen = source('src/components/FullProfileV7View.tsx')
   const sleeve = source('src/components/PrescriptionSleeve.tsx')
   const artwork = source('src/lib/prescription-export.ts')
+  const model = source('src/lib/prescription-artwork-model.ts')
   const save = source('src/components/PrescriptionSaveAction.tsx')
 
   assert.match(history, /<PrescriptionThumbnail/)
@@ -71,12 +74,19 @@ test('today, history, detail, Profile collection, preview and save share the sam
   assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} avatarUrl=\{profile\?\.avatarUrl\}/)
   assert.match(history, /prescriptionHistoryRecordToDraw\(item\)/)
   assert.match(detail, /prescriptionHistoryRecordToDraw\(record\)/)
-  assert.match(sleeve, /exportPrescriptionPng\(input\.draw, input\.layout, input\.identity\)/)
+  assert.match(sleeve, /<Canvas/)
+  assert.match(sleeve, /<Picture picture=\{picture\}/)
+  assert.match(sleeve, /recordPrescriptionArtwork\(input\.draw, input\.layout, input\.identity\)/)
+  assert.doesNotMatch(sleeve, /exportPrescriptionPng/)
   assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
   assert.doesNotMatch(save, /captureRef|captureTarget/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS\.width/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_HEIGHT = PRESCRIPTION_DESIGN_CANVAS\.height/)
   assert.match(artwork, /Skia\.Surface\.Make\(geometry\.width, geometry\.height\)/)
+  assert.match(artwork, /recordPrescriptionArtwork\(draw, forcedLayout, identity/)
+  for (const foreground of ['私家E院 ECFC', 'brand.paint', 'title.paint', 'quote.paint', 'reward.paint', 'draw.dateKey.replaceAll']) {
+    assert.ok((artwork + model).includes(foreground), 'foreground layer includes ' + foreground)
+  }
   assert.doesNotMatch(artwork, /Skia\.Surface\.MakeOffscreen\(geometry\.width, geometry\.height\)/)
   assert.match(artwork, /Paths\.cache/)
   assert.match(artwork, /credentials: 'omit'/)
@@ -85,18 +95,50 @@ test('today, history, detail, Profile collection, preview and save share the sam
 test('fixed artwork text and font size do not depend on device dimensions or system font scale', () => {
   const sleeve = source('src/components/PrescriptionSleeve.tsx')
   const artwork = source('src/lib/prescription-export.ts')
-  assert.match(artwork, /私家E院 ECFC/)
-  assert.ok(artwork.includes("const rewardText = '挂号费 +' + draw.points"))
-  assert.doesNotMatch(sleeve + artwork, /DAILY RX|DAILY PRESCRIPTION|本次获得挂号费/)
-  assert.doesNotMatch(sleeve + artwork, /Dimensions\.get|allowFontScaling|fontScale|PixelRatio/)
-  assert.match(artwork, /fitParagraph\(songTitle, geometry\.title\.fontSizes/)
-  assert.match(artwork, /fitParagraph\('「' \+ lyric \+ '」'/)
+  const model = source('src/lib/prescription-artwork-model.ts')
+  assert.match(model, /私家E院 ECFC/)
+  assert.ok(model.includes("reward: '挂号费 +' + draw.points"))
+  assert.doesNotMatch(sleeve + artwork + model, /DAILY RX|DAILY PRESCRIPTION|本次获得挂号费/)
+  assert.doesNotMatch(sleeve + artwork, /Dimensions\.get|fontScale|PixelRatio/)
+  assert.match(sleeve, /allowFontScaling=\{false\}/)
+  assert.match(artwork, /fitParagraph\(foreground\.title, geometry\.title\.fontSizes/)
+  assert.match(artwork, /fitParagraph\(foreground\.quote, geometry\.quote\.fontSizes/)
   assert.match(artwork, /geometry\.title\.maxLines/)
   assert.match(artwork, /geometry\.quote\.maxLines/)
-  assert.match(sleeve, /处方图片暂时无法生成 · 点击重试/)
-  assert.match(sleeve, /onError=\{\(\) => \{ setUri\(null\); setFailed\(true\) \}\}/)
+  for (const stage of ['FONT_LOAD_FAILED', 'IMAGE_LOAD_FAILED', 'SURFACE_CREATE_FAILED', 'CANVAS_DRAW_FAILED', 'SNAPSHOT_FAILED', 'ENCODE_FAILED', 'FILE_WRITE_FAILED', 'UNKNOWN_RENDER_FAILURE']) {
+    assert.ok(artwork.includes(stage), 'renderer diagnostics includes ' + stage)
+  }
+  assert.match(artwork, /\[DailyRxRenderer\]/)
+  assert.match(sleeve, /处方基础预览，点击重试绘制/)
 })
 
+test('2026-10-26 prescription fixture keeps song, reward and date for screen, collection and export', () => {
+  const draw = {
+    id: 'daily-2026-10-26',
+    dateKey: '2026-10-26',
+    points: 22,
+    lyric: { id: null, songTitle: '一个旅人', text: '处方回归测试正文' },
+  } as const
+  const history = prescriptionHistoryRecordToDraw({
+    id: draw.id,
+    dateKey: draw.dateKey,
+    points: draw.points,
+    rewarded: true,
+    rewardFromLedger: draw.points,
+    prescriptionCode: null,
+    issuedAtBeijing: null,
+    lyric: { id: null, text: draw.lyric.text, songTitle: draw.lyric.songTitle, albumTitle: null },
+    lyricSnippet: null,
+  })
+
+  assert.equal(history.dateKey, '2026-10-26')
+  assert.equal(history.points, 22)
+  assert.equal(history.lyric?.songTitle, '一个旅人')
+  assert.equal(history.lyric?.text, '处方回归测试正文')
+  assert.deepEqual(resolvePrescriptionVisual({ dateKey: draw.dateKey, songTitle: draw.lyric.songTitle }), resolvePrescriptionVisual({ dateKey: history.dateKey, songTitle: history.lyric?.songTitle }))
+  assert.equal(PRESCRIPTION_DESIGN_CANVAS.width, 1080)
+  assert.equal(PRESCRIPTION_DESIGN_CANVAS.height, 1536)
+})
 test('history records preserve the real date, reward and lyrics for the shared renderer', () => {
   const draw = prescriptionHistoryRecordToDraw({
     id: 'history-26',
@@ -113,4 +155,26 @@ test('history records preserve the real date, reward and lyrics for the shared r
   assert.equal(draw.points, 22)
   assert.equal(draw.lyric?.songTitle, '一个旅人')
   assert.equal(draw.lyric?.text, '每日处方正文')
+})
+
+test('2026-10-26 screen, collection and export share nonempty artwork foreground values', () => {
+  const fixture: PrescriptionDraw = {
+    id: 'daily-2026-10-26',
+    userId: null,
+    dateKey: '2026-10-26',
+    points: 22,
+    totalPoints: 1203,
+    prescriptionCode: null,
+    issuedAt: null,
+    issuedAtBeijing: null,
+    lyric: { id: null, songTitle: '一个旅人', text: '处方回归测试正文', albumTitle: null },
+  }
+  assert.deepEqual(prescriptionArtworkForeground(fixture, { uid: 1 }), {
+    brand: '私家E院 ECFC',
+    date: '2026.10.26',
+    title: '一个旅人',
+    quote: '「处方回归测试正文」',
+    reward: '挂号费 +22',
+    uid: 'UID 1',
+  })
 })

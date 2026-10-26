@@ -255,8 +255,8 @@ test('relationship failure remains a compact local retry and never invents NONE'
 
 test('V7 relationship failure removes stale counts and retry reloads only authoritative relationship data', () => {
   assert.match(profileV7Source, /relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false/)
-  assert.match(profileV7Source, /followerCount: ready && typeof response\?\.counts\?\.followers === 'number' \? response\.counts\.followers : undefined/)
-  assert.match(profileV7Source, /followingCount: ready && typeof response\?\.counts\?\.following === 'number' \? response\.counts\.following : undefined/)
+  assert.match(profileV7Source, /followerCount: ready && typeof response\.counts\?\.followers === 'number' \? response\.counts\.followers : undefined/)
+  assert.match(profileV7Source, /followingCount: ready && typeof response\.counts\?\.following === 'number' \? response\.counts\.following : undefined/)
   assert.match(profileV7Source, /onPress=\{\(\) => void loadSocial\(profile\)\}/)
   assert.doesNotMatch(profileV7Source, /followerCount: response\?\.counts\?\.followers \?\? current/)
 })

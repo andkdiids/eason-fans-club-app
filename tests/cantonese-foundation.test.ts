@@ -102,17 +102,11 @@ test('completed foundation review starts at step zero, survives restart, and nev
   assert.deepEqual(progress.completedLessonIds, [firstResult.lessonId])
 })
 
-test('foundation screen starts a separate review instead of advancing completed original progress', () => {
+test('foundation route redirects to the first redesigned lesson without resetting stored learning state', () => {
   const screen = readFileSync(join(process.cwd(), 'app/cantonese/foundation.tsx'), 'utf8')
-  const home = readFileSync(join(process.cwd(), 'app/cantonese/index.tsx'), 'utf8')
-  assert.match(home, /CANTONESE_FEATURE_NAME = '番茄牛腩面不吃辣'/)
-  assert.doesNotMatch(home, /const COURSE_NAME = '番茄牛腩面不吃辣'/)
-  assert.match(screen, /label="从教学开始重温"/)
-  assert.match(screen, /saveReviewSession\(fresh\)/)
-  assert.match(screen, /nextFoundationProgress\(reviewProgress, answer\)/)
-  assert.match(screen, /clearReviewSession\(\)/)
-  assert.match(screen, /历史最好/)
-  assert.match(screen, /从教学重新开始|从头重温/)
+  assert.match(screen, /Redirect/)
+  assert.match(screen, /cantonese-foundation-tone-intro/)
+  assert.doesNotMatch(screen, /removeItem|reset\(/)
 })
 
 test('completed foundation can count as the first lesson in the existing daily progress', async () => {
@@ -136,16 +130,16 @@ test('completed foundation can count as the first lesson in the existing daily p
   assert.equal(foundationLessonResult(emptyFoundationProgress(), 'beginner'), null)
 })
 
-test('Beta entry exposes the bundled foundation and restores the original local course for Release', () => {
+test('Beta entry exposes the redesigned six lesson tone foundation through the shared lesson engine', () => {
   const home = readFileSync(join(process.cwd(), 'app/cantonese/index.tsx'), 'utf8')
   const lesson = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   const course = readFileSync(join(process.cwd(), 'app/cantonese/course/[courseId].tsx'), 'utf8')
-  assert.match(home, /getCantoneseCourse/)
-  assert.match(home, /snapshot\.source === 'LOCAL_BUNDLED_V2'/)
-  assert.match(home, /发音基础/)
-  assert.match(home, /CANTONESE_BEGINNER_COURSE/)
-  assert.match(home, /FOUNDATION_TITLE|\/cantonese\/foundation/)
-  assert.doesNotMatch(lesson + course, /isLocalCantoneseFixtureEnabled|LocalFixtureUnavailable/)
   const foundationScreen = readFileSync(join(process.cwd(), 'app/cantonese/foundation.tsx'), 'utf8')
-  assert.doesNotMatch(foundationScreen, /isLocalCantoneseFixtureEnabled|LocalFixtureUnavailable/)
+  assert.match(home, /CANTONESE_BEGINNER_COURSE/)
+  assert.match(home, /6课 · 含九声六调/)
+  assert.match(course, /CANTONESE_LOCAL_COURSES/)
+  assert.doesNotMatch(course, /FOUNDATION_TITLE|foundationRepository/)
+  assert.match(lesson, /ToneContourChart/)
+  assert.match(foundationScreen, /cantonese-foundation-tone-intro/)
+  assert.doesNotMatch(lesson + course, /isLocalCantoneseFixtureEnabled|LocalFixtureUnavailable/)
 })

@@ -1,11 +1,12 @@
 import { File, Paths } from 'expo-file-system'
 import { ClipOp, ImageFormat, PaintStyle, Skia, TextAlign } from '@shopify/react-native-skia'
-import type { SkCanvas, SkData, SkImage, SkParagraph } from '@shopify/react-native-skia'
+import type { SkCanvas, SkData, SkImage, SkParagraph, SkPicture } from '@shopify/react-native-skia'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { resolvePrescriptionVisual, seededRandom, type PrescriptionLayout, type PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
 import { resolveMediaUrl } from '@/src/lib/media-url'
-import { prescriptionArtworkUid, type PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
+import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
+import { prescriptionArtworkForeground } from '@/src/lib/prescription-artwork-model'
 
 export const PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS.width
 export const PRESCRIPTION_EXPORT_HEIGHT = PRESCRIPTION_DESIGN_CANVAS.height
@@ -16,6 +17,55 @@ type ExportedPrescriptionImage = Readonly<{
   height: number
   spec: PrescriptionVisualSpec
 }>
+
+export type DailyPrescriptionRenderStage =
+  | 'FONT_LOAD_FAILED'
+  | 'IMAGE_LOAD_FAILED'
+  | 'SURFACE_CREATE_FAILED'
+  | 'CANVAS_DRAW_FAILED'
+  | 'SNAPSHOT_FAILED'
+  | 'ENCODE_FAILED'
+  | 'FILE_WRITE_FAILED'
+  | 'UNKNOWN_RENDER_FAILURE'
+
+export class DailyPrescriptionRenderError extends Error {
+  readonly stage: DailyPrescriptionRenderStage
+
+  constructor(stage: DailyPrescriptionRenderStage, message: string) {
+    super(message)
+    this.name = 'DailyPrescriptionRenderError'
+    this.stage = stage
+  }
+}
+
+function redactDiagnostic(value: string) {
+  return value
+    .replace(/https?:\/\/\S+/giu, '[url]')
+    .replace(/bearer\s+\S+/giu, 'Bearer [redacted]')
+    .replace(/(authorization|cookie|token|secret|password)\s*[:=]\s*\S+/giu, '$1=[redacted]')
+    .slice(0, 1200)
+}
+
+export function reportDailyPrescriptionRenderFailure(stage: DailyPrescriptionRenderStage, error: unknown) {
+  return renderError(stage, error)
+}
+
+function renderError(stage: DailyPrescriptionRenderStage, error: unknown, context: { font?: string; asset?: string } = {}) {
+  const existing = error instanceof DailyPrescriptionRenderError ? error : null
+  const actualStage = existing?.stage || stage
+  const original = existing || (error instanceof Error ? error : new Error(String(error)))
+  if (__DEV__) {
+    console.warn('[DailyRxRenderer]', {
+      stage: actualStage,
+      error: redactDiagnostic(original.message),
+      stack: original.stack ? redactDiagnostic(original.stack) : undefined,
+      font: context.font,
+      asset: context.asset,
+    })
+  }
+  if (existing) return existing
+  return new DailyPrescriptionRenderError(actualStage, redactDiagnostic(original.message) || '处方图片暂时无法生成。')
+}
 
 function paint(color: string, alpha = 1, style = PaintStyle.Fill, strokeWidth = 1) {
   const result = Skia.Paint()
@@ -36,23 +86,29 @@ function circle(canvas: SkCanvas, x: number, y: number, radius: number, color: s
 }
 
 function buildParagraph(text: string, size: number, color: string, align: TextAlign, weight = 500, maxLines = 1): SkParagraph {
-  const builder = Skia.ParagraphBuilder.Make({
-    textAlign: align,
-    maxLines,
-    ellipsis: '…',
-    textStyle: {
-      color: Skia.Color(color),
-      fontFamilies: ['sans-serif'],
-      fontSize: size,
-      fontStyle: { weight },
-      heightMultiplier: 1.38,
-      locale: 'zh-CN',
-    },
-  })
-  builder.addText(text)
-  const paragraph = builder.build()
-  builder.dispose()
-  return paragraph
+  try {
+    const builder = Skia.ParagraphBuilder.Make({
+      textAlign: align,
+      maxLines,
+      ellipsis: '…',
+      textStyle: {
+        color: Skia.Color(color),
+        fontFamilies: ['sans-serif'],
+        fontSize: size,
+        fontStyle: { weight },
+        heightMultiplier: 1.38,
+        locale: 'zh-CN',
+      },
+    })
+    try {
+      builder.addText(text)
+      return builder.build()
+    } finally {
+      builder.dispose()
+    }
+  } catch (error) {
+    throw renderError('FONT_LOAD_FAILED', error, { font: 'sans-serif' })
+  }
 }
 
 function fitParagraph(text: string, sizes: readonly number[], color: string, width: number, height: number, align: TextAlign, weight = 500, maxLines = 1) {
@@ -103,17 +159,22 @@ async function loadAvatarImage(avatarUrl?: string | null): Promise<{ data: SkDat
   const timeout = setTimeout(() => controller.abort(), 6000)
   try {
     const response = await fetch(url, { credentials: 'omit', signal: controller.signal })
-    if (!response.ok) return null
+    if (!response.ok) {
+      renderError('IMAGE_LOAD_FAILED', new Error('Avatar response ' + response.status), { asset: 'avatar' })
+      return null
+    }
     const buffer = await response.arrayBuffer()
     if (!buffer.byteLength || buffer.byteLength > 5 * 1024 * 1024) return null
     const data = Skia.Data.fromBytes(new Uint8Array(buffer))
     const image = Skia.Image.MakeImageFromEncoded(data)
     if (!image) {
       data.dispose()
+      renderError('IMAGE_LOAD_FAILED', new Error('Avatar image decoding returned no image.'), { asset: 'avatar' })
       return null
     }
     return { data, image }
-  } catch {
+  } catch (error) {
+    renderError('IMAGE_LOAD_FAILED', error, { asset: 'avatar' })
     return null
   } finally {
     clearTimeout(timeout)
@@ -186,27 +247,27 @@ export function prescriptionArtworkCacheKey(draw: PrescriptionDraw, forcedLayout
 
 const exportCache = new Map<string, Promise<ExportedPrescriptionImage>>()
 
-async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}): Promise<ExportedPrescriptionImage> {
-  const lyric = draw.lyric?.text.trim()
-  const songTitle = draw.lyric?.songTitle.trim()
-  if (!lyric || !songTitle) throw new Error('这份处方暂无完整的歌曲与正文信息。')
-  const avatar = await loadAvatarImage(identity.avatarUrl)
+export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}, avatarImage: SkImage | null = null): { picture: SkPicture; spec: PrescriptionVisualSpec } {
+  const foreground = prescriptionArtworkForeground(draw, identity)
+  if (!foreground.quote || !foreground.title) throw renderError('UNKNOWN_RENDER_FAILURE', new Error('这份处方暂无完整的歌曲与正文信息。'))
+  const spec = prescriptionArtworkSpec(draw, forcedLayout)
+  const geometry = PRESCRIPTION_DESIGN_CANVAS
+  const { paper, ink, accent } = spec.palette
+  let title: SkParagraph | null = null
+  let quote: SkParagraph | null = null
+  let reward: SkParagraph | null = null
+  let brand: SkParagraph | null = null
+  let recorder: ReturnType<typeof Skia.PictureRecorder>
+  try { recorder = Skia.PictureRecorder() } catch (error) { throw renderError('UNKNOWN_RENDER_FAILURE', error) }
+  let stage: DailyPrescriptionRenderStage = 'FONT_LOAD_FAILED'
   try {
-    const spec = prescriptionArtworkSpec(draw, forcedLayout)
-    const geometry = PRESCRIPTION_DESIGN_CANVAS
-    const { paper, ink, accent } = spec.palette
-    const title = fitParagraph(songTitle, geometry.title.fontSizes, ink, geometry.title.width, geometry.title.height, TextAlign.Center, 800, geometry.title.maxLines)
-    const quote = fitParagraph('「' + lyric + '」', geometry.quote.fontSizes, ink, geometry.quote.width, geometry.quote.height, TextAlign.Center, 500, geometry.quote.maxLines)
-    const rewardText = '挂号费 +' + draw.points
-    const reward = fitParagraph(rewardText, geometry.reward.fontSizes, ink, geometry.reward.width, geometry.reward.height, TextAlign.Center, 800, geometry.reward.maxLines)
-    if (!title || !quote || !reward) {
-      title?.dispose()
-      quote?.dispose()
-      reward?.dispose()
-      throw new Error('处方文本过长，图片无法完整排版，请稍后重试。')
-    }
+    title = fitParagraph(foreground.title, geometry.title.fontSizes, ink, geometry.title.width, geometry.title.height, TextAlign.Center, 800, geometry.title.maxLines)
+    quote = fitParagraph(foreground.quote, geometry.quote.fontSizes, ink, geometry.quote.width, geometry.quote.height, TextAlign.Center, 500, geometry.quote.maxLines)
+    const rewardText = foreground.reward
+    reward = fitParagraph(rewardText, geometry.reward.fontSizes, ink, geometry.reward.width, geometry.reward.height, TextAlign.Center, 800, geometry.reward.maxLines)
+    if (!title || !quote || !reward) throw new Error('处方文本过长，图片无法完整排版。')
 
-    const recorder = Skia.PictureRecorder()
+    stage = 'CANVAS_DRAW_FAILED'
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, geometry.width, geometry.height))
     rect(canvas, 0, 0, geometry.width, geometry.height, spec.palette.background)
     rect(canvas, -40, geometry.background.bandY, geometry.width + 80, geometry.background.bandHeight, spec.palette.secondary)
@@ -220,11 +281,11 @@ async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: Pres
     canvas.drawRect(Skia.XYWHRect(geometry.paper.x, geometry.paper.y, geometry.paper.width, geometry.paper.height), paint(paper))
     canvas.drawRect(Skia.XYWHRect(geometry.paper.x, geometry.paper.y, geometry.paper.width, geometry.paper.height), paint(ink, 0.12, PaintStyle.Stroke, 2))
 
-    const brand = buildParagraph('私家E院 ECFC', geometry.header.brandFontSize, ink, TextAlign.Left, 800)
+    brand = buildParagraph(foreground.brand, geometry.header.brandFontSize, ink, TextAlign.Left, 800)
     brand.layout(430)
     brand.paint(canvas, geometry.header.brandX, geometry.header.brandY)
-    drawAvatar(canvas, avatar?.image ?? null, geometry.header.avatarX, geometry.header.avatarY, geometry.header.avatarRadius, accent)
-    drawParagraph(canvas, prescriptionArtworkUid(identity.uid), geometry.header.uidFontSize, ink, TextAlign.Left, geometry.header.uidX, geometry.header.uidY, geometry.header.uidWidth, 700)
+    drawAvatar(canvas, avatarImage, geometry.header.avatarX, geometry.header.avatarY, geometry.header.avatarRadius, accent)
+    drawParagraph(canvas, foreground.uid, geometry.header.uidFontSize, ink, TextAlign.Left, geometry.header.uidX, geometry.header.uidY, geometry.header.uidWidth, 700)
 
     title.layout(geometry.title.width)
     title.paint(canvas, geometry.title.x, geometry.title.y)
@@ -233,40 +294,58 @@ async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: Pres
     rect(canvas, geometry.rewardRule.x, geometry.rewardRule.y, geometry.rewardRule.width, geometry.rewardRule.height, accent, 0.76)
     reward.layout(geometry.reward.width)
     reward.paint(canvas, geometry.reward.x, geometry.reward.y + (geometry.reward.height - reward.getHeight()) / 2)
-    drawParagraph(canvas, draw.dateKey.replaceAll('-', '.'), geometry.date.fontSize, ink, TextAlign.Right, geometry.date.x, geometry.date.y, geometry.date.width, 500)
+    drawParagraph(canvas, foreground.date, geometry.date.fontSize, ink, TextAlign.Right, geometry.date.x, geometry.date.y, geometry.date.width, 500)
     geometry.stars.forEach((position, index) => drawStar(canvas, position.x, position.y, position.radius, index === 0 ? accent : spec.palette.secondary, spec.seed + index * 43))
     canvas.restore()
+    return { picture: recorder.finishRecordingAsPicture(), spec }
+  } catch (error) {
+    const fallbackStage = error instanceof DailyPrescriptionRenderError ? error.stage : stage
+    throw renderError(fallbackStage, error, fallbackStage === 'FONT_LOAD_FAILED' ? { font: 'sans-serif' } : {})
+  } finally {
+    brand?.dispose()
+    title?.dispose()
+    quote?.dispose()
+    reward?.dispose()
+  }
+}
 
-    const picture = recorder.finishRecordingAsPicture()
-    // Prescription export is an offscreen PNG, not a visible GPU surface. The
-    // GPU-backed MakeOffscreen path can create a transparent snapshot on some
-    // Android Release devices even though it works in development. Use Skia's
-    // deterministic CPU-backed surface for the fixed design canvas.
-    const surface = Skia.Surface.Make(geometry.width, geometry.height)
-    brand.dispose()
-    title.dispose()
-    quote.dispose()
-    reward.dispose()
+async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}): Promise<ExportedPrescriptionImage> {
+  const avatar = await loadAvatarImage(identity.avatarUrl)
+  try {
+    const { picture, spec } = recordPrescriptionArtwork(draw, forcedLayout, identity, avatar?.image ?? null)
+    const geometry = PRESCRIPTION_DESIGN_CANVAS
+    let surface: ReturnType<typeof Skia.Surface.Make> | null = null
     if (!surface) {
-      picture.dispose()
-      throw new Error('无法创建处方图片，请稍后重试。')
+      try { surface = Skia.Surface.Make(geometry.width, geometry.height) }
+      catch (error) { picture.dispose(); throw renderError('SURFACE_CREATE_FAILED', error) }
+      if (!surface) { picture.dispose(); throw renderError('SURFACE_CREATE_FAILED', new Error('Skia did not create an export surface.')) }
     }
 
     let image: ReturnType<typeof surface.makeImageSnapshot> | null = null
     try {
-      surface.getCanvas().drawPicture(picture)
-      surface.flush()
-      image = surface.makeImageSnapshot()
-      const bytes = image.encodeToBytes(ImageFormat.PNG)
-      if (!bytes?.length) throw new Error('处方图片导出失败，请重试。')
+      try {
+        surface.getCanvas().drawPicture(picture)
+        surface.flush()
+      } catch (error) { throw renderError('CANVAS_DRAW_FAILED', error) }
+      try { image = surface.makeImageSnapshot() }
+      catch (error) { throw renderError('SNAPSHOT_FAILED', error) }
+      if (!image) throw renderError('SNAPSHOT_FAILED', new Error('Skia returned an empty export snapshot.'))
+      let bytes: Uint8Array
+      try { bytes = image.encodeToBytes(ImageFormat.PNG) }
+      catch (error) { throw renderError('ENCODE_FAILED', error) }
+      if (!bytes?.length) throw renderError('ENCODE_FAILED', new Error('处方图片导出失败，请重试。'))
       const fileName = 'ecfc-prescription-' + draw.dateKey + '-' + prescriptionArtworkCacheKey(draw, forcedLayout, identity) + '.png'
-      const file = new File(Paths.cache, fileName)
-      file.create({ intermediates: true, overwrite: true })
-      file.write(bytes)
-      return { uri: file.uri, width: geometry.width, height: geometry.height, spec }
+      let uri: string
+      try {
+        const file = new File(Paths.cache, fileName)
+        file.create({ intermediates: true, overwrite: true })
+        file.write(bytes)
+        uri = file.uri
+      } catch (error) { throw renderError('FILE_WRITE_FAILED', error) }
+      return { uri, width: geometry.width, height: geometry.height, spec }
     } finally {
       image?.dispose()
-      surface.dispose()
+      surface?.dispose()
       picture.dispose()
     }
   } finally {

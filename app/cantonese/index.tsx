@@ -70,7 +70,7 @@ export default function CantoneseHomeScreen() {
       >
         <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>从九声六调开始，一步一步学粤语。</Text>
         <View style={[styles.actions, { borderBottomColor: theme.colors.border }]}>
-          <HomeAction label="发音基础" onPress={() => router.push('/cantonese/foundation')} />
+          <HomeAction label="发音基础" onPress={() => router.push({ pathname: '/cantonese/course/[courseId]', params: { courseId: CANTONESE_BEGINNER_COURSE.id } })} />
           <HomeAction label="复习" onPress={() => router.push('/cantonese/review')} />
           <HomeAction label="错题" onPress={() => router.push('/cantonese/mistakes')} />
           <HomeAction label="收藏" onPress={() => router.push('/cantonese/saved')} />

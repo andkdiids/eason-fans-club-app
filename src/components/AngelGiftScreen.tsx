@@ -5,6 +5,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, 
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
+import { angelGiftRevealHeading, isAngelGiftDrawLocked, transitionAngelGiftReveal, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import type { AngelGiftDraw, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -82,10 +83,49 @@ function GalaxyBadge({ badge, index, onPress }: { badge: AngelGiftVisibleBadge; 
   )
 }
 
-function GalaxyPool({ revealing, reduced, rotation, coreScale }: { revealing: boolean; reduced: boolean; rotation: SharedValue<number>; coreScale: SharedValue<number> }) {
+function GalaxyPool({ revealing, reduced, rotation, coreScale, revealDraw }: { revealing: boolean; reduced: boolean; rotation: SharedValue<number>; coreScale: SharedValue<number>; revealDraw: AngelGiftDraw | null }) {
   const theme = useAppTheme()
+  const badgeScale = useSharedValue(0.1)
+  const badgeOpacity = useSharedValue(0)
+  const badgeRotation = useSharedValue(-70)
+  useEffect(() => {
+    cancelAnimation(badgeScale)
+    cancelAnimation(badgeOpacity)
+    cancelAnimation(badgeRotation)
+    if (!revealDraw) {
+      badgeScale.value = 0.1
+      badgeOpacity.value = 0
+      badgeRotation.value = -70
+      return
+    }
+    if (reduced) {
+      badgeScale.value = 1
+      badgeOpacity.value = 1
+      badgeRotation.value = 0
+      return
+    }
+    badgeScale.value = withSequence(
+      withTiming(0.1, { duration: 0 }),
+      withTiming(0.4, { duration: 170, easing: Easing.out(Easing.cubic) }),
+      withTiming(1.15, { duration: 280, easing: Easing.out(Easing.cubic) }),
+      withTiming(1, { duration: 180, easing: Easing.inOut(Easing.quad) }),
+    )
+    badgeOpacity.value = withSequence(withTiming(0, { duration: 0 }), withTiming(1, { duration: 200 }))
+    badgeRotation.value = withSequence(
+      withTiming(-70, { duration: 0 }),
+      withTiming(0.45, { duration: 190, easing: Easing.out(Easing.cubic) }),
+      withTiming(-0.25, { duration: 230, easing: Easing.inOut(Easing.quad) }),
+      withTiming(0, { duration: 210, easing: Easing.out(Easing.quad) }),
+    )
+    return () => {
+      cancelAnimation(badgeScale)
+      cancelAnimation(badgeOpacity)
+      cancelAnimation(badgeRotation)
+    }
+  }, [badgeOpacity, badgeRotation, badgeScale, reduced, revealDraw])
   const orbitStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value}deg` }] }))
   const coreStyle = useAnimatedStyle(() => ({ transform: [{ scale: coreScale.value }] }))
+  const badgeRevealStyle = useAnimatedStyle(() => ({ opacity: badgeOpacity.value, transform: [{ perspective: 680 }, { rotateY: badgeRotation.value + 'deg' }, { scale: badgeScale.value }] }))
   return (
     <View style={styles.galaxyPool} accessibilityLabel="天使的礼物银河奖池">
       <View pointerEvents="none" style={styles.galaxyGlow} />
@@ -101,6 +141,13 @@ function GalaxyPool({ revealing, reduced, rotation, coreScale }: { revealing: bo
           <Text style={styles.coreLabel}>{revealing ? '揭晓中' : '礼物核心'}</Text>
         </View>
       </Animated.View>
+      {revealDraw ? (
+        <Animated.View pointerEvents="none" style={[styles.poolBadgeReveal, badgeRevealStyle]}>
+          {revealDraw.badge?.imageUrl
+            ? <Image source={{ uri: revealDraw.badge.imageUrl }} resizeMode="contain" style={styles.poolBadgeImage} accessibilityLabel={revealDraw.badge.name} />
+            : <View style={styles.poolBadgePlaceholder}><Text style={styles.poolBadgeGlyph}>✦</Text></View>}
+        </Animated.View>
+      ) : null}
       <Text style={[styles.poolCaption, { color: '#B9C1CC' }]}>{revealing ? '星光正在汇聚' : reduced ? '奖池结果由服务器揭晓' : '收藏一枚属于你的星光'}</Text>
     </View>
   )
@@ -134,6 +181,7 @@ export function AngelGiftScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [revealing, setRevealing] = useState(false)
+  const [revealPhase, setRevealPhase] = useState<AngelGiftRevealPhase>('IDLE')
   const [selectedBadge, setSelectedBadge] = useState<AngelGiftVisibleBadge | null>(null)
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [loadError, setLoadError] = useState<ReturnType<typeof angelGiftErrorPresentation> | null>(null)
@@ -141,6 +189,7 @@ export function AngelGiftScreen() {
   const [historyError, setHistoryError] = useState<string | null>(null)
   const drawLock = useRef(false)
   const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const poolTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const orbitRotation = useSharedValue(0)
   const coreScale = useSharedValue(1)
 
@@ -162,6 +211,7 @@ export function AngelGiftScreen() {
 
   useEffect(() => () => {
     if (revealTimer.current) clearTimeout(revealTimer.current)
+    if (poolTimer.current) clearTimeout(poolTimer.current)
     cancelAnimation(orbitRotation)
     cancelAnimation(coreScale)
   }, [coreScale, orbitRotation])
@@ -205,41 +255,53 @@ export function AngelGiftScreen() {
   const submitDraw = useCallback(async () => {
     if (drawLock.current || !canDraw || !campaign) return
     drawLock.current = true
+    setRevealPhase((current) => transitionAngelGiftReveal(current, 'START'))
     setDrawing(true)
+    setRevealing(true)
     setActionError(null)
     setDrawResult(null)
-    let revealScheduled = false
+    poolTimer.current = setTimeout(() => {
+      setRevealPhase((current) => transitionAngelGiftReveal(current, 'POOL_STARTED'))
+    }, 360)
     try {
       const result = await angelGiftApi.draw({ campaignId: campaign.id, idempotencyKey: randomUUID() })
-      const reveal = () => {
-        setDrawResult(result.draw)
-        setRevealing(false)
-        setDrawing(false)
-        drawLock.current = false
-        if (result.page) {
-          setPage(result.page)
-          setHistory(result.page.history)
-          setHistoryPage(1)
-          setHistoryHasMore(result.page.historyHasMore)
-        } else {
-          void load(true)
-        }
+      if (poolTimer.current) clearTimeout(poolTimer.current)
+      setDrawResult(result.draw)
+      setRevealPhase((current) => transitionAngelGiftReveal(current, 'RESULT_RECEIVED'))
+      setDrawing(false)
+      if (result.page) {
+        setPage(result.page)
+        setHistory(result.page.history)
+        setHistoryPage(1)
+        setHistoryHasMore(result.page.historyHasMore)
+      } else {
+        void load(true)
       }
-      if (reducedMotion) reveal()
-      else {
-        revealScheduled = true
-        setRevealing(true)
-        revealTimer.current = setTimeout(reveal, 1800)
+      if (reducedMotion) {
+        setRevealing(false)
+        setRevealPhase((current) => transitionAngelGiftReveal(current, 'REVEAL_FINISHED'))
+      } else {
+        setRevealPhase((current) => transitionAngelGiftReveal(current, 'REVEAL_STARTED'))
+        revealTimer.current = setTimeout(() => {
+          setRevealing(false)
+          setRevealPhase((current) => transitionAngelGiftReveal(current, 'REVEAL_FINISHED'))
+        }, 660)
       }
     } catch (error) {
+      if (poolTimer.current) clearTimeout(poolTimer.current)
+      setRevealing(false)
       setActionError(angelGiftErrorPresentation(error, '本次抽取未能完成，请稍后重试。').message)
-    } finally {
-      if (!revealScheduled) {
-        drawLock.current = false
-        setDrawing(false)
-      }
+      setRevealPhase((current) => transitionAngelGiftReveal(current, 'FAILED'))
+      drawLock.current = false
+      setDrawing(false)
     }
   }, [campaign, canDraw, load, reducedMotion])
+
+  const dismissReveal = useCallback(() => {
+    if (revealPhase !== 'REVEALED') return
+    setRevealPhase((current) => transitionAngelGiftReveal(current, 'DISMISS'))
+    drawLock.current = false
+  }, [revealPhase])
 
   const loadMoreHistory = useCallback(async () => {
     if (!campaign || loadingHistory || !historyHasMore) return
@@ -306,7 +368,7 @@ export function AngelGiftScreen() {
                 {page.campaign.endsAt ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本期结束：{formatDate(page.campaign.endsAt) || '以服务器时间为准'}</Text> : null}
               </View>
 
-              <GalaxyPool revealing={revealing} reduced={reducedMotion} rotation={orbitRotation} coreScale={coreScale} />
+              <GalaxyPool revealing={revealing} reduced={reducedMotion} rotation={orbitRotation} coreScale={coreScale} revealDraw={drawResult} />
 
               <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]}>
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
@@ -316,7 +378,7 @@ export function AngelGiftScreen() {
 
               <View style={styles.drawSection}>
                 <Text style={[styles.body, { color: theme.colors.textMuted }]}>消耗 {page.campaign.drawCost} 挂号费{page.user ? ` · 当前余额 ${page.user.balance}` : ''}。结果由服务器结算。</Text>
-                <ActionButton title={revealing ? '星光揭晓中…' : drawing ? '正在连接奖池…' : '抽取一次'} onPress={() => void submitDraw()} disabled={!canDraw || drawing} loading={drawing} testID="angel-gift-draw" />
+                <ActionButton title={revealing ? '星光揭晓中…' : drawing ? '正在连接奖池…' : '抽取一次'} onPress={() => void submitDraw()} disabled={!canDraw || drawing || isAngelGiftDrawLocked(revealPhase)} loading={drawing} testID="angel-gift-draw" />
                 {!page.campaign.prizePoolValid ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本期奖品暂不可用。</Text> : null}
                 {page.campaign.status !== 'ACTIVE' ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>当前主题未开放抽取。</Text> : null}
                 {page.user && page.campaign.dailyDrawLimit !== null && page.user.todayCount >= page.campaign.dailyDrawLimit
@@ -326,7 +388,7 @@ export function AngelGiftScreen() {
                 {actionError ? <InlineNotice message={actionError} tone="danger" /> : null}
               </View>
 
-              {drawResult ? (
+              {drawResult && revealPhase === 'DISMISSED' ? (
                 <View style={[styles.resultSection, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} accessibilityLiveRegion="polite">
                   <SectionHeading>本次结果</SectionHeading>
                   {drawResult.badge?.imageUrl ? <Image source={{ uri: drawResult.badge.imageUrl }} resizeMode="contain" style={styles.revealedBadgeImage} accessibilityLabel={drawResult.badge.name} /> : null}
@@ -372,6 +434,23 @@ export function AngelGiftScreen() {
             </View>
           ) : null}
         </ScrollView>
+        <Modal visible={revealPhase === 'REVEALED' && Boolean(drawResult)} transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={dismissReveal}>
+          {drawResult ? (
+            <View style={styles.revealBackdrop}>
+              <View style={[styles.revealCard, { borderColor: theme.colors.accent + '88' }]}>
+                <View style={[styles.revealHalo, { backgroundColor: rarityColor(drawResult.badge?.rarity || '', theme.colors.accent) }]} />
+                {drawResult.badge?.imageUrl
+                  ? <Image source={{ uri: drawResult.badge.imageUrl }} resizeMode="contain" style={styles.revealImage} accessibilityLabel={drawResult.badge.name} />
+                  : <View style={styles.revealPlaceholder}><Text style={styles.poolBadgeGlyph}>✦</Text></View>}
+                <Text accessibilityRole="header" style={styles.revealTitle}>{angelGiftRevealHeading(drawResult.isNewBadge, drawResult.isDuplicate)}</Text>
+                <Text style={styles.revealName}>{drawResult.badge?.name || drawResult.prizeName}</Text>
+                {drawResult.badge?.rarity ? <Text style={styles.revealMeta}>{drawResult.badge.rarity}</Text> : null}
+                {drawResult.rewardAmount ? <Text style={styles.revealMeta}>服务器记账 +{drawResult.rewardAmount} 挂号费</Text> : null}
+                <Pressable accessibilityRole="button" onPress={dismissReveal} style={styles.revealAccept}><Text style={styles.revealAcceptText}>收下</Text></Pressable>
+              </View>
+            </View>
+          ) : null}
+        </Modal>
         <Modal visible={Boolean(selectedBadge)} transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={() => setSelectedBadge(null)}>
           <Pressable accessibilityRole="button" accessibilityLabel="关闭勋章详情" onPress={() => setSelectedBadge(null)} style={styles.badgeModalBackdrop}>
             <Pressable onPress={() => undefined} style={[styles.badgeModal, { borderColor: `${theme.colors.accent}66` }]}>
@@ -448,6 +527,20 @@ const styles = StyleSheet.create({
   coreInner: { width: '100%', height: '100%', borderRadius: 42, alignItems: 'center', justifyContent: 'center', gap: 1 },
   coreGlyph: { fontSize: 30, lineHeight: 34 },
   coreLabel: { color: '#D7DDE6', fontSize: 10, fontWeight: '600' },
+  poolBadgeReveal: { position: 'absolute', zIndex: 4, top: '50%', left: '50%', marginLeft: -56, marginTop: -56, width: 112, height: 112, alignItems: 'center', justifyContent: 'center' },
+  poolBadgeImage: { width: 104, height: 104 },
+  poolBadgePlaceholder: { width: 82, height: 82, borderRadius: 41, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1D2A3B' },
+  poolBadgeGlyph: { color: '#E7C86E', fontSize: 48 },
+  revealBackdrop: { flex: 1, backgroundColor: 'rgba(3, 8, 16, 0.82)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  revealCard: { width: '100%', maxWidth: 380, alignItems: 'center', overflow: 'hidden', padding: 26, gap: 9, borderWidth: 1, borderRadius: 16, backgroundColor: '#101A29' },
+  revealHalo: { position: 'absolute', top: 60, width: 150, height: 150, borderRadius: 75, opacity: 0.15 },
+  revealImage: { width: 190, height: 190 },
+  revealPlaceholder: { width: 160, height: 160, borderRadius: 80, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1D2A3B' },
+  revealTitle: { color: '#F2F2EC', fontSize: 20, fontWeight: '700', textAlign: 'center', marginTop: 4 },
+  revealName: { color: '#F2F2EC', fontSize: 18, fontWeight: '600', textAlign: 'center' },
+  revealMeta: { color: '#BBC4D0', fontSize: 13, lineHeight: 19, textAlign: 'center' },
+  revealAccept: { width: '100%', minHeight: 48, marginTop: 13, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#D5B761' },
+  revealAcceptText: { color: '#16202E', fontSize: 15, fontWeight: '700' },
   poolCaption: { position: 'absolute', bottom: 17, fontSize: 12, letterSpacing: 0.4 },
   body: { fontSize: 14, lineHeight: 21 },
   meta: { fontSize: 12, lineHeight: 18 },

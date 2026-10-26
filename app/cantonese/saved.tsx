@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { CANTONESE_BEGINNER_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_LOCAL_COURSES } from '@/src/features/cantonese/content'
 import { useLearningAudioProvider, isLocalCourseAudioAvailable } from '@/src/features/cantonese/audio/provider'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import type { SavedPhrase } from '@/src/features/cantonese/domain'
@@ -46,7 +46,7 @@ function LocalSavedFixtureScreen() {
     return () => stopAudio()
   }, [stopAudio, load]))
 
-  const itemById = new Map(CANTONESE_BEGINNER_COURSE.knowledgeItems.map((item) => [item.id, item]))
+  const itemById = new Map(CANTONESE_LOCAL_COURSES.flatMap((course) => course.knowledgeItems).map((item) => [item.id, item]))
 
   const remove = async (id: string) => {
     if (!repository) return

@@ -6,7 +6,7 @@ export type CourseValidationIssue = {
   message: string
 }
 
-export function validateCourse(course: Course): CourseValidationIssue[] {
+export function validateCourse(course: Course, hasAudio: (audioId: string) => boolean = isLocalCourseAudioAvailable): CourseValidationIssue[] {
   const issues: CourseValidationIssue[] = []
   const add = (path: string, message: string) => issues.push({ path, message })
   const itemIds = new Set<string>()
@@ -46,7 +46,7 @@ export function validateCourse(course: Course): CourseValidationIssue[] {
       if (lesson.estimatedMinutes < 1 || lesson.estimatedMinutes > 10) add(lessonPath + '.estimatedMinutes', 'Lessons should fit a short 1–10 minute session.')
       if (lesson.exercises.length < 6 || lesson.exercises.length > 10) add(lessonPath + '.exercises', 'A lesson must contain 6–10 exercises.')
       lesson.exercises.forEach((exercise, exerciseIndex) => {
-        validateExercise(exercise, lessonPath + '.exercises[' + exerciseIndex + ']', itemIds, exerciseIds, add)
+        validateExercise(exercise, lessonPath + '.exercises[' + exerciseIndex + ']', itemIds, exerciseIds, add, hasAudio)
       })
     })
   })
@@ -60,6 +60,7 @@ function validateExercise(
   itemIds: Set<string>,
   exerciseIds: Set<string>,
   add: (path: string, message: string) => void,
+  hasAudio: (audioId: string) => boolean,
 ) {
   if (!exercise.id.trim()) add(path + '.id', 'Exercise id is required.')
   if (exerciseIds.has(exercise.id)) add(path + '.id', 'Exercise ids must be unique.')
@@ -78,7 +79,7 @@ function validateExercise(
     if (new Set(choiceIds).size !== choiceIds.length) add(path + '.choices', 'Choice ids must be unique.')
     if (new Set(exercise.choices.map((choice) => choice.text.trim())).size !== exercise.choices.length) add(path + '.choices', 'Choice texts must be unique.')
     if (!choiceIds.includes(exercise.correctChoiceId)) add(path + '.correctChoiceId', 'The correct choice must be one of the choices.')
-    if (exercise.type === 'LISTEN_CHOICE' && !isLocalCourseAudioAvailable(exercise.audioId)) add(path + '.audioId', 'Listen choice needs a real playable course recording.')
+    if (exercise.type === 'LISTEN_CHOICE' && !hasAudio(exercise.audioId)) add(path + '.audioId', 'Listen choice needs a real playable course recording.')
   } else if (exercise.type === 'MATCH') {
     const ids = exercise.pairs.map((pair) => pair.id)
     if (exercise.pairs.length < 2) add(path + '.pairs', 'Match needs at least two pairs.')

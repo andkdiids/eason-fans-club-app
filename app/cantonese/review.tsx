@@ -4,18 +4,18 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { getCantoneseCourse, getCantoneseProgress, getCantoneseReviewQueue, submitCantoneseAnswer, type CantoneseReviewItem } from '@/src/features/cantonese/api/course'
-import { CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
-import { playableExercises, selectReviewMistakes } from '@/src/features/cantonese/engine'
+import { CANTONESE_LOCAL_COURSES } from '@/src/features/cantonese/content'
+import { allLessons, playableExercises, selectReviewMistakes } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
-import type { LearningExercise, MistakeRecord, SavedPhrase } from '@/src/features/cantonese/domain'
+import type { Course, LearningExercise, MistakeRecord, SavedPhrase } from '@/src/features/cantonese/domain'
 import { ExerciseRenderer, type ExerciseResponse } from '@/src/features/cantonese/components/ExerciseRenderer'
 import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/components/FeedbackSheet'
 import { ActionButton, CantonesePage, PageHeader, ProgressTrack, SectionLabel, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
 import { isLocalCantoneseFixtureEnabled } from '@/src/features/cantonese/components/LocalFixtureGate'
 
-type ReviewItem = { record: MistakeRecord; exercise: LearningExercise }
+type ReviewItem = { record: MistakeRecord; exercise: LearningExercise; course: Course }
 
 export default function ReviewScreen() {
   const { source } = useLocalSearchParams<{ source?: string }>()
@@ -184,11 +184,11 @@ function LocalReviewFixtureScreen() {
     setWrongCount(0)
     try {
       const [records, saved] = await Promise.all([repository.getMistakes(), repository.getSavedItems()])
-      const exercises = new Map<string, LearningExercise>()
-      CANTONESE_LEGACY_LIFE_COURSE.units.flatMap((unit) => unit.lessons).forEach((lesson) => playableExercises(lesson).forEach((exercise) => exercises.set(exercise.id, exercise)))
+      const exercises = new Map<string, { exercise: LearningExercise; course: Course }>()
+      CANTONESE_LOCAL_COURSES.forEach((course) => allLessons(course).forEach((lesson) => playableExercises(lesson).forEach((exercise) => exercises.set(exercise.id, { exercise, course }))))
       const selected = (exerciseId ? records.filter((record) => record.exerciseId === exerciseId) : selectReviewMistakes(records, 8))
-        .map((record) => ({ record, exercise: exercises.get(record.exerciseId) }))
-        .filter((item): item is ReviewItem => Boolean(item.exercise))
+        .map((record) => ({ record, ...exercises.get(record.exerciseId) }))
+        .filter((item): item is ReviewItem => Boolean(item.exercise && item.course))
       setItems(selected)
       setSavedIds(saved.map((item: SavedPhrase) => item.knowledgeItemId))
       setErrorMessage(null)
@@ -266,7 +266,7 @@ function LocalReviewFixtureScreen() {
             <ExerciseRenderer
               key={current.exercise.id}
               audio={audio}
-              course={CANTONESE_LEGACY_LIFE_COURSE}
+              course={current.course}
               exercise={current.exercise}
               isSaved={savedIds.includes(current.exercise.knowledgeItemIds[0])}
               onAnswer={(response, advance) => void answer(response, advance)}

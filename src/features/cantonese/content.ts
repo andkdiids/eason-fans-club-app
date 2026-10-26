@@ -1,4 +1,5 @@
 import type { Course, LearningExercise } from './domain'
+import { CANTONESE_BEGINNER_COURSE } from './tone-foundation-course'
 
 const l1 = [
   { id: 'l1-intro-hello', type: 'INTRO', prompt: '先认识一句问候。', knowledgeItemIds: ['greeting_hello'], knowledgeItemId: 'greeting_hello' },
@@ -53,7 +54,7 @@ const l5 = [
 
 export const CANTONESE_LEGACY_LIFE_COURSE: Course = {
   id: 'cantonese-beginner-life',
-  title: '粤语入门',
+  title: '生活粤语',
   subtitle: '生活里常用的几句话',
   type: 'LIFE_CANTONESE',
   contentStatus: 'CONTENT_REVIEW_REQUIRED',
@@ -93,7 +94,9 @@ export const CANTONESE_LEGACY_LIFE_COURSE: Course = {
   ],
 }
 
-// Restore the course structure that existed before the beta flow split the
-// Foundation lesson from the five original life-language lessons. The course
-// screen presents Foundation first, then these five lessons under one course ID.
-export const CANTONESE_BEGINNER_COURSE: Course = CANTONESE_LEGACY_LIFE_COURSE
+export { CANTONESE_BEGINNER_COURSE }
+
+export const CANTONESE_LOCAL_COURSES: readonly Course[] = [
+  CANTONESE_BEGINNER_COURSE,
+  CANTONESE_LEGACY_LIFE_COURSE,
+]

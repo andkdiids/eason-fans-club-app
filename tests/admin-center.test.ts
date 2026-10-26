@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { adminDirectorySearchPath } from '@/src/api/admin-center'
 
@@ -20,4 +21,14 @@ test('directory search is encoded and always bounded to a page of twenty', () =>
   assert.equal(users.searchParams.get('q'), 'UID-21')
   assert.equal(users.searchParams.get('limit'), '20')
   assert.equal(users.searchParams.get('client'), 'mobile')
+})
+
+test('EasMusic Admin entry has the correct label and stays disabled until supported', () => {
+  const home = readFileSync('app/admin.tsx', 'utf8')
+  const module = readFileSync('app/admin/module/[module].tsx', 'utf8')
+  assert.match(home, /EasMusic 管理/)
+  assert.match(home, /暂未开放/)
+  assert.match(home, /disabled=\{!module\.available \|\| module\.id === 'easmusic-dog'\}/)
+  assert.match(module, /title: 'EasMusic 管理'/)
+  assert.doesNotMatch(home + module, /EasMusic 狗管理|狗管理/)
 })

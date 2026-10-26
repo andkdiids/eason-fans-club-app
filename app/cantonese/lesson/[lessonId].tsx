@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { CANTONESE_BEGINNER_COURSE, CANTONESE_LEGACY_LIFE_COURSE } from '@/src/features/cantonese/content'
+import { CANTONESE_BEGINNER_COURSE, CANTONESE_LOCAL_COURSES } from '@/src/features/cantonese/content'
 import { findLesson, isLessonUnlocked, makeLessonResult, playableExercises, scoredExerciseCorrect } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
+import { formatAudioQaReport } from '@/src/features/cantonese/audio/qa-diagnostic'
+import { isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
-import { createSecureFoundationRepository } from '@/src/features/cantonese/foundation-repository'
+import { ToneContourChart } from '@/src/features/cantonese/components/ToneContourChart'
 import type { LessonSessionSnapshot, SavedPhrase } from '@/src/features/cantonese/domain'
 import { ExerciseRenderer, type ExerciseResponse } from '@/src/features/cantonese/components/ExerciseRenderer'
 import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/components/FeedbackSheet'
@@ -14,6 +16,7 @@ import { ActionButton, CantonesePage, PageHeader, ProgressTrack, StatusLine } fr
 import { useAppTheme } from '@/src/theme'
 
 type Phase = 'loading' | 'locked' | 'resume' | 'active' | 'error'
+const audioQaBuild = isQaDiagnosticBuildEnabled()
 
 export default function LessonScreen() {
   return <LocalLessonFixtureScreen />
@@ -26,14 +29,13 @@ function LocalLessonFixtureScreen() {
   const { user } = useAuth()
   const userId = user?.id
   const repository = useMemo(() => userId ? createLearningProgressRepository(userId) : null, [userId])
-  const foundationRepository = useMemo(() => userId ? createSecureFoundationRepository(userId) : null, [userId])
-  const lessonEntry = findLesson(CANTONESE_LEGACY_LIFE_COURSE, lessonId || '')
-  const lesson = lessonEntry?.lesson || null
+  const lessonMatch = CANTONESE_LOCAL_COURSES.map((course) => ({ course, entry: findLesson(course, lessonId || '') })).find((match) => match.entry) || null
+  const lessonCourse = lessonMatch?.course || null
+  const lesson = lessonMatch?.entry?.lesson || null
   const exercises = useMemo(() => lesson ? playableExercises(lesson) : [], [lesson])
   const audio = useLearningAudioProvider()
   const stopAudio = audio.stop
   const [phase, setPhase] = useState<Phase>('loading')
-  const [foundationRequired, setFoundationRequired] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [snapshot, setSnapshot] = useState<LessonSessionSnapshot | null>(null)
   const [resumeSnapshot, setResumeSnapshot] = useState<LessonSessionSnapshot | null>(null)
@@ -42,14 +44,16 @@ function LocalLessonFixtureScreen() {
   const [savedIds, setSavedIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [qaPanelOpen, setQaPanelOpen] = useState(false)
+  const [qaCopied, setQaCopied] = useState(false)
   const answerLock = useRef(false)
   const finishLock = useRef(false)
-  const lessonNumber = String((lesson?.order || 1) + 1).padStart(2, '0')
+  const lessonNumber = String(lesson?.order || 1).padStart(2, '0')
 
   useFocusEffect(useCallback(() => {
     let active = true
     async function initialize() {
-      if (!repository || !foundationRepository || !lesson) {
+      if (!repository || !lessonCourse || !lesson) {
         if (active) { setErrorMessage('没有找到这节课程。'); setPhase('error') }
         return
       }
@@ -60,28 +64,16 @@ function LocalLessonFixtureScreen() {
       setPhase('loading')
       setErrorMessage(null)
       try {
-        const [progress, saved, storedSession, foundation] = await Promise.all([
+        const [progress, saved, storedSession] = await Promise.all([
           repository.getProgress(),
           repository.getSavedItems(),
           repository.getSession(lesson.id),
-          foundationRepository.get(),
         ])
         if (!active) return
         setSavedIds(saved.map((item: SavedPhrase) => item.knowledgeItemId))
         const alreadyCompleted = progress.completedLessonIds.includes(lesson.id)
         setReviewing(alreadyCompleted)
-        if (!foundation.completedAt && !alreadyCompleted) {
-          setFoundationRequired(true)
-          setPhase('locked')
-          return
-        }
-        setFoundationRequired(false)
-        if (!alreadyCompleted && !storedSession) {
-          setErrorMessage('旧版生活课已并入生活粤语。请从课程列表继续学习。')
-          setPhase('error')
-          return
-        }
-        if (!isLessonUnlocked(CANTONESE_LEGACY_LIFE_COURSE, lesson.id, progress.completedLessonIds)) {
+        if (!isLessonUnlocked(lessonCourse, lesson.id, progress.completedLessonIds)) {
           setPhase('locked')
           return
         }
@@ -109,7 +101,7 @@ function LocalLessonFixtureScreen() {
       active = false
       stopAudio()
     }
-  }, [stopAudio, foundationRepository, lesson, exercises, repository]))
+  }, [stopAudio, lessonCourse, lesson, exercises, repository]))
 
   const startOver = useCallback(async () => {
     if (!repository || !lesson) return
@@ -136,7 +128,7 @@ function LocalLessonFixtureScreen() {
     try {
       const completedAt = new Date().toISOString()
       const result = makeLessonResult({
-        courseId: CANTONESE_BEGINNER_COURSE.id,
+        courseId: lessonCourse?.id || CANTONESE_BEGINNER_COURSE.id,
         lesson,
         answers: finalSnapshot.answers,
         exerciseCount: exercises.length,
@@ -152,7 +144,7 @@ function LocalLessonFixtureScreen() {
     } finally {
       setBusy(false)
     }
-  }, [exercises.length, lesson, mode, repository, reviewing, router])
+  }, [exercises.length, lesson, lessonCourse, mode, repository, reviewing, router])
 
   useEffect(() => {
     if (!finishOnResume || !snapshot) return
@@ -239,7 +231,7 @@ function LocalLessonFixtureScreen() {
   }
 
   if (phase === 'locked') {
-    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><Text style={[styles.screenTitle, { color: theme.colors.text }]}>{lesson?.title}</Text><StatusLine>{foundationRequired ? '先学习第一课 · 九声六调，再开始答题。' : '完成上一课后，这一课就会开放。'}</StatusLine>{foundationRequired ? <ActionButton label="开始基础发音" onPress={() => router.replace('/cantonese/foundation')} /> : null}</View></CantonesePage>
+    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><Text style={[styles.screenTitle, { color: theme.colors.text }]}>{lesson?.title}</Text><StatusLine>完成上一课后，这一课就会开放。</StatusLine></View></CantonesePage>
   }
 
   if (phase === 'resume' && resumeSnapshot && lesson) {
@@ -288,11 +280,12 @@ function LocalLessonFixtureScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <Text accessibilityRole="header" style={[styles.screenTitle, { color: theme.colors.text }]}>{lesson.title}</Text>
         <Text style={[styles.prompt, { color: theme.colors.text }]}>{exercise.prompt}</Text>
+        {lesson.id === 'cantonese-foundation-tone-intro' && snapshot.currentExerciseIndex === 0 ? <ToneContourChart /> : null}
         <View pointerEvents={busy ? 'none' : 'auto'} style={styles.renderer}>
           <ExerciseRenderer
             key={exercise.id}
             audio={audio}
-            course={CANTONESE_LEGACY_LIFE_COURSE}
+            course={lessonCourse || CANTONESE_BEGINNER_COURSE}
             exercise={exercise}
             isSaved={savedIds.includes(currentKnowledgeId)}
             onAnswer={(response, advance) => void submitAnswer(response, advance)}
@@ -300,6 +293,22 @@ function LocalLessonFixtureScreen() {
           />
         </View>
         {errorMessage ? <View style={styles.error}><StatusLine tone="danger">{errorMessage}</StatusLine></View> : null}
+        {audioQaBuild && audio.qaReport ? <View style={styles.qaPanel}>
+          <Pressable accessibilityRole="button" onPress={() => setQaPanelOpen((value) => !value)} style={styles.qaAction}>
+            <Text style={{ color: theme.colors.accent, fontSize: 13 }}>{qaPanelOpen ? '收起音频诊断' : '查看音频诊断'}</Text>
+          </Pressable>
+          {qaPanelOpen ? <>
+            <Text selectable style={{ color: theme.colors.textMuted, fontSize: 11, lineHeight: 17 }}>{formatAudioQaReport(audio.qaReport)}</Text>
+            <Pressable accessibilityRole="button" onPress={() => {
+              const report = audio.qaReport
+              if (!report) return
+              void import('expo-clipboard').then(({ setStringAsync }) => setStringAsync(formatAudioQaReport(report)))
+                .then(() => setQaCopied(true)).catch(() => setQaCopied(false))
+            }} style={styles.qaAction}>
+              <Text style={{ color: theme.colors.accent, fontSize: 13 }}>{qaCopied ? '已复制脱敏报告' : '复制脱敏报告'}</Text>
+            </Pressable>
+          </> : null}
+        </View> : null}
       </ScrollView>
       <FeedbackSheet feedback={feedback} onContinue={onFeedbackContinue} />
     </CantonesePage>
@@ -317,4 +326,6 @@ const styles = StyleSheet.create({
   prompt: { fontSize: 19, lineHeight: 28, marginTop: 15 },
   renderer: { flex: 1 },
   error: { marginTop: 20 },
+  qaPanel: { marginTop: 18, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#8A9099', gap: 8 },
+  qaAction: { minHeight: 44, justifyContent: 'center' },
 })
