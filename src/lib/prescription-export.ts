@@ -1,10 +1,9 @@
 import { File, Paths } from 'expo-file-system'
-import { ClipOp, ImageFormat, PaintStyle, Skia, TextAlign } from '@shopify/react-native-skia'
-import type { SkCanvas, SkData, SkImage, SkParagraph, SkPicture } from '@shopify/react-native-skia'
+import { ImageFormat, PaintStyle, Skia, TextAlign } from '@shopify/react-native-skia'
+import type { SkCanvas, SkParagraph, SkPicture } from '@shopify/react-native-skia'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
-import { resolvePrescriptionVisual, seededRandom, type PrescriptionLayout, type PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
-import { resolveMediaUrl } from '@/src/lib/media-url'
+import { PRESCRIPTION_ARTWORK_VERSION, resolvePrescriptionVisual, seededRandom, type PrescriptionLayout, type PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
 import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 import { prescriptionArtworkForeground } from '@/src/lib/prescription-artwork-model'
 
@@ -91,20 +90,24 @@ function buildParagraph(text: string, size: number, color: string, align: TextAl
       textAlign: align,
       maxLines,
       ellipsis: '…',
-      textStyle: {
+    })
+    try {
+      builder.pushStyle({
         color: Skia.Color(color),
         fontFamilies: ['sans-serif'],
         fontSize: size,
         fontStyle: { weight },
         heightMultiplier: 1.38,
         locale: 'zh-CN',
-      },
-    })
-    try {
+      })
       builder.addText(text)
+      builder.pop()
       return builder.build()
     } finally {
-      builder.dispose()
+      // Skia 2.6.2's native ParagraphBuilder has no dispose export (web does).
+      // Its native owner is released by JSI GC; never turn a successful build
+      // into a FONT_LOAD_FAILED exception in finally.
+      if (typeof builder.dispose === 'function') builder.dispose()
     }
   } catch (error) {
     throw renderError('FONT_LOAD_FAILED', error, { font: 'sans-serif' })
@@ -113,9 +116,11 @@ function buildParagraph(text: string, size: number, color: string, align: TextAl
 
 function fitParagraph(text: string, sizes: readonly number[], color: string, width: number, height: number, align: TextAlign, weight = 500, maxLines = 1) {
   for (const size of sizes) {
-    const paragraph = buildParagraph(text, size, color, align, weight, maxLines)
+    // Measure the complete paragraph first: a maxLines-truncated paragraph can
+    // otherwise appear to fit while silently dropping part of the prescription.
+    const paragraph = buildParagraph(text, size, color, align, weight, 1000)
     paragraph.layout(width)
-    if (paragraph.getHeight() <= height) return paragraph
+    if (paragraph.getHeight() <= height && paragraph.getLineMetrics().length <= maxLines) return paragraph
     paragraph.dispose()
   }
   return null
@@ -125,9 +130,10 @@ function fitSingleLineParagraph(text: string, sizes: readonly number[], color: s
   let smallest: SkParagraph | null = null
   let smallestWidth = 0
   for (const size of sizes) {
-    const paragraph = buildParagraph(text, size, color, TextAlign.Center, 800, 1)
+    const paragraph = buildParagraph(text, size, color, TextAlign.Left, 800, 1)
     paragraph.layout(PRESCRIPTION_DESIGN_CANVAS.width * 4)
     const measuredWidth = paragraph.getMaxIntrinsicWidth()
+    paragraph.layout(Math.max(1, measuredWidth + 1))
     if (measuredWidth <= width) {
       smallest?.dispose()
       return { paragraph, measuredWidth, horizontalScale: 1 }
@@ -164,74 +170,28 @@ function drawVinyl(canvas: SkCanvas, spec: PrescriptionVisualSpec) {
     const centerY = record.y * height
     const radius = vinyl.radius * record.radiusScale
     circle(canvas, centerX, centerY, radius, '#202226')
-    for (let index = 1; index <= 8; index += 1) {
-      circle(canvas, centerX, centerY, radius * (0.96 - index * 0.095), '#AEB2B4', 0.18, 3 + index * 0.4)
+    canvas.save()
+    canvas.rotate(record.rotation, centerX, centerY)
+    for (let index = 0; index < record.grooveCount; index += 1) {
+      circle(canvas, centerX, centerY, radius * (0.9 - index * 0.09), '#AEB2B4', 0.23, 3)
     }
-    circle(canvas, centerX, centerY, radius * 0.27, spec.palette.accent)
-    circle(canvas, centerX, centerY, radius * 0.045, '#202226')
+    circle(canvas, centerX, centerY, radius * record.labelRadiusRatio, record.labelColor)
+    circle(canvas, centerX, centerY, radius * record.labelRadiusRatio * 0.8, '#FFF3CD', 0.3, 2)
+    rect(canvas, centerX - radius * 0.13, centerY - radius * 0.15, radius * 0.26, 4, '#FFF3CD', 0.64)
+    circle(canvas, centerX, centerY, radius * 0.035, '#141719')
+    canvas.restore()
   }
 }
 
 function drawAccentBlocks(canvas: SkCanvas, spec: PrescriptionVisualSpec) {
-  for (const block of spec.accentBlocks) {
+  for (const block of [...spec.stripes, ...spec.accentBlocks]) {
+    canvas.save()
+    canvas.rotate(block.rotation, (block.x + block.width / 2) * PRESCRIPTION_DESIGN_CANVAS.width, (block.y + block.height / 2) * PRESCRIPTION_DESIGN_CANVAS.height)
     rect(canvas, block.x * PRESCRIPTION_DESIGN_CANVAS.width, block.y * PRESCRIPTION_DESIGN_CANVAS.height,
       block.width * PRESCRIPTION_DESIGN_CANVAS.width, block.height * PRESCRIPTION_DESIGN_CANVAS.height,
       spec.palette[block.color], 0.94)
-  }
-}
-
-async function loadAvatarImage(avatarUrl?: string | null): Promise<{ data: SkData; image: SkImage } | null> {
-  const url = resolveMediaUrl(avatarUrl)
-  if (!url) return null
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 6000)
-  try {
-    const response = await fetch(url, { credentials: 'omit', signal: controller.signal })
-    if (!response.ok) {
-      renderError('IMAGE_LOAD_FAILED', new Error('Avatar response ' + response.status), { asset: 'avatar' })
-      return null
-    }
-    const buffer = await response.arrayBuffer()
-    if (!buffer.byteLength || buffer.byteLength > 5 * 1024 * 1024) return null
-    const data = Skia.Data.fromBytes(new Uint8Array(buffer))
-    const image = Skia.Image.MakeImageFromEncoded(data)
-    if (!image) {
-      data.dispose()
-      renderError('IMAGE_LOAD_FAILED', new Error('Avatar image decoding returned no image.'), { asset: 'avatar' })
-      return null
-    }
-    return { data, image }
-  } catch (error) {
-    renderError('IMAGE_LOAD_FAILED', error, { asset: 'avatar' })
-    return null
-  } finally {
-    clearTimeout(timeout)
-  }
-}
-
-function drawAvatar(canvas: SkCanvas, image: SkImage | null, x: number, y: number, radius: number, fallback: string) {
-  if (image) {
-    const clip = Skia.Path.Make()
-    const sourceSize = Math.min(image.width(), image.height())
-    clip.addCircle(x, y, radius)
-    canvas.save()
-    canvas.clipPath(clip, ClipOp.Intersect, true)
-    canvas.drawImageRect(
-      image,
-      Skia.XYWHRect((image.width() - sourceSize) / 2, (image.height() - sourceSize) / 2, sourceSize, sourceSize),
-      Skia.XYWHRect(x - radius, y - radius, radius * 2, radius * 2),
-      paint('#FFFFFF'),
-    )
     canvas.restore()
-    clip.dispose()
-  } else {
-    circle(canvas, x, y, radius, fallback)
-    const initial = buildParagraph('E', 58, '#FFFFFF', TextAlign.Center, 800)
-    initial.layout(radius * 2)
-    initial.paint(canvas, x - radius, y - radius + 5)
-    initial.dispose()
   }
-  circle(canvas, x, y, radius, '#F4EBD4', 1, 4)
 }
 
 function drawParagraph(canvas: SkCanvas, text: string, size: number, color: string, align: TextAlign, x: number, y: number, width: number, weight = 500) {
@@ -262,6 +222,7 @@ function hash(value: string) {
 
 export function prescriptionArtworkCacheKey(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}) {
   return hash(JSON.stringify([
+    PRESCRIPTION_ARTWORK_VERSION,
     draw.dateKey,
     draw.lyric?.id || draw.lyric?.songTitle || '',
     draw.lyric?.songTitle || '',
@@ -275,12 +236,15 @@ export function prescriptionArtworkCacheKey(draw: PrescriptionDraw, forcedLayout
 
 const exportCache = new Map<string, Promise<ExportedPrescriptionImage>>()
 
-export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}, avatarImage: SkImage | null = null): { picture: SkPicture; spec: PrescriptionVisualSpec } {
+export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}, suppliedSpec?: PrescriptionVisualSpec): { picture: SkPicture; spec: PrescriptionVisualSpec } {
   const foreground = prescriptionArtworkForeground(draw, identity)
   if (!foreground.quote || !foreground.title) throw renderError('UNKNOWN_RENDER_FAILURE', new Error('这份处方暂无完整的歌曲与正文信息。'))
-  const spec = prescriptionArtworkSpec(draw, forcedLayout)
+  const spec = suppliedSpec || prescriptionArtworkSpec(draw, forcedLayout)
   const geometry = PRESCRIPTION_DESIGN_CANVAS
   const { paper, ink, accent } = spec.palette
+  const titleBox = spec.titlePosition
+  const quoteBox = spec.quotePosition
+  const rewardBox = spec.rewardPosition
   let title: SkParagraph | null = null
   let quote: SkParagraph | null = null
   let reward: SkParagraph | null = null
@@ -291,13 +255,13 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
   try { recorder = Skia.PictureRecorder() } catch (error) { throw renderError('UNKNOWN_RENDER_FAILURE', error) }
   let stage: DailyPrescriptionRenderStage = 'FONT_LOAD_FAILED'
   try {
-    const fittedTitle = fitSingleLineParagraph(foreground.title, geometry.title.fontSizes, ink, geometry.title.width)
+    const fittedTitle = fitSingleLineParagraph(foreground.title, geometry.title.fontSizes, ink, titleBox.width)
     title = fittedTitle?.paragraph || null
     titleWidth = fittedTitle?.measuredWidth || 0
     titleScale = fittedTitle?.horizontalScale || 1
-    quote = fitParagraph(foreground.quote, geometry.quote.fontSizes, ink, geometry.quote.width, geometry.quote.height, TextAlign.Center, 500, geometry.quote.maxLines)
+    quote = fitParagraph(foreground.quote, geometry.quote.fontSizes, ink, quoteBox.width, quoteBox.height, TextAlign.Center, 500, geometry.quote.maxLines)
     const rewardText = foreground.reward
-    reward = fitParagraph(rewardText, geometry.reward.fontSizes, ink, geometry.reward.width, geometry.reward.height, TextAlign.Center, 800, geometry.reward.maxLines)
+    reward = fitParagraph(rewardText, geometry.reward.fontSizes, ink, rewardBox.width, rewardBox.height, TextAlign.Center, 800, geometry.reward.maxLines)
     if (!title || !quote || !reward) throw new Error('处方文本过长，图片无法完整排版。')
 
     stage = 'CANVAS_DRAW_FAILED'
@@ -308,31 +272,38 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
 
     const paperX = spec.paperX
     const paperY = spec.paperY
-    const paperCenterX = paperX + geometry.paper.width / 2
-    const paperCenterY = paperY + geometry.paper.height / 2
     canvas.save()
-    canvas.rotate(spec.paperRotation * 0.16, paperCenterX, paperCenterY)
-    canvas.drawRect(Skia.XYWHRect(paperX, paperY, geometry.paper.width, geometry.paper.height), paint(paper))
-    canvas.drawRect(Skia.XYWHRect(paperX, paperY, geometry.paper.width, geometry.paper.height), paint(ink, 0.12, PaintStyle.Stroke, 2))
+    canvas.translate(paperX, paperY)
+    canvas.scale(spec.paperScale, spec.paperScale)
+    canvas.rotate(spec.paperRotation, geometry.paper.width / 2, geometry.paper.height / 2)
+    canvas.drawRect(Skia.XYWHRect(0, 0, geometry.paper.width, geometry.paper.height), paint(paper))
+    canvas.drawRect(Skia.XYWHRect(0, 0, geometry.paper.width, geometry.paper.height), paint(ink, 0.12, PaintStyle.Stroke, 2))
 
     brand = buildParagraph(foreground.brand, geometry.header.brandFontSize, ink, TextAlign.Left, 800)
     brand.layout(430)
-    brand.paint(canvas, geometry.header.brandX, geometry.header.brandY)
-    drawAvatar(canvas, avatarImage, geometry.header.avatarX, geometry.header.avatarY, geometry.header.avatarRadius, accent)
-    drawParagraph(canvas, foreground.uid, geometry.header.uidFontSize, ink, TextAlign.Left, geometry.header.uidX, geometry.header.uidY, geometry.header.uidWidth, 700)
+    brand.paint(canvas, 82, 110)
 
     canvas.save()
-    canvas.translate(geometry.title.x + geometry.title.width / 2, geometry.title.y + (geometry.title.height - title.getHeight()) / 2)
+    const titleX = spec.titleAlignment === 'left' ? titleBox.x : titleBox.x + (titleBox.width - titleWidth * titleScale) / 2
+    canvas.translate(titleX, titleBox.y + Math.max(0, (titleBox.height - title.getHeight()) / 2))
     canvas.scale(titleScale, 1)
-    title.paint(canvas, -titleWidth / 2, 0)
+    title.paint(canvas, 0, 0)
     canvas.restore()
-    quote.layout(geometry.quote.width)
-    quote.paint(canvas, geometry.quote.x, geometry.quote.y + (geometry.quote.height - quote.getHeight()) / 2)
-    rect(canvas, geometry.rewardRule.x, geometry.rewardRule.y, geometry.rewardRule.width, geometry.rewardRule.height, accent, 0.76)
-    reward.layout(geometry.reward.width)
-    reward.paint(canvas, geometry.reward.x, geometry.reward.y + (geometry.reward.height - reward.getHeight()) / 2)
-    drawParagraph(canvas, foreground.date, geometry.date.fontSize, ink, TextAlign.Right, geometry.date.x, geometry.date.y, geometry.date.width, 500)
-    spec.starPositions.forEach((position, index) => drawStar(canvas, position.x, position.y, 31 * position.scale, index === 0 ? accent : spec.palette.secondary, spec.seed + index * 43))
+    quote.layout(quoteBox.width)
+    quote.paint(canvas, quoteBox.x, quoteBox.y + (quoteBox.height - quote.getHeight()) / 2)
+    canvas.save()
+    canvas.rotate(spec.decorativeLine.rotation, spec.decorativeLine.x, spec.decorativeLine.y)
+    rect(canvas, spec.decorativeLine.x, spec.decorativeLine.y, spec.decorativeLine.width, geometry.rewardRule.height, accent, 0.9)
+    canvas.restore()
+    reward.layout(rewardBox.width)
+    reward.paint(canvas, rewardBox.x, rewardBox.y + (rewardBox.height - reward.getHeight()) / 2)
+    drawParagraph(canvas, foreground.date, geometry.date.fontSize, ink, TextAlign.Right, spec.datePosition.x, spec.datePosition.y, spec.datePosition.width, 500)
+    spec.starPositions.forEach((position, index) => {
+      canvas.save()
+      canvas.rotate(position.rotation, position.x, position.y)
+      drawStar(canvas, position.x, position.y, 31 * position.scale, index === 0 ? accent : spec.palette.secondary, spec.seed + index * 43)
+      canvas.restore()
+    })
     canvas.restore()
     return { picture: recorder.finishRecordingAsPicture(), spec }
   } catch (error) {
@@ -347,9 +318,7 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
 }
 
 async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}): Promise<ExportedPrescriptionImage> {
-  const avatar = await loadAvatarImage(identity.avatarUrl)
-  try {
-    const { picture, spec } = recordPrescriptionArtwork(draw, forcedLayout, identity, avatar?.image ?? null)
+    const { picture, spec } = recordPrescriptionArtwork(draw, forcedLayout, identity)
     const geometry = PRESCRIPTION_DESIGN_CANVAS
     let surface: ReturnType<typeof Skia.Surface.Make> | null = null
     if (!surface) {
@@ -385,10 +354,6 @@ async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: Pres
       surface?.dispose()
       picture.dispose()
     }
-  } finally {
-    avatar?.image.dispose()
-    avatar?.data.dispose()
-  }
 }
 
 export function exportPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}) {

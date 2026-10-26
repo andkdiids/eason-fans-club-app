@@ -76,7 +76,7 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
   assert.match(detail, /prescriptionHistoryRecordToDraw\(record\)/)
   assert.match(sleeve, /<Canvas/)
   assert.match(sleeve, /<Picture picture=\{picture\}/)
-  assert.match(sleeve, /recordPrescriptionArtwork\(input\.draw, input\.layout, input\.identity\)/)
+  assert.match(sleeve, /recordPrescriptionArtwork\(input\.draw, input\.layout, input\.identity, input\.spec\)/)
   assert.doesNotMatch(sleeve, /exportPrescriptionPng/)
   assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
   assert.doesNotMatch(save, /captureRef|captureTarget/)
@@ -89,7 +89,7 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
   }
   assert.doesNotMatch(artwork, /Skia\.Surface\.MakeOffscreen\(geometry\.width, geometry\.height\)/)
   assert.match(artwork, /Paths\.cache/)
-  assert.match(artwork, /credentials: 'omit'/)
+  assert.doesNotMatch(artwork, /fetch\(/)
 })
 
 test('fixed artwork text and font size do not depend on device dimensions or system font scale', () => {
@@ -102,7 +102,7 @@ test('fixed artwork text and font size do not depend on device dimensions or sys
   assert.doesNotMatch(sleeve + artwork + model, /DAILY RX|DAILY PRESCRIPTION|本次获得挂号费/)
   assert.doesNotMatch(sleeve + artwork, /Dimensions\.get|fontScale|PixelRatio/)
   assert.match(sleeve, /allowFontScaling=\{false\}/)
-  assert.match(artwork, /fitSingleLineParagraph\(foreground\.title, geometry\.title\.fontSizes, ink, geometry\.title\.width\)/)
+  assert.match(artwork, /fitSingleLineParagraph\(foreground\.title, geometry\.title\.fontSizes, ink, titleBox\.width\)/)
   assert.match(artwork, /paragraph\.getMaxIntrinsicWidth\(\)/)
   assert.match(artwork, /canvas\.scale\(titleScale, 1\)/)
   assert.match(artwork, /fitParagraph\(foreground\.quote, geometry\.quote\.fontSizes/)
@@ -112,7 +112,7 @@ test('fixed artwork text and font size do not depend on device dimensions or sys
     assert.ok(artwork.includes(stage), 'renderer diagnostics includes ' + stage)
   }
   assert.match(artwork, /\[DailyRxRenderer\]/)
-  assert.match(sleeve, /处方基础预览，点击重试绘制/)
+  assert.match(sleeve, /处方预览暂不可用，点击重新加载/)
 })
 
 test('2026-10-26 prescription fixture keeps song, reward and date for screen, collection and export', () => {
@@ -149,7 +149,7 @@ test('ten seeded composition families always include a visible vinyl and stay de
   const specs = PRESCRIPTION_LAYOUTS.map((layout) => resolvePrescriptionVisual(input, layout))
   assert.equal(new Set(specs.map((spec) => spec.layout)).size, 10)
   assert.ok(specs.every((spec) => spec.vinyls.length >= 1 && spec.vinyls.length <= 2))
-  for (const spec of specs) assert.deepEqual(resolvePrescriptionVisual(input, spec.layout), spec)
+  for (const layout of PRESCRIPTION_LAYOUTS) assert.deepEqual(resolvePrescriptionVisual(input, layout), resolvePrescriptionVisual(input, layout))
   assert.doesNotMatch(source('src/lib/prescription-visual-spec.ts'), /Math\.random/u)
 })
 
