@@ -69,7 +69,8 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
 
   assert.match(history, /<PrescriptionThumbnail/)
   assert.match(detail, /<PrescriptionArtworkViewer/)
-  assert.match(detail, /exportPrescriptionPng\(nextDraw, undefined, \{ uid: user\?\.uid, avatarUrl: user\?\.avatarUrl \}\)/)
+  assert.match(detail, /<PrescriptionArtworkViewer[\s\S]*?draw=\{draw\}/)
+  assert.doesNotMatch(detail, /exportPrescriptionPng/)
   assert.match(checkin, /<PrescriptionArtwork/)
   assert.match(profile, /<PrescriptionThumbnail draw=\{draw\}/)
   assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} avatarUrl=\{profile\?\.avatarUrl\}/)
@@ -77,7 +78,7 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
   assert.match(detail, /prescriptionHistoryRecordToDraw\(record\)/)
   assert.match(sleeve, /<Canvas/)
   assert.match(sleeve, /<Picture picture=\{picture\}/)
-  assert.match(sleeve, /recordPrescriptionArtwork\(input\.draw, input\.layout, input\.identity, input\.spec\)/)
+  assert.match(sleeve, /acquirePrescriptionArtwork\(input\.draw, input\.layout, input\.identity, input\.spec\)/)
   assert.doesNotMatch(sleeve, /exportPrescriptionPng/)
   assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
   assert.doesNotMatch(save, /captureRef|captureTarget/)
@@ -199,7 +200,7 @@ test('history records preserve the real date, reward and lyrics for the shared r
   assert.equal(draw.lyric?.text, '每日处方正文')
 })
 
-test('detail route rejects malformed dates and guards missing records, invalid image files, and render failures', () => {
+test('detail route rejects malformed dates and renders records through the guarded shared canvas', () => {
   assert.equal(parsePrescriptionDateParam('2026-10-27'), '2026-10-27')
   assert.equal(parsePrescriptionDateParam(['2026-10-27']), null)
   assert.equal(parsePrescriptionDateParam('2026-02-30'), null)
@@ -207,22 +208,26 @@ test('detail route rejects malformed dates and guards missing records, invalid i
 
   const detail = source('app/prescription-detail.tsx')
   const viewer = source('src/components/PrescriptionArtworkViewer.tsx')
+  const sleeve = source('src/components/PrescriptionSleeve.tsx')
   const exportSource = source('src/lib/prescription-export.ts')
   assert.match(detail, /parsePrescriptionDateParam\(date\)/)
   assert.match(detail, /history\.records\.find\(\(item\) => item\.dateKey === dateKey\)/)
-  assert.match(detail, /!artwork\.uri\.startsWith\('file:\/\/'\)/)
-  assert.match(detail, /Number\.isFinite\(artwork\.width\)/)
-  assert.match(detail, /ErrorView message=\{artworkError \? '处方图片暂时无法打开。'/)
-  assert.match(viewer, /class ArtworkBoundary extends Component/)
-  assert.match(viewer, /<Image[\s\S]*?onError=\{onLoadError\}/)
+  assert.match(detail, /<PrescriptionArtworkViewer[\s\S]*?draw=\{draw\}/)
+  assert.doesNotMatch(detail, /exportPrescriptionPng|artworkError|artwork\.uri/)
+  assert.match(viewer, /<PrescriptionArtwork draw=\{draw\}/)
+  assert.match(viewer, /Number\.isFinite\(width\)/)
+  assert.doesNotMatch(viewer, /<Image|file:\/\//)
+  assert.match(sleeve, /class PrescriptionCanvasBoundary extends Component/)
   assert.match(exportSource, /PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS\.width/)
 })
 
-test('detail and save reuse the same deterministic fixed-canvas PNG cache', () => {
+test('detail shares cached artwork while save exports the deterministic fixed-canvas PNG', () => {
   const detail = source('app/prescription-detail.tsx')
   const save = source('src/components/PrescriptionSaveAction.tsx')
   const artwork = source('src/lib/prescription-export.ts')
-  assert.match(detail, /exportPrescriptionPng\(nextDraw, undefined, \{ uid: user\?\.uid, avatarUrl: user\?\.avatarUrl \}\)/)
+  assert.match(detail, /<PrescriptionArtworkViewer[\s\S]*?uid=\{user\?\.uid\}[\s\S]*?avatarUrl=\{user\?\.avatarUrl\}/)
+  assert.match(artwork, /prescriptionPictureCache = new RefCountedCache<CachedPrescriptionArtwork>\(24\)/)
+  assert.match(artwork, /acquirePrescriptionArtwork/)
   assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
   assert.match(artwork, /prescriptionArtworkCacheKey\(draw, forcedLayout, identity\)/)
   assert.match(artwork, /new File\(Paths\.cache, fileName\)/)

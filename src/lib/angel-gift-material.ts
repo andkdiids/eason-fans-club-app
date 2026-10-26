@@ -13,8 +13,8 @@ export function badgeFoilStyle(id: string, rarity: string, owned: boolean, dark 
     grainSeed: seed ^ 0x9e3779b9,
     metal: owned ? metal : ['#797D7C', '#A3A7A2', '#686F6F'],
     paper: dark ? '#242B2C' : '#ECEDE5',
-    foil: rarity === 'LEGENDARY' ? ['#B3A16C', '#9AABB9', '#B69B8E']
-      : rarity === 'EPIC' ? ['#ADA395', '#A2A5BE', '#B4A0A9'] : ['#95ABB0', '#ACB9AC', '#A9AFC0'],
+    foil: rarity === 'LEGENDARY' ? ['#CFAE67', '#8EBEC9', '#B18CB9']
+      : rarity === 'EPIC' ? ['#B3A18D', '#91B6CA', '#C18EA9'] : ['#82B8BB', '#C1D0A2', '#A69FD0'],
     intensity: owned ? 0.13 : 0.035,
     specular: rarity === 'LEGENDARY' ? '#F4E4BD' : rarity === 'EPIC' ? '#EAE5D5' : '#DCE9E9',
     specularOpacity: rarity === 'LEGENDARY' ? 0.18 : rarity === 'EPIC' ? 0.15 : 0.12,

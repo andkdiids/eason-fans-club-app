@@ -1,32 +1,35 @@
 export type AngelGiftRevealPhase =
   | 'IDLE'
-  | 'GALAXY_ACCELERATE'
-  | 'CORE_CHARGE'
-  | 'BADGE_EMERGE'
+  | 'DRAW_REQUEST'
+  | 'GALAXY_CHARGE'
+  | 'METEOR_APPROACH'
+  | 'IMPACT_FLASH'
   | 'BADGE_REVEAL'
-  | 'RESULT'
-  | 'DISMISSED'
+  | 'BADGE_FLOAT'
+  | 'RESULT_ACTIONS'
   | 'ERROR'
 
 export type AngelGiftRevealEvent =
   | 'START'
-  | 'GALAXY_ACCELERATED'
-  | 'CAN_REVEAL'
-  | 'BADGE_EMERGED'
-  | 'CARD_EXPANDED'
-  | 'DISMISS'
-  | 'FAILED'
+  | 'REQUEST_STARTED'
+  | 'READY'
+  | 'IMPACT'
+  | 'FLASH_COMPLETE'
+  | 'BADGE_REVEALED'
+  | 'FLOAT_COMPLETE'
   | 'RESET'
+  | 'FAILED'
 
 const TRANSITIONS: Readonly<Record<AngelGiftRevealPhase, Partial<Record<AngelGiftRevealEvent, AngelGiftRevealPhase>>>> = {
-  IDLE: { START: 'GALAXY_ACCELERATE' },
-  GALAXY_ACCELERATE: { GALAXY_ACCELERATED: 'CORE_CHARGE', FAILED: 'ERROR' },
-  CORE_CHARGE: { CAN_REVEAL: 'BADGE_EMERGE', FAILED: 'ERROR' },
-  BADGE_EMERGE: { BADGE_EMERGED: 'BADGE_REVEAL', FAILED: 'ERROR' },
-  BADGE_REVEAL: { CARD_EXPANDED: 'RESULT', FAILED: 'ERROR' },
-  RESULT: { DISMISS: 'DISMISSED' },
-  DISMISSED: { RESET: 'IDLE', START: 'GALAXY_ACCELERATE' },
-  ERROR: { RESET: 'IDLE', START: 'GALAXY_ACCELERATE' },
+  IDLE: { START: 'DRAW_REQUEST' },
+  DRAW_REQUEST: { REQUEST_STARTED: 'GALAXY_CHARGE', FAILED: 'ERROR' },
+  GALAXY_CHARGE: { READY: 'METEOR_APPROACH', FAILED: 'ERROR' },
+  METEOR_APPROACH: { IMPACT: 'IMPACT_FLASH', FAILED: 'ERROR' },
+  IMPACT_FLASH: { FLASH_COMPLETE: 'BADGE_REVEAL', FAILED: 'ERROR' },
+  BADGE_REVEAL: { BADGE_REVEALED: 'BADGE_FLOAT', FAILED: 'ERROR' },
+  BADGE_FLOAT: { FLOAT_COMPLETE: 'RESULT_ACTIONS', FAILED: 'ERROR' },
+  RESULT_ACTIONS: { RESET: 'IDLE' },
+  ERROR: { RESET: 'IDLE', START: 'DRAW_REQUEST' },
 }
 
 export function transitionAngelGiftReveal(phase: AngelGiftRevealPhase, event: AngelGiftRevealEvent): AngelGiftRevealPhase {
@@ -34,11 +37,11 @@ export function transitionAngelGiftReveal(phase: AngelGiftRevealPhase, event: An
 }
 
 export function isAngelGiftDrawLocked(phase: AngelGiftRevealPhase) {
-  return phase !== 'IDLE' && phase !== 'DISMISSED' && phase !== 'ERROR'
+  return phase !== 'IDLE' && phase !== 'ERROR'
 }
 
 export function isAngelGiftRevealActive(phase: AngelGiftRevealPhase) {
-  return phase === 'GALAXY_ACCELERATE' || phase === 'CORE_CHARGE' || phase === 'BADGE_EMERGE' || phase === 'BADGE_REVEAL' || phase === 'RESULT'
+  return phase !== 'IDLE' && phase !== 'ERROR'
 }
 
 export function angelGiftRevealHeading(isNewBadge: boolean, isDuplicate: boolean) {

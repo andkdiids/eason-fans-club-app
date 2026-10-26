@@ -5,13 +5,14 @@ import { useReducedMotion } from 'react-native-reanimated'
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
-import { isAngelGiftDrawLocked, isAngelGiftRevealActive, transitionAngelGiftReveal, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
+import { isAngelGiftDrawLocked, isAngelGiftRevealActive, transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import type { AngelGiftDraw, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 import { BadgeGalleryCard, OwnedBadgeViewer } from '@/src/components/angel-gift/BadgeMaterial'
 import { GalaxyPool } from '@/src/components/angel-gift/GalaxyPool'
+import { AngelGiftReveal } from '@/src/components/angel-gift/AngelGiftReveal'
 import { useAngelGiftMotion } from '@/src/components/angel-gift/useAngelGiftMotion'
 
 
@@ -150,10 +151,13 @@ export function AngelGiftScreen() {
 
   const startRevealWhenReady = useCallback(() => {
     const state = readiness.current
-    if (phaseRef.current === 'CORE_CHARGE' && state.result && state.image && state.charge) dispatchReveal('CAN_REVEAL')
+    if (phaseRef.current === 'GALAXY_CHARGE' && state.result && state.image && state.charge) dispatchReveal('READY')
   }, [dispatchReveal])
 
-  const onGalaxyAccelerated = useCallback(() => dispatchReveal('GALAXY_ACCELERATED'), [dispatchReveal])
+  const onRequestStarted = useCallback(() => {
+    dispatchReveal('REQUEST_STARTED')
+    startRevealWhenReady()
+  }, [dispatchReveal, startRevealWhenReady])
   const onMinimumChargeElapsed = useCallback(() => {
     readiness.current.charge = true
     startRevealWhenReady()
@@ -162,9 +166,8 @@ export function AngelGiftScreen() {
     readiness.current.image = true
     startRevealWhenReady()
   }, [startRevealWhenReady])
-  const onBadgeEmergenceFinished = useCallback(() => dispatchReveal('BADGE_EMERGED'), [dispatchReveal])
-  const onCardExpanded = useCallback(() => {
-    dispatchReveal('CARD_EXPANDED')
+  const onRevealComplete = useCallback(() => {
+    dispatchReveal('FLOAT_COMPLETE')
     setDrawing(false)
     if (refreshAfterReveal.current) {
       refreshAfterReveal.current = false
@@ -205,10 +208,25 @@ export function AngelGiftScreen() {
   }, [campaign, canDraw, dispatchReveal, startRevealWhenReady])
 
   const dismissReveal = useCallback(() => {
-    if (revealPhase !== 'RESULT') return
-    dispatchReveal('DISMISS')
+    if (revealPhase !== 'RESULT_ACTIONS' && revealPhase !== 'ERROR') return
+    dispatchReveal('RESET')
     drawLock.current = false
+    setDrawing(false)
   }, [dispatchReveal, revealPhase])
+
+  const drawAgain = useCallback(() => {
+    if (revealPhase !== 'RESULT_ACTIONS') return
+    dispatchReveal('RESET')
+    drawLock.current = false
+    setDrawResult(null)
+    requestAnimationFrame(() => { void submitDraw() })
+  }, [dispatchReveal, revealPhase, submitDraw])
+
+  const handleRevealEvent = useCallback((event: AngelGiftRevealEvent) => {
+    if (event === 'REQUEST_STARTED') onRequestStarted()
+    else if (event === 'FLOAT_COMPLETE') onRevealComplete()
+    else dispatchReveal(event)
+  }, [dispatchReveal, onRequestStarted, onRevealComplete])
 
   const loadMoreHistory = useCallback(async () => {
     if (!campaign || loadingHistory || !historyHasMore) return
@@ -289,20 +307,12 @@ export function AngelGiftScreen() {
 
               <View onLayout={(event) => { poolBounds.current = event.nativeEvent.layout }}>
                 <GalaxyPool
-                  phase={revealPhase}
-                  draw={drawResult}
                   reduced={Boolean(reducedMotion)}
-                  active={motion.active && poolVisible}
+                  active={motion.active && poolVisible && !revealing}
                   quality={motion.quality}
                   clock={motion.clock}
                   rotation={motion.rotation}
                   charge={motion.charge}
-                  onGalaxyAccelerated={onGalaxyAccelerated}
-                  onMinimumChargeElapsed={onMinimumChargeElapsed}
-                  onBadgeReady={onBadgeReady}
-                  onBadgeEmergenceFinished={onBadgeEmergenceFinished}
-                  onCardExpanded={onCardExpanded}
-                  onDismiss={dismissReveal}
                 />
               </View>
 
@@ -324,7 +334,7 @@ export function AngelGiftScreen() {
                 {actionError ? <InlineNotice message={actionError} tone="danger" /> : null}
               </View>
 
-              {drawResult && revealPhase === 'DISMISSED' ? (
+              {drawResult && revealPhase === 'IDLE' ? (
                 <View style={[styles.resultSection, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} accessibilityLiveRegion="polite">
                   <SectionHeading>本次结果</SectionHeading>
                   {drawResult.badge?.imageUrl ? <Image source={{ uri: drawResult.badge.imageUrl }} resizeMode="contain" style={styles.revealedBadgeImage} accessibilityLabel={drawResult.badge.name} /> : null}
@@ -371,6 +381,20 @@ export function AngelGiftScreen() {
             {historyError ? <InlineNotice message={historyError} tone="danger" /> : null}
             {historyHasMore ? <ActionButton title={loadingHistory ? '正在加载…' : '查看更多记录'} onPress={() => void loadMoreHistory()} disabled={loadingHistory} /> : null}
           </View> : null}
+        />
+        <AngelGiftReveal
+          phase={revealPhase}
+          draw={drawResult}
+          error={actionError}
+          clock={motion.clock}
+          reduced={Boolean(reducedMotion)}
+          canDrawAgain={canDraw}
+          onEvent={handleRevealEvent}
+          onMinimumChargeElapsed={onMinimumChargeElapsed}
+          onBadgeReady={onBadgeReady}
+          onDismiss={dismissReveal}
+          onDrawAgain={drawAgain}
+          onViewCollection={() => { dismissReveal(); router.push('/angel-gift/pharmacy') }}
         />
         {selectedBadge?.isOwned ? <OwnedBadgeViewer badge={selectedBadge} reduced={Boolean(reducedMotion)} enabled={motion.sensorActive} clock={motion.clock} onClose={() => setSelectedBadge(null)} /> : null}
       </View>

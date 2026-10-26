@@ -7,7 +7,6 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { PrescriptionArtworkViewer } from '@/src/components/PrescriptionArtworkViewer'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
 import { parsePrescriptionDateParam, PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
-import { exportPrescriptionPng } from '@/src/lib/prescription-export'
 import { Screen } from '@/src/components/Screen'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
@@ -20,10 +19,8 @@ export default function PrescriptionDetailScreen() {
   const { status, user } = useAuth()
   const { date } = useLocalSearchParams<{ date?: string | string[] }>()
   const [draw, setDraw] = useState<PrescriptionDraw | null>(null)
-  const [artworkUri, setArtworkUri] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [artworkError, setArtworkError] = useState(false)
   const requestId = useRef(0)
   const dateKey = useMemo(() => parsePrescriptionDateParam(date), [date])
   const availableWidth = Number.isFinite(screenWidth) && screenWidth > 0 ? screenWidth : 320
@@ -34,8 +31,6 @@ export default function PrescriptionDetailScreen() {
     const currentRequest = ++requestId.current
     setLoading(true)
     setError(null)
-    setArtworkError(false)
-    setArtworkUri(null)
     setDraw(null)
     try {
       if (!dateKey) throw new Error('处方记录参数无效。')
@@ -44,19 +39,14 @@ export default function PrescriptionDetailScreen() {
       if (!record) throw new Error('没有找到这一天的处方记录。')
       const nextDraw = prescriptionHistoryRecordToDraw(record)
       if (!nextDraw.lyric?.text || !nextDraw.lyric.songTitle) throw new Error('这份处方暂无完整的歌曲与正文信息。')
-      const artwork = await exportPrescriptionPng(nextDraw, undefined, { uid: user?.uid, avatarUrl: user?.avatarUrl })
       if (requestId.current !== currentRequest) return
-      if (!artwork.uri.startsWith('file://') || !Number.isFinite(artwork.width) || !Number.isFinite(artwork.height) || artwork.width <= 0 || artwork.height <= 0) {
-        throw new Error('处方图片暂时无法打开。')
-      }
       setDraw(nextDraw)
-      setArtworkUri(artwork.uri)
     } catch (nextError) {
       if (requestId.current === currentRequest) setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')
     } finally {
       if (requestId.current === currentRequest) setLoading(false)
     }
-  }, [dateKey, user])
+  }, [dateKey])
 
   useEffect(() => {
     if (status !== 'authenticated') return
@@ -76,16 +66,16 @@ export default function PrescriptionDetailScreen() {
         <View style={styles.spacer} />
       </View>
       {loading ? <View style={[styles.loadingArtwork, { width: artworkWidth, height: artworkHeight, backgroundColor: theme.colors.surfaceMuted }]}><ActivityIndicator color={theme.colors.accent} /></View> : null}
-      {error || artworkError ? <ErrorView message={artworkError ? '处方图片暂时无法打开。' : error || '处方详情暂时无法加载。'} onRetry={() => void load()} /> : null}
-      {draw?.lyric && artworkUri && !artworkError ? <>
+      {error ? <ErrorView message={error} onRetry={() => void load()} /> : null}
+      {draw?.lyric ? <>
         <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
           <PrescriptionArtworkViewer
-            uri={artworkUri}
+            draw={draw}
             width={artworkWidth}
             height={artworkHeight}
             title={draw.lyric.songTitle || '每日处方'}
-            onLoadError={() => setArtworkError(true)}
-            onRetry={() => void load()}
+            uid={user?.uid}
+            avatarUrl={user?.avatarUrl}
             onClose={() => router.back()}
           />
         </View>

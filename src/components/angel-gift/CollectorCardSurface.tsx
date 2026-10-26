@@ -36,17 +36,19 @@ export function CollectorCardSurface({ id, rarity, owned, variant, width, height
     x: 9 + ((material.grainSeed >>> (index % 20)) + index * 31) % Math.max(1, width - 18),
     y: 10 + (index * 47 + material.seed % 53) % Math.max(1, height - 20),
   })), [height, material.grainSeed, material.seed, variant, width])
-  const foilOpacity = variant === 'compact' ? 0.11 : variant === 'reveal' ? 0.18 : 0.16
+  const foilOpacity = variant === 'compact' ? 0.14 : variant === 'reveal' ? 0.24 : 0.2
+  const baseColor = variant === 'compact' ? '#EFEDE5' : '#101B2A'
+  const movingFoilOpacity = active && owned ? (reduced ? 0.1 : variant === 'compact' ? 0.12 : 0.2) : variant === 'compact' ? 0.025 : 0.045
 
   return (
     <View style={{ width, height, borderRadius: radius, overflow: 'hidden' }}>
       <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <RoundedRect x={0} y={0} width={width} height={height} r={radius} color="#EFEDE5" />
+        <RoundedRect x={0} y={0} width={width} height={height} r={radius} color={baseColor} />
         <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={foilOpacity}>
           <LinearGradient start={vec(0, height * material.highlightX)} end={vec(width, height * (0.5 + Math.sin(material.angle * Math.PI / 180) * 0.32))} colors={material.foil} />
         </RoundedRect>
-        <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={active && owned && !reduced ? 0.085 : variant === 'compact' ? 0.025 : 0.04}>
-          <LinearGradient start={reflection} end={vec(width * 0.82, height)} colors={['#FFF9E8', '#A7B8C622', '#8E9AAD00']} />
+        <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={movingFoilOpacity}>
+          <LinearGradient start={reflection} end={vec(width * 0.82, height * 0.88)} positions={[0, 0.27, 0.48, 0.68, 1]} colors={['#7EC8F000', '#72B7E51C', '#F2D58A45', '#C88FEB24', '#F7F3E900']} />
         </RoundedRect>
         <Points points={grain} mode="points" strokeWidth={0.7} color="#7E776A" opacity={0.045} />
         <RoundedRect x={1} y={1} width={width - 2} height={height - 2} r={radius - 1} style="stroke" strokeWidth={variant === 'compact' ? 1.7 : 2.6}>

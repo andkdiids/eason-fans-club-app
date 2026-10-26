@@ -6,6 +6,7 @@ import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { PRESCRIPTION_ARTWORK_VERSION, resolvePrescriptionVisual, seededRandom, type PrescriptionLayout, type PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
 import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 import { prescriptionArtworkForeground } from '@/src/lib/prescription-artwork-model'
+import { RefCountedCache } from '@/src/lib/ref-counted-cache'
 
 export const PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS.width
 export const PRESCRIPTION_EXPORT_HEIGHT = PRESCRIPTION_DESIGN_CANVAS.height
@@ -315,6 +316,18 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     quote?.dispose()
     reward?.dispose()
   }
+}
+
+type CachedPrescriptionArtwork = { picture: SkPicture; spec: PrescriptionVisualSpec; dispose: () => void }
+const prescriptionPictureCache = new RefCountedCache<CachedPrescriptionArtwork>(24)
+
+/** A shared Skia picture lease for the shelf thumbnail and detail route. */
+export function acquirePrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}, suppliedSpec?: PrescriptionVisualSpec) {
+  const key = prescriptionArtworkCacheKey(draw, forcedLayout, identity) + (suppliedSpec ? JSON.stringify(suppliedSpec) : '')
+  return prescriptionPictureCache.acquire(key, () => {
+    const artwork = recordPrescriptionArtwork(draw, forcedLayout, identity, suppliedSpec)
+    return { ...artwork, dispose: () => artwork.picture.dispose() }
+  })
 }
 
 async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}): Promise<ExportedPrescriptionImage> {

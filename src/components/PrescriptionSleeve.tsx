@@ -1,7 +1,7 @@
-import React, { Component, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from 'react'
+import React, { Component, memo, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { Canvas, Group, Picture } from '@shopify/react-native-skia'
-import { prescriptionArtworkSpec, prescriptionArtworkCacheKey, recordPrescriptionArtwork, reportDailyPrescriptionRenderFailure } from '@/src/lib/prescription-export'
+import { prescriptionArtworkSpec, prescriptionArtworkCacheKey, acquirePrescriptionArtwork, reportDailyPrescriptionRenderFailure } from '@/src/lib/prescription-export'
 import type { PrescriptionLayout, PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import type { PrescriptionDraw } from '@/src/types/phase5'
@@ -49,7 +49,7 @@ function BasicPrescriptionArtwork({ draw, width, height, spec, onRetry }: { draw
 }
 
 export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: suppliedSpec, uid, avatarUrl }: Props) {
-  const [pictureState, setPictureState] = useState<{ key: string; picture: ReturnType<typeof recordPrescriptionArtwork>['picture'] } | null>(null)
+  const [pictureState, setPictureState] = useState<{ key: string; picture: ReturnType<typeof acquirePrescriptionArtwork>['value']['picture'] } | null>(null)
   const [retry, setRetry] = useState(0)
   const identity = useMemo<PrescriptionArtworkIdentity>(() => ({ uid, avatarUrl }), [avatarUrl, uid])
   const layout = forcedLayout
@@ -62,19 +62,18 @@ export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: su
 
   useEffect(() => {
     let mounted = true
-    let recorded: ReturnType<typeof recordPrescriptionArtwork>['picture'] | null = null
+    let lease: ReturnType<typeof acquirePrescriptionArtwork> | null = null
 
     try {
-      const artwork = recordPrescriptionArtwork(input.draw, input.layout, input.identity, input.spec)
-      recorded = artwork.picture
-      if (mounted) setPictureState({ key: pictureKey, picture: artwork.picture })
+      lease = acquirePrescriptionArtwork(input.draw, input.layout, input.identity, input.spec)
+      if (mounted) setPictureState({ key: pictureKey, picture: lease.value.picture })
     } catch (error) {
       const stage = error instanceof Error && 'stage' in error ? error.stage as Parameters<typeof reportDailyPrescriptionRenderFailure>[0] : 'UNKNOWN_RENDER_FAILURE'
       reportDailyPrescriptionRenderFailure(stage, error)
     }
     return () => {
       mounted = false
-      recorded?.dispose()
+      lease?.release()
     }
   }, [cacheKey, pictureKey, input])
 
@@ -98,10 +97,12 @@ export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: su
   )
 }
 
+const MemoizedPrescriptionSleeve = memo(PrescriptionSleeve)
+
 export function PrescriptionThumbnail(props: Omit<Props, 'detail'>) {
-  return <PrescriptionSleeve {...props} detail={false} />
+  return <MemoizedPrescriptionSleeve {...props} detail={false} />
 }
 
 export function PrescriptionArtwork(props: Omit<Props, 'detail'>) {
-  return <PrescriptionSleeve {...props} detail />
+  return <MemoizedPrescriptionSleeve {...props} detail />
 }

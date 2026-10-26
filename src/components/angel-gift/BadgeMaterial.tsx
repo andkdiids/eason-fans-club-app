@@ -18,7 +18,7 @@ type ArtworkProps = {
   onReady?: () => void; onLoadError?: (error: Error) => void
 }
 
-function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress }: Omit<ArtworkProps, 'imageUrl' | 'reduced'> & { image: NonNullable<ReturnType<typeof useImage>> }) {
+function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress, reduced }: Omit<ArtworkProps, 'imageUrl'> & { image: NonNullable<ReturnType<typeof useImage>> }) {
   const travel = useSharedValue(-1.5)
   const material = badgeFoilStyle(id, rarity, true)
   useEffect(() => {
@@ -38,7 +38,7 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
   })
   const end = useDerivedValue(() => ({ x: start.value.x + size * 1.4, y: start.value.y + size * 0.9 }))
   return <Mask mode="alpha" mask={<SkiaImage image={image} x={0} y={0} width={size} height={size} fit="contain" />}>
-    <Rect x={0} y={0} width={size} height={size} opacity={material.specularOpacity}>
+    <Rect x={0} y={0} width={size} height={size} opacity={material.specularOpacity * (reduced ? 0.55 : 1)}>
       <LinearGradient start={start} end={end} positions={[0, 0.28, 0.45, 0.5, 0.55, 0.72, 1]} colors={[material.specular + '00', material.specular + '08', material.specular + '60', material.specular, material.specular + '60', material.specular + '08', material.specular + '00']} />
     </Rect>
   </Mask>
@@ -62,7 +62,7 @@ export function BadgeArtwork({ imageUrl, owned = true, active = true, reduced, o
         <SkiaImage image={image} x={0} y={0} width={props.size} height={props.size} fit="contain">
           {!owned ? <ColorMatrix matrix={[0, 0, 0, 0, 0.36, 0, 0, 0, 0, 0.4, 0, 0, 0, 0, 0.42, 0, 0, 0, 0.38, 0]} /> : null}
         </SkiaImage>
-        {owned && active && !reduced ? <Specular {...props} image={image} /> : null}
+        {owned && active ? <Specular {...props} image={image} reduced={reduced} /> : null}
       </SkiaGroup>
     </Canvas> : <View style={styles.placeholder}><Text style={styles.placeholderGlyph}>✧</Text></View>}
   </View>
@@ -116,7 +116,7 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
     rotateY.value = 0
     sensorX.value = 0
     sensorY.value = 0
-    if (enabled && !reduced) void (async () => {
+    if (enabled) void (async () => {
       if (!(await DeviceMotion.isAvailableAsync()) || !mounted) return
       let permission = await DeviceMotion.getPermissionsAsync()
       if (permission.status !== 'granted' && permission.canAskAgain && mounted) permission = await DeviceMotion.requestPermissionsAsync()
@@ -132,8 +132,9 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
         const next = filterBadgeMotion(state, beta, gamma, orientation, lastTimestamp ? now - lastTimestamp : 32)
         state = next.state
         lastTimestamp = now
-        sensorX.value = next.x
-        sensorY.value = next.y
+        const motionScale = reduced ? 0.45 : 1
+        sensorX.value = next.x * motionScale
+        sensorY.value = next.y * motionScale
         if (!touchActive.value) {
           rotateX.value = withSpring(next.x, { damping: 26, stiffness: 170, mass: 0.62 })
           rotateY.value = withSpring(next.y, { damping: 26, stiffness: 170, mass: 0.62 })
@@ -222,7 +223,7 @@ const styles = StyleSheet.create({
   galleryContent: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
   cardName: { fontSize: 13, fontWeight: '600', marginTop: 2, paddingHorizontal: 9, textAlign: 'center' },
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(213, 215, 210, 0.68)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(4, 9, 16, 0.82)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   viewerCardFrame: { borderRadius: 22, shadowColor: '#655D50', shadowOpacity: 0.17, shadowRadius: 20, shadowOffset: { width: 0, height: 12 }, elevation: 7 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 26, paddingBottom: 22, gap: 5 },
   viewerBadge: { marginBottom: 7, alignItems: 'center', justifyContent: 'center' },

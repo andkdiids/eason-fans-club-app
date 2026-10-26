@@ -150,7 +150,7 @@ test('ANGEL_GIFT_PHARMACY never presents missing inventory as zero or applies op
   assert.match(source, /不能单独选择勋章/u)
 })
 
-test('ANGEL_GIFT_BADGE_VIEWER is owned-only, light, motion-limited and removes its listener', async () => {
+test('ANGEL_GIFT_BADGE_VIEWER is owned-only, holographic, reduced-motion aware and removes its listener', async () => {
   const source = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
   const material = await readFile('src/components/angel-gift/BadgeMaterial.tsx', 'utf8')
   const reveal = await readFile('src/components/angel-gift/AngelGiftReveal.tsx', 'utf8')
@@ -160,10 +160,11 @@ test('ANGEL_GIFT_BADGE_VIEWER is owned-only, light, motion-limited and removes i
   assert.match(material, /rotateX\.value = withSpring\(next\.x/u)
   assert.match(material, /filterBadgeMotion/u)
   assert.match(material, /subscription\?\.remove\(\)/u)
-  assert.match(material, /rgba\(213, 215, 210, 0\.68\)/u)
+  assert.match(material, /rgba\(4, 9, 16, 0\.82\)/u)
+  assert.match(material, /if \(enabled\) void/)
   assert.match(material, /<CollectorCardSurface/u)
   assert.match(reveal, /已收入余药架/u)
-  assert.match(reveal, /variant="reveal"/u)
+  assert.match(reveal, /rotateX=\{tiltX\} rotateY=\{tiltY\}/u)
   assert.doesNotMatch(source, /styles\.badgeHalo|styles\.revealHalo|badgeSilhouetteOverlay/u)
 })
 
