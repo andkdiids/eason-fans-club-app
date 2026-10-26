@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Canvas, Circle, LinearGradient, Points, RadialGradient, RoundedRect, vec } from '@shopify/react-native-skia'
+import { Canvas, LinearGradient, Points, RoundedRect, vec } from '@shopify/react-native-skia'
 import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
 import { badgeFoilStyle } from '@/src/lib/angel-gift-material'
 
@@ -45,9 +45,9 @@ export function CollectorCardSurface({ id, rarity, owned, variant, width, height
         <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={foilOpacity}>
           <LinearGradient start={vec(0, height * material.highlightX)} end={vec(width, height * (0.5 + Math.sin(material.angle * Math.PI / 180) * 0.32))} colors={material.foil} />
         </RoundedRect>
-        <Circle c={reflection} r={width * 0.82} opacity={active && owned && !reduced ? 0.105 : variant === 'compact' ? 0.032 : 0.05}>
-          <RadialGradient c={reflection} r={width * 0.82} colors={['#FFF9E8', '#A7B8C622', '#8E9AAD00']} />
-        </Circle>
+        <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={active && owned && !reduced ? 0.085 : variant === 'compact' ? 0.025 : 0.04}>
+          <LinearGradient start={reflection} end={vec(width * 0.82, height)} colors={['#FFF9E8', '#A7B8C622', '#8E9AAD00']} />
+        </RoundedRect>
         <Points points={grain} mode="points" strokeWidth={0.7} color="#7E776A" opacity={0.045} />
         <RoundedRect x={1} y={1} width={width - 2} height={height - 2} r={radius - 1} style="stroke" strokeWidth={variant === 'compact' ? 1.7 : 2.6}>
           <LinearGradient start={vec(0, 0)} end={vec(width, height)} colors={material.metal} />

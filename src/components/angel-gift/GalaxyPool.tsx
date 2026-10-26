@@ -1,12 +1,30 @@
-import { useEffect, useMemo, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { StyleSheet, Text } from 'react-native'
 import { Canvas, Circle, Group, Line, Oval, Points, RadialGradient, vec } from '@shopify/react-native-skia'
-import Animated, { cancelAnimation, useAnimatedStyle, useDerivedValue, useSharedValue, withSequence, withTiming, type SharedValue } from 'react-native-reanimated'
+import Animated, { cancelAnimation, interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS } from '@/src/lib/angel-gift-material'
+import { isAngelGiftRevealActive, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { BadgeArtwork } from './BadgeMaterial'
+import { AngelGiftReveal } from './AngelGiftReveal'
 
-type Props = { drawing: boolean; revealing: boolean; reduced: boolean; active: boolean; quality: number; clock: SharedValue<number>; rotation: SharedValue<number>; charge: SharedValue<number>; revealDraw: AngelGiftDraw | null }
+type Props = {
+  phase: AngelGiftRevealPhase
+  draw: AngelGiftDraw | null
+  reduced: boolean
+  active: boolean
+  quality: number
+  clock: SharedValue<number>
+  rotation: SharedValue<number>
+  charge: SharedValue<number>
+  onGalaxyAccelerated: () => void
+  onMinimumChargeElapsed: () => void
+  onBadgeReady: () => void
+  onBadgeEmergenceFinished: () => void
+  onCardExpanded: () => void
+  onDismiss: () => void
+}
 const CENTER = vec(160, 102)
 
 function StarArm({ index, count, clock, rotation, convergence }: { index: number; count: number; clock: SharedValue<number>; rotation: SharedValue<number>; convergence: SharedValue<number> }) {
@@ -101,27 +119,91 @@ function MovingField({ clock, rotation, charge, convergence, quality }: Pick<Pro
   </>
 }
 
-export function GalaxyPool({ drawing, revealing, reduced, active, quality, clock, rotation, charge, revealDraw }: Props) {
+export function GalaxyPool({ phase, draw, reduced, active, quality, clock, rotation, charge, onGalaxyAccelerated, onMinimumChargeElapsed, onBadgeReady, onBadgeEmergenceFinished, onCardExpanded, onDismiss }: Props) {
   const [width, setWidth] = useState(320)
   const geometry = galaxyPoolGeometry(width)
   const { height, scale, offsetX, offsetY, centerY, captionBottom } = geometry
   const convergence = useSharedValue(0)
-  const badgeScale = useSharedValue(0.1)
-  const badgeOpacity = useSharedValue(0)
-  const badgeRotation = useSharedValue(-55)
+  const coreProgress = useSharedValue(0)
+  const revealProgress = useSharedValue(0)
+  const panelProgress = useSharedValue(0)
+  const readyDrawId = useRef<string | null>(null)
+  const activeDraw = draw && isAngelGiftRevealActive(phase) ? draw : null
+  const panelWidth = Math.max(1, width - 16)
+  const panelHeight = Math.max(460, Math.min(520, panelWidth * 1.45))
+  const targetHeight = panelHeight + 16
+  const badgeSize = Math.min(170, width * 0.48)
+  const badgeTop = 30
+
+  const reportBadgeReady = useCallback(() => {
+    if (!activeDraw || readyDrawId.current === activeDraw.id) return
+    readyDrawId.current = activeDraw.id
+    onBadgeReady()
+  }, [activeDraw, onBadgeReady])
+
   useEffect(() => {
-    const showing = Boolean(revealing && revealDraw)
-    convergence.value = withTiming(showing ? 1 : drawing ? 0.42 : 0, { duration: reduced ? 0 : showing ? 680 : drawing ? 620 : 760 })
-    badgeOpacity.value = withTiming(showing ? 1 : 0, { duration: reduced ? 0 : 180 })
-    badgeRotation.value = withTiming(showing ? 0 : -55, { duration: reduced ? 0 : 560 })
-    badgeScale.value = showing && !reduced ? withSequence(withTiming(0.4, { duration: 130 }), withTiming(1.08, { duration: 300 }), withTiming(1, { duration: 180 })) : withTiming(showing ? 1 : 0.1, { duration: 0 })
-    return () => { cancelAnimation(convergence); cancelAnimation(badgeScale); cancelAnimation(badgeOpacity); cancelAnimation(badgeRotation) }
-  }, [badgeOpacity, badgeRotation, badgeScale, convergence, drawing, reduced, revealDraw, revealing])
-  const badgeStyle = useAnimatedStyle(() => ({ opacity: badgeOpacity.value, transform: [{ perspective: 680 }, { rotateY: `${badgeRotation.value}deg` }, { translateY: drawing ? -8 : 0 }, { scale: badgeScale.value }] }))
-  return <View style={[styles.pool, { height }]} accessibilityLabel="天使的礼物银河奖池" onLayout={(event) => { const nextWidth = event.nativeEvent.layout.width; if (Math.abs(nextWidth - width) > 0.5) setWidth(nextWidth) }}>
+    const target = phase === 'CORE_CHARGE' ? 0.82 : phase === 'BADGE_EMERGE' || phase === 'BADGE_REVEAL' || phase === 'RESULT' ? 1 : phase === 'GALAXY_ACCELERATE' ? 0.36 : 0
+    convergence.value = withTiming(target, { duration: reduced ? 160 : 520 })
+    return () => cancelAnimation(convergence)
+  }, [convergence, phase, reduced])
+
+  useEffect(() => {
+    if (phase === 'GALAXY_ACCELERATE') {
+      coreProgress.value = 0
+      revealProgress.value = 0
+      panelProgress.value = 0
+      coreProgress.value = withTiming(1, { duration: reduced ? 120 : 400 }, (finished) => {
+        if (finished) scheduleOnRN(onGalaxyAccelerated)
+      })
+    } else if (phase === 'CORE_CHARGE') {
+      coreProgress.value = 0
+      coreProgress.value = withTiming(1, { duration: reduced ? 180 : 1120 }, (finished) => {
+        if (finished) scheduleOnRN(onMinimumChargeElapsed)
+      })
+    } else if (phase === 'BADGE_EMERGE') {
+      revealProgress.value = 0
+      revealProgress.value = withTiming(1, { duration: reduced ? 180 : 820 }, (finished) => {
+        if (finished) scheduleOnRN(onBadgeEmergenceFinished)
+      })
+      panelProgress.value = withTiming(reduced ? 1 : 0.42, { duration: reduced ? 180 : 820 })
+    } else if (phase === 'BADGE_REVEAL') {
+      panelProgress.value = withTiming(1, { duration: reduced ? 180 : 620 }, (finished) => {
+        if (finished) scheduleOnRN(onCardExpanded)
+      })
+    } else if (phase === 'RESULT') {
+      revealProgress.value = 1
+      panelProgress.value = 1
+    } else if (phase === 'IDLE' || phase === 'DISMISSED' || phase === 'ERROR') {
+      coreProgress.value = 0
+      revealProgress.value = withTiming(0, { duration: reduced ? 0 : 180 })
+      panelProgress.value = withTiming(0, { duration: reduced ? 0 : 220 })
+    }
+    return () => { cancelAnimation(coreProgress); cancelAnimation(revealProgress); cancelAnimation(panelProgress) }
+  }, [coreProgress, onBadgeEmergenceFinished, onCardExpanded, onGalaxyAccelerated, onMinimumChargeElapsed, panelProgress, phase, reduced, revealProgress])
+
+  useEffect(() => { readyDrawId.current = null }, [draw?.id])
+
+  const badgeStyle = useAnimatedStyle(() => {
+    const progress = Math.max(0, Math.min(1, revealProgress.value))
+    const coreCenter = centerY
+    const targetCenter = badgeTop + badgeSize / 2
+    return {
+      opacity: interpolate(progress, [0, 0.12, 0.72, 1], [0, 0.36, 1, 1]),
+      transform: [
+        { perspective: 720 },
+        { rotateY: `${interpolate(progress, [0, 0.65, 1], [-36, 7, 0])}deg` },
+        { translateY: (coreCenter - targetCenter) * (1 - progress) },
+        { scale: 0.16 + progress * 0.84 },
+      ],
+    }
+  })
+  const containerStyle = useAnimatedStyle(() => ({ height: height + (targetHeight - height) * panelProgress.value }))
+  const chargeStyle = useDerivedValue(() => 0.9 + Math.sin(coreProgress.value * Math.PI) * 0.1 + charge.value * 0.08)
+  const isDrawing = phase !== 'IDLE' && phase !== 'DISMISSED' && phase !== 'ERROR'
+  return <Animated.View style={[styles.pool, containerStyle]} accessibilityLabel="天使的礼物银河奖池" onLayout={(event) => { const nextWidth = event.nativeEvent.layout.width; if (Math.abs(nextWidth - width) > 0.5) setWidth(nextWidth) }}>
     <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Group transform={[{ translateX: offsetX }, { translateY: offsetY }, { scale }]}>
-        {active && !reduced ? <MovingField clock={clock} rotation={rotation} charge={charge} convergence={convergence} quality={quality} /> : <>
+        {active && !reduced ? <MovingField clock={clock} rotation={rotation} charge={chargeStyle} convergence={convergence} quality={quality} /> : <>
           <Circle c={vec(112, 91)} r={94} opacity={0.1}><RadialGradient c={vec(112, 91)} r={94} colors={['#776B9E55', '#536C7A24', '#18233200']} /></Circle>
           {GALAXY_STAR_LAYERS.map((layer, index) => {
             const visible = Math.ceil(layer.length * (quality === 0 ? 1 : quality === 1 ? 0.7 : 0.4))
@@ -134,17 +216,18 @@ export function GalaxyPool({ drawing, revealing, reduced, active, quality, clock
         </>}
       </Group>
     </Canvas>
-    <Text style={[styles.core, { left: width / 2 - 18 * scale, top: centerY - 18 * scale, fontSize: 29 * scale, lineHeight: 36 * scale }]}>{revealing ? '✧' : '✦'}</Text>
-    {revealDraw && revealing ? <Animated.View style={[styles.poolBadgeReveal, { width: 108 * scale, height: 108 * scale, top: centerY - 54 * scale }, badgeStyle]}>
-      <BadgeArtwork id={revealDraw.id} imageUrl={revealDraw.badge?.imageUrl || null} rarity={revealDraw.badge?.rarity || ''} size={108 * scale} mode="reveal" reduced={reduced} />
+    <Text pointerEvents="none" style={[styles.core, { left: width / 2 - 18 * scale, top: centerY - 18 * scale, fontSize: 29 * scale, lineHeight: 36 * scale }]}>{isDrawing ? '✧' : '✦'}</Text>
+    {activeDraw ? <Animated.View pointerEvents="none" style={[styles.poolBadgeReveal, { left: (width - badgeSize) / 2, top: badgeTop, width: badgeSize, height: badgeSize }, badgeStyle]}>
+      <BadgeArtwork id={activeDraw.badge?.id || activeDraw.id} imageUrl={activeDraw.badge?.imageUrl || null} rarity={activeDraw.badge?.rarity || ''} size={badgeSize} mode="reveal" reduced={reduced} revealProgress={revealProgress} onReady={reportBadgeReady} onLoadError={reportBadgeReady} />
     </Animated.View> : null}
-    <Text style={[styles.caption, { bottom: captionBottom }]}>{drawing ? '星光正在汇聚' : '收藏一枚属于你的星光'}</Text>
-  </View>
+    {activeDraw ? <AngelGiftReveal draw={activeDraw} width={panelWidth} height={panelHeight} panelProgress={panelProgress} clock={clock} reduced={reduced} canInteract={phase === 'RESULT'} onDismiss={onDismiss} /> : null}
+    <Text pointerEvents="none" style={[styles.caption, { bottom: captionBottom }]}>{isDrawing ? '星光正在汇聚' : '收藏一枚属于你的星光'}</Text>
+  </Animated.View>
 }
 
 const styles = StyleSheet.create({
   pool: { width: '100%', backgroundColor: '#0D1824', borderRadius: 12, overflow: 'hidden', alignItems: 'center', marginBottom: 16 },
   core: { position: 'absolute', fontSize: 29, lineHeight: 36, color: '#E5D4A9' },
-  poolBadgeReveal: { position: 'absolute', width: 108, height: 108, alignItems: 'center', justifyContent: 'center' },
+  poolBadgeReveal: { position: 'absolute', zIndex: 2, alignItems: 'center', justifyContent: 'center' },
   caption: { position: 'absolute', color: '#B7C2CD', fontSize: 12, letterSpacing: 0.3 },
 })

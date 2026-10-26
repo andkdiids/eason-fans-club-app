@@ -318,8 +318,16 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
 }
 
 async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}): Promise<ExportedPrescriptionImage> {
-    const { picture, spec } = recordPrescriptionArtwork(draw, forcedLayout, identity)
     const geometry = PRESCRIPTION_DESIGN_CANVAS
+    const cachedSpec = prescriptionArtworkSpec(draw, forcedLayout)
+    const fileName = 'ecfc-prescription-' + draw.dateKey + '-' + prescriptionArtworkCacheKey(draw, forcedLayout, identity) + '.png'
+    const file = new File(Paths.cache, fileName)
+    try {
+      if (file.exists && file.size > 0) return { uri: file.uri, width: geometry.width, height: geometry.height, spec: cachedSpec }
+    } catch (error) {
+      throw renderError('FILE_WRITE_FAILED', error)
+    }
+    const { picture, spec } = recordPrescriptionArtwork(draw, forcedLayout, identity, cachedSpec)
     let surface: ReturnType<typeof Skia.Surface.Make> | null = null
     if (!surface) {
       try { surface = Skia.Surface.Make(geometry.width, geometry.height) }
@@ -340,10 +348,8 @@ async function renderPrescriptionPng(draw: PrescriptionDraw, forcedLayout?: Pres
       try { bytes = image.encodeToBytes(ImageFormat.PNG) }
       catch (error) { throw renderError('ENCODE_FAILED', error) }
       if (!bytes?.length) throw renderError('ENCODE_FAILED', new Error('处方图片导出失败，请重试。'))
-      const fileName = 'ecfc-prescription-' + draw.dateKey + '-' + prescriptionArtworkCacheKey(draw, forcedLayout, identity) + '.png'
       let uri: string
       try {
-        const file = new File(Paths.cache, fileName)
         file.create({ intermediates: true, overwrite: true })
         file.write(bytes)
         uri = file.uri

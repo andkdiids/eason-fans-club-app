@@ -84,7 +84,7 @@ test('DAILY_RX_SAVE_USES_THE_SAME_RENDERER_AS_PREVIEW', () => {
   assert.match(saveAction, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
   assert.match(preview, /recordPrescriptionArtwork\(input\.draw, input\.layout, input\.identity, input\.spec\)/)
   assert.match(artwork, /exportPrescriptionPng[\s\S]*?renderPrescriptionPng\(draw, forcedLayout, identity\)/)
-  assert.match(artwork, /recordPrescriptionArtwork\(draw, forcedLayout, identity\)/)
+  assert.match(artwork, /recordPrescriptionArtwork\(draw, forcedLayout, identity, cachedSpec\)/)
   assert.doesNotMatch(saveAction, /captureRef|captureTarget|prescriptionApi\.draw|drawPrescription\(|pointsApi\./)
 })
 
@@ -94,7 +94,7 @@ test('collection detail uses the canonical 1080x1536 export and a native zoom vi
   const exportSource = source('src/lib/prescription-export.ts')
   assert.match(detail, /PRESCRIPTION_DESIGN_CANVAS/)
   assert.match(detail, /exportPrescriptionPng\(nextDraw, undefined, \{ uid: user\?\.uid, avatarUrl: user\?\.avatarUrl \}\)/)
-  assert.match(detail, /<PrescriptionArtworkViewer uri=\{artworkUri\}/)
+  assert.match(detail, /<PrescriptionArtworkViewer\s+uri=\{artworkUri\}/)
   assert.match(viewer, /<Image source=\{\{ uri \}\}/)
   assert.match(viewer, /Gesture\.Pinch\(\)/)
   assert.match(viewer, /numberOfTaps\(2\)/)

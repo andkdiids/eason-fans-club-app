@@ -15,6 +15,7 @@ type ArtworkProps = {
   mode: 'gallery' | 'viewer' | 'reveal'; reduced: boolean; active?: boolean
   clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number>
   revealProgress?: SharedValue<number>
+  onReady?: () => void; onLoadError?: (error: Error) => void
 }
 
 function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress }: Omit<ArtworkProps, 'imageUrl' | 'reduced'> & { image: NonNullable<ReturnType<typeof useImage>> }) {
@@ -26,7 +27,7 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
   }, [mode, revealProgress, travel])
   const start = useDerivedValue(() => {
     let sweep = 0
-    if (mode === 'gallery') {
+    if (mode === 'gallery' || mode === 'viewer') {
       const period = material.delay + 6.25
       const phase = (((clock?.value ?? 0) - material.delay) % period + period) % period
       sweep = phase < 1.25 ? -1.35 + phase * 2.7 / 1.25 : -2
@@ -43,8 +44,11 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
   </Mask>
 }
 
-export function BadgeArtwork({ imageUrl, owned = true, active = true, reduced, ...props }: ArtworkProps) {
-  const image = useImage(imageUrl)
+export function BadgeArtwork({ imageUrl, owned = true, active = true, reduced, onReady, onLoadError, ...props }: ArtworkProps) {
+  const image = useImage(imageUrl, onLoadError)
+  useEffect(() => {
+    if (image || !imageUrl) onReady?.()
+  }, [image, imageUrl, onReady])
   const actualOpacity = useDerivedValue(() => props.revealProgress ? Math.max(0, Math.min(1, (props.revealProgress.value - 0.28) / 0.24)) : 1)
   const silhouetteOpacity = useDerivedValue(() => props.revealProgress ? 1 - Math.max(0, Math.min(1, (props.revealProgress.value - 0.18) / 0.32)) : 0)
   return <View style={{ width: props.size, height: props.size }}>
@@ -178,12 +182,10 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
     { translateX: panX.value }, { translateY: panY.value }, { scale: zoom.value },
   ] }))
   const badgeParallax = useAnimatedStyle(() => ({ transform: [{ translateX: rotateY.value * 1.15 }, { translateY: rotateX.value * 1.05 }] }))
-  const shadowParallax = useAnimatedStyle(() => ({ opacity: 0.17, transform: [{ translateX: -rotateY.value * 1.8 }, { translateY: -rotateX.value * 1.8 }] }))
   return <GestureDetector gesture={gestures}>
     <Animated.View style={[styles.viewerCardFrame, { width }, cardTilt]}>
       <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned variant="viewer" width={width} height={width * 1.5} active={!reduced} reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
         <View style={styles.viewerStack}>
-          <Animated.View style={[styles.viewerShadow, shadowParallax]} />
           <Animated.View style={[styles.viewerBadge, { width: size, height: size }, badgeParallax]}>
             <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" rotateX={rotateX} rotateY={rotateY} active={enabled} reduced={reduced} />
           </Animated.View>
@@ -222,7 +224,6 @@ const styles = StyleSheet.create({
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
   backdrop: { flex: 1, backgroundColor: 'rgba(213, 215, 210, 0.68)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   viewerCardFrame: { borderRadius: 22, shadowColor: '#655D50', shadowOpacity: 0.17, shadowRadius: 20, shadowOffset: { width: 0, height: 12 }, elevation: 7 },
-  viewerShadow: { position: 'absolute', width: '78%', height: '60%', top: '9%', borderRadius: 160, backgroundColor: '#5C5448' },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 26, paddingBottom: 22, gap: 5 },
   viewerBadge: { marginBottom: 7, alignItems: 'center', justifyContent: 'center' },
   viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: 3, paddingHorizontal: 12 },

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { PRESCRIPTION_DESIGN_CANVAS, prescriptionPreviewFrame } from '../src/lib/prescription-design'
+import { parsePrescriptionDateParam, PRESCRIPTION_DESIGN_CANVAS, prescriptionPreviewFrame } from '../src/lib/prescription-design'
 import { createPrescriptionSeed, PRESCRIPTION_LAYOUTS, PRESCRIPTION_PALETTE, resolvePrescriptionVisual, seededRandom } from '../src/lib/prescription-visual-spec'
 import { prescriptionArtworkUid } from '../src/lib/prescription-artwork-identity'
 import { prescriptionArtworkForeground } from '../src/lib/prescription-artwork-model'
@@ -197,6 +197,40 @@ test('history records preserve the real date, reward and lyrics for the shared r
   assert.equal(draw.points, 22)
   assert.equal(draw.lyric?.songTitle, '一个旅人')
   assert.equal(draw.lyric?.text, '每日处方正文')
+})
+
+test('detail route rejects malformed dates and guards missing records, invalid image files, and render failures', () => {
+  assert.equal(parsePrescriptionDateParam('2026-10-27'), '2026-10-27')
+  assert.equal(parsePrescriptionDateParam(['2026-10-27']), null)
+  assert.equal(parsePrescriptionDateParam('2026-02-30'), null)
+  assert.equal(parsePrescriptionDateParam('not-a-date'), null)
+
+  const detail = source('app/prescription-detail.tsx')
+  const viewer = source('src/components/PrescriptionArtworkViewer.tsx')
+  const exportSource = source('src/lib/prescription-export.ts')
+  assert.match(detail, /parsePrescriptionDateParam\(date\)/)
+  assert.match(detail, /history\.records\.find\(\(item\) => item\.dateKey === dateKey\)/)
+  assert.match(detail, /!artwork\.uri\.startsWith\('file:\/\/'\)/)
+  assert.match(detail, /Number\.isFinite\(artwork\.width\)/)
+  assert.match(detail, /ErrorView message=\{artworkError \? '处方图片暂时无法打开。'/)
+  assert.match(viewer, /class ArtworkBoundary extends Component/)
+  assert.match(viewer, /<Image[\s\S]*?onError=\{onLoadError\}/)
+  assert.match(exportSource, /PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS\.width/)
+})
+
+test('detail and save reuse the same deterministic fixed-canvas PNG cache', () => {
+  const detail = source('app/prescription-detail.tsx')
+  const save = source('src/components/PrescriptionSaveAction.tsx')
+  const artwork = source('src/lib/prescription-export.ts')
+  assert.match(detail, /exportPrescriptionPng\(nextDraw, undefined, \{ uid: user\?\.uid, avatarUrl: user\?\.avatarUrl \}\)/)
+  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
+  assert.match(artwork, /prescriptionArtworkCacheKey\(draw, forcedLayout, identity\)/)
+  assert.match(artwork, /new File\(Paths\.cache, fileName\)/)
+  assert.match(artwork, /file\.exists && file\.size > 0/)
+  assert.match(artwork, /exportCache\.get\(key\)/)
+  assert.match(save, /getPermissionsAsync\(true, \['photo'\]\)/)
+  assert.match(save, /requestPermissionsAsync\(true, \['photo'\]\)/)
+  assert.doesNotMatch(save, /usePermissions/)
 })
 
 test('2026-10-26 screen, collection and export share nonempty artwork foreground values', () => {
