@@ -6,20 +6,18 @@ import { ANGEL_GIFT_RARITY_ORDER, angelGiftRevealStyle, fullscreenBurstRadius, g
 
 const source = (path: string) => readFileSync(path, 'utf8')
 
-test('Angel Gift reveal follows charge, acceleration, fullscreen burst, rarity, whiteout, and popup phases', () => {
+test('Angel Gift reveal uses one continuous UI-thread sequence and exposes results during popup entry', () => {
   const transitions: [AngelGiftRevealPhase, Parameters<typeof transitionAngelGiftReveal>[1], AngelGiftRevealPhase][] = [
     ['IDLE', 'START', 'REQUESTING'],
     ['REQUESTING', 'REQUEST_STARTED', 'GALAXY_CHARGE'],
     ['GALAXY_CHARGE', 'READY', 'LIGHT_ACCELERATION'],
-    ['LIGHT_ACCELERATION', 'ACCELERATION_COMPLETE', 'FULLSCREEN_BURST'],
-    ['FULLSCREEN_BURST', 'BURST_COMPLETE', 'RARITY_REVEAL'],
-    ['RARITY_REVEAL', 'RARITY_COMPLETE', 'WHITEOUT'],
-    ['WHITEOUT', 'WHITEOUT_COMPLETE', 'BADGE_POPUP'],
+    ['LIGHT_ACCELERATION', 'REVEAL_COMPLETE', 'BADGE_POPUP'],
     ['BADGE_POPUP', 'POPUP_COMPLETE', 'RESULT_IDLE'],
+    ['BADGE_POPUP', 'RESET', 'IDLE'],
     ['RESULT_IDLE', 'RESET', 'IDLE'],
   ]
   for (const [from, event, expected] of transitions) assert.equal(transitionAngelGiftReveal(from, event), expected)
-  for (const phase of ['REQUESTING', 'GALAXY_CHARGE', 'LIGHT_ACCELERATION', 'FULLSCREEN_BURST', 'RARITY_REVEAL', 'WHITEOUT', 'BADGE_POPUP', 'RESULT_IDLE'] as const) {
+  for (const phase of ['REQUESTING', 'GALAXY_CHARGE', 'LIGHT_ACCELERATION', 'BADGE_POPUP', 'RESULT_IDLE'] as const) {
     assert.equal(isAngelGiftDrawLocked(phase), true)
     assert.equal(isAngelGiftRevealActive(phase), true)
   }
@@ -72,7 +70,7 @@ test('server response, image readiness, and minimum galaxy charge still gate the
 })
 
 test('skip fast-forwards an active animation without skipping the server result', () => {
-  const activePhases: AngelGiftRevealPhase[] = ['REQUESTING', 'GALAXY_CHARGE', 'LIGHT_ACCELERATION', 'FULLSCREEN_BURST', 'RARITY_REVEAL', 'WHITEOUT', 'BADGE_POPUP']
+  const activePhases: AngelGiftRevealPhase[] = ['REQUESTING', 'GALAXY_CHARGE', 'LIGHT_ACCELERATION', 'BADGE_POPUP']
   for (const phase of activePhases) assert.equal(transitionAngelGiftReveal(phase, 'SKIP'), 'RESULT_IDLE', phase)
   assert.equal(transitionAngelGiftReveal('IDLE', 'SKIP'), 'IDLE')
   assert.equal(transitionAngelGiftReveal('ERROR', 'SKIP'), 'ERROR')
@@ -94,6 +92,7 @@ test('full-screen light, rarity reveal, short whiteout, and a compact reward pop
   assert.match(reveal, /<Group transform=\{particleTransform\}/)
   assert.match(reveal, /particles\.map\(\(particle\)/)
   assert.match(reveal, /revealSceneOpacity\.value = withTiming\(0/)
+  assert.match(reveal, /revealTimeline\.value = withTiming\(1, \{ duration: reduced \? 550 : 1150 \}/)
   assert.match(reveal, /styles\.whiteout/)
   assert.match(reveal, /styles\.popup/)
   assert.match(reveal, /width: popupWidth/)
@@ -101,6 +100,8 @@ test('full-screen light, rarity reveal, short whiteout, and a compact reward pop
   assert.match(reveal, /activeParticleCount/)
   assert.match(reveal, /backgroundColor: '#F6F2E9'/)
   assert.doesNotMatch(reveal, /METEOR_APPROACH|meteorHead|meteorTail|<BadgeArtwork[^\n]*size=\{width\}/)
+  assert.match(reveal, /resultReady \? <View style=\{styles\.actions\}/)
+  assert.match(reveal, /onRequestClose=\{resultReady \|\| isFailure \? onDismiss : onSkip\}/)
   assert.match(reveal, /收下/)
   assert.match(reveal, /查看收藏/)
   assert.match(reveal, /再抽一次/)

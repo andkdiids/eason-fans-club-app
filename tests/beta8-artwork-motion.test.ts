@@ -131,7 +131,7 @@ test('interactive badge glint follows tilt across the PNG instead of staying off
   assert.match(material, /const viewerBoost = mode === 'viewer' \? 1\.9 : 1/)
 })
 
-test('badge aura and sparse star glints respond to tilt with a lighter viewer shadow', () => {
+test('badge stars breathe at rest, brighten with tilt, and use a lighter viewer shadow', () => {
   assert.equal(badgeTiltGlowIntensity(0, 0), 0)
   assert.ok(badgeTiltGlowIntensity(4, 0) > 0)
   assert.equal(badgeTiltGlowIntensity(6, -6), 1)
@@ -140,7 +140,9 @@ test('badge aura and sparse star glints respond to tilt with a lighter viewer sh
   assert.match(material, /mode === 'viewer' && owned \? <Circle/)
   assert.match(material, /<RadialGradient/)
   assert.match(material, /function BadgeSparkles/)
-  assert.match(material, /shadowOpacity: 0\.08, shadowRadius: 11/)
+  assert.match(material, /const pulse = 0\.5 \+/)
+  assert.match(material, /const brightness = 0\.32 \+ intensity/)
+  assert.match(material, /shadowOpacity: 0\.035, shadowRadius: 5/)
 })
 
 test('runtime boundaries keep animations native, visible-only, alpha-masked and outside the stable viewer shell', () => {

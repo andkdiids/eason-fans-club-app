@@ -248,7 +248,7 @@ export function AngelGiftScreen() {
   }, [dispatchReveal, load])
 
   const dismissReveal = useCallback(() => {
-    if (revealPhase !== 'RESULT_IDLE' && revealPhase !== 'ERROR') return
+    if (revealPhase !== 'RESULT_IDLE' && revealPhase !== 'BADGE_POPUP' && revealPhase !== 'ERROR') return
     dispatchReveal('RESET')
     drawLock.current = false
     skipRequested.current = false
@@ -256,7 +256,7 @@ export function AngelGiftScreen() {
   }, [dispatchReveal, revealPhase])
 
   const drawAgain = useCallback(() => {
-    if (revealPhase !== 'RESULT_IDLE') return
+    if (revealPhase !== 'RESULT_IDLE' && revealPhase !== 'BADGE_POPUP') return
     dispatchReveal('RESET')
     drawLock.current = false
     skipRequested.current = false

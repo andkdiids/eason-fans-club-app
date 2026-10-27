@@ -64,10 +64,12 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
 function BadgeSparkle({ size, left, top, phase, clock, rotateX, rotateY }: { size: number; left: number; top: number; phase: number; clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number> }) {
   const sparkleStyle = useAnimatedStyle(() => {
     const intensity = badgeTiltGlowIntensity(rotateX?.value ?? 0, rotateY?.value ?? 0)
-    const pulse = 0.62 + (Math.sin((clock?.value ?? 0) * 2.4 + phase) + 1) * 0.19
-    return { opacity: (0.08 + intensity * 0.92) * pulse, transform: [{ scale: 0.78 + intensity * 0.34 }] }
+    // Keep a visible, gently breathing star at rest; tilt adds a stronger glint.
+    const pulse = 0.5 + (Math.sin((clock?.value ?? 0) * 2.4 + phase) + 1) * 0.25
+    const brightness = 0.32 + intensity * 0.62
+    return { opacity: Math.min(1, brightness * pulse), transform: [{ scale: 0.8 + pulse * 0.22 + intensity * 0.14 }, { rotate: String((0.5 - pulse) * 20) + 'deg' }] }
   })
-  return <Animated.Text pointerEvents="none" style={[styles.badgeSparkle, { left, top, fontSize: Math.max(13, size * 0.07) }, sparkleStyle]}>✦</Animated.Text>
+  return <Animated.Text pointerEvents="none" style={[styles.badgeSparkle, { left, top, fontSize: Math.max(16, size * 0.085) }, sparkleStyle]}>✦</Animated.Text>
 }
 
 function BadgeSparkles({ size, clock, rotateX, rotateY }: { size: number; clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number> }) {
@@ -325,13 +327,13 @@ const styles = StyleSheet.create({
   cardName: { fontSize: 13, fontWeight: '600', marginTop: 2, paddingHorizontal: 9, textAlign: 'center' },
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
   backdrop: { flex: 1, backgroundColor: 'rgba(245, 242, 235, 0.94)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  viewerCardFrame: { borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.08, shadowRadius: 11, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  viewerCardFrame: { borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.035, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 26, paddingBottom: 22, gap: 5 },
   viewerBadge: { marginBottom: 7, alignItems: 'center', justifyContent: 'center' },
   viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: 3, paddingHorizontal: 12 },
   viewerMeta: { color: '#737169', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3 },
   gestureHint: { color: '#737169', fontSize: 11, textAlign: 'center', marginTop: 6 },
-  badgeSparkle: { position: 'absolute', color: '#FFF2C5', textShadowColor: '#DAB96F', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 7 },
+  badgeSparkle: { position: 'absolute', color: '#FFF2C5', textShadowColor: '#DAB96F', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 10 },
   imageError: { color: '#74756F', fontSize: 10, textAlign: 'center', marginTop: 2 },
   imageRetry: { minWidth: 44, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   imageRetryText: { color: '#527D9B', fontSize: 11, fontWeight: '700' },

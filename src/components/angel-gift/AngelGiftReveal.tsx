@@ -33,16 +33,20 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
   const { width, height } = useWindowDimensions()
   const visible = phase !== 'IDLE'
   const resultReady = phase === 'BADGE_POPUP' || phase === 'RESULT_IDLE'
-  const isResult = phase === 'RESULT_IDLE'
   const isFailure = phase === 'ERROR'
   const style = angelGiftRevealStyle(draw?.badge?.rarity)
   const popupWidth = getRevealPopupWidth(width)
   const badgeSize = Math.min(158, Math.max(108, popupWidth * 0.43))
   const chargeProgress = useSharedValue(0)
-  const accelerationProgress = useSharedValue(0)
-  const burstProgress = useSharedValue(0)
-  const rarityProgress = useSharedValue(0)
-  const whiteoutOpacity = useSharedValue(0)
+  const revealTimeline = useSharedValue(0)
+  const accelerationProgress = useDerivedValue(() => Math.max(0, Math.min(1, revealTimeline.value / 0.21)))
+  const burstProgress = useDerivedValue(() => Math.max(0, Math.min(1, (revealTimeline.value - 0.21) / 0.26)))
+  const rarityProgress = useDerivedValue(() => Math.max(0, Math.min(1, (revealTimeline.value - 0.47) / 0.35)))
+  const whiteoutOpacity = useDerivedValue(() => {
+    const phase = revealTimeline.value
+    if (phase < 0.82 || phase > 0.91) return 0
+    return Math.sin(((phase - 0.82) / 0.09) * Math.PI) * 0.58
+  })
   const popupProgress = useSharedValue(0)
   const revealSceneOpacity = useSharedValue(0)
   const badgeReadyId = useRef<string | null>(null)
@@ -131,35 +135,12 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
         if (finished) scheduleOnRN(onMinimumChargeElapsed)
       })
     } else if (phase === 'LIGHT_ACCELERATION') {
-      revealSceneOpacity.value = withTiming(1, { duration: reduced ? 80 : 140 })
-      accelerationProgress.value = 0
-      accelerationProgress.value = withTiming(1, { duration: reduced ? 90 : 240 }, (finished) => {
-        if (finished) scheduleOnRN(onEvent, 'ACCELERATION_COMPLETE')
+      revealTimeline.value = 0
+      revealSceneOpacity.value = withTiming(1, { duration: reduced ? 70 : 110 })
+      // One UI-thread timeline keeps acceleration, burst, rarity and the flash continuous.
+      revealTimeline.value = withTiming(1, { duration: reduced ? 550 : 1150 }, (finished) => {
+        if (finished) scheduleOnRN(onEvent, 'REVEAL_COMPLETE')
       })
-    } else if (phase === 'FULLSCREEN_BURST') {
-      burstProgress.value = 0
-      burstProgress.value = withTiming(1, { duration: reduced ? 150 : 320 }, (finished) => {
-        if (finished) scheduleOnRN(onEvent, 'BURST_COMPLETE')
-      })
-      whiteoutOpacity.value = 0
-      whiteoutOpacity.value = withSequence(
-        withTiming(reduced ? 0.48 : 0.96, { duration: reduced ? 25 : 125 }),
-        withTiming(reduced ? 0.36 : 0.62, { duration: reduced ? 65 : 110 }),
-      )
-    } else if (phase === 'RARITY_REVEAL') {
-      rarityProgress.value = 0
-      rarityProgress.value = withTiming(1, { duration: reduced ? 160 : 420 }, (finished) => {
-        if (finished) scheduleOnRN(onEvent, 'RARITY_COMPLETE')
-      })
-      whiteoutOpacity.value = withTiming(reduced ? 0.1 : 0.17, { duration: reduced ? 90 : 230 })
-    } else if (phase === 'WHITEOUT') {
-      whiteoutOpacity.value = withSequence(
-        withTiming(reduced ? 0.44 : 0.96, { duration: reduced ? 20 : 20 }),
-        withTiming(reduced ? 0.44 : 0.96, { duration: reduced ? 45 : 95 }),
-        withTiming(0, { duration: reduced ? 50 : 75 }, (finished) => {
-          if (finished) scheduleOnRN(onEvent, 'WHITEOUT_COMPLETE')
-        }),
-      )
     } else if (phase === 'BADGE_POPUP') {
       revealSceneOpacity.value = withTiming(0, { duration: reduced ? 90 : 210 })
       chargeProgress.value = withTiming(0, { duration: reduced ? 90 : 210 })
@@ -171,38 +152,29 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
         }),
       )
     } else if (phase === 'RESULT_IDLE') {
+      chargeProgress.value = withTiming(0, { duration: reduced ? 0 : 120 })
+      revealSceneOpacity.value = withTiming(0, { duration: reduced ? 0 : 120 })
       popupProgress.value = 1
     } else if (phase === 'ERROR' || phase === 'IDLE') {
       chargeProgress.value = 0
-      accelerationProgress.value = 0
-      burstProgress.value = 0
-      rarityProgress.value = 0
-      whiteoutOpacity.value = 0
+      revealTimeline.value = 0
       popupProgress.value = 0
       revealSceneOpacity.value = 0
     }
     return () => {
       if (timeout) clearTimeout(timeout)
       cancelAnimation(chargeProgress)
-      cancelAnimation(accelerationProgress)
-      cancelAnimation(burstProgress)
-      cancelAnimation(rarityProgress)
-      cancelAnimation(whiteoutOpacity)
+      cancelAnimation(revealTimeline)
       cancelAnimation(popupProgress)
       cancelAnimation(revealSceneOpacity)
     }
-  }, [accelerationProgress, burstProgress, chargeProgress, onEvent, onMinimumChargeElapsed, phase, popupProgress, rarityProgress, reduced, revealSceneOpacity, whiteoutOpacity])
+  }, [chargeProgress, onEvent, onMinimumChargeElapsed, phase, popupProgress, reduced, revealSceneOpacity, revealTimeline])
 
   const status = phase === 'REQUESTING' ? '正在连接奖池…'
-    : phase === 'GALAXY_CHARGE' ? '星光正在汇聚…'
-      : phase === 'LIGHT_ACCELERATION' ? '光线正在逼近…'
-        : phase === 'FULLSCREEN_BURST' ? '星光爆发…'
-          : phase === 'RARITY_REVEAL' ? style.label + ' · 正在揭晓'
-            : phase === 'WHITEOUT' ? '揭晓即将完成…'
-              : phase === 'BADGE_POPUP' ? '本次获得'
-                : ''
+    : phase === 'GALAXY_CHARGE' || phase === 'LIGHT_ACCELERATION' ? '命运正在揭晓…'
+      : ''
 
-  return <Modal visible={visible} transparent animationType={reduced ? 'none' : 'fade'} statusBarTranslucent onRequestClose={isResult || isFailure ? onDismiss : onSkip}>
+  return <Modal visible={visible} transparent animationType={reduced ? 'none' : 'fade'} statusBarTranslucent onRequestClose={resultReady || isFailure ? onDismiss : onSkip}>
     <GestureHandlerRootView style={styles.modalRoot} unstable_forceActive>
       <View style={[styles.backdrop, { paddingTop: Math.max(insets.top, 16), paddingBottom: Math.max(insets.bottom, 16) }]}>
         <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -230,7 +202,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
         {draw?.badge ? <View pointerEvents="none" style={styles.preload}><BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={1} mode="reveal" reduced active clock={clock} onReady={reportBadgeReady} onLoadError={reportBadgeReady} /></View> : null}
         <View style={styles.topBar}>
           <Text style={styles.brand}>天使的礼物</Text>
-          {(isResult || isFailure) ? <Pressable accessibilityRole="button" accessibilityLabel="关闭揭晓" onPress={onDismiss} style={styles.closeButton}><Text style={styles.closeText}>关闭</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="跳过抽卡动画" onPress={onSkip} style={styles.closeButton}><Text style={styles.closeText}>跳过</Text></Pressable>}
+          {(resultReady || isFailure) ? <Pressable accessibilityRole="button" accessibilityLabel="关闭揭晓" onPress={onDismiss} style={styles.closeButton}><Text style={styles.closeText}>关闭</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="跳过抽卡动画" onPress={onSkip} style={styles.closeButton}><Text style={styles.closeText}>跳过</Text></Pressable>}
         </View>
         <View style={styles.stage}>
           {resultReady && draw ? <Animated.View style={[styles.popup, { width: popupWidth, borderColor: style.primary, shadowColor: style.glow }, popupStyle]}>
@@ -244,7 +216,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
             <Text style={styles.name} numberOfLines={2}>{draw.badge?.name || draw.prizeName}</Text>
             {draw.badge?.rarity ? <Text style={[styles.meta, { color: style.primary }]}>{style.label}{draw.isDuplicate ? ' · 已收入余药架' : draw.isNewBadge ? ' · 新收藏' : ''}</Text> : null}
             {draw.rewardAmount ? <Text style={styles.meta}>服务器记账 +{draw.rewardAmount} 挂号费</Text> : null}
-            {isResult ? <View style={styles.actions}>
+            {resultReady ? <View style={styles.actions}>
               <Pressable accessibilityRole="button" onPress={onDismiss} style={[styles.actionButton, styles.primaryButton]}><Text style={styles.primaryText}>收下</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={onViewCollection} style={[styles.actionButton, styles.secondaryButton]}><Text style={styles.secondaryText}>查看收藏</Text></Pressable>
               {canDrawAgain ? <Pressable accessibilityRole="button" onPress={onDrawAgain} style={[styles.actionButton, styles.secondaryButton]}><Text style={styles.secondaryText}>再抽一次</Text></Pressable> : null}
