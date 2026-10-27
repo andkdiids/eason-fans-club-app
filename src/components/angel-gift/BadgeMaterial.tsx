@@ -1,12 +1,12 @@
 /* eslint-disable react-hooks/immutability -- Reanimated SharedValue mutations run in UI-thread worklets and sensor listeners. */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { Canvas, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, Rect, type SkImage } from '@shopify/react-native-skia'
+import { Canvas, Circle, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, RadialGradient, Rect, vec, type SkImage } from '@shopify/react-native-skia'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { DeviceMotion } from 'expo-sensors'
-import { badgeFoilStyle, badgeMaterialTracking, filterBadgeMotion, INITIAL_BADGE_MOTION, readBadgeMotionAngles, resolveGestureTilt } from '@/src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, filterBadgeMotion, INITIAL_BADGE_MOTION, readBadgeMotionAngles, resolveGestureTilt } from '@/src/lib/angel-gift-material'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
@@ -61,6 +61,24 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
   </Mask>
 }
 
+function BadgeSparkle({ size, left, top, phase, clock, rotateX, rotateY }: { size: number; left: number; top: number; phase: number; clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number> }) {
+  const sparkleStyle = useAnimatedStyle(() => {
+    const intensity = badgeTiltGlowIntensity(rotateX?.value ?? 0, rotateY?.value ?? 0)
+    const pulse = 0.62 + (Math.sin((clock?.value ?? 0) * 2.4 + phase) + 1) * 0.19
+    return { opacity: (0.08 + intensity * 0.92) * pulse, transform: [{ scale: 0.78 + intensity * 0.34 }] }
+  })
+  return <Animated.Text pointerEvents="none" style={[styles.badgeSparkle, { left, top, fontSize: Math.max(13, size * 0.07) }, sparkleStyle]}>✦</Animated.Text>
+}
+
+function BadgeSparkles({ size, clock, rotateX, rotateY }: { size: number; clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number> }) {
+  return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    <BadgeSparkle size={size} left={size * 0.12} top={size * 0.23} phase={0.2} clock={clock} rotateX={rotateX} rotateY={rotateY} />
+    <BadgeSparkle size={size} left={size * 0.8} top={size * 0.16} phase={1.7} clock={clock} rotateX={rotateX} rotateY={rotateY} />
+    <BadgeSparkle size={size} left={size * 0.16} top={size * 0.72} phase={3.1} clock={clock} rotateX={rotateX} rotateY={rotateY} />
+    <BadgeSparkle size={size} left={size * 0.82} top={size * 0.68} phase={4.4} clock={clock} rotateX={rotateX} rotateY={rotateY} />
+  </View>
+}
+
 function GalleryBadgeArtwork({ id, imageUrl, size, accessibilityLabel, onReady, onLoadError }: ArtworkProps) {
   const { uri, error, retry, diskHit, bytes, elapsedMs } = useBadgeImageUri(imageUrl)
   const [nativeError, setNativeError] = useState(false)
@@ -104,8 +122,12 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
   }, [error, image, imageUrl, onLoadError, onReady])
   const actualOpacity = useDerivedValue(() => props.revealProgress ? Math.max(0, Math.min(1, (props.revealProgress.value - 0.28) / 0.24)) : 1)
   const silhouetteOpacity = useDerivedValue(() => props.revealProgress ? 1 - Math.max(0, Math.min(1, (props.revealProgress.value - 0.18) / 0.32)) : 0)
+  const auraOpacity = useDerivedValue(() => 0.1 + badgeTiltGlowIntensity(props.rotateX?.value ?? 0, props.rotateY?.value ?? 0) * 0.36)
   return <View style={{ width: size, height: size }}>
     {image ? <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+      {mode === 'viewer' && owned ? <Circle cx={size / 2} cy={size / 2} r={size * 0.47} opacity={auraOpacity}>
+        <RadialGradient c={vec(size / 2, size / 2)} r={size * 0.47} positions={[0, 0.52, 1]} colors={[badgeFoilStyle(id, rarity, true).specular + '58', badgeFoilStyle(id, rarity, true).specular + '20', '#FFF8E800']} />
+      </Circle> : null}
       {props.revealProgress ? <SkiaGroup opacity={silhouetteOpacity}>
         <SkiaImage image={image} x={0} y={0} width={size} height={size} fit="contain">
           <ColorMatrix matrix={[0, 0, 0, 0, 0.12, 0, 0, 0, 0, 0.15, 0, 0, 0, 0, 0.2, 0, 0, 0, 1, 0]} />
@@ -121,6 +143,7 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
       <Text style={styles.placeholderGlyph}>✧</Text>
       {error ? <Pressable accessibilityRole="button" accessibilityLabel="重新加载勋章图片" onPress={retry} style={styles.imageRetry}><Text style={styles.imageRetryText}>重试</Text></Pressable> : null}
     </View>}
+    {image && mode === 'viewer' && owned ? <BadgeSparkles size={size} clock={props.clock} rotateX={props.rotateX} rotateY={props.rotateY} /> : null}
   </View>
 }
 
@@ -262,7 +285,7 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
       <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned variant="viewer" width={width} height={width * 1.5} active reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
         <View style={styles.viewerStack} pointerEvents="none">
           <Animated.View style={[styles.viewerBadge, { width: size, height: size }, badgeParallax]}>
-            <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
+            <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
           </Animated.View>
           <Text style={styles.viewerTitle}>{badge.name}</Text>
           <Text style={styles.viewerMeta}>{badge.rarity} · 已拥有</Text>
@@ -302,12 +325,13 @@ const styles = StyleSheet.create({
   cardName: { fontSize: 13, fontWeight: '600', marginTop: 2, paddingHorizontal: 9, textAlign: 'center' },
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
   backdrop: { flex: 1, backgroundColor: 'rgba(245, 242, 235, 0.94)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  viewerCardFrame: { borderRadius: 22, shadowColor: '#655D50', shadowOpacity: 0.17, shadowRadius: 20, shadowOffset: { width: 0, height: 12 }, elevation: 7 },
+  viewerCardFrame: { borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.08, shadowRadius: 11, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 26, paddingBottom: 22, gap: 5 },
   viewerBadge: { marginBottom: 7, alignItems: 'center', justifyContent: 'center' },
   viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: 3, paddingHorizontal: 12 },
   viewerMeta: { color: '#737169', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3 },
   gestureHint: { color: '#737169', fontSize: 11, textAlign: 'center', marginTop: 6 },
+  badgeSparkle: { position: 'absolute', color: '#FFF2C5', textShadowColor: '#DAB96F', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 7 },
   imageError: { color: '#74756F', fontSize: 10, textAlign: 'center', marginTop: 2 },
   imageRetry: { minWidth: 44, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   imageRetryText: { color: '#527D9B', fontSize: 11, fontWeight: '700' },

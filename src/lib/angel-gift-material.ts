@@ -153,6 +153,13 @@ export function badgeMaterialTracking(tiltX: number, tiltY: number) {
   }
 }
 
+export function badgeTiltGlowIntensity(tiltX: number, tiltY: number) {
+  'worklet'
+  const safeX = Math.max(-15, Math.min(15, Number.isFinite(tiltX) ? tiltX : 0))
+  const safeY = Math.max(-15, Math.min(15, Number.isFinite(tiltY) ? tiltY : 0))
+  return Math.min(1, (Math.abs(safeX) + Math.abs(safeY)) / 12)
+}
+
 export type FrameQuality = { level: number; samples: number; slow: number; stable: number; budget: number }
 export const INITIAL_FRAME_QUALITY: FrameQuality = { level: 0, samples: 0, slow: 0, stable: 0, budget: 16.67 }
 

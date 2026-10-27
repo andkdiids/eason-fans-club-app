@@ -165,7 +165,7 @@ test('ANGEL_GIFT_BADGE_VIEWER is owned-only, holographic, reduced-motion aware a
   assert.match(material, /if \(enabled\) void/)
   assert.match(material, /<CollectorCardSurface/u)
   assert.match(reveal, /已收入余药架/u)
-  assert.match(material, /mode="viewer" rotateX=\{rotateX\} rotateY=\{rotateY\}/u)
+  assert.match(material, /mode="viewer" clock=\{clock\} rotateX=\{rotateX\} rotateY=\{rotateY\}/u)
   assert.doesNotMatch(source, /styles\.badgeHalo|styles\.revealHalo|badgeSilhouetteOverlay/u)
 })
 

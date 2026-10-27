@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MIN_TITLE_QUOTE_GAP, resolvePrescriptionVisual } from '../src/lib/prescription-visual-spec'
-import { badgeFoilStyle, badgeMaterialTracking, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, readBadgeMotionAngles, sampleFrameQuality } from '../src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, readBadgeMotionAngles, sampleFrameQuality } from '../src/lib/angel-gift-material'
 
 const source = (file: string) => readFileSync(file, 'utf8')
 test('procedural artwork varies actual geometry and keeps text, labels and paper safe across 500 results', () => {
@@ -129,6 +129,18 @@ test('interactive badge glint follows tilt across the PNG instead of staying off
   const material = source('src/components/angel-gift/BadgeMaterial.tsx')
   assert.match(material, /if \(mode === 'viewer'\)[\s\S]*?badgeMaterialTracking\(tiltX, tiltY\)/)
   assert.match(material, /const viewerBoost = mode === 'viewer' \? 1\.9 : 1/)
+})
+
+test('badge aura and sparse star glints respond to tilt with a lighter viewer shadow', () => {
+  assert.equal(badgeTiltGlowIntensity(0, 0), 0)
+  assert.ok(badgeTiltGlowIntensity(4, 0) > 0)
+  assert.equal(badgeTiltGlowIntensity(6, -6), 1)
+  assert.equal(badgeTiltGlowIntensity(30, 30), 1)
+  const material = source('src/components/angel-gift/BadgeMaterial.tsx')
+  assert.match(material, /mode === 'viewer' && owned \? <Circle/)
+  assert.match(material, /<RadialGradient/)
+  assert.match(material, /function BadgeSparkles/)
+  assert.match(material, /shadowOpacity: 0\.08, shadowRadius: 11/)
 })
 
 test('runtime boundaries keep animations native, visible-only, alpha-masked and outside the stable viewer shell', () => {
