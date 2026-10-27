@@ -184,7 +184,7 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   assert.match(reveal, /scheduleOnRN/)
   assert.match(reveal, /<Circle/)
   assert.match(reveal, /<RadialGradient/)
-  assert.match(reveal, /#F6F2E9/)
+  assert.match(reveal, /backgroundColor: theme\.colors\.background/)
   assert.doesNotMatch(reveal, /panelProgress|CARD_EXPANDED/)
   assert.match(galaxy, /Math\.sin\(clock\.value/)
   assert.doesNotMatch(material + galaxy + clock, /setInterval|setTimeout|Math\.random|fps\s*[:=]/i)

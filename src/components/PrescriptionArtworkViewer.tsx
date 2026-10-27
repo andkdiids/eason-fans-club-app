@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
+import { useAppTheme } from '@/src/theme'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 
 type Props = Readonly<{
@@ -79,9 +80,10 @@ function ArtworkGestureView({ draw, width, height, title, uid, avatarUrl }: Omit
 }
 
 export function PrescriptionArtworkViewer(props: Props) {
+  const theme = useAppTheme()
   const { width, height, onClose, ...artworkProps } = props
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    return <View style={styles.fallback}><Text style={styles.fallbackTitle}>处方预览暂不可用</Text><Pressable accessibilityRole="button" onPress={onClose} style={styles.fallbackAction}><Text>关闭</Text></Pressable></View>
+    return <View style={[styles.fallback, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={[styles.fallbackTitle, { color: theme.colors.text }]}>处方预览暂不可用</Text><Pressable accessibilityRole="button" onPress={onClose} style={styles.fallbackAction}><Text style={{ color: theme.colors.accent }}>关闭</Text></Pressable></View>
   }
   return <ArtworkGestureView {...artworkProps} width={width} height={height} />
 }
@@ -89,7 +91,7 @@ export function PrescriptionArtworkViewer(props: Props) {
 const styles = StyleSheet.create({
   viewport: { overflow: 'hidden', alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
   imageFrame: { alignItems: 'center', justifyContent: 'center' },
-  fallback: { flex: 1, minHeight: 120, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#F2F1EE' },
-  fallbackTitle: { color: '#36352F', fontSize: 14, fontWeight: '600' },
+  fallback: { flex: 1, minHeight: 120, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  fallbackTitle: { fontSize: 14, fontWeight: '600' },
   fallbackAction: { minWidth: 72, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 })

@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { Canvas, Circle, Group, Line, Oval, Points, RadialGradient, vec } from '@shopify/react-native-skia'
 import { cancelAnimation, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { galaxyPoolCoreStarFrame, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS } from '@/src/lib/angel-gift-material'
+import { useAppTheme } from '@/src/theme'
 
 type Props = {
   reduced: boolean
@@ -107,6 +108,7 @@ function MovingField({ clock, rotation, charge, convergence, quality }: Pick<Pro
 }
 
 export function GalaxyPool({ reduced, active, quality, clock, rotation, charge }: Props) {
+  const theme = useAppTheme()
   const [width, setWidth] = useState(320)
   const geometry = galaxyPoolGeometry(width)
   const { height, scale, offsetX, offsetY, captionBottom } = geometry
@@ -116,7 +118,7 @@ export function GalaxyPool({ reduced, active, quality, clock, rotation, charge }
     return () => cancelAnimation(convergence)
   }, [active, convergence, reduced])
   const chargeStyle = useDerivedValue(() => 0.9 + charge.value * 0.08)
-  return <View style={[styles.pool, { height }]} accessibilityLabel="天使的礼物银河奖池" onLayout={(event) => { const nextWidth = event.nativeEvent.layout.width; if (Math.abs(nextWidth - width) > 0.5) setWidth(nextWidth) }}>
+  return <View style={[styles.pool, { height, backgroundColor: theme.colors.surface }]} accessibilityLabel="天使的礼物银河奖池" onLayout={(event) => { const nextWidth = event.nativeEvent.layout.width; if (Math.abs(nextWidth - width) > 0.5) setWidth(nextWidth) }}>
     <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Group transform={[{ translateX: offsetX }, { translateY: offsetY }, { scale }]}>
         {active && !reduced ? <MovingField clock={clock} rotation={rotation} charge={chargeStyle} convergence={convergence} quality={quality} /> : <>
@@ -139,7 +141,7 @@ export function GalaxyPool({ reduced, active, quality, clock, rotation, charge }
 }
 
 const styles = StyleSheet.create({
-  pool: { width: '100%', backgroundColor: '#F5F1E8', borderRadius: 12, overflow: 'hidden', alignItems: 'center', marginBottom: 16 },
+  pool: { width: '100%', borderRadius: 12, overflow: 'hidden', alignItems: 'center', marginBottom: 16 },
   core: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
   coreGlyph: { color: '#9D7A3C', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false, textShadowColor: '#FFF7DD', textShadowRadius: 8 },
   caption: { position: 'absolute', color: '#756D5D', fontSize: 12, letterSpacing: 0.3 },
