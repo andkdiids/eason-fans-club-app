@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MIN_TITLE_QUOTE_GAP, resolvePrescriptionVisual } from '../src/lib/prescription-visual-spec'
-import { badgeFoilStyle, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, readBadgeMotionAngles, sampleFrameQuality } from '../src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, readBadgeMotionAngles, sampleFrameQuality } from '../src/lib/angel-gift-material'
 
 const source = (file: string) => readFileSync(file, 'utf8')
 test('procedural artwork varies actual geometry and keeps text, labels and paper safe across 500 results', () => {
@@ -115,6 +115,20 @@ test('foil is stable by badge ID, rarity-specific, subdued when unowned and not 
   const delays = Array.from({ length: 12 }, (_, i) => badgeFoilStyle(`badge-${i}`, 'EPIC', true).delay)
   assert.ok(delays.every((delay) => delay >= 5 && delay <= 12))
   assert.ok(new Set(delays).size > 8)
+})
+
+test('interactive badge glint follows tilt across the PNG instead of staying off-canvas', () => {
+  const neutral = badgeMaterialTracking(0, 0)
+  const leftTilt = badgeMaterialTracking(0, -9)
+  const rightTilt = badgeMaterialTracking(0, 9)
+  assert.ok(leftTilt.specularX < neutral.specularX)
+  assert.ok(rightTilt.specularX > neutral.specularX)
+  assert.ok(leftTilt.specularX >= 0 && leftTilt.specularX <= 1)
+  assert.ok(rightTilt.specularX >= 0 && rightTilt.specularX <= 1)
+
+  const material = source('src/components/angel-gift/BadgeMaterial.tsx')
+  assert.match(material, /if \(mode === 'viewer'\)[\s\S]*?badgeMaterialTracking\(tiltX, tiltY\)/)
+  assert.match(material, /const viewerBoost = mode === 'viewer' \? 1\.9 : 1/)
 })
 
 test('runtime boundaries keep animations native, visible-only, alpha-masked and outside the stable viewer shell', () => {

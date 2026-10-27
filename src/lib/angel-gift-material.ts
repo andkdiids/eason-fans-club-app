@@ -140,15 +140,16 @@ export function composeBadgeTilt(sensorX: number, sensorY: number, gestureX: num
 }
 
 export function badgeMaterialTracking(tiltX: number, tiltY: number) {
-  const safeX = clamp(Number.isFinite(tiltX) ? tiltX : 0, -15, 15)
-  const safeY = clamp(Number.isFinite(tiltY) ? tiltY : 0, -15, 15)
+  'worklet'
+  const safeX = Math.max(-15, Math.min(15, Number.isFinite(tiltX) ? tiltX : 0))
+  const safeY = Math.max(-15, Math.min(15, Number.isFinite(tiltY) ? tiltY : 0))
   return {
-    specularX: clamp(0.5 + safeY / 22, -0.2, 1.2),
-    specularY: clamp(0.5 - safeX / 22, -0.2, 1.2),
-    foilGradientX: clamp(0.5 - safeY / 19, -0.2, 1.2),
-    foilGradientY: clamp(0.45 + safeX / 18, -0.2, 1.2),
-    pearlescentShift: clamp((safeX - safeY) / 22, -1, 1),
-    badgeGlint: clamp((safeX + safeY) / 22, -1, 1),
+    specularX: Math.max(-0.2, Math.min(1.2, 0.5 + safeY / 22)),
+    specularY: Math.max(-0.2, Math.min(1.2, 0.5 - safeX / 22)),
+    foilGradientX: Math.max(-0.2, Math.min(1.2, 0.5 - safeY / 19)),
+    foilGradientY: Math.max(-0.2, Math.min(1.2, 0.45 + safeX / 18)),
+    pearlescentShift: Math.max(-1, Math.min(1, (safeX - safeY) / 22)),
+    badgeGlint: Math.max(-1, Math.min(1, (safeX + safeY) / 22)),
   }
 }
 

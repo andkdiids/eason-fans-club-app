@@ -30,13 +30,20 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
   }, [mode, revealProgress, travel])
   const start = useDerivedValue(() => {
     let sweep = 0
-    if (mode === 'gallery' || mode === 'viewer') {
+    const tiltX = rotateX?.value ?? 0
+    const tiltY = rotateY?.value ?? 0
+    if (mode === 'viewer') {
+      // The interactive detail view must keep its glint on the badge itself.
+      // Its old periodic sweep spent most of the cycle off-canvas, so only the
+      // card background reacted visibly to device tilt.
+      const tracking = badgeMaterialTracking(tiltX, tiltY)
+      return { x: size * (tracking.specularX - 0.7), y: size * (tracking.specularY - 0.45) }
+    }
+    if (mode === 'gallery') {
       const period = material.delay + 6.25
       const phase = (((clock?.value ?? 0) - material.delay) % period + period) % period
       sweep = phase < 1.25 ? -1.35 + phase * 2.7 / 1.25 : -2
     } else if (mode === 'reveal') sweep = revealProgress ? -1.35 + Math.max(0, Math.min(1, (revealProgress.value - 0.48) / 0.48)) * 2.7 : travel.value
-    const tiltX = rotateX?.value ?? 0
-    const tiltY = rotateY?.value ?? 0
     const lightX = size * (0.5 + sweep + tiltY * 0.07)
     const lightY = size * (0.5 - tiltX * 0.035)
     return { x: lightX - size * 0.7, y: lightY - size * 0.45 }
@@ -44,7 +51,8 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
   const end = useDerivedValue(() => ({ x: start.value.x + size * 1.4, y: start.value.y + size * 0.9 }))
   const opacity = useDerivedValue(() => {
     const tilt = Math.min(0.7, (Math.abs(rotateX?.value ?? 0) + Math.abs(rotateY?.value ?? 0)) / 40)
-    return material.specularOpacity * (reduced ? 0.72 : 1) * (1 + tilt)
+    const viewerBoost = mode === 'viewer' ? 1.9 : 1
+    return material.specularOpacity * viewerBoost * (reduced ? 0.72 : 1) * (1 + tilt)
   })
   return <Mask mode="alpha" mask={<SkiaImage image={image} x={0} y={0} width={size} height={size} fit="contain" />}>
     <Rect x={0} y={0} width={size} height={size} opacity={opacity}>
