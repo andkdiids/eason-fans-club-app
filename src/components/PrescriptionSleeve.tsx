@@ -5,7 +5,7 @@ import { prescriptionArtworkSpec, prescriptionArtworkCacheKey, recordPrescriptio
 import type { PrescriptionLayout, PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import type { PrescriptionDraw } from '@/src/types/phase5'
-import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
+import { prescriptionArtworkUid, type PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 
 type Props = Readonly<{
@@ -16,6 +16,7 @@ type Props = Readonly<{
   forcedLayout?: PrescriptionLayout
   spec?: PrescriptionVisualSpec
   uid?: number | null
+  nickname?: string | null
   avatarUrl?: string | null
 }>
 
@@ -40,7 +41,7 @@ class PrescriptionCanvasBoundary extends Component<CanvasBoundaryProps, { failed
   }
 }
 
-function BasicPrescriptionArtwork({ draw, width, height, spec, onRetry }: { draw: PrescriptionDraw; width: number; height: number; spec: PrescriptionVisualSpec; onRetry: () => void }) {
+function BasicPrescriptionArtwork({ draw, width, height, spec, identity, onRetry }: { draw: PrescriptionDraw; width: number; height: number; spec: PrescriptionVisualSpec; identity: PrescriptionArtworkIdentity; onRetry: () => void }) {
   const scale = Math.min(width / PRESCRIPTION_DESIGN_CANVAS.width, height / PRESCRIPTION_DESIGN_CANVAS.height)
   const titleSize = Math.max(1, 98 * scale)
   const quoteSize = Math.max(1, 40 * scale)
@@ -54,6 +55,10 @@ function BasicPrescriptionArtwork({ draw, width, height, spec, onRetry }: { draw
       <View style={{ position: 'absolute', right: '-28%', top: '36%', width: '70%', aspectRatio: 1, borderRadius: 999, backgroundColor: '#202226', borderWidth: 5 * scale, borderColor: '#60636A' }} />
       <View style={{ position: 'absolute', left: '7.2%', top: '6.5%', width: '79.6%', height: '82.7%', backgroundColor: spec.palette.paper, alignItems: 'center' }}>
         <Text allowFontScaling={false} numberOfLines={1} style={{ position: 'absolute', left: '9.5%', top: '10%', color: spec.palette.ink, fontSize: Math.max(1, 27 * scale), fontWeight: '800' }}>私家E院 ECFC</Text>
+        <View style={{ position: 'absolute', right: '1.4%', top: '7.4%', width: '16%', alignItems: 'flex-end' }}>
+          {identity.nickname?.trim() ? <Text allowFontScaling={false} numberOfLines={1} ellipsizeMode="tail" style={{ maxWidth: '100%', color: spec.palette.ink, fontSize: Math.max(1, 17 * scale), fontWeight: '700' }}>{identity.nickname.trim()}</Text> : null}
+          <Text allowFontScaling={false} numberOfLines={1} adjustsFontSizeToFit style={{ maxWidth: '100%', color: spec.palette.ink, fontSize: Math.max(1, 15 * scale), fontWeight: '700' }}>{prescriptionArtworkUid(identity.uid)}</Text>
+        </View>
         <Text allowFontScaling={false} numberOfLines={2} style={{ position: 'absolute', top: '31%', width: '82%', color: spec.palette.ink, fontSize: titleSize, fontWeight: '800', textAlign: 'center' }}>{draw.lyric?.songTitle || '今日处方'}</Text>
         <Text allowFontScaling={false} numberOfLines={4} style={{ position: 'absolute', top: '47%', width: '84%', color: spec.palette.ink, fontSize: quoteSize, textAlign: 'center' }}>「{draw.lyric?.text || ''}」</Text>
         <View style={{ position: 'absolute', top: '82%', width: 110 * scale, height: Math.max(2, 7 * scale), backgroundColor: spec.palette.accent }} />
@@ -65,11 +70,11 @@ function BasicPrescriptionArtwork({ draw, width, height, spec, onRetry }: { draw
   )
 }
 
-export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: suppliedSpec, uid, avatarUrl }: Props) {
+export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: suppliedSpec, uid, nickname, avatarUrl }: Props) {
   const [pictureState, setPictureState] = useState<{ key: string; picture: ReturnType<typeof recordPrescriptionArtwork>['picture'] } | null>(null)
   const [retry, setRetry] = useState(0)
   const [avatarFailedUri, setAvatarFailedUri] = useState<string | null>(null)
-  const identity = useMemo<PrescriptionArtworkIdentity>(() => ({ uid, avatarUrl }), [avatarUrl, uid])
+  const identity = useMemo<PrescriptionArtworkIdentity>(() => ({ uid, nickname, avatarUrl }), [avatarUrl, nickname, uid])
   const layout = suppliedSpec?.layout || forcedLayout
   const cacheKey = prescriptionArtworkCacheKey(draw, layout, identity)
   const input = useMemo(() => ({ draw, layout, identity }), [draw, identity, layout])
@@ -98,7 +103,7 @@ export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: su
     }
   }, [cacheKey, pictureKey, input])
 
-  const fallback = <BasicPrescriptionArtwork draw={draw} width={width} height={height} spec={visual} onRetry={() => setRetry((value) => value + 1)} />
+  const fallback = <BasicPrescriptionArtwork draw={draw} width={width} height={height} spec={visual} identity={identity} onRetry={() => setRetry((value) => value + 1)} />
 
   return (
     <View

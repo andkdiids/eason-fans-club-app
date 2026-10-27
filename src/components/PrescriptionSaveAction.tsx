@@ -9,7 +9,7 @@ import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork
 
 type SaveState = 'idle' | 'saving' | 'success' | 'permission' | 'error'
 
-export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean } & PrescriptionArtworkIdentity>) {
+export function PrescriptionSaveAction({ draw, compact = false, uid, nickname, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean } & PrescriptionArtworkIdentity>) {
   const theme = useAppTheme()
   const [permission, requestPermission] = usePermissions({ writeOnly: true, granularPermissions: ['photo'] })
   const [state, setState] = useState<SaveState>('idle')
@@ -29,7 +29,7 @@ export function PrescriptionSaveAction({ draw, compact = false, uid, avatarUrl }
           const next = await requestPermission()
           return { status: next.status, canAskAgain: next.canAskAgain }
         },
-        capture: async () => (await exportPrescriptionPng(draw, undefined, { uid, avatarUrl })).uri,
+        capture: async () => (await exportPrescriptionPng(draw, undefined, { uid, nickname, avatarUrl })).uri,
         save: async (fileUri) => Asset.create(fileUri),
       })
       if (result.status === 'permission-required') {

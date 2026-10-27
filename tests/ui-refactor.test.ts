@@ -38,9 +38,13 @@ test('virtualized masonry bands preserve stable IDs and let the short column con
   assert.ok(absoluteTop('short-c')! < absoluteTop('tall')! + 470)
 })
 
-test('design tokens use warm neutral surfaces and retain explicit dark mode colors', () => {
-  assert.equal(lightColors.background, '#FAFAF8')
-  assert.equal(lightColors.surfaceMuted, '#F3F3F1')
+test('light theme uses clean neutral white surfaces and retains explicit dark mode colors', () => {
+  assert.equal(lightColors.background, '#FFFFFF')
+  assert.equal(lightColors.surface, '#FFFFFF')
+  assert.equal(lightColors.surfaceMuted, '#F7F7F7')
+  assert.equal(lightColors.text, '#171717')
+  assert.equal(lightColors.textMuted, '#737373')
+  assert.equal(lightColors.border, '#E5E7EB')
   assert.equal(darkColors.background, '#121212')
   assert.notEqual(lightColors.background, darkColors.background)
 })

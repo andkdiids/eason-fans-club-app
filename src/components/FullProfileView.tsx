@@ -629,7 +629,7 @@ export function ProfileBadgeGridRow({ badges, columns }: { badges: ProfileBadgeT
   )
 }
 
-function PrescriptionArtworkGridItem({ record, uid, avatarUrl }: { record: PrescriptionHistoryRecord; uid?: number | null; avatarUrl?: string | null }) {
+function PrescriptionArtworkGridItem({ record, uid, nickname, avatarUrl }: { record: PrescriptionHistoryRecord; uid?: number | null; nickname?: string | null; avatarUrl?: string | null }) {
   const theme = useAppTheme()
   const [width, setWidth] = useState(0)
   const draw = prescriptionHistoryRecordToDraw(record)
@@ -644,17 +644,17 @@ function PrescriptionArtworkGridItem({ record, uid, avatarUrl }: { record: Presc
         style={{ width: '100%', aspectRatio: PRESCRIPTION_DESIGN_CANVAS.aspectRatio, overflow: 'hidden' }}
       >
         {width > 0 && record.lyric?.songTitle && record.lyric.text
-          ? <PrescriptionThumbnail draw={draw} width={width} height={height} uid={uid} avatarUrl={avatarUrl} />
+          ? <PrescriptionThumbnail draw={draw} width={width} height={height} uid={uid} nickname={nickname} avatarUrl={avatarUrl} />
           : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8 }}><Text style={{ color: theme.colors.textMuted, fontSize: 11 }}>处方图片暂不可用</Text></View>}
       </View>
     </View>
   )
 }
 
-export function PrescriptionGridRow({ records, columns, uid, avatarUrl }: { records: PrescriptionHistoryRecord[]; columns: 3 | 4; uid?: number | null; avatarUrl?: string | null }) {
+export function PrescriptionGridRow({ records, columns, uid, nickname, avatarUrl }: { records: PrescriptionHistoryRecord[]; columns: 3 | 4; uid?: number | null; nickname?: string | null; avatarUrl?: string | null }) {
   return (
     <View accessibilityLabel="处方收藏" style={styles.gridRow}>
-      {records.map((record) => <PrescriptionArtworkGridItem key={record.id} record={record} uid={uid} avatarUrl={avatarUrl} />)}
+      {records.map((record) => <PrescriptionArtworkGridItem key={record.id} record={record} uid={uid} nickname={nickname} avatarUrl={avatarUrl} />)}
       {records.length < columns ? Array.from({ length: columns - records.length }, (_, index) => <View key={'empty-' + index} style={[styles.gridCell, { aspectRatio: PRESCRIPTION_DESIGN_CANVAS.aspectRatio }]} />) : null}
     </View>
   )
@@ -1198,7 +1198,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           if (item.key === 'error') return <View style={styles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void loadContent(item.contentId)} /></View>
           if (item.key === 'post-row') return <View style={styles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={openPost} /></View>
           if (item.key === 'badge-row') return <View style={styles.gridOuter}><ProfileBadgeGridRow badges={item.items} columns={columns} /></View>
-          if (item.key === 'prescription-row') return <View style={styles.gridOuter}><PrescriptionGridRow records={item.items} columns={columns} uid={profile?.uid} avatarUrl={profile?.avatarUrl} /></View>
+          if (item.key === 'prescription-row') return <View style={styles.gridOuter}><PrescriptionGridRow records={item.items} columns={columns} uid={profile?.uid} nickname={profile?.nickname} avatarUrl={profile?.avatarUrl} /></View>
           if (item.key === 'draft') return <ProfileDraftPreview draft={item.draft} onResume={() => router.push('/create-post')} />
           if (item.key === 'loading-more') return <View style={styles.loadingMore}><ActivityIndicator color={theme.colors.accent} size="small" /><Text style={{ color: theme.colors.textMuted }}>继续加载</Text></View>
           return null

@@ -42,7 +42,7 @@ test('home reselect uses its mounted ScrollView and home banner remains the nati
   assert.match(home, /register\('home'/)
   assert.match(home, /<HomeHeroCarousel slides=\{heroSlides\}/)
   assert.match(read('src/components/HomeHeroCarousel.tsx'), /testID="home-brand-banner"/)
-  assert.match(home, /Avatar uri=\{user\?\.avatarUrl\}/)
+  assert.match(home, /Avatar uri=\{identity\.avatarUrl\} label=\{identity\.nickname\}/)
   assert.doesNotMatch(home, /ImageBackground|from ['"]\.\.\/.*web/i)
 })
 

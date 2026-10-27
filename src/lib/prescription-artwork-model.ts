@@ -8,6 +8,7 @@ export type PrescriptionArtworkForeground = Readonly<{
   quote: string
   reward: string
   uid: string
+  nickname: string
 }>
 
 export function prescriptionArtworkForeground(draw: PrescriptionDraw, identity: PrescriptionArtworkIdentity = {}): PrescriptionArtworkForeground {
@@ -18,5 +19,6 @@ export function prescriptionArtworkForeground(draw: PrescriptionDraw, identity: 
     quote: draw.lyric?.text?.trim() ? '「' + draw.lyric.text.trim() + '」' : '',
     reward: '挂号费 +' + draw.points,
     uid: prescriptionArtworkUid(identity.uid),
+    nickname: typeof identity.nickname === 'string' ? identity.nickname.trim() : '',
   }
 }

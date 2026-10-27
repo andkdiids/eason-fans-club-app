@@ -11,7 +11,7 @@ test.skip('rejected color disk remains absent while the one-provider spatial swe
   const layer = read('src/theme/ThemeTransitionLayer.tsx')
   const colors = read('src/theme/colors.ts')
   assert.match(provider, /colors: resolvedAppearance === 'dark' \? darkColors : lightColors/)
-  assert.match(colors, /background: '#FAFAF8'/)
+  assert.match(colors, /background: '#FFFFFF'/)
   assert.match(colors, /background: '#121212'/)
   assert.doesNotMatch(provider, /darkColors\.accent : lightColors\.accent/)
   assert.match(layer, /THEME_SWEEP_EDGE_WIDTH_DP = 38/)
