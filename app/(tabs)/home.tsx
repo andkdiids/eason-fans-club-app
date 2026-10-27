@@ -21,6 +21,7 @@ import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMuta
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import { areHomeHeroSlidesEqual, forgetCachedGlobalHomeHeroImage, getCachedGlobalHomeHeroSlides, rememberGlobalHomeHeroSlides, type HomeHeroSlide } from '@/src/lib/home-hero'
 import { persistGlobalHomeHeroSlides } from '@/src/lib/home-hero-storage'
+import { resolveHomeIdentity } from '@/src/lib/home-identity'
 import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types/phase5'
 import { useAppTheme, useAppearancePreference } from '@/src/theme'
 import type { HomeReadOnlySnapshot } from '@/src/lib/phase6a'
@@ -249,6 +250,7 @@ export default function HomeScreen() {
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看首页。" /></Screen>
 
+  const identity = resolveHomeIdentity(user)
   const balance = points?.currentBalance ?? checkin?.points ?? prescription?.totalPoints ?? null
   return <Screen edges={['top']}>
     <ScrollView
@@ -270,8 +272,12 @@ export default function HomeScreen() {
             >
               <Animated.View style={[styles.themeIconSlot, themeButtonFeedbackStyle]}><ThemeToggleGlyph isDark={theme.isDark} color={theme.colors.textMuted} /></Animated.View>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="打开我的资料" onPress={() => router.push('/profile')} style={styles.headerAvatar} testID="home-profile-link">
-              <Avatar uri={user?.avatarUrl} label={user?.nickname} size={30} />
+            <Pressable accessibilityRole="button" accessibilityLabel={`打开${identity.nickname}的个人资料，${identity.uidLabel}`} onPress={() => router.push('/profile')} style={styles.headerAvatar} testID="home-profile-link">
+              <Avatar uri={identity.avatarUrl} label={identity.nickname} size={32} />
+              <View style={styles.headerIdentityCopy}>
+                <Text numberOfLines={1} style={[styles.headerNickname, { color: theme.colors.text }]} testID="home-user-nickname">{identity.nickname}</Text>
+                <Text numberOfLines={1} style={[styles.headerUid, { color: theme.colors.textMuted }]} testID="home-user-uid">{identity.uidLabel}</Text>
+              </View>
             </Pressable>
           </View>
         } />
@@ -317,10 +323,13 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 16, paddingBottom: 36 },
   header: { paddingTop: 4, paddingBottom: 12 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
   headerActionButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   themeIconSlot: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
-  headerAvatar: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerAvatar: { width: 114, minWidth: 96, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', flexShrink: 1, gap: 7 },
+  headerIdentityCopy: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  headerNickname: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  headerUid: { fontSize: 10, lineHeight: 13, marginTop: 1 },
   sectionHead: { marginTop: 19, marginBottom: 9, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   sectionTitle: { fontSize: 18, fontWeight: '800' },
   sectionMeta: { fontSize: 11 },
