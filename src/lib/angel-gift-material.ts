@@ -6,20 +6,65 @@ export function angelMaterialSeed(id: string) {
 
 export function badgeFoilStyle(id: string, rarity: string, owned: boolean, dark = false) {
   const seed = angelMaterialSeed(id)
-  const metal = rarity === 'LEGENDARY' ? ['#9E8050', '#E0C896', '#79644B']
-    : rarity === 'EPIC' ? ['#9D9182', '#D8C8AD', '#847D94'] : ['#87999D', '#D4DEE0', '#77878C']
+  const palette = rarity === 'LIMITED'
+    ? { metal: ['#B39B6B', '#FFF0C8', '#8B7A9F'], foil: ['#F2D986', '#99E3E6', '#E2A5E8'], specular: '#FFF8DD', opacity: 0.2 }
+    : rarity === 'LEGENDARY'
+      ? { metal: ['#9E8050', '#E0C896', '#79644B'], foil: ['#CFAE67', '#8EBEC9', '#B18CB9'], specular: '#F4E4BD', opacity: 0.18 }
+      : rarity === 'EPIC'
+        ? { metal: ['#84719D', '#DCC3EC', '#765A91'], foil: ['#B89BE8', '#91B6CA', '#E7A0D2'], specular: '#EDE0FF', opacity: 0.16 }
+        : rarity === 'RARE'
+          ? { metal: ['#5F8294', '#B8E0E8', '#587287'], foil: ['#70C8D8', '#8DBAE9', '#B1E2D0'], specular: '#D6F7FF', opacity: 0.15 }
+          : { metal: ['#87999D', '#D4DEE0', '#77878C'], foil: ['#B8C6CE', '#E2EAF0', '#99AAB6'], specular: '#F0F6FA', opacity: 0.13 }
   return {
     seed, angle: (seed % 110) - 55, highlightX: 0.18 + ((seed >>> 8) % 60) / 100,
     grainSeed: seed ^ 0x9e3779b9,
-    metal: owned ? metal : ['#797D7C', '#A3A7A2', '#686F6F'],
+    metal: owned ? palette.metal : ['#797D7C', '#A3A7A2', '#686F6F'],
     paper: dark ? '#242B2C' : '#ECEDE5',
-    foil: rarity === 'LEGENDARY' ? ['#CFAE67', '#8EBEC9', '#B18CB9']
-      : rarity === 'EPIC' ? ['#B3A18D', '#91B6CA', '#C18EA9'] : ['#82B8BB', '#C1D0A2', '#A69FD0'],
+    foil: owned ? palette.foil : ['#82B8BB', '#C1D0A2', '#A69FD0'],
     intensity: owned ? 0.13 : 0.035,
-    specular: rarity === 'LEGENDARY' ? '#F4E4BD' : rarity === 'EPIC' ? '#EAE5D5' : '#DCE9E9',
-    specularOpacity: rarity === 'LEGENDARY' ? 0.18 : rarity === 'EPIC' ? 0.15 : 0.12,
+    specular: palette.specular,
+    specularOpacity: palette.opacity,
     delay: 5 + (seed % 7000) / 1000,
   }
+}
+
+export const ANGEL_GIFT_RARITY_ORDER = ['COMMON', 'RARE', 'EPIC', 'LEGENDARY', 'LIMITED'] as const
+export type AngelGiftRarity = typeof ANGEL_GIFT_RARITY_ORDER[number]
+
+export type AngelGiftRevealStyle = Readonly<{
+  rarity: AngelGiftRarity
+  label: string
+  primary: string
+  secondary: string
+  glow: string
+  particleCount: number
+  rayCount: number
+  intensity: number
+}>
+
+const REVEAL_STYLES: Record<AngelGiftRarity, AngelGiftRevealStyle> = {
+  COMMON: { rarity: 'COMMON', label: '普通', primary: '#E3E9F0', secondary: '#AAB8C9', glow: '#DCEBFF', particleCount: 14, rayCount: 8, intensity: 0.62 },
+  RARE: { rarity: 'RARE', label: '稀有', primary: '#5AD8F5', secondary: '#4489E8', glow: '#80E9FF', particleCount: 22, rayCount: 12, intensity: 0.78 },
+  EPIC: { rarity: 'EPIC', label: '史诗', primary: '#D49AFF', secondary: '#F276CA', glow: '#EDAFFF', particleCount: 32, rayCount: 16, intensity: 0.9 },
+  LEGENDARY: { rarity: 'LEGENDARY', label: '传说', primary: '#FFD36E', secondary: '#FFF2BC', glow: '#FFE59A', particleCount: 44, rayCount: 20, intensity: 1 },
+  LIMITED: { rarity: 'LIMITED', label: '限定', primary: '#FFF4D0', secondary: '#F4B9F8', glow: '#FFF9E4', particleCount: 60, rayCount: 28, intensity: 1.16 },
+}
+
+export function angelGiftRevealStyle(rarity: string | null | undefined): AngelGiftRevealStyle {
+  return REVEAL_STYLES[rarity as AngelGiftRarity] || REVEAL_STYLES.COMMON
+}
+
+export function getRevealPopupWidth(screenWidth: number) {
+  const safeWidth = Number.isFinite(screenWidth) ? Math.max(240, screenWidth) : 360
+  return Math.min(420, Math.max(240, safeWidth * 0.82), safeWidth * 0.84)
+}
+
+export function fullscreenBurstRadius(width: number, height: number, progress: number) {
+  'worklet'
+  const safeWidth = Math.max(1, Number.isFinite(width) ? width : 1)
+  const safeHeight = Math.max(1, Number.isFinite(height) ? height : 1)
+  const normalizedProgress = Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0))
+  return Math.hypot(safeWidth, safeHeight) * (0.025 + normalizedProgress * 1.35)
 }
 
 export type BadgeMotionState = {
@@ -28,6 +73,7 @@ export type BadgeMotionState = {
 }
 export const INITIAL_BADGE_MOTION: BadgeMotionState = { neutralX: 0, neutralY: 0, filteredX: 0, filteredY: 0, calibrated: false, calibrationElapsedMs: 0, pitchSin: 0, pitchCos: 0, rollSin: 0, rollCos: 0 }
 const angleDelta = (value: number, neutral: number) => ((value - neutral + 540) % 360) - 180
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
 /** Convert DeviceMotion's beta/gamma body axes into the displayed card axes. */
 export function mapDeviceMotionAxes(beta: number, gamma: number, orientation: number) {
@@ -37,7 +83,7 @@ export function mapDeviceMotionAxes(beta: number, gamma: number, orientation: nu
   return { pitch: beta, roll: gamma }
 }
 
-/** Calibrates a hand-held posture for 400 ms before applying gentle 2.5D tilt. */
+/** Calibrate the held posture, then map a 10-20 degree tilt to a visible 5-9 degree card response. */
 export function filterBadgeMotion(previous: BadgeMotionState, beta: number, gamma: number, orientation = 0, elapsedMs = 16) {
   const { pitch, roll } = mapDeviceMotionAxes(beta, gamma, orientation)
   if (![pitch, roll].every(Number.isFinite)) return { state: previous, x: 0, y: 0 }
@@ -57,15 +103,45 @@ export function filterBadgeMotion(previous: BadgeMotionState, beta: number, gamm
     const neutralY = Math.atan2(next.rollSin, next.rollCos) / radians
     return { state: { ...next, neutralX, neutralY, calibrated: true }, x: 0, y: 0 }
   }
-  const alpha = 1 - Math.exp(-Math.min(100, Math.max(1, elapsedMs)) / 80)
+  const alpha = 1 - Math.exp(-Math.min(100, Math.max(1, elapsedMs)) / 50)
   const filteredX = previous.filteredX * (1 - alpha) + angleDelta(pitch, previous.neutralX) * alpha
   const filteredY = previous.filteredY * (1 - alpha) + angleDelta(roll, previous.neutralY) * alpha
-  const deadZone = (value: number) => Math.sign(value) * Math.max(0, Math.abs(value) - 0.35)
-  const curve = (value: number) => Math.sign(value) * (Math.abs(value) * 0.48) / (1 + Math.abs(value) / 28)
+  const deadZone = (value: number) => Math.sign(value) * Math.max(0, Math.abs(value) - 0.65)
+  const curve = (value: number) => Math.sign(value) * (Math.abs(value) * 1.05) / (1 + Math.abs(value) / 32)
   return {
     state: { ...previous, filteredX, filteredY },
-    x: Math.max(-8, Math.min(8, -curve(deadZone(filteredX)))) || 0,
-    y: Math.max(-8, Math.min(8, curve(deadZone(filteredY)))) || 0,
+    x: clamp(-curve(deadZone(filteredX)), -9, 9) || 0,
+    y: clamp(curve(deadZone(filteredY)), -9, 9) || 0,
+  }
+}
+
+export function resolveGestureTilt(translationX: number, translationY: number, maxTilt = 15) {
+  'worklet'
+  const safeMax = Math.max(0, Math.min(18, Number.isFinite(maxTilt) ? Math.abs(maxTilt) : 15))
+  return {
+    x: Math.max(-safeMax, Math.min(safeMax, -translationY * 0.08)),
+    y: Math.max(-safeMax, Math.min(safeMax, translationX * 0.08)),
+  }
+}
+
+export function composeBadgeTilt(sensorX: number, sensorY: number, gestureX: number, gestureY: number, maxTilt = 15) {
+  const safeMax = clamp(Number.isFinite(maxTilt) ? Math.abs(maxTilt) : 15, 0, 18)
+  return {
+    x: clamp(sensorX + gestureX, -safeMax, safeMax),
+    y: clamp(sensorY + gestureY, -safeMax, safeMax),
+  }
+}
+
+export function badgeMaterialTracking(tiltX: number, tiltY: number) {
+  const safeX = clamp(Number.isFinite(tiltX) ? tiltX : 0, -15, 15)
+  const safeY = clamp(Number.isFinite(tiltY) ? tiltY : 0, -15, 15)
+  return {
+    specularX: clamp(0.5 + safeY / 22, -0.2, 1.2),
+    specularY: clamp(0.5 - safeX / 22, -0.2, 1.2),
+    foilGradientX: clamp(0.5 - safeY / 19, -0.2, 1.2),
+    foilGradientY: clamp(0.45 + safeX / 18, -0.2, 1.2),
+    pearlescentShift: clamp((safeX - safeY) / 22, -1, 1),
+    badgeGlint: clamp((safeX + safeY) / 22, -1, 1),
   }
 }
 
@@ -114,7 +190,7 @@ function makeGalaxyStarLayer(layer: number) {
     value = Math.imul(value ^ (value >>> 7), 61 | value) ^ value
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296
   }
-  return Array.from({ length: 40 }, (_, index) => {
+  return Array.from({ length: 40 }, () => {
     const angle = random() * Math.PI * 2
     const radius = 18 + random() * (70 + layer * 23)
     const eccentricity = 0.4 + random() * 0.5
@@ -141,7 +217,6 @@ function makeShootingStarSchedule() {
 
 // Deterministic low-frequency visual events with irregular spacing, independent of rewards.
 export const GALAXY_SHOOTING_STARS = makeShootingStarSchedule()
-// Generated once, shared by every frame. Each arm is transformed as one batch.
 export const GALAXY_STAR_ARMS = [0, 1, 2].map((arm) => Array.from({ length: 24 }, (_, index) => {
   const radius = 20 + index * 4.4
   const angle = arm * Math.PI * 2 / 3 + index * 0.31

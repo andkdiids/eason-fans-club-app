@@ -167,7 +167,7 @@ export function AngelGiftScreen() {
     startRevealWhenReady()
   }, [startRevealWhenReady])
   const onRevealComplete = useCallback(() => {
-    dispatchReveal('FLOAT_COMPLETE')
+    dispatchReveal('POPUP_COMPLETE')
     setDrawing(false)
     if (refreshAfterReveal.current) {
       refreshAfterReveal.current = false
@@ -208,14 +208,14 @@ export function AngelGiftScreen() {
   }, [campaign, canDraw, dispatchReveal, startRevealWhenReady])
 
   const dismissReveal = useCallback(() => {
-    if (revealPhase !== 'RESULT_ACTIONS' && revealPhase !== 'ERROR') return
+    if (revealPhase !== 'RESULT_IDLE' && revealPhase !== 'ERROR') return
     dispatchReveal('RESET')
     drawLock.current = false
     setDrawing(false)
   }, [dispatchReveal, revealPhase])
 
   const drawAgain = useCallback(() => {
-    if (revealPhase !== 'RESULT_ACTIONS') return
+    if (revealPhase !== 'RESULT_IDLE') return
     dispatchReveal('RESET')
     drawLock.current = false
     setDrawResult(null)
@@ -224,7 +224,7 @@ export function AngelGiftScreen() {
 
   const handleRevealEvent = useCallback((event: AngelGiftRevealEvent) => {
     if (event === 'REQUEST_STARTED') onRequestStarted()
-    else if (event === 'FLOAT_COMPLETE') onRevealComplete()
+    else if (event === 'POPUP_COMPLETE') onRevealComplete()
     else dispatchReveal(event)
   }, [dispatchReveal, onRequestStarted, onRevealComplete])
 
@@ -325,6 +325,7 @@ export function AngelGiftScreen() {
               <View style={styles.drawSection}>
                 <Text style={[styles.body, { color: theme.colors.textMuted }]}>消耗 {page.campaign.drawCost} 挂号费{page.user ? ` · 当前余额 ${page.user.balance}` : ''}。结果由服务器结算。</Text>
                 <ActionButton title={revealing ? '星光揭晓中…' : drawing ? '正在连接奖池…' : '抽取一次'} onPress={() => void submitDraw()} disabled={!canDraw || drawing || isAngelGiftDrawLocked(revealPhase)} loading={drawing} testID="angel-gift-draw" />
+                {__DEV__ ? <Pressable accessibilityRole="button" onPress={() => router.push('/angel-gift/reveal-preview')} style={styles.devPreviewEntry}><Text style={[styles.meta, { color: theme.colors.accent }]}>开发预览：抽卡稀有度</Text></Pressable> : null}
                 {!page.campaign.prizePoolValid ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本期奖品暂不可用。</Text> : null}
                 {page.campaign.status !== 'ACTIVE' ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>当前主题未开放抽取。</Text> : null}
                 {page.user && page.campaign.dailyDrawLimit !== null && page.user.todayCount >= page.campaign.dailyDrawLimit
@@ -453,6 +454,7 @@ const styles = StyleSheet.create({
   stat: { flex: 1, gap: 3 },
   statValue: { fontSize: 18, fontWeight: '700' },
   drawSection: { paddingVertical: 18, gap: 12 },
+  devPreviewEntry: { minHeight: 44, justifyContent: 'center' },
   actionButton: { minHeight: 48, borderWidth: 1, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
   actionText: { fontSize: 15, fontWeight: '700' },
   resultSection: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 18, gap: 8 },

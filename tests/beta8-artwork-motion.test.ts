@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MIN_TITLE_QUOTE_GAP, resolvePrescriptionVisual } from '../src/lib/prescription-visual-spec'
-import { badgeFoilStyle, filterBadgeMotion, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, sampleFrameQuality } from '../src/lib/angel-gift-material'
+import { badgeFoilStyle, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, sampleFrameQuality } from '../src/lib/angel-gift-material'
 
 const source = (file: string) => readFileSync(file, 'utf8')
 test('procedural artwork varies actual geometry and keeps text, labels and paper safe across 500 results', () => {
@@ -49,8 +49,8 @@ test('motion calibrates a held phone to zero, filters jitter, wraps angles and c
   assert.ok(Math.abs(jitter.x) < 0.2); assert.ok(Math.abs(jitter.y) < 0.2)
   for (let index = 0; index < 100; index += 1) state = filterBadgeMotion(state, 110, 40, 0, 16).state
   const tilted = filterBadgeMotion(state, 110, 40, 0, 16)
-  assert.ok(tilted.x < -2 && tilted.x >= -8)
-  assert.ok(tilted.y > 2 && tilted.y <= 8)
+  assert.ok(tilted.x < -2 && tilted.x >= -9)
+  assert.ok(tilted.y > 2 && tilted.y <= 9)
   assert.ok(filterBadgeMotion(neutral.state, 67, -13, 0, 16).state.filteredX < 5)
   let crossingState = INITIAL_BADGE_MOTION
   for (let index = 0; index < 25; index += 1) crossingState = filterBadgeMotion(crossingState, 179, 0, 0, 16).state
@@ -61,6 +61,21 @@ test('motion calibrates a held phone to zero, filters jitter, wraps angles and c
   assert.deepEqual(mapDeviceMotionAxes(10, 20, 90), { pitch: 20, roll: -10 })
   assert.deepEqual(mapDeviceMotionAxes(10, 20, -90), { pitch: -20, roll: 10 })
   assert.deepEqual(mapDeviceMotionAxes(10, 20, 180), { pitch: -10, roll: -20 })
+})
+
+test('gesture tilt follows horizontal and vertical drags, clamps, composes with sensor tilt, and returns to sensor baseline', () => {
+  assert.equal(resolveGestureTilt(100, 0).y, 8)
+  assert.equal(resolveGestureTilt(-100, 0).y, -8)
+  assert.equal(resolveGestureTilt(0, 100).x, -8)
+  assert.equal(resolveGestureTilt(0, -100).x, 8)
+  assert.equal(resolveGestureTilt(1000, 1000).y, 15)
+  assert.equal(resolveGestureTilt(1000, 1000).x, -15)
+  assert.deepEqual(composeBadgeTilt(9, -9, 12, -12), { x: 15, y: -15 })
+  const material = source('src/components/angel-gift/BadgeMaterial.tsx')
+  assert.match(material, /Gesture\.Pan\(\)\.minDistance\(2\)/)
+  assert.match(material, /rotateX\.value = withSpring\(sensorX\.value/)
+  assert.match(material, /rotateY\.value = withSpring\(sensorY\.value/)
+  assert.match(material, /touchActive\.value = false/)
 })
 
 test('frame timing changes visual complexity while smooth 60/120Hz input keeps high quality', () => {
@@ -114,7 +129,8 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   assert.doesNotMatch(material, /<Animated\.View[^>]*style=\{tilt\}|metalShimmer|tiltSpecular/)
   assert.match(material, /subscription\?\.remove\(\)/)
   assert.match(material, /filterBadgeMotion/)
-  assert.match(material, /size \* 0\.035/)
+  assert.match(material, /size \* \(0\.5 - tiltX \* 0\.035\)/)
+  assert.match(material, /tiltY \* 0\.07/)
   assert.match(screen, /onViewableItemsChanged/)
   assert.match(screen, /visibleIds\.has\(item\.id\)/)
   assert.match(clock, /useFrameCallback/)

@@ -2,20 +2,24 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { angelGiftRevealHeading, isAngelGiftDrawLocked, isAngelGiftRevealActive, transitionAngelGiftReveal, type AngelGiftRevealPhase } from '../src/lib/angel-gift-reveal'
+import { ANGEL_GIFT_RARITY_ORDER, angelGiftRevealStyle, fullscreenBurstRadius, getRevealPopupWidth } from '../src/lib/angel-gift-material'
 
-test('Angel Gift reveal follows the full-screen request, meteor, impact, badge, and action sequence', () => {
+const source = (path: string) => readFileSync(path, 'utf8')
+
+test('Angel Gift reveal follows charge, acceleration, fullscreen burst, rarity, whiteout, and popup phases', () => {
   const transitions: [AngelGiftRevealPhase, Parameters<typeof transitionAngelGiftReveal>[1], AngelGiftRevealPhase][] = [
-    ['IDLE', 'START', 'DRAW_REQUEST'],
-    ['DRAW_REQUEST', 'REQUEST_STARTED', 'GALAXY_CHARGE'],
-    ['GALAXY_CHARGE', 'READY', 'METEOR_APPROACH'],
-    ['METEOR_APPROACH', 'IMPACT', 'IMPACT_FLASH'],
-    ['IMPACT_FLASH', 'FLASH_COMPLETE', 'BADGE_REVEAL'],
-    ['BADGE_REVEAL', 'BADGE_REVEALED', 'BADGE_FLOAT'],
-    ['BADGE_FLOAT', 'FLOAT_COMPLETE', 'RESULT_ACTIONS'],
-    ['RESULT_ACTIONS', 'RESET', 'IDLE'],
+    ['IDLE', 'START', 'REQUESTING'],
+    ['REQUESTING', 'REQUEST_STARTED', 'GALAXY_CHARGE'],
+    ['GALAXY_CHARGE', 'READY', 'LIGHT_ACCELERATION'],
+    ['LIGHT_ACCELERATION', 'ACCELERATION_COMPLETE', 'FULLSCREEN_BURST'],
+    ['FULLSCREEN_BURST', 'BURST_COMPLETE', 'RARITY_REVEAL'],
+    ['RARITY_REVEAL', 'RARITY_COMPLETE', 'WHITEOUT'],
+    ['WHITEOUT', 'WHITEOUT_COMPLETE', 'BADGE_POPUP'],
+    ['BADGE_POPUP', 'POPUP_COMPLETE', 'RESULT_IDLE'],
+    ['RESULT_IDLE', 'RESET', 'IDLE'],
   ]
   for (const [from, event, expected] of transitions) assert.equal(transitionAngelGiftReveal(from, event), expected)
-  for (const phase of ['DRAW_REQUEST', 'GALAXY_CHARGE', 'METEOR_APPROACH', 'IMPACT_FLASH', 'BADGE_REVEAL', 'BADGE_FLOAT', 'RESULT_ACTIONS'] as const) {
+  for (const phase of ['REQUESTING', 'GALAXY_CHARGE', 'LIGHT_ACCELERATION', 'FULLSCREEN_BURST', 'RARITY_REVEAL', 'WHITEOUT', 'BADGE_POPUP', 'RESULT_IDLE'] as const) {
     assert.equal(isAngelGiftDrawLocked(phase), true)
     assert.equal(isAngelGiftRevealActive(phase), true)
   }
@@ -23,9 +27,9 @@ test('Angel Gift reveal follows the full-screen request, meteor, impact, badge, 
     assert.equal(isAngelGiftDrawLocked(phase), false)
     assert.equal(isAngelGiftRevealActive(phase), false)
   }
-  assert.equal(transitionAngelGiftReveal('METEOR_APPROACH', 'FAILED'), 'ERROR')
+  assert.equal(transitionAngelGiftReveal('REQUESTING', 'FAILED'), 'ERROR')
   assert.equal(transitionAngelGiftReveal('ERROR', 'RESET'), 'IDLE')
-  assert.equal(transitionAngelGiftReveal('ERROR', 'START'), 'DRAW_REQUEST')
+  assert.equal(transitionAngelGiftReveal('ERROR', 'START'), 'REQUESTING')
 })
 
 test('new and duplicate reveal labels use only server result flags', () => {
@@ -34,40 +38,76 @@ test('new and duplicate reveal labels use only server result flags', () => {
   assert.equal(angelGiftRevealHeading(false, false), '本次结果')
 })
 
-test('meteor waits for server data, image readiness, and minimum charge', () => {
-  const source = readFileSync('src/components/AngelGiftScreen.tsx', 'utf8')
-  const reveal = readFileSync('src/components/angel-gift/AngelGiftReveal.tsx', 'utf8')
-  assert.match(source, /phaseRef\.current === 'GALAXY_CHARGE' && state\.result && state\.image && state\.charge/)
-  assert.match(source, /readiness\.current\.result = true/)
-  assert.match(source, /readiness\.current\.image = true/)
-  assert.match(source, /readiness\.current\.charge = true/)
-  assert.match(reveal, /scheduleOnRN\(onMinimumChargeElapsed\)/)
-  assert.match(reveal, /'METEOR_APPROACH'/)
-  assert.match(reveal, /'IMPACT_FLASH'/)
+test('actual badge rarity values map to distinct reveal profiles without adding reward tiers', () => {
+  assert.deepEqual(ANGEL_GIFT_RARITY_ORDER, ['COMMON', 'RARE', 'EPIC', 'LEGENDARY', 'LIMITED'])
+  const styles = ANGEL_GIFT_RARITY_ORDER.map(angelGiftRevealStyle)
+  assert.equal(new Set(styles.map((style) => style.primary)).size, styles.length)
+  assert.deepEqual(styles.map((style) => style.rarity), [...ANGEL_GIFT_RARITY_ORDER])
+  assert.deepEqual(styles.map((style) => style.rayCount), [8, 12, 16, 20, 28])
+  assert.deepEqual(styles.map((style) => style.particleCount), [14, 22, 32, 44, 60])
+  assert.equal(angelGiftRevealStyle('UNKNOWN').rarity, 'COMMON')
 })
 
-test('result uses a full-screen dark reveal and does not expand an inline card', () => {
-  const reveal = readFileSync('src/components/angel-gift/AngelGiftReveal.tsx', 'utf8')
-  const screen = readFileSync('src/components/AngelGiftScreen.tsx', 'utf8')
+test('fullscreen burst expands past viewport corners and result popup stays within mobile width', () => {
+  for (const [width, height] of [[320, 720], [384, 854], [430, 932]]) {
+    const radius = fullscreenBurstRadius(width, height, 1)
+    assert.ok(radius > Math.hypot(width, height) / 2)
+    const popup = getRevealPopupWidth(width)
+    assert.ok(popup <= width * 0.84)
+    assert.ok(popup >= width * 0.72)
+  }
+})
+
+test('server response, image readiness, and minimum galaxy charge still gate the reveal', () => {
+  const screen = source('src/components/AngelGiftScreen.tsx')
+  const reveal = source('src/components/angel-gift/AngelGiftReveal.tsx')
+  assert.match(screen, /phaseRef\.current === 'GALAXY_CHARGE' && state\.result && state\.image && state\.charge/)
+  assert.match(screen, /angelGiftApi\.draw\(\{ campaignId: campaign\.id, idempotencyKey: randomUUID\(\) \}\)/)
+  assert.match(screen, /readiness\.current\.result = true/)
+  assert.match(screen, /readiness\.current\.image = true/)
+  assert.match(screen, /readiness\.current\.charge = true/)
+  assert.match(reveal, /onMinimumChargeElapsed/)
+  assert.match(reveal, /onReady=\{reportBadgeReady\}/)
+  assert.match(reveal, /onLoadError=\{reportBadgeReady\}/)
+})
+
+test('full-screen light, rarity reveal, short whiteout, and a compact reward popup replace the old meteor and full-screen badge', () => {
+  const reveal = source('src/components/angel-gift/AngelGiftReveal.tsx')
   assert.match(reveal, /<Modal visible=\{visible\}/)
   assert.match(reveal, /statusBarTranslucent/)
-  assert.match(reveal, /<Line p1=\{meteorTail\} p2=\{meteorHead\}/)
-  assert.match(reveal, /<BadgeArtwork/)
-  assert.doesNotMatch(reveal, /panelProgress|CARD_EXPANDED|CARD_EXPANDED|<Image\b/u)
+  assert.match(reveal, /<Circle c=\{vec\(centerX, centerY\)\} r=\{haloRadius\}/)
+  assert.match(reveal, /<Line key=\{'ray-' \+ ray\.index\}/)
+  assert.match(reveal, /<Group transform=\{particleTransform\}/)
+  assert.match(reveal, /particles\.map\(\(particle\)/)
+  assert.match(reveal, /revealSceneOpacity\.value = withTiming\(0/)
+  assert.match(reveal, /styles\.whiteout/)
+  assert.match(reveal, /styles\.popup/)
+  assert.match(reveal, /width: popupWidth/)
+  assert.match(reveal, /style\.rayCount/)
+  assert.match(reveal, /style\.particleCount/)
+  assert.doesNotMatch(reveal, /METEOR_APPROACH|meteorHead|meteorTail|<BadgeArtwork[^\n]*size=\{width\}/)
   assert.match(reveal, /收下/)
-  assert.doesNotMatch(reveal, /panelProgress|CARD_EXPANDED/)
-  assert.match(screen, /drawResult && revealPhase === 'IDLE'/)
-  assert.match(screen, /draw=\{drawResult\}/)
-  assert.match(screen, /drawLock\.current = false/)
+  assert.match(reveal, /查看收藏/)
+  assert.match(reveal, /再抽一次/)
+  assert.match(reveal, /GestureHandlerRootView style=\{styles\.modalRoot\} unstable_forceActive/)
 })
 
-test('badge material removes the circular halo and keeps glint alpha-masked to the badge image', () => {
-  const material = readFileSync('src/components/angel-gift/BadgeMaterial.tsx', 'utf8')
-  const surface = readFileSync('src/components/angel-gift/CollectorCardSurface.tsx', 'utf8')
-  assert.match(material, /<Mask mode="alpha" mask=\{<SkiaImage/)
-  assert.match(material, /onReady\?\.\(\)/)
-  assert.match(material, /useImage\(imageUrl, onLoadError\)/)
-  assert.doesNotMatch(material, /viewerShadow|shadowParallax/)
-  assert.doesNotMatch(surface, /<Circle|RadialGradient/)
-  assert.match(surface, /<RoundedRect/)
+test('Android badge viewer installs a modal gesture root, has low-threshold pan, and reports gesture/material diagnostics only in development', () => {
+  const material = source('src/components/angel-gift/BadgeMaterial.tsx')
+  const surface = source('src/components/angel-gift/CollectorCardSurface.tsx')
+  const preview = source('app/angel-gift/reveal-preview.tsx')
+  assert.match(material, /<GestureHandlerRootView style=\{styles\.modalRoot\} unstable_forceActive>/)
+  assert.match(material, /Gesture\.Pan\(\)\.minDistance\(2\)/)
+  assert.match(material, /resolveGestureTilt\(event\.translationX, event\.translationY, 15\)/)
+  assert.match(material, /pointerEvents="none"/)
+  assert.match(material, /__DEV__ \? <Text pointerEvents="none" style=\{\[styles\.diagnostic/)
+  for (const label of ['gestureX', 'gestureY', 'sensorX', 'sensorY', 'effectiveTiltX', 'effectiveTiltY', 'lightX', 'lightY']) assert.ok(material.includes(label), label)
+  assert.match(material, /withSpring\(sensorX\.value/)
+  assert.match(material, /withSpring\(sensorY\.value/)
+  assert.match(surface, /tiltY\?\.value/)
+  assert.match(surface, /tiltX\?\.value/)
+  assert.match(surface, /pearlescentEnd/)
+  assert.match(preview, /if \(!__DEV__\) return <Redirect href="\/angel-gift" \/>/)
+  assert.match(preview, /ANGEL_GIFT_RARITY_ORDER\.map/)
+  assert.match(preview, /不发送抽取请求/)
 })

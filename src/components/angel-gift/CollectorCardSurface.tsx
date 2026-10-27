@@ -27,28 +27,36 @@ export function CollectorCardSurface({ id, rarity, owned, variant, width, height
   const reflection = useDerivedValue(() => {
     const time = clock?.value ?? 0
     const phase = material.seed % 97 / 97 * Math.PI * 2
+    const xTilt = Math.max(-15, Math.min(15, tiltX?.value ?? 0))
+    const yTilt = Math.max(-15, Math.min(15, tiltY?.value ?? 0))
+    const sweepX = Math.sin(time * 0.19 + phase) * 0.2
+    const sweepY = Math.cos(time * 0.13 + phase) * 0.12
     return {
-      x: width * (0.5 + Math.sin(time * 0.19 + phase) * 0.24 - (tiltY?.value ?? 0) * 0.018),
-      y: height * (0.34 + Math.cos(time * 0.13 + phase) * 0.12 + (tiltX?.value ?? 0) * 0.014),
+      x: width * (0.5 + sweepX - yTilt * 0.026),
+      y: height * (0.34 + sweepY + xTilt * 0.024),
     }
+  })
+  const pearlescentEnd = useDerivedValue(() => {
+    const xTilt = Math.max(-15, Math.min(15, tiltX?.value ?? 0))
+    const yTilt = Math.max(-15, Math.min(15, tiltY?.value ?? 0))
+    return { x: width * (0.82 + xTilt * 0.018), y: height * (0.88 - yTilt * 0.018) }
   })
   const grain = useMemo(() => Array.from({ length: variant === 'compact' ? 14 : 28 }, (_, index) => ({
     x: 9 + ((material.grainSeed >>> (index % 20)) + index * 31) % Math.max(1, width - 18),
     y: 10 + (index * 47 + material.seed % 53) % Math.max(1, height - 20),
   })), [height, material.grainSeed, material.seed, variant, width])
   const foilOpacity = variant === 'compact' ? 0.14 : variant === 'reveal' ? 0.24 : 0.2
-  const baseColor = variant === 'compact' ? '#EFEDE5' : '#101B2A'
-  const movingFoilOpacity = active && owned ? (reduced ? 0.1 : variant === 'compact' ? 0.12 : 0.2) : variant === 'compact' ? 0.025 : 0.045
+  const movingFoilOpacity = active && owned ? (reduced ? 0.14 : variant === 'compact' ? 0.12 : 0.29) : variant === 'compact' ? 0.025 : 0.045
 
   return (
     <View style={{ width, height, borderRadius: radius, overflow: 'hidden' }}>
       <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <RoundedRect x={0} y={0} width={width} height={height} r={radius} color={baseColor} />
+        <RoundedRect x={0} y={0} width={width} height={height} r={radius} color={material.paper} />
         <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={foilOpacity}>
           <LinearGradient start={vec(0, height * material.highlightX)} end={vec(width, height * (0.5 + Math.sin(material.angle * Math.PI / 180) * 0.32))} colors={material.foil} />
         </RoundedRect>
         <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={movingFoilOpacity}>
-          <LinearGradient start={reflection} end={vec(width * 0.82, height * 0.88)} positions={[0, 0.27, 0.48, 0.68, 1]} colors={['#7EC8F000', '#72B7E51C', '#F2D58A45', '#C88FEB24', '#F7F3E900']} />
+          <LinearGradient start={reflection} end={pearlescentEnd} positions={[0, 0.22, 0.42, 0.62, 0.82, 1]} colors={['#6DC8F000', '#74C8F326', '#E5B8F350', '#F4E2A755', '#94DFE930', '#F7F3E900']} />
         </RoundedRect>
         <Points points={grain} mode="points" strokeWidth={0.7} color="#7E776A" opacity={0.045} />
         <RoundedRect x={1} y={1} width={width - 2} height={height - 2} r={radius - 1} style="stroke" strokeWidth={variant === 'compact' ? 1.7 : 2.6}>
