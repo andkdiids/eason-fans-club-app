@@ -197,6 +197,16 @@ export function galaxyPoolGeometry(width: number) {
   }
 }
 
+export function galaxyPoolCoreStarFrame(geometry: ReturnType<typeof galaxyPoolGeometry>) {
+  const size = 36 * geometry.scale
+  return {
+    left: geometry.centerX - size / 2,
+    top: geometry.centerY - size / 2,
+    width: size,
+    height: size,
+  }
+}
+
 function makeGalaxyStarLayer(layer: number) {
   let state = (0x51ed270b ^ Math.imul(layer + 1, 0x9e3779b9)) >>> 0
   const random = () => {

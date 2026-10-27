@@ -179,7 +179,7 @@ export function AngelGiftScreen() {
     startRevealWhenReady()
   }, [startRevealWhenReady])
   const onRevealComplete = useCallback(() => {
-    dispatchReveal('POPUP_COMPLETE')
+    dispatchReveal('REVEAL_COMPLETE')
     setDrawing(false)
     if (refreshAfterReveal.current) {
       refreshAfterReveal.current = false
@@ -267,7 +267,7 @@ export function AngelGiftScreen() {
 
   const handleRevealEvent = useCallback((event: AngelGiftRevealEvent) => {
     if (event === 'REQUEST_STARTED') onRequestStarted()
-    else if (event === 'POPUP_COMPLETE') onRevealComplete()
+    else if (event === 'REVEAL_COMPLETE') onRevealComplete()
     else dispatchReveal(event)
   }, [dispatchReveal, onRequestStarted, onRevealComplete])
 

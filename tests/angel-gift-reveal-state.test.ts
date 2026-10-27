@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { angelGiftRevealHeading, isAngelGiftDrawLocked, isAngelGiftRevealActive, transitionAngelGiftReveal, type AngelGiftRevealPhase } from '../src/lib/angel-gift-reveal'
+import { angelGiftRevealHeading, isAngelGiftDrawLocked, isAngelGiftRevealActive, isAngelGiftRevealCopyVisible, transitionAngelGiftReveal, type AngelGiftRevealPhase } from '../src/lib/angel-gift-reveal'
 import { ANGEL_GIFT_RARITY_ORDER, angelGiftRevealStyle, fullscreenBurstRadius, getRevealPopupWidth } from '../src/lib/angel-gift-material'
 
 const source = (path: string) => readFileSync(path, 'utf8')
@@ -11,8 +11,9 @@ test('Angel Gift reveal uses one continuous UI-thread sequence and exposes resul
     ['IDLE', 'START', 'REQUESTING'],
     ['REQUESTING', 'REQUEST_STARTED', 'GALAXY_CHARGE'],
     ['GALAXY_CHARGE', 'READY', 'LIGHT_ACCELERATION'],
-    ['LIGHT_ACCELERATION', 'REVEAL_COMPLETE', 'BADGE_POPUP'],
-    ['BADGE_POPUP', 'POPUP_COMPLETE', 'RESULT_IDLE'],
+    ['LIGHT_ACCELERATION', 'CARD_REVEALED', 'BADGE_POPUP'],
+    ['LIGHT_ACCELERATION', 'REVEAL_COMPLETE', 'RESULT_IDLE'],
+    ['BADGE_POPUP', 'REVEAL_COMPLETE', 'RESULT_IDLE'],
     ['BADGE_POPUP', 'RESET', 'IDLE'],
     ['RESULT_IDLE', 'RESET', 'IDLE'],
   ]
@@ -28,6 +29,19 @@ test('Angel Gift reveal uses one continuous UI-thread sequence and exposes resul
   assert.equal(transitionAngelGiftReveal('REQUESTING', 'FAILED'), 'ERROR')
   assert.equal(transitionAngelGiftReveal('ERROR', 'RESET'), 'IDLE')
   assert.equal(transitionAngelGiftReveal('ERROR', 'START'), 'REQUESTING')
+})
+
+test('all draw phases hide text until the result card appears, and the modal does not fade through the page', () => {
+  for (const phase of ['REQUESTING', 'GALAXY_CHARGE', 'LIGHT_ACCELERATION'] as const) {
+    assert.equal(isAngelGiftRevealCopyVisible(phase), false, phase)
+  }
+  for (const phase of ['BADGE_POPUP', 'RESULT_IDLE', 'ERROR'] as const) {
+    assert.equal(isAngelGiftRevealCopyVisible(phase), true, phase)
+  }
+  const reveal = source('src/components/angel-gift/AngelGiftReveal.tsx')
+  assert.match(reveal, /animationType="none"/)
+  assert.match(reveal, /showRevealCopy \? <View style=\{styles\.topBar\}/)
+  assert.doesNotMatch(reveal, /正在连接奖池|命运正在揭晓|结果由服务器确认后揭晓|styles\.loadingCopy/)
 })
 
 test('new and duplicate reveal labels use only server result flags', () => {
@@ -91,8 +105,10 @@ test('full-screen light, rarity reveal, short whiteout, and a compact reward pop
   assert.match(reveal, /<Line key=\{'ray-' \+ ray\.index\}/)
   assert.match(reveal, /<Group transform=\{particleTransform\}/)
   assert.match(reveal, /particles\.map\(\(particle\)/)
-  assert.match(reveal, /revealSceneOpacity\.value = withTiming\(0/)
+  assert.match(reveal, /const revealSceneOpacity = useDerivedValue/)
   assert.match(reveal, /revealTimeline\.value = withTiming\(1, \{ duration: reduced \? 550 : 1150 \}/)
+  assert.match(reveal, /useAnimatedReaction/)
+  assert.doesNotMatch(reveal, /withSequence|withSpring/)
   assert.match(reveal, /styles\.whiteout/)
   assert.match(reveal, /styles\.popup/)
   assert.match(reveal, /width: popupWidth/)
@@ -100,8 +116,10 @@ test('full-screen light, rarity reveal, short whiteout, and a compact reward pop
   assert.match(reveal, /activeParticleCount/)
   assert.match(reveal, /backgroundColor: '#F6F2E9'/)
   assert.doesNotMatch(reveal, /METEOR_APPROACH|meteorHead|meteorTail|<BadgeArtwork[^\n]*size=\{width\}/)
-  assert.match(reveal, /resultReady \? <View style=\{styles\.actions\}/)
+  assert.match(reveal, /<View style=\{styles\.actions\}/)
+  assert.match(reveal, /shadowOpacity: 0\.07, shadowRadius: 8/)
   assert.match(reveal, /onRequestClose=\{resultReady \|\| isFailure \? onDismiss : onSkip\}/)
+  assert.match(reveal, /REVEAL_CARD_START = 0\.82/)
   assert.match(reveal, /收下/)
   assert.match(reveal, /查看收藏/)
   assert.match(reveal, /再抽一次/)

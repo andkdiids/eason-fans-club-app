@@ -13,8 +13,8 @@ export type AngelGiftRevealEvent =
   | 'START'
   | 'REQUEST_STARTED'
   | 'READY'
+  | 'CARD_REVEALED'
   | 'REVEAL_COMPLETE'
-  | 'POPUP_COMPLETE'
   | 'SKIP'
   | 'RESET'
   | 'FAILED'
@@ -25,8 +25,8 @@ const TRANSITIONS: Readonly<Record<AngelGiftRevealPhase, Partial<Record<AngelGif
   IDLE: { START: 'REQUESTING' },
   REQUESTING: { REQUEST_STARTED: 'GALAXY_CHARGE', FAILED: 'ERROR', SKIP: 'RESULT_IDLE' },
   GALAXY_CHARGE: { READY: 'LIGHT_ACCELERATION', FAILED: 'ERROR', SKIP: 'RESULT_IDLE' },
-  LIGHT_ACCELERATION: { REVEAL_COMPLETE: 'BADGE_POPUP', FAILED: 'ERROR', SKIP: 'RESULT_IDLE' },
-  BADGE_POPUP: { POPUP_COMPLETE: 'RESULT_IDLE', FAILED: 'ERROR', SKIP: 'RESULT_IDLE', RESET: 'IDLE' },
+  LIGHT_ACCELERATION: { CARD_REVEALED: 'BADGE_POPUP', REVEAL_COMPLETE: 'RESULT_IDLE', FAILED: 'ERROR', SKIP: 'RESULT_IDLE' },
+  BADGE_POPUP: { REVEAL_COMPLETE: 'RESULT_IDLE', FAILED: 'ERROR', SKIP: 'RESULT_IDLE', RESET: 'IDLE' },
   RESULT_IDLE: { RESET: 'IDLE' },
   ERROR: { RESET: 'IDLE', START: 'REQUESTING' },
 }
@@ -47,4 +47,8 @@ export function angelGiftRevealHeading(isNewBadge: boolean, isDuplicate: boolean
   if (isNewBadge) return '获得新勋章'
   if (isDuplicate) return '重复收藏'
   return '本次结果'
+}
+
+export function isAngelGiftRevealCopyVisible(phase: AngelGiftRevealPhase) {
+  return phase === 'BADGE_POPUP' || phase === 'RESULT_IDLE' || phase === 'ERROR'
 }

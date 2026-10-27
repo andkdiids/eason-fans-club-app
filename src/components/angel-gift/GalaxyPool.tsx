@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { Canvas, Circle, Group, Line, Oval, Points, RadialGradient, vec } from '@shopify/react-native-skia'
 import { cancelAnimation, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
-import { galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS } from '@/src/lib/angel-gift-material'
+import { galaxyPoolCoreStarFrame, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS } from '@/src/lib/angel-gift-material'
 
 type Props = {
   reduced: boolean
@@ -109,7 +109,7 @@ function MovingField({ clock, rotation, charge, convergence, quality }: Pick<Pro
 export function GalaxyPool({ reduced, active, quality, clock, rotation, charge }: Props) {
   const [width, setWidth] = useState(320)
   const geometry = galaxyPoolGeometry(width)
-  const { height, scale, offsetX, offsetY, centerY, captionBottom } = geometry
+  const { height, scale, offsetX, offsetY, captionBottom } = geometry
   const convergence = useSharedValue(0)
   useEffect(() => {
     convergence.value = withTiming(active && !reduced ? 0.16 : 0, { duration: reduced ? 120 : 520 })
@@ -131,13 +131,16 @@ export function GalaxyPool({ reduced, active, quality, clock, rotation, charge }
         </>}
       </Group>
     </Canvas>
-    <Text pointerEvents="none" style={[styles.core, { left: width / 2 - 18 * scale, top: centerY - 18 * scale, fontSize: 29 * scale, lineHeight: 36 * scale }]}>{active ? '✧' : '✦'}</Text>
+    <View pointerEvents="none" style={[styles.core, galaxyPoolCoreStarFrame(geometry)]}>
+      <Text allowFontScaling={false} style={[styles.coreGlyph, { fontSize: 29 * scale, lineHeight: 36 * scale }]}>{active ? '✧' : '✦'}</Text>
+    </View>
     <Text pointerEvents="none" style={[styles.caption, { bottom: captionBottom }]}>收藏一枚属于你的星光</Text>
   </View>
 }
 
 const styles = StyleSheet.create({
   pool: { width: '100%', backgroundColor: '#F5F1E8', borderRadius: 12, overflow: 'hidden', alignItems: 'center', marginBottom: 16 },
-  core: { position: 'absolute', fontSize: 29, lineHeight: 36, color: '#9D7A3C', textShadowColor: '#FFF7DD', textShadowRadius: 8 },
+  core: { position: 'absolute', alignItems: 'center', justifyContent: 'center' },
+  coreGlyph: { color: '#9D7A3C', textAlign: 'center', textAlignVertical: 'center', includeFontPadding: false, textShadowColor: '#FFF7DD', textShadowRadius: 8 },
   caption: { position: 'absolute', color: '#756D5D', fontSize: 12, letterSpacing: 0.3 },
 })

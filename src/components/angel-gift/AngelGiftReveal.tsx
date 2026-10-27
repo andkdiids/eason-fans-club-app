@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { Canvas, Circle, Group, Line, Points, RadialGradient, vec } from '@shopify/react-native-skia'
-import Animated, { cancelAnimation, interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withSequence, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
+import Animated, { cancelAnimation, interpolate, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { angelGiftRevealHeading, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
+import { angelGiftRevealHeading, isAngelGiftRevealCopyVisible, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import { angelGiftRevealStyle, GALAXY_STAR_LAYERS, getRevealPopupWidth } from '@/src/lib/angel-gift-material'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { BadgeArtwork } from './BadgeMaterial'
@@ -28,12 +28,16 @@ type Props = Readonly<{
   onViewCollection: () => void
 }>
 
+const REVEAL_CARD_START = 0.82
+
 export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, canDrawAgain, onEvent, onMinimumChargeElapsed, onBadgeReady, onSkip, onDismiss, onDrawAgain, onViewCollection }: Props) {
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
   const visible = phase !== 'IDLE'
   const resultReady = phase === 'BADGE_POPUP' || phase === 'RESULT_IDLE'
   const isFailure = phase === 'ERROR'
+  const showRevealCopy = isAngelGiftRevealCopyVisible(phase)
+  const isRevealTimelineActive = phase === 'LIGHT_ACCELERATION' || phase === 'BADGE_POPUP'
   const style = angelGiftRevealStyle(draw?.badge?.rarity)
   const popupWidth = getRevealPopupWidth(width)
   const badgeSize = Math.min(158, Math.max(108, popupWidth * 0.43))
@@ -47,8 +51,8 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
     if (phase < 0.82 || phase > 0.91) return 0
     return Math.sin(((phase - 0.82) / 0.09) * Math.PI) * 0.58
   })
-  const popupProgress = useSharedValue(0)
-  const revealSceneOpacity = useSharedValue(0)
+  const popupProgress = useDerivedValue(() => Math.max(0, Math.min(1, (revealTimeline.value - REVEAL_CARD_START) / (1 - REVEAL_CARD_START))))
+  const revealSceneOpacity = useDerivedValue(() => Math.max(0, Math.min(1, revealTimeline.value / 0.07)) * (1 - popupProgress.value))
   const badgeReadyId = useRef<string | null>(null)
   const centerX = width / 2
   const centerY = height * 0.48
@@ -108,12 +112,12 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
   const rarityStrokeWidth = useDerivedValue(() => 1.1 + rarityProgress.value * 1.3)
   const flashStyle = useAnimatedStyle(() => ({ opacity: whiteoutOpacity.value }))
   const popupStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(popupProgress.value, [0, 0.18, 1], [0, 1, 1]),
+    opacity: interpolate(popupProgress.value, [0, 0.1, 1], [0, 1, 1]),
     transform: [
       { perspective: 900 },
-      { rotateY: `${interpolate(popupProgress.value, [0, 1], [14, 0])}deg` },
-      { scale: popupProgress.value },
-      { translateY: interpolate(popupProgress.value, [0, 1], [14, 0]) },
+      { rotateY: `${interpolate(popupProgress.value, [0, 1], [5, 0])}deg` },
+      { scale: interpolate(popupProgress.value, [0, 1], [0.94, 1]) },
+      { translateY: interpolate(popupProgress.value, [0, 1], [5, 0]) },
     ],
   }))
 
@@ -125,6 +129,14 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
 
   useEffect(() => { badgeReadyId.current = null }, [draw?.id])
 
+  useAnimatedReaction(
+    () => revealTimeline.value >= REVEAL_CARD_START,
+    (ready, previous) => {
+      if (ready && previous !== true) scheduleOnRN(onEvent, 'CARD_REVEALED')
+    },
+    [onEvent],
+  )
+
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout> | null = null
     if (phase === 'REQUESTING') {
@@ -134,47 +146,36 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
       chargeProgress.value = withTiming(1, { duration: reduced ? 180 : 380 }, (finished) => {
         if (finished) scheduleOnRN(onMinimumChargeElapsed)
       })
-    } else if (phase === 'LIGHT_ACCELERATION') {
-      revealTimeline.value = 0
-      revealSceneOpacity.value = withTiming(1, { duration: reduced ? 70 : 110 })
-      // One UI-thread timeline keeps acceleration, burst, rarity and the flash continuous.
-      revealTimeline.value = withTiming(1, { duration: reduced ? 550 : 1150 }, (finished) => {
-        if (finished) scheduleOnRN(onEvent, 'REVEAL_COMPLETE')
-      })
-    } else if (phase === 'BADGE_POPUP') {
-      revealSceneOpacity.value = withTiming(0, { duration: reduced ? 90 : 210 })
-      chargeProgress.value = withTiming(0, { duration: reduced ? 90 : 210 })
-      popupProgress.value = 0
-      popupProgress.value = withSequence(
-        withTiming(reduced ? 1 : 1.04, { duration: reduced ? 90 : 125 }),
-        withSpring(1, { damping: 18, stiffness: 170 }, (finished) => {
-          if (finished) scheduleOnRN(onEvent, 'POPUP_COMPLETE')
-        }),
-      )
-    } else if (phase === 'RESULT_IDLE') {
-      chargeProgress.value = withTiming(0, { duration: reduced ? 0 : 120 })
-      revealSceneOpacity.value = withTiming(0, { duration: reduced ? 0 : 120 })
-      popupProgress.value = 1
-    } else if (phase === 'ERROR' || phase === 'IDLE') {
-      chargeProgress.value = 0
-      revealTimeline.value = 0
-      popupProgress.value = 0
-      revealSceneOpacity.value = 0
     }
     return () => {
       if (timeout) clearTimeout(timeout)
-      cancelAnimation(chargeProgress)
-      cancelAnimation(revealTimeline)
-      cancelAnimation(popupProgress)
-      cancelAnimation(revealSceneOpacity)
+      if (phase === 'GALAXY_CHARGE') cancelAnimation(chargeProgress)
     }
-  }, [chargeProgress, onEvent, onMinimumChargeElapsed, phase, popupProgress, reduced, revealSceneOpacity, revealTimeline])
+  }, [chargeProgress, onEvent, onMinimumChargeElapsed, phase, reduced])
 
-  const status = phase === 'REQUESTING' ? '正在连接奖池…'
-    : phase === 'GALAXY_CHARGE' || phase === 'LIGHT_ACCELERATION' ? '命运正在揭晓…'
-      : ''
+  // Keep the same UI-thread timeline running while the result card and its actions appear.
+  useEffect(() => {
+    if (!isRevealTimelineActive) return
+    revealTimeline.value = 0
+    chargeProgress.value = withTiming(0, { duration: reduced ? 90 : 210 })
+    revealTimeline.value = withTiming(1, { duration: reduced ? 550 : 1150 }, (finished) => {
+      if (finished) scheduleOnRN(onEvent, 'REVEAL_COMPLETE')
+    })
+    return () => cancelAnimation(revealTimeline)
+  }, [chargeProgress, isRevealTimelineActive, onEvent, reduced, revealTimeline])
 
-  return <Modal visible={visible} transparent animationType={reduced ? 'none' : 'fade'} statusBarTranslucent onRequestClose={resultReady || isFailure ? onDismiss : onSkip}>
+  useEffect(() => {
+    if (phase === 'RESULT_IDLE') {
+      // A hardware-back skip fast-forwards the presentation without changing the server result.
+      revealTimeline.value = 1
+      chargeProgress.value = withTiming(0, { duration: reduced ? 0 : 120 })
+    } else if (phase === 'ERROR' || phase === 'IDLE') {
+      chargeProgress.value = 0
+      if (phase === 'IDLE') revealTimeline.value = 0
+    }
+  }, [chargeProgress, phase, reduced, revealTimeline])
+
+  return <Modal visible={visible} transparent animationType="none" statusBarTranslucent onRequestClose={resultReady || isFailure ? onDismiss : onSkip}>
     <GestureHandlerRootView style={styles.modalRoot} unstable_forceActive>
       <View style={[styles.backdrop, { paddingTop: Math.max(insets.top, 16), paddingBottom: Math.max(insets.bottom, 16) }]}>
         <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
@@ -200,10 +201,10 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
         </Canvas>
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.whiteout, flashStyle]} />
         {draw?.badge ? <View pointerEvents="none" style={styles.preload}><BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={1} mode="reveal" reduced active clock={clock} onReady={reportBadgeReady} onLoadError={reportBadgeReady} /></View> : null}
-        <View style={styles.topBar}>
+        {showRevealCopy ? <View style={styles.topBar}>
           <Text style={styles.brand}>天使的礼物</Text>
-          {(resultReady || isFailure) ? <Pressable accessibilityRole="button" accessibilityLabel="关闭揭晓" onPress={onDismiss} style={styles.closeButton}><Text style={styles.closeText}>关闭</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="跳过抽卡动画" onPress={onSkip} style={styles.closeButton}><Text style={styles.closeText}>跳过</Text></Pressable>}
-        </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭揭晓" onPress={onDismiss} style={styles.closeButton}><Text style={styles.closeText}>关闭</Text></Pressable>
+        </View> : null}
         <View style={styles.stage}>
           {resultReady && draw ? <Animated.View style={[styles.popup, { width: popupWidth, borderColor: style.primary, shadowColor: style.glow }, popupStyle]}>
             <Text style={styles.popupEyebrow}>抽取结果</Text>
@@ -216,18 +217,15 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
             <Text style={styles.name} numberOfLines={2}>{draw.badge?.name || draw.prizeName}</Text>
             {draw.badge?.rarity ? <Text style={[styles.meta, { color: style.primary }]}>{style.label}{draw.isDuplicate ? ' · 已收入余药架' : draw.isNewBadge ? ' · 新收藏' : ''}</Text> : null}
             {draw.rewardAmount ? <Text style={styles.meta}>服务器记账 +{draw.rewardAmount} 挂号费</Text> : null}
-            {resultReady ? <View style={styles.actions}>
+            <View style={styles.actions}>
               <Pressable accessibilityRole="button" onPress={onDismiss} style={[styles.actionButton, styles.primaryButton]}><Text style={styles.primaryText}>收下</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={onViewCollection} style={[styles.actionButton, styles.secondaryButton]}><Text style={styles.secondaryText}>查看收藏</Text></Pressable>
               {canDrawAgain ? <Pressable accessibilityRole="button" onPress={onDrawAgain} style={[styles.actionButton, styles.secondaryButton]}><Text style={styles.secondaryText}>再抽一次</Text></Pressable> : null}
-            </View> : <Text accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>}
+            </View>
           </Animated.View> : isFailure ? <View style={styles.errorPanel}>
             <Text accessibilityLiveRegion="polite" style={styles.error}>{error || '本次抽取未能完成，请稍后重试。'}</Text>
             <Pressable accessibilityRole="button" onPress={onDismiss} style={[styles.actionButton, styles.primaryButton]}><Text style={styles.primaryText}>知道了</Text></Pressable>
-          </View> : <View style={styles.loadingCopy}>
-            <View style={[styles.loadingMark, { borderColor: style.primary }]} />
-            <Text accessibilityLiveRegion="polite" style={styles.status}>{status || '结果由服务器确认后揭晓'}</Text>
-          </View>}
+          </View> : null}
         </View>
       </View>
     </GestureHandlerRootView>
@@ -242,14 +240,13 @@ const styles = StyleSheet.create({
   closeButton: { position: 'absolute', right: 0, minWidth: 56, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   closeText: { color: '#7E6A46', fontSize: 14, fontWeight: '700' },
   stage: { width: '100%', flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 },
-  popup: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, borderWidth: 1.2, borderRadius: 20, backgroundColor: '#FFFCF5', shadowOpacity: 0.2, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  popup: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, borderWidth: 1.2, borderRadius: 20, backgroundColor: '#FFFCF5', shadowOpacity: 0.07, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
   popupEyebrow: { color: '#93836A', fontSize: 11, letterSpacing: 1.5, fontWeight: '700', marginBottom: 11 },
   artworkFrame: { alignItems: 'center', justifyContent: 'center', borderRadius: 16, borderWidth: 1, backgroundColor: '#F6F1E7', overflow: 'hidden', marginBottom: 9 },
   rewardGlyph: { fontSize: 70, fontWeight: '300' },
   heading: { color: '#302D28', fontSize: 17, lineHeight: 23, fontWeight: '700', textAlign: 'center', marginTop: 2 },
   name: { color: '#302D28', fontSize: 16, lineHeight: 22, fontWeight: '700', textAlign: 'center', marginTop: 5 },
   meta: { color: '#716957', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 5 },
-  status: { color: '#746A58', fontSize: 13, lineHeight: 20, textAlign: 'center' },
   actions: { width: '100%', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 14 },
   actionButton: { width: '100%', minHeight: 44, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   primaryButton: { backgroundColor: '#D7BF78' },
@@ -258,8 +255,6 @@ const styles = StyleSheet.create({
   secondaryText: { color: '#65573F', fontSize: 13, fontWeight: '600' },
   errorPanel: { width: '82%', alignItems: 'center', padding: 22, borderRadius: 16, borderWidth: 1, borderColor: '#D8CBB5', backgroundColor: '#FFFCF5', gap: 18 },
   error: { color: '#765A55', fontSize: 14, lineHeight: 21, textAlign: 'center' },
-  loadingCopy: { alignItems: 'center', gap: 12, padding: 20 },
-  loadingMark: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.8, borderTopColor: 'transparent' },
   preload: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -4, top: -4 },
   whiteout: { backgroundColor: '#FFF9E8' },
 })

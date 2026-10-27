@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MIN_TITLE_QUOTE_GAP, resolvePrescriptionVisual } from '../src/lib/prescription-visual-spec'
-import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, readBadgeMotionAngles, sampleFrameQuality } from '../src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolCoreStarFrame, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, readBadgeMotionAngles, sampleFrameQuality } from '../src/lib/angel-gift-material'
 
 const source = (file: string) => readFileSync(file, 'utf8')
 test('procedural artwork varies actual geometry and keeps text, labels and paper safe across 500 results', () => {
@@ -103,6 +103,11 @@ test('frame timing changes visual complexity while smooth 60/120Hz input keeps h
   assert.ok(geometries.every((geometry) => geometry.height === 38 + 220 * geometry.scale))
   assert.ok(geometries.every((geometry) => geometry.centerY / geometry.scale === 102))
   assert.ok(geometries.every((geometry) => geometry.scale <= 1.08))
+  for (const geometry of geometries) {
+    const star = galaxyPoolCoreStarFrame(geometry)
+    assert.equal(star.left + star.width / 2, geometry.centerX)
+    assert.equal(star.top + star.height / 2, geometry.centerY)
+  }
 })
 
 test('foil is stable by badge ID, rarity-specific, subdued when unowned and not a solid-blue card', () => {
@@ -142,7 +147,7 @@ test('badge stars breathe at rest, brighten with tilt, and use a lighter viewer 
   assert.match(material, /function BadgeSparkles/)
   assert.match(material, /const pulse = 0\.5 \+/)
   assert.match(material, /const brightness = 0\.32 \+ intensity/)
-  assert.match(material, /shadowOpacity: 0\.035, shadowRadius: 5/)
+  assert.match(material, /shadowOpacity: 0\.015, shadowRadius: 3/)
 })
 
 test('runtime boundaries keep animations native, visible-only, alpha-masked and outside the stable viewer shell', () => {
@@ -171,6 +176,8 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   assert.match(clock, /0\.035 \+ charge\.value/)
   assert.match(galaxy, /GALAXY_STAR_ARMS/)
   assert.match(galaxy, /galaxyPoolGeometry/)
+  assert.match(galaxy, /galaxyPoolCoreStarFrame\(geometry\)/)
+  assert.match(galaxy, /allowFontScaling=\{false\}/)
   assert.match(galaxy, /GALAXY_STAR_LAYERS/)
   assert.match(galaxy, /active \? '✧' : '✦'/)
   assert.match(reveal, /<Modal visible=\{visible\}/)
