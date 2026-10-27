@@ -75,6 +75,7 @@ export default function PrescriptionDetailScreen() {
             height={artworkHeight}
             title={draw.lyric.songTitle || '每日处方'}
             uid={user?.uid}
+            nickname={user?.nickname}
             avatarUrl={user?.avatarUrl}
             onClose={() => router.back()}
           />
@@ -87,7 +88,7 @@ export default function PrescriptionDetailScreen() {
             <Text style={[styles.reward, { color: theme.colors.accent }]}>当日获得 +{draw.points}</Text>
           </View>
           {draw.prescriptionCode ? <Text style={[styles.code, { color: theme.colors.textMuted }]}>RX {draw.prescriptionCode}</Text> : null}
-          <PrescriptionSaveAction draw={draw} uid={user?.uid} avatarUrl={user?.avatarUrl}  />
+          <PrescriptionSaveAction draw={draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
         </View>
       </> : null}
     </ScrollView>

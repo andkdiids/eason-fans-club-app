@@ -1,0 +1,186 @@
+import { ApiError, apiClient } from '@/src/api/client'
+import type { ApiClient } from '@/src/api/client'
+
+export type EventRegistrationQuestion = {
+  id: string
+  title: string
+  type: 'TEXT' | 'TEXTAREA' | 'SINGLE_SELECT' | 'MULTI_SELECT' | 'NUMBER' | 'PHONE' | 'SELECT'
+  required: boolean
+  placeholder: string | null
+  options: { value: string; label: string }[]
+}
+
+export type EventCenterActivity = {
+  id: string
+  title: string
+  subtitle?: string | null
+  description: string
+  type: string
+  status: string
+  displayStatus: string
+  coverUrl?: string | null
+  bannerUrl?: string | null
+  locationName?: string | null
+  locationAddress?: string | null
+  onlineUrl?: string | null
+  registrationFee: number
+  feeDescription?: string | null
+  signupLimit?: number | null
+  signupCount: number
+  startsAt?: string | null
+  endsAt?: string | null
+  registrationStartAt?: string | null
+  registrationEndAt?: string | null
+  organizer?: string | null
+  contactInfo?: string | null
+  pointsReward?: number | null
+  linkedMaterial?: { title: string; stockRemaining: number; status: string } | null
+}
+
+export type EventRegistration = {
+  id: string
+  status: 'ACTIVE' | 'CANCELLED'
+  verificationToken?: string | null
+  registeredAt?: string | null
+  paidRegistrationFee?: number
+  checkedInAt?: string | null
+}
+
+export type EventActivityDetail = {
+  activity: EventCenterActivity
+  questions: EventRegistrationQuestion[]
+  registration: EventRegistration | null
+  registrationCount: number
+  isRegistered: boolean
+  registrationStatus: string | null
+  registrationState: string
+  canRegister: boolean
+}
+
+export type MyActivityRegistration = {
+  activity: EventCenterActivity
+  registration: EventRegistration
+}
+
+type RecordValue = Record<string, unknown>
+function asRecord(value: unknown): RecordValue | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : null
+}
+
+function contractError() {
+  return new ApiError(502, 'EVENT_CENTER_INVALID_RESPONSE', '活动信息暂时无法读取，请稍后重试')
+}
+
+function activityRecord(value: unknown): EventCenterActivity {
+  const row = asRecord(value)
+  if (!row || typeof row.id !== 'string' || typeof row.title !== 'string') throw contractError()
+  return {
+    id: row.id,
+    title: row.title,
+    subtitle: typeof row.subtitle === 'string' ? row.subtitle : null,
+    description: typeof row.description === 'string' ? row.description : '',
+    type: typeof row.type === 'string' ? row.type : 'OTHER',
+    status: typeof row.status === 'string' ? row.status : 'PUBLISHED',
+    displayStatus: typeof row.displayStatus === 'string' ? row.displayStatus : 'UPCOMING',
+    coverUrl: typeof row.coverUrl === 'string' ? row.coverUrl : null,
+    bannerUrl: typeof row.bannerUrl === 'string' ? row.bannerUrl : null,
+    locationName: typeof row.locationName === 'string' ? row.locationName : null,
+    locationAddress: typeof row.locationAddress === 'string' ? row.locationAddress : null,
+    onlineUrl: typeof row.onlineUrl === 'string' ? row.onlineUrl : null,
+    registrationFee: typeof row.registrationFee === 'number' ? row.registrationFee : 0,
+    feeDescription: typeof row.feeDescription === 'string' ? row.feeDescription : null,
+    signupLimit: typeof row.signupLimit === 'number' ? row.signupLimit : null,
+    signupCount: typeof row.signupCount === 'number' ? row.signupCount : 0,
+    startsAt: typeof row.startsAt === 'string' ? row.startsAt : null,
+    endsAt: typeof row.endsAt === 'string' ? row.endsAt : null,
+    registrationStartAt: typeof row.registrationStartAt === 'string' ? row.registrationStartAt : null,
+    registrationEndAt: typeof row.registrationEndAt === 'string' ? row.registrationEndAt : null,
+    organizer: typeof row.organizer === 'string' ? row.organizer : null,
+    contactInfo: typeof row.contactInfo === 'string' ? row.contactInfo : null,
+    pointsReward: typeof row.pointsReward === 'number' ? row.pointsReward : null,
+    linkedMaterial: asRecord(row.linkedMaterial) && typeof asRecord(row.linkedMaterial)?.title === 'string'
+      ? { title: String(asRecord(row.linkedMaterial)?.title), stockRemaining: Number(asRecord(row.linkedMaterial)?.stockRemaining) || 0, status: String(asRecord(row.linkedMaterial)?.status || '') }
+      : null,
+  }
+}
+
+function rootRecord(payload: unknown): RecordValue {
+  const row = asRecord(payload)
+  if (!row || row.__ecfcJsonParseError) throw contractError()
+  return row
+}
+
+export const eventCenterApi = {
+  list: async (options: { page?: number; status?: string; pageSize?: number } = {}, client: ApiClient = apiClient) => client.get<{ activities: EventCenterActivity[]; total: number; page: number; pageSize: number; pageCount: number }>(
+    `/api/activities?type=ALL&status=${encodeURIComponent(options.status || 'ALL')}&page=${options.page || 1}&pageSize=${options.pageSize || 20}`,
+    {},
+    (payload) => {
+      const value = rootRecord(payload)
+      if (!Array.isArray(value.activities) || typeof value.total !== 'number') throw contractError()
+      return { activities: value.activities.map(activityRecord), total: value.total, page: Number(value.page) || 1, pageSize: Number(value.pageSize) || 20, pageCount: Number(value.pageCount) || 1 }
+    },
+  ),
+  detail: async (activityId: string, client: ApiClient = apiClient) => client.get<EventActivityDetail>(
+    `/api/activities/${encodeURIComponent(activityId)}`,
+    { authenticated: true },
+    (payload) => {
+      const value = rootRecord(payload)
+      if (!Array.isArray(value.questions)) throw contractError()
+      const registrationRaw = asRecord(value.registration)
+      const registration = registrationRaw && typeof registrationRaw.id === 'string' && (registrationRaw.status === 'ACTIVE' || registrationRaw.status === 'CANCELLED')
+        ? { id: registrationRaw.id, status: registrationRaw.status as EventRegistration['status'], verificationToken: typeof registrationRaw.verificationToken === 'string' ? registrationRaw.verificationToken : null, registeredAt: typeof registrationRaw.registeredAt === 'string' ? registrationRaw.registeredAt : null, paidRegistrationFee: typeof registrationRaw.paidRegistrationFee === 'number' ? registrationRaw.paidRegistrationFee : undefined, checkedInAt: typeof registrationRaw.checkedInAt === 'string' ? registrationRaw.checkedInAt : null }
+        : null
+      return {
+        activity: activityRecord(value.activity),
+        questions: value.questions.flatMap((item) => {
+          const row = asRecord(item)
+          if (!row || typeof row.id !== 'string' || typeof row.title !== 'string') return []
+          return [{ id: row.id, title: row.title, type: row.type as EventRegistrationQuestion['type'], required: row.required === true, placeholder: typeof row.placeholder === 'string' ? row.placeholder : null, options: Array.isArray(row.options) ? row.options.flatMap((option) => { const optionRow = asRecord(option); return optionRow && typeof optionRow.value === 'string' && typeof optionRow.label === 'string' ? [{ value: optionRow.value, label: optionRow.label }] : [] }) : [] }]
+        }),
+        registration,
+        registrationCount: Number(value.registrationCount) || 0,
+        isRegistered: value.isRegistered === true,
+        registrationStatus: typeof value.registrationStatus === 'string' ? value.registrationStatus : null,
+        registrationState: typeof value.registrationState === 'string' ? value.registrationState : 'UNKNOWN',
+        canRegister: value.canRegister === true,
+      }
+    },
+  ),
+  mine: async (options: { page?: number; pageSize?: number } = {}, client: ApiClient = apiClient) => client.get<{ registrations: MyActivityRegistration[]; page: number; pageSize: number; total: number; hasMore: boolean }>(
+    `/api/activities/me/registrations?page=${options.page || 1}&pageSize=${options.pageSize || 20}`,
+    { authenticated: true },
+    (payload) => {
+      const value = rootRecord(payload)
+      if (!Array.isArray(value.registrations)) throw contractError()
+      const registrations = value.registrations.flatMap((item) => {
+        const row = asRecord(item)
+        const registrationRaw = asRecord(row?.registration)
+        if (!row || !registrationRaw || typeof registrationRaw.id !== 'string' || (registrationRaw.status !== 'ACTIVE' && registrationRaw.status !== 'CANCELLED')) return []
+        return [{
+          activity: activityRecord(row.activity),
+          registration: {
+            id: registrationRaw.id,
+            status: registrationRaw.status as EventRegistration['status'],
+            verificationToken: typeof registrationRaw.verificationToken === 'string' ? registrationRaw.verificationToken : null,
+            registeredAt: typeof registrationRaw.registeredAt === 'string' ? registrationRaw.registeredAt : null,
+            paidRegistrationFee: typeof registrationRaw.paidRegistrationFee === 'number' ? registrationRaw.paidRegistrationFee : undefined,
+            checkedInAt: typeof registrationRaw.checkedInAt === 'string' ? registrationRaw.checkedInAt : null,
+          },
+        }]
+      })
+      const page = Number(value.page) || 1
+      const pageSize = Number(value.pageSize) || 20
+      const total = Number(value.total) || 0
+      return { registrations, page, pageSize, total, hasMore: value.hasMore === true }
+    },
+  ),
+  register: async (activityId: string, answers: Record<string, string | string[]>, client: ApiClient = apiClient) => client.post<RecordValue>(
+    `/api/activities/${encodeURIComponent(activityId)}/register`,
+    { confirm: true, answers },
+    { authenticated: true },
+  ),
+  cancelRegistration: async (activityId: string, client: ApiClient = apiClient) => client.request<RecordValue>(
+    `/api/activities/${encodeURIComponent(activityId)}/register/cancel`,
+    { method: 'POST', authenticated: true },
+  ),
+}

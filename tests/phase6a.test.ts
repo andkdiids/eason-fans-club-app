@@ -23,6 +23,8 @@ test('E院中心 classifies native, route-correction, deferred and admin entries
   assert.equal(classifyEcenterFeature({ featureKey: 'ADMIN', label: '后台管理', href: '/admin', requiresAdmin: true }), 'admin-only')
   assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/checkin')
   assert.equal(ECENTER_NATIVE_ROUTES.CANTONESE, '/cantonese')
+  assert.equal(ECENTER_NATIVE_ROUTES.ACTIVITY_CENTER, '/event-center')
+  assert.equal(ECENTER_NATIVE_ROUTES.STICKERS, '/stickers')
   assert.equal(ECENTER_NATIVE_ROUTES.BEETHOVEN, '/beethoven')
   assert.equal(ECENTER_NATIVE_ROUTES.STUDIO, '/beethoven')
 })
@@ -46,6 +48,7 @@ test('E院中心 keeps every planned entry visible without inventing unsupported
   assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'CANTONESE')!), '/cantonese')
   assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'ANGEL_GIFT')!), '/angel-gift')
   assert.equal(features.find((feature) => feature.featureKey === 'SALON')?.href, '/salon')
+  assert.equal(features.find((feature) => feature.featureKey === 'ACTIVITY_CENTER')?.href, '/event-center')
   assert.equal(ECENTER_NATIVE_ROUTES.STUDIO, '/beethoven')
 })
 

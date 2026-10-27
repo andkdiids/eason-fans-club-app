@@ -15,6 +15,7 @@ type Props = Readonly<{
   forcedLayout?: PrescriptionLayout
   spec?: PrescriptionVisualSpec
   uid?: number | null
+  nickname?: string | null
   avatarUrl?: string | null
 }>
 
@@ -48,10 +49,10 @@ function BasicPrescriptionArtwork({ draw, width, height, spec, onRetry }: { draw
   </Pressable>
 }
 
-export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: suppliedSpec, uid, avatarUrl }: Props) {
+export function PrescriptionSleeve({ draw, width, height, forcedLayout, spec: suppliedSpec, uid, nickname, avatarUrl }: Props) {
   const [pictureState, setPictureState] = useState<{ key: string; picture: ReturnType<typeof acquirePrescriptionArtwork>['value']['picture'] } | null>(null)
   const [retry, setRetry] = useState(0)
-  const identity = useMemo<PrescriptionArtworkIdentity>(() => ({ uid, avatarUrl }), [avatarUrl, uid])
+  const identity = useMemo<PrescriptionArtworkIdentity>(() => ({ uid, nickname, avatarUrl }), [avatarUrl, nickname, uid])
   const layout = forcedLayout
   const cacheKey = prescriptionArtworkCacheKey(draw, layout, identity) + (suppliedSpec ? JSON.stringify(suppliedSpec) : '')
   const input = useMemo(() => ({ draw, layout, identity, spec: suppliedSpec }), [draw, identity, layout, suppliedSpec])

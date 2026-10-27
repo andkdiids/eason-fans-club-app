@@ -69,7 +69,7 @@ export const PRESCRIPTION_PALETTE: readonly PrescriptionPalette[] = [
 
 export const PRESCRIPTION_LAYOUTS: readonly PrescriptionLayout[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
 
-export const PRESCRIPTION_ARTWORK_VERSION = 'procedural-v2'
+export const PRESCRIPTION_ARTWORK_VERSION = 'procedural-v3-paper-identity'
 export const MIN_TITLE_QUOTE_GAP = 64
 const VINYL_LABELS = ['#D94735', '#D94735', '#E45236', '#CF3E32', '#EFC448', '#2359A0', '#F3E6C5'] as const
 
