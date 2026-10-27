@@ -241,6 +241,7 @@ export function prescriptionArtworkCacheKey(draw: PrescriptionDraw, forcedLayout
     draw.points,
     forcedLayout || '',
     identity.uid ?? '',
+    identity.nickname?.trim() || '',
     identity.avatarUrl || '',
   ]))
 }
@@ -257,6 +258,8 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
   let quote: SkParagraph | null = null
   let reward: SkParagraph | null = null
   let brand: SkParagraph | null = null
+  let nickname: SkParagraph | null = null
+  let uid: SkParagraph | null = null
   let recorder: ReturnType<typeof Skia.PictureRecorder>
   try { recorder = Skia.PictureRecorder() } catch (error) { throw renderError('UNKNOWN_RENDER_FAILURE', error) }
   let stage: DailyPrescriptionRenderStage = 'FONT_LOAD_FAILED'
@@ -266,6 +269,9 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     const rewardText = foreground.reward
     reward = fitParagraph(rewardText, geometry.reward.fontSizes, ink, geometry.reward.width, geometry.reward.height, TextAlign.Center, 800, geometry.reward.maxLines)
     if (!title || !quote || !reward) throw new Error('处方文本过长，图片无法完整排版。')
+    if (foreground.nickname) nickname = fitParagraph(foreground.nickname, geometry.identity.nicknameFontSizes, ink, geometry.identity.width, geometry.identity.nicknameHeight, TextAlign.Right, 700, 1)
+    uid = fitParagraph(foreground.uid, geometry.identity.uidFontSizes, ink, geometry.identity.width, geometry.identity.uidHeight, TextAlign.Right, 700, 1)
+    if (!uid) throw new Error('用户 UID 无法在处方身份区域完整排版。')
 
     stage = 'CANVAS_DRAW_FAILED'
     const canvas = recorder.beginRecording(Skia.XYWHRect(0, 0, geometry.width, geometry.height))
@@ -285,7 +291,9 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     brand.layout(430)
     brand.paint(canvas, geometry.header.brandX, geometry.header.brandY)
     drawAvatar(canvas, avatarImage, geometry.header.avatarX, geometry.header.avatarY, geometry.header.avatarRadius, accent)
-    drawParagraph(canvas, foreground.uid, geometry.header.uidFontSize, ink, TextAlign.Left, geometry.header.uidX, geometry.header.uidY, geometry.header.uidWidth, 700)
+    nickname?.paint(canvas, geometry.identity.x, geometry.identity.nicknameY)
+    uid.layout(geometry.identity.width)
+    uid.paint(canvas, geometry.identity.x, geometry.identity.uidY)
 
     title.layout(geometry.title.width)
     title.paint(canvas, geometry.title.x, geometry.title.y)
@@ -303,6 +311,8 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     throw renderError(fallbackStage, error, fallbackStage === 'FONT_LOAD_FAILED' ? { font: 'sans-serif' } : {})
   } finally {
     brand?.dispose()
+    nickname?.dispose()
+    uid?.dispose()
     title?.dispose()
     quote?.dispose()
     reward?.dispose()

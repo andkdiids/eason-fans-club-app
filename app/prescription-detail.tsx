@@ -66,7 +66,7 @@ export default function PrescriptionDetailScreen() {
       }} /> : null}
       {draw?.lyric ? <>
         <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 3 }}>
-          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} />
+          <PrescriptionArtwork draw={draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
         </View>
         <View style={styles.metadata}>
           {draw.lyric.albumTitle ? <Text style={[styles.album, { color: theme.colors.textMuted }]}>{draw.lyric.albumTitle}</Text> : null}
@@ -76,7 +76,7 @@ export default function PrescriptionDetailScreen() {
             <Text style={[styles.reward, { color: theme.colors.accent }]}>当日获得 +{draw.points}</Text>
           </View>
           {draw.prescriptionCode ? <Text style={[styles.code, { color: theme.colors.textMuted }]}>RX {draw.prescriptionCode}</Text> : null}
-          <PrescriptionSaveAction draw={draw} uid={user?.uid} avatarUrl={user?.avatarUrl}  />
+          <PrescriptionSaveAction draw={draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
         </View>
       </> : null}
     </ScrollView>

@@ -1003,12 +1003,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const renderMuseumRow = useCallback(({ item }: { item: PaneRow }) => {
     if (item.key === 'museum') return <CollectionMuseum sections={museumSections} content={content} onOpen={openMuseumCollection} />
     if (item.key === 'badge-row') return <View style={sharedStyles.gridOuter}><ProfileBadgeGridRow badges={item.items} columns={columns} /></View>
-    if (item.key === 'prescription-row') return <View style={sharedStyles.gridOuter}><PrescriptionGridRow records={item.items} columns={columns} uid={profile?.uid} avatarUrl={profile?.avatarUrl} /></View>
+    if (item.key === 'prescription-row') return <View style={sharedStyles.gridOuter}><PrescriptionGridRow records={item.items} columns={columns} uid={profile?.uid} nickname={profile?.nickname} avatarUrl={profile?.avatarUrl} /></View>
     if (item.key === 'empty') return <View style={sharedStyles.compactEmpty}><EmptyView message={item.message} /></View>
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}><ActivityIndicator color={theme.colors.accent} size="small" /><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void loadContent(item.contentId)} /></View>
     return null
-  }, [columns, content, loadContent, museumSections, openMuseumCollection, profile?.uid, profile?.avatarUrl, theme.colors.accent, theme.colors.textMuted])
+  }, [columns, content, loadContent, museumSections, openMuseumCollection, profile?.uid, profile?.nickname, profile?.avatarUrl, theme.colors.accent, theme.colors.textMuted])
 
   useEffect(() => {
     if (pagerWidth !== windowWidth) {

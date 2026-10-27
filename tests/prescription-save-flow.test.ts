@@ -81,7 +81,7 @@ test('DAILY_RX_SAVE_USES_THE_SAME_RENDERER_AS_PREVIEW', () => {
   const saveAction = source('src/components/PrescriptionSaveAction.tsx')
   const preview = source('src/components/PrescriptionSleeve.tsx')
   const artwork = source('src/lib/prescription-export.ts')
-  assert.match(saveAction, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
+  assert.match(saveAction, /exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/)
   assert.match(preview, /recordPrescriptionArtwork\(input\.draw, input\.layout, input\.identity\)/)
   assert.match(artwork, /exportPrescriptionPng[\s\S]*?renderPrescriptionPng\(draw, forcedLayout, identity\)/)
   assert.match(artwork, /recordPrescriptionArtwork\(draw, forcedLayout, identity, avatar\?\.image \?\? null\)/)

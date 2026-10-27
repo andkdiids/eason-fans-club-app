@@ -80,7 +80,7 @@ export default function PrescriptionHistoryScreen() {
       style={[styles.item, { width: cardWidth, marginBottom: 16 }]}
     >
       <View style={[styles.sleeveFrame, { width: cardWidth, height: cardWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio, backgroundColor: theme.colors.surfaceMuted }]}>
-        <PrescriptionThumbnail draw={draw} width={cardWidth} height={cardWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio} uid={user?.uid} avatarUrl={user?.avatarUrl} />
+        <PrescriptionThumbnail draw={draw} width={cardWidth} height={cardWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
       </View>
       <Text numberOfLines={1} style={[styles.song, { color: theme.colors.text }]}>{item.lyric?.songTitle || '未命名处方'}</Text>
       <Text numberOfLines={1} style={[styles.date, { color: theme.colors.textMuted }]}>{item.dateKey}</Text>

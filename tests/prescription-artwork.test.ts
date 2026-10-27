@@ -51,9 +51,10 @@ test('fixed design canvas remains identical while only the preview scale changes
 })
 
 test('prescription artwork publishes UID without private account identifiers', () => {
+  assert.equal(prescriptionArtworkUid(1), 'UID 00001')
   assert.equal(prescriptionArtworkUid(123456), 'UID 123456')
-  assert.equal(prescriptionArtworkUid(null), 'UID')
-  assert.equal(prescriptionArtworkUid(Number.NaN), 'UID')
+  assert.equal(prescriptionArtworkUid(null), 'UID —')
+  assert.equal(prescriptionArtworkUid(Number.NaN), 'UID —')
 })
 
 test('screen and collection render from the shared fixed-canvas Picture while export stays independent', () => {
@@ -71,14 +72,14 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
   assert.match(detail, /<PrescriptionArtwork/)
   assert.match(checkin, /<PrescriptionArtwork/)
   assert.match(profile, /<PrescriptionThumbnail draw=\{draw\}/)
-  assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} avatarUrl=\{profile\?\.avatarUrl\}/)
+  assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} nickname=\{profile\?\.nickname\} avatarUrl=\{profile\?\.avatarUrl\}/)
   assert.match(history, /prescriptionHistoryRecordToDraw\(item\)/)
   assert.match(detail, /prescriptionHistoryRecordToDraw\(record\)/)
   assert.match(sleeve, /<Canvas/)
   assert.match(sleeve, /<Picture picture=\{picture\}/)
   assert.match(sleeve, /recordPrescriptionArtwork\(input\.draw, input\.layout, input\.identity\)/)
   assert.doesNotMatch(sleeve, /exportPrescriptionPng/)
-  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
+  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/)
   assert.doesNotMatch(save, /captureRef|captureTarget/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS\.width/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_HEIGHT = PRESCRIPTION_DESIGN_CANVAS\.height/)
@@ -90,6 +91,10 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
   assert.doesNotMatch(artwork, /Skia\.Surface\.MakeOffscreen\(geometry\.width, geometry\.height\)/)
   assert.match(artwork, /Paths\.cache/)
   assert.match(artwork, /credentials: 'omit'/)
+  assert.match(artwork, /nickname\?\.trim\(\)/)
+  assert.match(artwork, /nickname\?\.paint\(canvas, geometry\.identity\.x, geometry\.identity\.nicknameY\)/)
+  assert.match(artwork, /uid\.paint\(canvas, geometry\.identity\.x, geometry\.identity\.uidY\)/)
+  assert.match(sleeve, /\(\{ uid, nickname, avatarUrl \}\)/)
 })
 
 test('fixed artwork text and font size do not depend on device dimensions or system font scale', () => {
@@ -169,12 +174,25 @@ test('2026-10-26 screen, collection and export share nonempty artwork foreground
     issuedAtBeijing: null,
     lyric: { id: null, songTitle: '一个旅人', text: '处方回归测试正文', albumTitle: null },
   }
-  assert.deepEqual(prescriptionArtworkForeground(fixture, { uid: 1 }), {
+  assert.deepEqual(prescriptionArtworkForeground(fixture, { uid: 1, nickname: '  小明  ' }), {
     brand: '私家E院 ECFC',
     date: '2026.10.26',
     title: '一个旅人',
     quote: '「处方回归测试正文」',
     reward: '挂号费 +22',
-    uid: 'UID 1',
+    uid: 'UID 00001',
+    nickname: '小明',
   })
+})
+
+test('prescription identity block stays inside paper bounds and uses paper-local coordinates', () => {
+  const { paper, identity } = PRESCRIPTION_DESIGN_CANVAS
+  assert.ok(identity.x >= paper.x)
+  assert.ok(identity.x >= PRESCRIPTION_DESIGN_CANVAS.header.avatarX + PRESCRIPTION_DESIGN_CANVAS.header.avatarRadius)
+  assert.ok(identity.x + identity.width <= paper.x + paper.width - 20)
+  assert.ok(identity.nicknameY > paper.y)
+  assert.ok(identity.nicknameY + identity.nicknameHeight < identity.uidY)
+  assert.ok(identity.uidY + identity.uidHeight < paper.y + paper.height)
+  const artwork = source('src/lib/prescription-export.ts')
+  assert.match(artwork, /canvas\.rotate\(spec\.paperRotation[\s\S]*?nickname\?\.paint\(canvas, geometry\.identity/)
 })

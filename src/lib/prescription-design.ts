@@ -28,6 +28,16 @@ export const PRESCRIPTION_DESIGN_CANVAS = Object.freeze({
     uidWidth: 126,
     uidFontSize: 22,
   },
+  identity: {
+    x: 788,
+    nicknameY: 198,
+    uidY: 241,
+    width: 130,
+    nicknameHeight: 28,
+    uidHeight: 30,
+    nicknameFontSizes: [20, 18, 16, 14, 12],
+    uidFontSizes: [22, 20, 18, 16, 14, 12],
+  },
   title: {
     x: 150,
     y: 475,

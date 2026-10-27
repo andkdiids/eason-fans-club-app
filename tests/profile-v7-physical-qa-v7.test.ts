@@ -26,7 +26,7 @@ test.skip('Theme mounts one live spatial sweep with a late canonical commit and 
   assert.doesNotMatch(read('src/components/Screen.tsx'), /interpolateColor/)
   assert.match(provider, /<ThemeTransitionLayer transition=\{transition\}/)
   assert.match(provider, /THEME_CANONICAL_COMMIT/)
-  assert.match(colors, /background: '#FAFAF8'/)
+  assert.match(colors, /background: '#FFFFFF'/)
   assert.match(colors, /background: '#121212'/)
   assert.doesNotMatch(provider + layer, /captureRef|ViewShot|rootContent.*scale/)
 })
