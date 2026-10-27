@@ -13,11 +13,12 @@ type Props = Readonly<{
   height: number
   title: string
   uid?: number | null
+  nickname?: string | null
   avatarUrl?: string | null
   onClose: () => void
 }>
 
-function ArtworkGestureView({ draw, width, height, title, uid, avatarUrl }: Omit<Props, 'onClose'>) {
+function ArtworkGestureView({ draw, width, height, title, uid, nickname, avatarUrl }: Omit<Props, 'onClose'>) {
   const scale = useSharedValue(1)
   const startScale = useSharedValue(1)
   const translateX = useSharedValue(0)
@@ -73,7 +74,7 @@ function ArtworkGestureView({ draw, width, height, title, uid, avatarUrl }: Omit
   return <View style={[styles.viewport, { width, height }]} accessibilityLabel={`每日处方大图：${title}`}>
     <GestureDetector gesture={gestures}>
       <Animated.View style={[styles.imageFrame, { width, height }, imageStyle]}>
-        <PrescriptionArtwork draw={draw} width={width} height={height} uid={uid} avatarUrl={avatarUrl} />
+        <PrescriptionArtwork draw={draw} width={width} height={height} uid={uid} nickname={nickname} avatarUrl={avatarUrl} />
       </Animated.View>
     </GestureDetector>
   </View>

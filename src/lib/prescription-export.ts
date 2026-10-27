@@ -231,6 +231,7 @@ export function prescriptionArtworkCacheKey(draw: PrescriptionDraw, forcedLayout
     draw.points,
     forcedLayout || '',
     identity.uid ?? '',
+    identity.nickname || '',
     identity.avatarUrl || '',
   ]))
 }
@@ -250,6 +251,8 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
   let quote: SkParagraph | null = null
   let reward: SkParagraph | null = null
   let brand: SkParagraph | null = null
+  let nickname: SkParagraph | null = null
+  let uid: SkParagraph | null = null
   let titleWidth = 0
   let titleScale = 1
   let recorder: ReturnType<typeof Skia.PictureRecorder>
@@ -284,6 +287,30 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     brand.layout(430)
     brand.paint(canvas, 82, 110)
 
+    const identityBox = geometry.identity
+    if (foreground.nickname) {
+      const fittedNickname = fitSingleLineParagraph(foreground.nickname, identityBox.nicknameFontSizes, ink, identityBox.width)
+      nickname = fittedNickname?.paragraph || null
+      if (nickname && fittedNickname) {
+        canvas.save()
+        const x = identityBox.x + identityBox.width - fittedNickname.measuredWidth * fittedNickname.horizontalScale
+        canvas.translate(x, identityBox.nicknameY)
+        canvas.scale(fittedNickname.horizontalScale, 1)
+        nickname.paint(canvas, 0, 0)
+        canvas.restore()
+      }
+    }
+    const fittedUid = fitSingleLineParagraph(foreground.uid, identityBox.uidFontSizes, ink, identityBox.width)
+    uid = fittedUid?.paragraph || null
+    if (uid && fittedUid) {
+      canvas.save()
+      const x = identityBox.x + identityBox.width - fittedUid.measuredWidth * fittedUid.horizontalScale
+      canvas.translate(x, identityBox.uidY)
+      canvas.scale(fittedUid.horizontalScale, 1)
+      uid.paint(canvas, 0, 0)
+      canvas.restore()
+    }
+
     canvas.save()
     const titleX = spec.titleAlignment === 'left' ? titleBox.x : titleBox.x + (titleBox.width - titleWidth * titleScale) / 2
     canvas.translate(titleX, titleBox.y + Math.max(0, (titleBox.height - title.getHeight()) / 2))
@@ -312,6 +339,8 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     throw renderError(fallbackStage, error, fallbackStage === 'FONT_LOAD_FAILED' ? { font: 'sans-serif' } : {})
   } finally {
     brand?.dispose()
+    nickname?.dispose()
+    uid?.dispose()
     title?.dispose()
     quote?.dispose()
     reward?.dispose()

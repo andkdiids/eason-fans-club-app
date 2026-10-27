@@ -52,8 +52,8 @@ test('fixed design canvas remains identical while only the preview scale changes
 
 test('prescription artwork publishes UID without private account identifiers', () => {
   assert.equal(prescriptionArtworkUid(123456), 'UID 123456')
-  assert.equal(prescriptionArtworkUid(null), 'UID')
-  assert.equal(prescriptionArtworkUid(Number.NaN), 'UID')
+  assert.equal(prescriptionArtworkUid(null), 'UID —')
+  assert.equal(prescriptionArtworkUid(Number.NaN), 'UID —')
 })
 
 test('screen and collection render from the shared fixed-canvas Picture while export stays independent', () => {
@@ -73,14 +73,14 @@ test('screen and collection render from the shared fixed-canvas Picture while ex
   assert.doesNotMatch(detail, /exportPrescriptionPng/)
   assert.match(checkin, /<PrescriptionArtwork/)
   assert.match(profile, /<PrescriptionThumbnail draw=\{draw\}/)
-  assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} avatarUrl=\{profile\?\.avatarUrl\}/)
+  assert.match(profileScreen, /<PrescriptionGridRow records=\{item\.items\} columns=\{columns\} uid=\{profile\?\.uid\} nickname=\{profile\?\.nickname\} avatarUrl=\{profile\?\.avatarUrl\}/)
   assert.match(history, /prescriptionHistoryRecordToDraw\(item\)/)
   assert.match(detail, /prescriptionHistoryRecordToDraw\(record\)/)
   assert.match(sleeve, /<Canvas/)
   assert.match(sleeve, /<Picture picture=\{picture\}/)
   assert.match(sleeve, /acquirePrescriptionArtwork\(input\.draw, input\.layout, input\.identity, input\.spec\)/)
   assert.doesNotMatch(sleeve, /exportPrescriptionPng/)
-  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
+  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/)
   assert.doesNotMatch(save, /captureRef|captureTarget/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_WIDTH = PRESCRIPTION_DESIGN_CANVAS\.width/)
   assert.match(artwork, /PRESCRIPTION_EXPORT_HEIGHT = PRESCRIPTION_DESIGN_CANVAS\.height/)
@@ -225,10 +225,10 @@ test('detail shares cached artwork while save exports the deterministic fixed-ca
   const detail = source('app/prescription-detail.tsx')
   const save = source('src/components/PrescriptionSaveAction.tsx')
   const artwork = source('src/lib/prescription-export.ts')
-  assert.match(detail, /<PrescriptionArtworkViewer[\s\S]*?uid=\{user\?\.uid\}[\s\S]*?avatarUrl=\{user\?\.avatarUrl\}/)
+  assert.match(detail, /<PrescriptionArtworkViewer[\s\S]*?uid=\{user\?\.uid\}[\s\S]*?nickname=\{user\?\.nickname\}[\s\S]*?avatarUrl=\{user\?\.avatarUrl\}/)
   assert.match(artwork, /prescriptionPictureCache = new RefCountedCache<CachedPrescriptionArtwork>\(24, 500\)/)
   assert.match(artwork, /acquirePrescriptionArtwork/)
-  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
+  assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/)
   assert.match(artwork, /prescriptionArtworkCacheKey\(draw, forcedLayout, identity\)/)
   assert.match(artwork, /new File\(Paths\.cache, fileName\)/)
   assert.match(artwork, /file\.exists && file\.size > 0/)
@@ -256,6 +256,32 @@ test('2026-10-26 screen, collection and export share nonempty artwork foreground
     title: '一个旅人',
     quote: '「处方回归测试正文」',
     reward: '挂号费 +22',
-    uid: 'UID 1',
+    uid: 'UID 00001',
+    nickname: '',
   })
+})
+
+test('prescription identity keeps the public UID format and names the real user', () => {
+  const fixture: PrescriptionDraw = {
+    id: 'identity-test', userId: null, dateKey: '2026-10-26', points: 22, totalPoints: 1203,
+    prescriptionCode: null, issuedAt: null, issuedAtBeijing: null,
+    lyric: { id: null, songTitle: '一个旅人', text: '处方回归测试正文', albumTitle: null },
+  }
+  const foreground = prescriptionArtworkForeground(fixture, { uid: 8, nickname: '  小院友  ' })
+  assert.equal(foreground.nickname, '小院友')
+  assert.equal(foreground.uid, 'UID 00008')
+  assert.equal(prescriptionArtworkUid(8), 'UID 00008')
+  assert.equal(prescriptionArtworkForeground(fixture, {}).uid, 'UID —')
+})
+
+test('prescription poster identity uses paper-local coordinates and follows paper rotation', () => {
+  const design = PRESCRIPTION_DESIGN_CANVAS
+  const exportSource = source('src/lib/prescription-export.ts')
+  assert.ok(design.identity.x > 430, 'identity column stays to the right of the brand text')
+  assert.ok(design.identity.x + design.identity.width < design.paper.width, 'identity remains inside the paper bounds')
+  assert.ok(design.identity.nicknameY < design.title.y, 'identity does not overlap the title region')
+  assert.match(exportSource, /canvas\.translate\(paperX, paperY\)[\s\S]*canvas\.rotate\(spec\.paperRotation[\s\S]*nickname\.paint\(canvas/)
+  assert.match(exportSource, /identity\.nickname \|\| ''/)
+  assert.match(exportSource, /identity\.nicknameFontSizes|identityBox\.nicknameFontSizes/)
+  assert.match(exportSource, /PRESCRIPTION_ARTWORK_VERSION/)
 })

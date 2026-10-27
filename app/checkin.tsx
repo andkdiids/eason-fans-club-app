@@ -333,9 +333,9 @@ export default function CheckinScreen() {
             <Text style={[styles.status, { color: prescription.hasDrawn ? theme.colors.success : theme.colors.text }]}>{prescription.hasDrawn ? '今日处方已领取' : '今日未领取处方'}</Text>
             {prescription.draw?.lyric ? <>
               <View style={{ width: prescriptionArtworkWidth, height: prescriptionArtworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 2, marginTop: 12 }}>
-                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkHeight} uid={user?.uid} avatarUrl={user?.avatarUrl} />
+                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkHeight} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
               </View>
-              <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} avatarUrl={user?.avatarUrl} />
+              <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
             </> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
             {prescription.hasDrawn && prescription.draw ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{prescription.draw.points} · 累计：{prescription.draw.totalPoints}</Text> : null}
             {prescriptionError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}

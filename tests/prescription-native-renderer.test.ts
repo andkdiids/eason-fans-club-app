@@ -52,20 +52,19 @@ function loadRecorder(failFonts = false) {
     runInNewContext(code, { require: requireModule, module, exports: module.exports, __DEV__: false, console })
     return module.exports
   }
-  const recorder = load(path.join(process.cwd(), 'src/lib/prescription-export.ts')).recordPrescriptionArtwork as (draw: unknown) => { spec: { paperRotation: number }; picture: unknown }
+  const recorder = load(path.join(process.cwd(), 'src/lib/prescription-export.ts')).recordPrescriptionArtwork as (draw: unknown, forcedLayout?: unknown, identity?: { uid?: number | null; nickname?: string | null }) => { spec: { paperRotation: number }; picture: unknown }
   return { recorder, painted, rotations }
 }
 
-test('native-shaped paragraph builder without dispose renders the canonical foreground instead of falling back', () => {
+test('native-shaped paragraph builder without dispose renders paper-local nickname and padded UID', () => {
   const { recorder, painted, rotations } = loadRecorder()
   const title = '还有什么可以送给你'
-  const result = recorder({ id: 'fixture', dateKey: '2026-10-27', points: 22, lyric: { songTitle: title, text: '固定设计画布回归测试正文' } })
+  const result = recorder({ id: 'fixture', dateKey: '2026-10-27', points: 22, lyric: { songTitle: title, text: '固定设计画布回归测试正文' } }, undefined, { uid: 8, nickname: '小熊' })
   assert.ok(result.picture)
-  for (const text of ['私家E院 ECFC', title, '「固定设计画布回归测试正文」', '挂号费 +22', '2026.10.27']) assert.ok(painted.some((item) => item.text === text), text)
+  for (const text of ['私家E院 ECFC', '小熊', 'UID 00008', title, '「固定设计画布回归测试正文」', '挂号费 +22', '2026.10.27']) assert.ok(painted.some((item) => item.text === text), text)
   assert.equal(painted.filter((item) => item.text === title).length, 1)
   assert.ok(painted.find((item) => item.text === title)!.size > 24)
   assert.ok(rotations.includes(result.spec.paperRotation))
-  assert.ok(painted.every((item) => !item.text.includes('UID')))
 })
 
 test('a real renderer font failure stays a recoverable error and never becomes a fake successful artwork', () => {

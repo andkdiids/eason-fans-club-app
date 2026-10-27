@@ -1,0 +1,149 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
+import { useRouter } from 'expo-router'
+import { eventCenterApi, type EventCenterActivity, type MyActivityRegistration } from '@/src/api/event-center'
+import { useAuth } from '@/src/auth/AuthProvider'
+import { ErrorView } from '@/src/components/ErrorView'
+import { RemoteImage } from '@/src/components/RemoteImage'
+import { Screen } from '@/src/components/Screen'
+import { formatServerDate } from '@/src/lib/date'
+import { useAppTheme } from '@/src/theme'
+
+type Mode = 'all' | 'mine'
+type Filter = 'ALL' | 'ONGOING' | 'UPCOMING' | 'ENDED'
+type ListEntry = { kind: 'activity'; activity: EventCenterActivity } | { kind: 'registration'; value: MyActivityRegistration }
+
+const FILTERS: readonly [Filter, string][] = [['ALL', '全部'], ['ONGOING', '进行中'], ['UPCOMING', '即将开始'], ['ENDED', '已结束']]
+
+function statusLabel(status: string) {
+  if (status === 'ONGOING') return '进行中'
+  if (status === 'UPCOMING') return '即将开始'
+  if (status === 'ENDED') return '已结束'
+  if (status === 'CANCELLED') return '已取消'
+  return status || '状态待更新'
+}
+
+function activityDate(activity: EventCenterActivity) {
+  const start = activity.startsAt ? formatServerDate(activity.startsAt) : ''
+  const end = activity.endsAt ? formatServerDate(activity.endsAt) : ''
+  if (start && end && start !== end) return `${start} — ${end}`
+  return start || end || '时间待公布'
+}
+
+export default function EventCenterScreen() {
+  const theme = useAppTheme()
+  const router = useRouter()
+  const { status } = useAuth()
+  const [mode, setMode] = useState<Mode>('all')
+  const [filter, setFilter] = useState<Filter>('ALL')
+  const [activities, setActivities] = useState<EventCenterActivity[]>([])
+  const [registrations, setRegistrations] = useState<MyActivityRegistration[]>([])
+  const [page, setPage] = useState(1)
+  const [hasMore, setHasMore] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const sequence = useRef(0)
+  const list = mode === 'all' ? activities.map((activity): ListEntry => ({ kind: 'activity', activity })) : registrations.map((value): ListEntry => ({ kind: 'registration', value }))
+
+  const load = useCallback(async (nextPage = 1, refresh = false) => {
+    const requestId = ++sequence.current
+    if (refresh) setRefreshing(true)
+    else if (nextPage > 1) setLoadingMore(true)
+    else setLoading(true)
+    setError(null)
+    try {
+      if (mode === 'mine') {
+        if (status === 'unauthenticated') {
+          setRegistrations([]); setHasMore(false); setPage(1)
+        } else {
+          const response = await eventCenterApi.mine({ page: nextPage })
+          if (requestId !== sequence.current) return
+          setRegistrations((current) => nextPage === 1 ? response.registrations : [...current, ...response.registrations.filter((item) => !current.some((row) => row.registration.id === item.registration.id))])
+          setHasMore(response.hasMore)
+          setPage(response.page)
+        }
+      } else {
+        const response = await eventCenterApi.list({ page: nextPage, status: filter })
+        if (requestId !== sequence.current) return
+        setActivities((current) => nextPage === 1 ? response.activities : [...current, ...response.activities.filter((item) => !current.some((row) => row.id === item.id))])
+        setHasMore(nextPage * response.pageSize < response.total)
+        setPage(response.page)
+      }
+    } catch (cause) {
+      if (requestId === sequence.current) setError(cause instanceof Error ? cause.message : '活动信息暂时无法读取')
+    } finally {
+      if (requestId === sequence.current) { setLoading(false); setRefreshing(false); setLoadingMore(false) }
+    }
+  }, [filter, mode, status])
+
+  useEffect(() => {
+    setActivities([]); setRegistrations([]); setPage(1); setHasMore(false)
+    void load(1)
+    return () => { sequence.current += 1 }
+  }, [load])
+
+  const open = (id: string) => router.push({ pathname: '/event-center/[activityId]', params: { activityId: id } })
+  const needsLogin = mode === 'mine' && status === 'unauthenticated'
+  const header = <View>
+    <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text style={[styles.headerTitle, { color: theme.colors.text }]}>活动中心</Text><View style={styles.back} /></View>
+    <View style={styles.tabs}>{([['all', '活动'], ['mine', '我的报名']] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: mode === key }} onPress={() => setMode(key)} style={[styles.tab, { borderBottomColor: mode === key ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: mode === key ? theme.colors.accent : theme.colors.textMuted, fontWeight: '600' }}>{label}</Text></Pressable>)}</View>
+    {mode === 'all' ? <View style={styles.filters}>{FILTERS.map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: filter === key }} onPress={() => setFilter(key)} style={[styles.filter, { backgroundColor: filter === key ? theme.colors.accentSoft : 'transparent' }]}><Text style={{ color: filter === key ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}</View> : null}
+    {error && list.length ? <Text accessibilityRole="alert" style={[styles.inlineError, { color: theme.colors.danger }]}>{error}</Text> : null}
+  </View>
+
+  if (needsLogin) return <Screen edges={['top']}><>{header}<View style={styles.center}><Text style={{ color: theme.colors.textMuted }}>登录后查看自己的报名记录</Text><Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={{ color: theme.colors.surface, fontWeight: '700' }}>去登录</Text></Pressable></View></></Screen>
+  if (loading && !list.length) return <Screen edges={['top']}><>{header}<View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取活动…</Text></View></></Screen>
+  if (error && !list.length) return <Screen edges={['top']}><>{header}<ErrorView message={error} onRetry={() => void load(1, true)} /></></Screen>
+
+  return <Screen edges={['top']}>
+    <FlatList
+      data={list}
+      keyExtractor={(item) => item.kind === 'activity' ? `activity:${item.activity.id}` : `registration:${item.value.registration.id}`}
+      contentContainerStyle={styles.list}
+      ListHeaderComponent={header}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(1, true)} tintColor={theme.colors.accent} />}
+      onEndReached={() => { if (!loadingMore && hasMore) void load(page + 1) }}
+      onEndReachedThreshold={0.4}
+      ListEmptyComponent={<View style={styles.empty}><Text style={{ color: theme.colors.textMuted }}>{mode === 'mine' ? '暂无活动报名记录' : '目前没有可展示的活动'}</Text></View>}
+      ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.accent} style={{ padding: 18 }} /> : <View style={{ height: 20 }} />}
+      renderItem={({ item }) => {
+        const activity = item.kind === 'activity' ? item.activity : item.value.activity
+        const registration = item.kind === 'registration' ? item.value.registration : null
+        return <Pressable accessibilityRole="button" onPress={() => open(activity.id)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <RemoteImage uri={activity.coverUrl || activity.bannerUrl} label={activity.title} style={styles.cover} />
+          <View style={styles.cardBody}>
+            <View style={styles.titleRow}><Text numberOfLines={2} style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text><Text style={[styles.status, { color: registration?.status === 'ACTIVE' ? theme.colors.success : theme.colors.accent }]}>{registration ? registration.status === 'ACTIVE' ? '已报名' : '已取消' : statusLabel(activity.displayStatus)}</Text></View>
+            <Text numberOfLines={2} style={[styles.description, { color: theme.colors.textMuted }]}>{activity.subtitle || activity.description || '查看活动详情与参加规则'}</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activityDate(activity)}{activity.locationName ? ` · ${activity.locationName}` : ''}</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.signupCount}{activity.signupLimit ? ` / ${activity.signupLimit}` : ''} 人报名 · {activity.registrationFee > 0 ? `${activity.registrationFee} 挂号费` : '免费报名'}</Text>
+          </View>
+        </Pressable>
+      }}
+    />
+  </Screen>
+}
+
+const styles = StyleSheet.create({
+  header: { minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
+  back: { width: 64, minHeight: 44, justifyContent: 'center' },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700' },
+  tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E5E7EB' },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 46, borderBottomWidth: 2 },
+  filters: { flexDirection: 'row', paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
+  filter: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 6 },
+  inlineError: { paddingHorizontal: 16, paddingVertical: 10, fontSize: 12 },
+  list: { paddingBottom: 16 },
+  card: { marginHorizontal: 14, marginTop: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden' },
+  cover: { width: '100%', aspectRatio: 2.2 },
+  cardBody: { padding: 13, gap: 6 },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  title: { flex: 1, fontSize: 16, fontWeight: '700', lineHeight: 22 },
+  status: { fontSize: 12, fontWeight: '600', marginTop: 3 },
+  description: { fontSize: 13, lineHeight: 19 },
+  meta: { fontSize: 11, lineHeight: 16 },
+  empty: { alignItems: 'center', padding: 36 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
+  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 8 },
+})
