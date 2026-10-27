@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
@@ -10,7 +10,7 @@ import type { AngelGiftDraw, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftV
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
-import { BadgeGalleryCard, OwnedBadgeViewer } from '@/src/components/angel-gift/BadgeMaterial'
+import { BadgeArtwork, BadgeGalleryCard, OwnedBadgeViewer } from '@/src/components/angel-gift/BadgeMaterial'
 import { GalaxyPool } from '@/src/components/angel-gift/GalaxyPool'
 import { AngelGiftReveal } from '@/src/components/angel-gift/AngelGiftReveal'
 import { useAngelGiftMotion } from '@/src/components/angel-gift/useAngelGiftMotion'
@@ -80,6 +80,8 @@ export function AngelGiftScreen() {
   const drawLock = useRef(false)
   const phaseRef = useRef<AngelGiftRevealPhase>('IDLE')
   const readiness = useRef({ result: false, image: false, charge: false })
+  const drawResultRef = useRef<AngelGiftDraw | null>(null)
+  const skipRequested = useRef(false)
   const refreshAfterReveal = useRef(false)
   const screenMounted = useRef(true)
   const { width } = useWindowDimensions()
@@ -100,6 +102,16 @@ export function AngelGiftScreen() {
     const visible = contentOffset.y < bounds.y + bounds.height && contentOffset.y + layoutMeasurement.height > bounds.y
     if (visible !== poolVisibility.current) { poolVisibility.current = visible; setPoolVisible(visible) }
   }, [])
+  const onSelectBadge = useCallback((badge: AngelGiftVisibleBadge) => setSelectedBadge(badge), [])
+  const renderBadge = useCallback(({ item }: { item: AngelGiftVisibleBadge }) => <BadgeGalleryCard
+    badge={item}
+    width={(width - 52) / 2}
+    active={motion.active && visibleIds.has(item.id)}
+    quality={motion.quality}
+    clock={motion.clock}
+    reduced={Boolean(reducedMotion)}
+    onPress={onSelectBadge}
+  />, [motion.active, motion.clock, motion.quality, onSelectBadge, reducedMotion, visibleIds, width])
   useEffect(() => {
     screenMounted.current = true
     return () => {
@@ -178,6 +190,8 @@ export function AngelGiftScreen() {
   const submitDraw = useCallback(async () => {
     if (drawLock.current || !canDraw || !campaign) return
     drawLock.current = true
+    drawResultRef.current = null
+    skipRequested.current = false
     readiness.current = { result: false, image: false, charge: false }
     dispatchReveal('START')
     setDrawing(true)
@@ -186,6 +200,7 @@ export function AngelGiftScreen() {
     try {
       const result = await angelGiftApi.draw({ campaignId: campaign.id, idempotencyKey: randomUUID() })
       if (!screenMounted.current) return
+      drawResultRef.current = result.draw
       setDrawResult(result.draw)
       readiness.current.result = true
       if (!result.draw.badge?.imageUrl) readiness.current.image = true
@@ -197,20 +212,46 @@ export function AngelGiftScreen() {
       } else {
         refreshAfterReveal.current = true
       }
-      startRevealWhenReady()
+      if (skipRequested.current) {
+        skipRequested.current = false
+        dispatchReveal('SKIP')
+        setDrawing(false)
+        if (refreshAfterReveal.current) {
+          refreshAfterReveal.current = false
+          void load(true)
+        }
+      } else startRevealWhenReady()
     } catch (error) {
       if (!screenMounted.current) return
+      skipRequested.current = false
       setActionError(angelGiftErrorPresentation(error, '本次抽取未能完成，请稍后重试。').message)
       dispatchReveal('FAILED')
       drawLock.current = false
       setDrawing(false)
     }
-  }, [campaign, canDraw, dispatchReveal, startRevealWhenReady])
+  }, [campaign, canDraw, dispatchReveal, load, startRevealWhenReady])
+
+  const skipReveal = useCallback(() => {
+    const phase = phaseRef.current
+    if (phase === 'IDLE' || phase === 'ERROR' || phase === 'RESULT_IDLE') return
+    if (!drawResultRef.current) {
+      skipRequested.current = true
+      return
+    }
+    skipRequested.current = false
+    dispatchReveal('SKIP')
+    setDrawing(false)
+    if (refreshAfterReveal.current) {
+      refreshAfterReveal.current = false
+      void load(true)
+    }
+  }, [dispatchReveal, load])
 
   const dismissReveal = useCallback(() => {
     if (revealPhase !== 'RESULT_IDLE' && revealPhase !== 'ERROR') return
     dispatchReveal('RESET')
     drawLock.current = false
+    skipRequested.current = false
     setDrawing(false)
   }, [dispatchReveal, revealPhase])
 
@@ -218,6 +259,8 @@ export function AngelGiftScreen() {
     if (revealPhase !== 'RESULT_IDLE') return
     dispatchReveal('RESET')
     drawLock.current = false
+    skipRequested.current = false
+    drawResultRef.current = null
     setDrawResult(null)
     requestAnimationFrame(() => { void submitDraw() })
   }, [dispatchReveal, revealPhase, submitDraw])
@@ -270,7 +313,7 @@ export function AngelGiftScreen() {
           keyExtractor={(badge) => badge.id}
           numColumns={2}
           columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 12 }}
-          renderItem={({ item }) => <BadgeGalleryCard badge={item} width={(width - 52) / 2} active={motion.active && visibleIds.has(item.id)} quality={motion.quality} clock={motion.clock} reduced={Boolean(reducedMotion)} onPress={() => setSelectedBadge(item)} />}
+          renderItem={renderBadge}
           initialNumToRender={6}
           maxToRenderPerBatch={4}
           windowSize={5}
@@ -338,7 +381,7 @@ export function AngelGiftScreen() {
               {drawResult && revealPhase === 'IDLE' ? (
                 <View style={[styles.resultSection, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} accessibilityLiveRegion="polite">
                   <SectionHeading>本次结果</SectionHeading>
-                  {drawResult.badge?.imageUrl ? <Image source={{ uri: drawResult.badge.imageUrl }} resizeMode="contain" style={styles.revealedBadgeImage} accessibilityLabel={drawResult.badge.name} /> : null}
+                  {drawResult.badge?.imageUrl ? <BadgeArtwork id={drawResult.badge.id} imageUrl={drawResult.badge.imageUrl} rarity={drawResult.badge.rarity || ''} size={136} mode="gallery" reduced={Boolean(reducedMotion)} active={false} accessibilityLabel={drawResult.badge.name} /> : null}
                   <Text style={[styles.resultTitle, { color: theme.colors.text }]}>{resultTitle(drawResult)}</Text>
                   <Text style={[styles.body, { color: theme.colors.text }]}>{drawResult.prizeName}</Text>
                   {drawResult.rewardAmount ? <Text style={[styles.body, { color: theme.colors.success }]}>服务器记账 +{drawResult.rewardAmount} 挂号费</Text> : null}
@@ -388,11 +431,13 @@ export function AngelGiftScreen() {
           draw={drawResult}
           error={actionError}
           clock={motion.clock}
+          quality={motion.quality}
           reduced={Boolean(reducedMotion)}
           canDrawAgain={canDraw}
           onEvent={handleRevealEvent}
           onMinimumChargeElapsed={onMinimumChargeElapsed}
           onBadgeReady={onBadgeReady}
+          onSkip={skipReveal}
           onDismiss={dismissReveal}
           onDrawAgain={drawAgain}
           onViewCollection={() => { dismissReveal(); router.push('/angel-gift/pharmacy') }}

@@ -1,25 +1,27 @@
 /* eslint-disable react-hooks/immutability -- Reanimated SharedValue mutations run in UI-thread worklets and sensor listeners. */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { Canvas, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, Rect, useImage } from '@shopify/react-native-skia'
+import { Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Canvas, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, Rect, type SkImage } from '@shopify/react-native-skia'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { DeviceMotion } from 'expo-sensors'
-import { badgeFoilStyle, badgeMaterialTracking, filterBadgeMotion, INITIAL_BADGE_MOTION, resolveGestureTilt } from '@/src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, filterBadgeMotion, INITIAL_BADGE_MOTION, readBadgeMotionAngles, resolveGestureTilt } from '@/src/lib/angel-gift-material'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
+import { useBadgeImageUri, useBadgeSkiaImage } from './useBadgeImage'
 
 type ArtworkProps = {
   id: string; imageUrl: string | null; rarity: string; size: number; owned?: boolean
   mode: 'gallery' | 'viewer' | 'reveal'; reduced: boolean; active?: boolean
   clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number>
   revealProgress?: SharedValue<number>
+  accessibilityLabel?: string
   onReady?: () => void; onLoadError?: (error: Error) => void
 }
 
-function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress, reduced }: Omit<ArtworkProps, 'imageUrl'> & { image: NonNullable<ReturnType<typeof useImage>> }) {
+function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress, reduced }: Omit<ArtworkProps, 'imageUrl'> & { image: SkImage }) {
   const travel = useSharedValue(-1.5)
   const material = badgeFoilStyle(id, rarity, true)
   useEffect(() => {
@@ -51,39 +53,82 @@ function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, reve
   </Mask>
 }
 
-export function BadgeArtwork({ imageUrl, owned = true, active = true, reduced, onReady, onLoadError, ...props }: ArtworkProps) {
-  const image = useImage(imageUrl, onLoadError)
+function GalleryBadgeArtwork({ id, imageUrl, size, accessibilityLabel, onReady, onLoadError }: ArtworkProps) {
+  const { uri, error, retry, diskHit, bytes, elapsedMs } = useBadgeImageUri(imageUrl)
+  const [nativeError, setNativeError] = useState(false)
+  const startedAt = useRef(0)
+  useEffect(() => { setNativeError(false) }, [uri])
   useEffect(() => {
-    if (image || !imageUrl) onReady?.()
-  }, [image, imageUrl, onReady])
+    if (uri || !imageUrl || error || nativeError) onReady?.()
+    if (error || nativeError) onLoadError?.(new Error('Badge image could not be loaded.'))
+  }, [error, imageUrl, nativeError, onLoadError, onReady, uri])
+  const retryImage = (event: { stopPropagation?: () => void }) => {
+    event.stopPropagation?.()
+    setNativeError(false)
+    retry()
+  }
+  return <View style={{ width: size, height: size }}>
+    {uri && !nativeError ? <Image
+      source={{ uri }}
+      style={StyleSheet.absoluteFill}
+      resizeMode="contain"
+      resizeMethod="resize"
+      fadeDuration={0}
+      accessibilityLabel={accessibilityLabel || `${id} 勋章图案`}
+      onLoadStart={() => { startedAt.current = performance.now() }}
+      onLoad={() => { if (__DEV__) console.debug('[AngelGiftBadgeDisplay]', JSON.stringify({ cache: diskHit ? 'disk' : 'download', bytes, resolveMs: elapsedMs, displayMs: Math.round(performance.now() - startedAt.current) })) }}
+      onError={() => setNativeError(true)}
+    /> : <View style={styles.placeholder}>
+      <Text style={styles.placeholderGlyph}>✧</Text>
+      {imageUrl && (error || nativeError) ? <>
+        <Text style={styles.imageError}>图片暂不可用</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="重新加载勋章图片" onPress={retryImage} style={styles.imageRetry}><Text style={styles.imageRetryText}>重试</Text></Pressable>
+      </> : null}
+    </View>}
+  </View>
+}
+
+function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, reduced, active = true, onReady, onLoadError, ...props }: ArtworkProps) {
+  const { image, error, retry } = useBadgeSkiaImage(imageUrl, mode === 'reveal' ? 'result' : 'visible')
+  useEffect(() => {
+    if (image || !imageUrl || error) onReady?.()
+    if (error) onLoadError?.(new Error('Badge image could not be loaded.'))
+  }, [error, image, imageUrl, onLoadError, onReady])
   const actualOpacity = useDerivedValue(() => props.revealProgress ? Math.max(0, Math.min(1, (props.revealProgress.value - 0.28) / 0.24)) : 1)
   const silhouetteOpacity = useDerivedValue(() => props.revealProgress ? 1 - Math.max(0, Math.min(1, (props.revealProgress.value - 0.18) / 0.32)) : 0)
-  return <View style={{ width: props.size, height: props.size }}>
+  return <View style={{ width: size, height: size }}>
     {image ? <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
       {props.revealProgress ? <SkiaGroup opacity={silhouetteOpacity}>
-        <SkiaImage image={image} x={0} y={0} width={props.size} height={props.size} fit="contain">
+        <SkiaImage image={image} x={0} y={0} width={size} height={size} fit="contain">
           <ColorMatrix matrix={[0, 0, 0, 0, 0.12, 0, 0, 0, 0, 0.15, 0, 0, 0, 0, 0.2, 0, 0, 0, 1, 0]} />
         </SkiaImage>
       </SkiaGroup> : null}
       <SkiaGroup opacity={actualOpacity}>
-        <SkiaImage image={image} x={0} y={0} width={props.size} height={props.size} fit="contain">
+        <SkiaImage image={image} x={0} y={0} width={size} height={size} fit="contain">
           {!owned ? <ColorMatrix matrix={[0, 0, 0, 0, 0.36, 0, 0, 0, 0, 0.4, 0, 0, 0, 0, 0.42, 0, 0, 0, 0.38, 0]} /> : null}
         </SkiaImage>
-        {owned && active ? <Specular {...props} image={image} reduced={reduced} /> : null}
+        {owned && active ? <Specular id={id} rarity={rarity} size={size} mode={mode} clock={props.clock} rotateX={props.rotateX} rotateY={props.rotateY} revealProgress={props.revealProgress} reduced={reduced} image={image} /> : null}
       </SkiaGroup>
-    </Canvas> : <View style={styles.placeholder}><Text style={styles.placeholderGlyph}>✧</Text></View>}
+    </Canvas> : <View style={styles.placeholder}>
+      <Text style={styles.placeholderGlyph}>✧</Text>
+      {error ? <Pressable accessibilityRole="button" accessibilityLabel="重新加载勋章图片" onPress={retry} style={styles.imageRetry}><Text style={styles.imageRetryText}>重试</Text></Pressable> : null}
+    </View>}
   </View>
 }
 
-export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; onPress: () => void }) {
+export function BadgeArtwork(props: ArtworkProps) {
+  return props.mode === 'gallery' ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} />
+}
+
+export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; onPress: (badge: AngelGiftVisibleBadge) => void }) {
   const theme = useAppTheme()
   const height = width * 1.24
   const artworkSize = width * 0.78
   const hiddenUnowned = badge.isHidden && !badge.isOwned
   const label = hiddenUnowned ? '未揭晓收藏款' : badge.name
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !badge.isOwned }} accessibilityLabel={`${badge.isOwned ? '已拥有' : '尚未收集'} ${label}，${badge.rarity}`} disabled={!badge.isOwned} onPress={onPress} style={{ width, height }}>
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !badge.isOwned }} accessibilityLabel={`${badge.isOwned ? '已拥有' : '尚未收集'} ${label}，${badge.rarity}`} disabled={!badge.isOwned} onPress={() => onPress(badge)} style={{ width, height }}>
     <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned={badge.isOwned} variant="compact" width={width} height={height} active={active && quality < 2} reduced={reduced} clock={clock}>
-      <View style={styles.galleryContent} pointerEvents="none">
+      <View style={styles.galleryContent}>
         <BadgeArtwork id={badge.id} imageUrl={hiddenUnowned ? null : badge.imageUrl} rarity={badge.rarity} size={artworkSize} owned={badge.isOwned} mode="gallery" clock={clock} active={active && quality < 2} reduced={reduced} />
         <Text style={[styles.cardName, { color: badge.isOwned ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={1}>{label}</Text>
         <Text style={[styles.cardRarity, { color: theme.colors.textMuted }]}>{badge.rarity}</Text>
@@ -134,9 +179,11 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
       DeviceMotion.setUpdateInterval(32)
       subscription = DeviceMotion.addListener(({ rotation, orientation }) => {
         if (!mounted) return
+        const angles = readBadgeMotionAngles({ rotation })
+        if (!angles) return
         const now = Date.now()
         const degrees = 180 / Math.PI
-        const next = filterBadgeMotion(state, rotation.beta * degrees, rotation.gamma * degrees, orientation, lastTimestamp ? now - lastTimestamp : 32)
+        const next = filterBadgeMotion(state, angles.beta * degrees, angles.gamma * degrees, orientation, lastTimestamp ? now - lastTimestamp : 32)
         state = next.state
         lastTimestamp = now
         const motionScale = reduced ? 0.85 : 1
@@ -246,13 +293,16 @@ const styles = StyleSheet.create({
   galleryContent: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
   cardName: { fontSize: 13, fontWeight: '600', marginTop: 2, paddingHorizontal: 9, textAlign: 'center' },
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(4, 9, 16, 0.82)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(245, 242, 235, 0.94)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   viewerCardFrame: { borderRadius: 22, shadowColor: '#655D50', shadowOpacity: 0.17, shadowRadius: 20, shadowOffset: { width: 0, height: 12 }, elevation: 7 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 26, paddingBottom: 22, gap: 5 },
   viewerBadge: { marginBottom: 7, alignItems: 'center', justifyContent: 'center' },
   viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: 3, paddingHorizontal: 12 },
   viewerMeta: { color: '#737169', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3 },
   gestureHint: { color: '#737169', fontSize: 11, textAlign: 'center', marginTop: 6 },
+  imageError: { color: '#74756F', fontSize: 10, textAlign: 'center', marginTop: 2 },
+  imageRetry: { minWidth: 44, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  imageRetryText: { color: '#527D9B', fontSize: 11, fontWeight: '700' },
   close: { minHeight: 48, minWidth: 60, alignItems: 'center', justifyContent: 'center' },
   viewerClose: { position: 'absolute', top: 6, right: 8, zIndex: 3 },
   diagnostic: { position: 'absolute', bottom: 20, alignSelf: 'center', padding: 8, fontSize: 9, lineHeight: 13, backgroundColor: '#FFFFFFD9', borderRadius: 6 },

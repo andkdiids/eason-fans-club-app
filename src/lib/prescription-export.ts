@@ -319,7 +319,9 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
 }
 
 type CachedPrescriptionArtwork = { picture: SkPicture; spec: PrescriptionVisualSpec; dispose: () => void }
-const prescriptionPictureCache = new RefCountedCache<CachedPrescriptionArtwork>(24)
+// Skia Canvas commits can replay Picture nodes during navigation/list recycling. Keep an
+// evicted native Picture alive briefly so the host renderer can finish its commit.
+const prescriptionPictureCache = new RefCountedCache<CachedPrescriptionArtwork>(24, 500)
 
 /** A shared Skia picture lease for the shelf thumbnail and detail route. */
 export function acquirePrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?: PrescriptionLayout, identity: PrescriptionArtworkIdentity = {}, suppliedSpec?: PrescriptionVisualSpec) {

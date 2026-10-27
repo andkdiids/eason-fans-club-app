@@ -226,7 +226,7 @@ test('detail shares cached artwork while save exports the deterministic fixed-ca
   const save = source('src/components/PrescriptionSaveAction.tsx')
   const artwork = source('src/lib/prescription-export.ts')
   assert.match(detail, /<PrescriptionArtworkViewer[\s\S]*?uid=\{user\?\.uid\}[\s\S]*?avatarUrl=\{user\?\.avatarUrl\}/)
-  assert.match(artwork, /prescriptionPictureCache = new RefCountedCache<CachedPrescriptionArtwork>\(24\)/)
+  assert.match(artwork, /prescriptionPictureCache = new RefCountedCache<CachedPrescriptionArtwork>\(24, 500\)/)
   assert.match(artwork, /acquirePrescriptionArtwork/)
   assert.match(save, /exportPrescriptionPng\(draw, undefined, \{ uid, avatarUrl \}\)/)
   assert.match(artwork, /prescriptionArtworkCacheKey\(draw, forcedLayout, identity\)/)

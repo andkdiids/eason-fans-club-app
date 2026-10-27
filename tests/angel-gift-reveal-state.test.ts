@@ -43,8 +43,8 @@ test('actual badge rarity values map to distinct reveal profiles without adding 
   const styles = ANGEL_GIFT_RARITY_ORDER.map(angelGiftRevealStyle)
   assert.equal(new Set(styles.map((style) => style.primary)).size, styles.length)
   assert.deepEqual(styles.map((style) => style.rarity), [...ANGEL_GIFT_RARITY_ORDER])
-  assert.deepEqual(styles.map((style) => style.rayCount), [8, 12, 16, 20, 28])
-  assert.deepEqual(styles.map((style) => style.particleCount), [14, 22, 32, 44, 60])
+  assert.deepEqual(styles.map((style) => style.rayCount), [6, 8, 10, 12, 16])
+  assert.deepEqual(styles.map((style) => style.particleCount), [8, 12, 16, 20, 24])
   assert.equal(angelGiftRevealStyle('UNKNOWN').rarity, 'COMMON')
 })
 
@@ -71,6 +71,20 @@ test('server response, image readiness, and minimum galaxy charge still gate the
   assert.match(reveal, /onLoadError=\{reportBadgeReady\}/)
 })
 
+test('skip fast-forwards an active animation without skipping the server result', () => {
+  const activePhases: AngelGiftRevealPhase[] = ['REQUESTING', 'GALAXY_CHARGE', 'LIGHT_ACCELERATION', 'FULLSCREEN_BURST', 'RARITY_REVEAL', 'WHITEOUT', 'BADGE_POPUP']
+  for (const phase of activePhases) assert.equal(transitionAngelGiftReveal(phase, 'SKIP'), 'RESULT_IDLE', phase)
+  assert.equal(transitionAngelGiftReveal('IDLE', 'SKIP'), 'IDLE')
+  assert.equal(transitionAngelGiftReveal('ERROR', 'SKIP'), 'ERROR')
+  assert.equal(transitionAngelGiftReveal('RESULT_IDLE', 'SKIP'), 'RESULT_IDLE')
+
+  const screen = source('src/components/AngelGiftScreen.tsx')
+  assert.match(screen, /if \(!drawResultRef\.current\) \{\s*skipRequested\.current = true/)
+  assert.match(screen, /drawResultRef\.current = result\.draw/)
+  assert.match(screen, /onSkip=\{skipReveal\}/)
+  assert.match(screen, /angelGiftApi\.draw\(\{ campaignId: campaign\.id, idempotencyKey: randomUUID\(\) \}\)/)
+})
+
 test('full-screen light, rarity reveal, short whiteout, and a compact reward popup replace the old meteor and full-screen badge', () => {
   const reveal = source('src/components/angel-gift/AngelGiftReveal.tsx')
   assert.match(reveal, /<Modal visible=\{visible\}/)
@@ -83,8 +97,9 @@ test('full-screen light, rarity reveal, short whiteout, and a compact reward pop
   assert.match(reveal, /styles\.whiteout/)
   assert.match(reveal, /styles\.popup/)
   assert.match(reveal, /width: popupWidth/)
-  assert.match(reveal, /style\.rayCount/)
-  assert.match(reveal, /style\.particleCount/)
+  assert.match(reveal, /activeRayCount/)
+  assert.match(reveal, /activeParticleCount/)
+  assert.match(reveal, /backgroundColor: '#F6F2E9'/)
   assert.doesNotMatch(reveal, /METEOR_APPROACH|meteorHead|meteorTail|<BadgeArtwork[^\n]*size=\{width\}/)
   assert.match(reveal, /收下/)
   assert.match(reveal, /查看收藏/)

@@ -78,11 +78,13 @@ function AngelGiftRevealPreview() {
         draw={draw}
         error={null}
         clock={motion.clock}
+        quality={motion.quality}
         reduced={Boolean(reduced)}
         canDrawAgain
         onEvent={dispatch}
         onMinimumChargeElapsed={() => dispatch('READY')}
         onBadgeReady={() => undefined}
+        onSkip={() => dispatch('SKIP')}
         onDismiss={reset}
         onDrawAgain={drawAgain}
         onViewCollection={reset}

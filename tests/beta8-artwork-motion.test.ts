@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MIN_TITLE_QUOTE_GAP, resolvePrescriptionVisual } from '../src/lib/prescription-visual-spec'
-import { badgeFoilStyle, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, sampleFrameQuality } from '../src/lib/angel-gift-material'
+import { badgeFoilStyle, filterBadgeMotion, resolveGestureTilt, composeBadgeTilt, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_BADGE_MOTION, INITIAL_FRAME_QUALITY, mapDeviceMotionAxes, readBadgeMotionAngles, sampleFrameQuality } from '../src/lib/angel-gift-material'
 
 const source = (file: string) => readFileSync(file, 'utf8')
 test('procedural artwork varies actual geometry and keeps text, labels and paper safe across 500 results', () => {
@@ -61,6 +61,11 @@ test('motion calibrates a held phone to zero, filters jitter, wraps angles and c
   assert.deepEqual(mapDeviceMotionAxes(10, 20, 90), { pitch: 20, roll: -10 })
   assert.deepEqual(mapDeviceMotionAxes(10, 20, -90), { pitch: -20, roll: 10 })
   assert.deepEqual(mapDeviceMotionAxes(10, 20, 180), { pitch: -10, roll: -20 })
+  assert.deepEqual(readBadgeMotionAngles({ rotation: { beta: 10, gamma: 20 } }), { beta: 10, gamma: 20 })
+  assert.equal(readBadgeMotionAngles(undefined), null)
+  assert.equal(readBadgeMotionAngles({ rotation: undefined }), null)
+  assert.equal(readBadgeMotionAngles({ rotation: { beta: Number.NaN, gamma: 20 } }), null)
+  assert.equal(readBadgeMotionAngles({ rotation: { beta: 10, gamma: Number.POSITIVE_INFINITY } }), null)
 })
 
 test('gesture tilt follows horizontal and vertical drags, clamps, composes with sensor tilt, and returns to sensor baseline', () => {
@@ -144,7 +149,7 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   assert.match(reveal, /scheduleOnRN/)
   assert.match(reveal, /<Circle/)
   assert.match(reveal, /<RadialGradient/)
-  assert.match(reveal, /#081321/)
+  assert.match(reveal, /#F6F2E9/)
   assert.doesNotMatch(reveal, /panelProgress|CARD_EXPANDED/)
   assert.match(galaxy, /Math\.sin\(clock\.value/)
   assert.doesNotMatch(material + galaxy + clock, /setInterval|setTimeout|Math\.random|fps\s*[:=]/i)

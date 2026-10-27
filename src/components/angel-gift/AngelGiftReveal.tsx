@@ -16,17 +16,19 @@ type Props = Readonly<{
   draw: AngelGiftDraw | null
   error: string | null
   clock: SharedValue<number>
+  quality: number
   reduced: boolean
   canDrawAgain: boolean
   onEvent: (event: AngelGiftRevealEvent) => void
   onMinimumChargeElapsed: () => void
   onBadgeReady: () => void
+  onSkip: () => void
   onDismiss: () => void
   onDrawAgain: () => void
   onViewCollection: () => void
 }>
 
-export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAgain, onEvent, onMinimumChargeElapsed, onBadgeReady, onDismiss, onDrawAgain, onViewCollection }: Props) {
+export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, canDrawAgain, onEvent, onMinimumChargeElapsed, onBadgeReady, onSkip, onDismiss, onDrawAgain, onViewCollection }: Props) {
   const insets = useSafeAreaInsets()
   const { width, height } = useWindowDimensions()
   const visible = phase !== 'IDLE'
@@ -52,8 +54,10 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
     x: centerX + (x - 160) * starScale,
     y: centerY + (y - 102) * starScale,
   }))), [centerX, centerY, starScale])
-  const rays = useMemo(() => Array.from({ length: 28 }, (_, index) => {
-    const angle = (Math.PI * 2 * index) / 28 + 0.08
+  const activeRayCount = Math.max(4, Math.floor(style.rayCount * (quality === 0 ? 1 : quality === 1 ? 0.7 : 0.45)))
+  const activeParticleCount = Math.max(5, Math.floor(style.particleCount * (quality === 0 ? 1 : quality === 1 ? 0.68 : 0.42)))
+  const rays = useMemo(() => Array.from({ length: 16 }, (_, index) => {
+    const angle = (Math.PI * 2 * index) / 16 + 0.08
     const inner = burstMax * (0.1 + (index % 4) * 0.018)
     const outer = burstMax * (0.76 + (index % 3) * 0.08)
     return {
@@ -63,7 +67,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
       width: index % 5 === 0 ? 2.2 : index % 2 === 0 ? 1.2 : 0.65,
     }
   }), [burstMax, centerX, centerY])
-  const particles = useMemo(() => Array.from({ length: style.particleCount }, (_, index) => {
+  const particles = useMemo(() => Array.from({ length: activeParticleCount }, (_, index) => {
     const angle = index * 2.399963229728653 + 0.17
     const startRadius = burstMax * (0.025 + (index % 7) * 0.012)
     const endRadius = startRadius + burstMax * (0.025 + (index % 4) * 0.009)
@@ -72,7 +76,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
       start: vec(centerX + Math.cos(angle) * startRadius, centerY + Math.sin(angle) * startRadius),
       end: vec(centerX + Math.cos(angle) * endRadius, centerY + Math.sin(angle) * endRadius),
     }
-  }), [burstMax, centerX, centerY, style.particleCount])
+  }), [activeParticleCount, burstMax, centerX, centerY])
   const particleTransform = useDerivedValue(() => [
     { translateX: centerX }, { translateY: centerY },
     { scale: 0.72 + accelerationProgress.value * 0.58 + burstProgress.value * 1.08 },
@@ -87,7 +91,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
     { translateX: centerX }, { translateY: centerY }, { rotate: clock.value * 0.035 }, { scale: galaxyScale.value },
     { translateX: -centerX }, { translateY: -centerY },
   ])
-  const coreRadius = useDerivedValue(() => 10 + chargeProgress.value * 21 + accelerationProgress.value * Math.min(width, height) * 0.31 + Math.sin(clock.value * 1.8) * 1.5)
+  const coreRadius = useDerivedValue(() => 9 + chargeProgress.value * 14 + accelerationProgress.value * Math.min(width, height) * 0.16 + Math.sin(clock.value * 1.8) * 1.2)
   const chargeRingRadius = useDerivedValue(() => 28 + chargeProgress.value * 32)
   const chargeRingOpacity = useDerivedValue(() => 0.24 + chargeProgress.value * 0.42)
   const haloRadius = useDerivedValue(() => 34 + chargeProgress.value * 54 + burstProgress.value * burstMax * 1.3)
@@ -101,7 +105,12 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
   const flashStyle = useAnimatedStyle(() => ({ opacity: whiteoutOpacity.value }))
   const popupStyle = useAnimatedStyle(() => ({
     opacity: interpolate(popupProgress.value, [0, 0.18, 1], [0, 1, 1]),
-    transform: [{ scale: popupProgress.value }, { translateY: interpolate(popupProgress.value, [0, 1], [14, 0]) }],
+    transform: [
+      { perspective: 900 },
+      { rotateY: `${interpolate(popupProgress.value, [0, 1], [14, 0])}deg` },
+      { scale: popupProgress.value },
+      { translateY: interpolate(popupProgress.value, [0, 1], [14, 0]) },
+    ],
   }))
 
   const reportBadgeReady = useCallback(() => {
@@ -193,14 +202,14 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
               : phase === 'BADGE_POPUP' ? '本次获得'
                 : ''
 
-  return <Modal visible={visible} transparent animationType={reduced ? 'none' : 'fade'} statusBarTranslucent onRequestClose={isResult || isFailure ? onDismiss : undefined}>
+  return <Modal visible={visible} transparent animationType={reduced ? 'none' : 'fade'} statusBarTranslucent onRequestClose={isResult || isFailure ? onDismiss : onSkip}>
     <GestureHandlerRootView style={styles.modalRoot} unstable_forceActive>
       <View style={[styles.backdrop, { paddingTop: Math.max(insets.top, 16), paddingBottom: Math.max(insets.bottom, 16) }]}>
         <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Group transform={galaxyTransform}>
             <Points points={starPoints} mode="points" strokeWidth={1.65} color="#DCCB9C" opacity={0.58} />
             <Circle c={vec(centerX, centerY)} r={haloRadius} opacity={0.72}>
-              <RadialGradient c={vec(centerX, centerY)} r={haloRadius} colors={[style.glow + '58', style.primary + '18', '#101B2A00']} />
+            <RadialGradient c={vec(centerX, centerY)} r={haloRadius} colors={[style.glow + '74', style.primary + '20', '#FFF8E900']} />
             </Circle>
             <Circle c={vec(centerX, centerY)} r={chargeRingRadius} style="stroke" strokeWidth={1.1} color={style.secondary} opacity={chargeRingOpacity} />
           </Group>
@@ -210,7 +219,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
           <Circle c={vec(centerX, centerY)} r={coreRadius} opacity={0.95}>
             <RadialGradient c={vec(centerX, centerY)} r={Math.max(1, Math.min(width, height) * 0.44)} colors={['#FFFFFFFF', style.glow + 'DD', style.primary + '52', '#FFFFFF00']} positions={[0, 0.08, 0.42, 1]} />
           </Circle>
-          {rays.map((ray) => <Line key={'ray-' + ray.index} p1={ray.start} p2={ray.end} color={ray.index % 3 === 0 ? style.glow : style.secondary} strokeWidth={ray.width} strokeCap="round" opacity={ray.index < style.rayCount ? rayOpacity : 0} />)}
+          {rays.slice(0, activeRayCount).map((ray) => <Line key={'ray-' + ray.index} p1={ray.start} p2={ray.end} color={ray.index % 3 === 0 ? style.glow : style.secondary} strokeWidth={ray.width} strokeCap="round" opacity={rayOpacity} />)}
           <Group transform={particleTransform}>
             {particles.map((particle) => <Line key={'particle-' + particle.index} p1={particle.start} p2={particle.end} color={particle.index % 4 === 0 ? style.glow : style.secondary} strokeWidth={particle.index % 5 === 0 ? 1.3 : 0.75} strokeCap="round" opacity={particleOpacity} />)}
           </Group>
@@ -221,7 +230,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
         {draw?.badge ? <View pointerEvents="none" style={styles.preload}><BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={1} mode="reveal" reduced active clock={clock} onReady={reportBadgeReady} onLoadError={reportBadgeReady} /></View> : null}
         <View style={styles.topBar}>
           <Text style={styles.brand}>天使的礼物</Text>
-          {(isResult || isFailure) ? <Pressable accessibilityRole="button" accessibilityLabel="关闭揭晓" onPress={onDismiss} style={styles.closeButton}><Text style={styles.closeText}>关闭</Text></Pressable> : null}
+          {(isResult || isFailure) ? <Pressable accessibilityRole="button" accessibilityLabel="关闭揭晓" onPress={onDismiss} style={styles.closeButton}><Text style={styles.closeText}>关闭</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="跳过抽卡动画" onPress={onSkip} style={styles.closeButton}><Text style={styles.closeText}>跳过</Text></Pressable>}
         </View>
         <View style={styles.stage}>
           {resultReady && draw ? <Animated.View style={[styles.popup, { width: popupWidth, borderColor: style.primary, shadowColor: style.glow }, popupStyle]}>
@@ -255,28 +264,28 @@ export function AngelGiftReveal({ phase, draw, error, clock, reduced, canDrawAga
 
 const styles = StyleSheet.create({
   modalRoot: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: '#081321', alignItems: 'center', paddingHorizontal: 20 },
+  backdrop: { flex: 1, backgroundColor: '#F6F2E9', alignItems: 'center', paddingHorizontal: 20 },
   topBar: { width: '100%', minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  brand: { color: '#E9E4D6', fontSize: 13, letterSpacing: 1.4, fontWeight: '700' },
+  brand: { color: '#796441', fontSize: 13, letterSpacing: 1.4, fontWeight: '700' },
   closeButton: { position: 'absolute', right: 0, minWidth: 56, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  closeText: { color: '#E6D49B', fontSize: 14, fontWeight: '700' },
+  closeText: { color: '#7E6A46', fontSize: 14, fontWeight: '700' },
   stage: { width: '100%', flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 },
-  popup: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, borderWidth: 1.2, borderRadius: 20, backgroundColor: '#142235', shadowOpacity: 0.38, shadowRadius: 30, shadowOffset: { width: 0, height: 0 }, elevation: 12 },
-  popupEyebrow: { color: '#AAB8C9', fontSize: 11, letterSpacing: 1.5, fontWeight: '700', marginBottom: 11 },
-  artworkFrame: { alignItems: 'center', justifyContent: 'center', borderRadius: 16, borderWidth: 1, backgroundColor: '#0D1928', overflow: 'hidden', marginBottom: 9 },
+  popup: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, borderWidth: 1.2, borderRadius: 20, backgroundColor: '#FFFCF5', shadowOpacity: 0.2, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
+  popupEyebrow: { color: '#93836A', fontSize: 11, letterSpacing: 1.5, fontWeight: '700', marginBottom: 11 },
+  artworkFrame: { alignItems: 'center', justifyContent: 'center', borderRadius: 16, borderWidth: 1, backgroundColor: '#F6F1E7', overflow: 'hidden', marginBottom: 9 },
   rewardGlyph: { fontSize: 70, fontWeight: '300' },
-  heading: { color: '#F0E8D1', fontSize: 17, lineHeight: 23, fontWeight: '700', textAlign: 'center', marginTop: 2 },
-  name: { color: '#F0E8D1', fontSize: 16, lineHeight: 22, fontWeight: '700', textAlign: 'center', marginTop: 5 },
-  meta: { color: '#AEB8C7', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 5 },
-  status: { color: '#B8C2D0', fontSize: 13, lineHeight: 20, textAlign: 'center' },
+  heading: { color: '#302D28', fontSize: 17, lineHeight: 23, fontWeight: '700', textAlign: 'center', marginTop: 2 },
+  name: { color: '#302D28', fontSize: 16, lineHeight: 22, fontWeight: '700', textAlign: 'center', marginTop: 5 },
+  meta: { color: '#716957', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 5 },
+  status: { color: '#746A58', fontSize: 13, lineHeight: 20, textAlign: 'center' },
   actions: { width: '100%', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 14 },
   actionButton: { width: '100%', minHeight: 44, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   primaryButton: { backgroundColor: '#D7BF78' },
   primaryText: { color: '#23272C', fontSize: 14, fontWeight: '700' },
-  secondaryButton: { borderWidth: 1, borderColor: '#52667E', backgroundColor: '#182A40' },
-  secondaryText: { color: '#DEE4ED', fontSize: 13, fontWeight: '600' },
-  errorPanel: { width: '82%', alignItems: 'center', padding: 22, borderRadius: 16, borderWidth: 1, borderColor: '#7D6771', backgroundColor: '#142235', gap: 18 },
-  error: { color: '#E6C7C2', fontSize: 14, lineHeight: 21, textAlign: 'center' },
+  secondaryButton: { borderWidth: 1, borderColor: '#D9CCB2', backgroundColor: '#FFFDF8' },
+  secondaryText: { color: '#65573F', fontSize: 13, fontWeight: '600' },
+  errorPanel: { width: '82%', alignItems: 'center', padding: 22, borderRadius: 16, borderWidth: 1, borderColor: '#D8CBB5', backgroundColor: '#FFFCF5', gap: 18 },
+  error: { color: '#765A55', fontSize: 14, lineHeight: 21, textAlign: 'center' },
   loadingCopy: { alignItems: 'center', gap: 12, padding: 20 },
   loadingMark: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.8, borderTopColor: 'transparent' },
   preload: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -4, top: -4 },

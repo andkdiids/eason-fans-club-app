@@ -120,15 +120,14 @@ export function GalaxyPool({ reduced, active, quality, clock, rotation, charge }
     <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
       <Group transform={[{ translateX: offsetX }, { translateY: offsetY }, { scale }]}>
         {active && !reduced ? <MovingField clock={clock} rotation={rotation} charge={chargeStyle} convergence={convergence} quality={quality} /> : <>
-          <Circle c={vec(112, 91)} r={94} opacity={0.1}><RadialGradient c={vec(112, 91)} r={94} colors={['#776B9E55', '#536C7A24', '#18233200']} /></Circle>
+          <Circle c={vec(112, 91)} r={94} opacity={0.24}><RadialGradient c={vec(112, 91)} r={94} colors={['#D9CDAF4A', '#B9CAD124', '#F6F2E900']} /></Circle>
           {GALAXY_STAR_LAYERS.map((layer, index) => {
             const visible = Math.ceil(layer.length * (quality === 0 ? 1 : quality === 1 ? 0.7 : 0.4))
-            return <Points key={`static-${index}`} points={layer.slice(0, visible).map(({ x, y }) => ({ x, y }))} mode="points" strokeWidth={index === 0 ? 1.15 : index === 1 ? 1.65 : 2.2} color={index === 0 ? '#AAB7C7' : index === 1 ? '#D4C49A' : '#E8D9B7'} opacity={index === 0 ? 0.28 : 0.42} />
+            return <Points key={`static-${index}`} points={layer.slice(0, visible).map(({ x, y }) => ({ x, y }))} mode="points" strokeWidth={index === 0 ? 1.15 : index === 1 ? 1.65 : 2.2} color={index === 0 ? '#94AABD' : index === 1 ? '#C6AD70' : '#AFA1C1'} opacity={index === 0 ? 0.38 : 0.56} />
           })}
-          <Oval x={30} y={45} width={260} height={118} style="stroke" strokeWidth={0.8} color="#A5B9C7" opacity={0.32} />
-          <Oval x={49} y={54} width={222} height={98} style="stroke" strokeWidth={0.65} color="#C7B18C" opacity={0.28} />
-          <Circle c={CENTER} r={30} color="#C5AE77" opacity={0.32} />
-          <Circle c={CENTER} r={20} opacity={0.7}><RadialGradient c={CENTER} r={24} colors={['#E0D09B', '#877B6655', '#343E4C00']} /></Circle>
+          <Oval x={30} y={45} width={260} height={118} style="stroke" strokeWidth={0.8} color="#9AB3C4" opacity={0.44} />
+          <Oval x={49} y={54} width={222} height={98} style="stroke" strokeWidth={0.65} color="#C4AA6C" opacity={0.4} />
+          <Circle c={CENTER} r={24} opacity={0.78}><RadialGradient c={CENTER} r={30} colors={['#FFFDF3CC', '#E8D9AE70', '#F6F2E900']} /></Circle>
         </>}
       </Group>
     </Canvas>
@@ -138,7 +137,7 @@ export function GalaxyPool({ reduced, active, quality, clock, rotation, charge }
 }
 
 const styles = StyleSheet.create({
-  pool: { width: '100%', backgroundColor: '#0D1824', borderRadius: 12, overflow: 'hidden', alignItems: 'center', marginBottom: 16 },
-  core: { position: 'absolute', fontSize: 29, lineHeight: 36, color: '#E5D4A9' },
-  caption: { position: 'absolute', color: '#B7C2CD', fontSize: 12, letterSpacing: 0.3 },
+  pool: { width: '100%', backgroundColor: '#F5F1E8', borderRadius: 12, overflow: 'hidden', alignItems: 'center', marginBottom: 16 },
+  core: { position: 'absolute', fontSize: 29, lineHeight: 36, color: '#9D7A3C', textShadowColor: '#FFF7DD', textShadowRadius: 8 },
+  caption: { position: 'absolute', color: '#756D5D', fontSize: 12, letterSpacing: 0.3 },
 })

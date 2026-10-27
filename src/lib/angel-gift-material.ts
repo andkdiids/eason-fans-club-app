@@ -43,11 +43,11 @@ export type AngelGiftRevealStyle = Readonly<{
 }>
 
 const REVEAL_STYLES: Record<AngelGiftRarity, AngelGiftRevealStyle> = {
-  COMMON: { rarity: 'COMMON', label: '普通', primary: '#E3E9F0', secondary: '#AAB8C9', glow: '#DCEBFF', particleCount: 14, rayCount: 8, intensity: 0.62 },
-  RARE: { rarity: 'RARE', label: '稀有', primary: '#5AD8F5', secondary: '#4489E8', glow: '#80E9FF', particleCount: 22, rayCount: 12, intensity: 0.78 },
-  EPIC: { rarity: 'EPIC', label: '史诗', primary: '#D49AFF', secondary: '#F276CA', glow: '#EDAFFF', particleCount: 32, rayCount: 16, intensity: 0.9 },
-  LEGENDARY: { rarity: 'LEGENDARY', label: '传说', primary: '#FFD36E', secondary: '#FFF2BC', glow: '#FFE59A', particleCount: 44, rayCount: 20, intensity: 1 },
-  LIMITED: { rarity: 'LIMITED', label: '限定', primary: '#FFF4D0', secondary: '#F4B9F8', glow: '#FFF9E4', particleCount: 60, rayCount: 28, intensity: 1.16 },
+  COMMON: { rarity: 'COMMON', label: '普通', primary: '#C8B98F', secondary: '#E8DDBB', glow: '#F8EAC5', particleCount: 8, rayCount: 6, intensity: 0.52 },
+  RARE: { rarity: 'RARE', label: '稀有', primary: '#8AAFC4', secondary: '#C4DBE6', glow: '#DFEFF3', particleCount: 12, rayCount: 8, intensity: 0.62 },
+  EPIC: { rarity: 'EPIC', label: '史诗', primary: '#A894B8', secondary: '#DEC5DF', glow: '#F0DDF1', particleCount: 16, rayCount: 10, intensity: 0.72 },
+  LEGENDARY: { rarity: 'LEGENDARY', label: '传说', primary: '#C7A95D', secondary: '#F0DCA0', glow: '#FFF0C7', particleCount: 20, rayCount: 12, intensity: 0.82 },
+  LIMITED: { rarity: 'LIMITED', label: '限定', primary: '#BAA775', secondary: '#D9C9E8', glow: '#FFF1D4', particleCount: 24, rayCount: 16, intensity: 0.9 },
 }
 
 export function angelGiftRevealStyle(rarity: string | null | undefined): AngelGiftRevealStyle {
@@ -81,6 +81,13 @@ export function mapDeviceMotionAxes(beta: number, gamma: number, orientation: nu
   if (orientation === -90) return { pitch: -gamma, roll: beta }
   if (orientation === 180) return { pitch: -beta, roll: -gamma }
   return { pitch: beta, roll: gamma }
+}
+
+export function readBadgeMotionAngles(reading: { rotation?: { beta?: number | null; gamma?: number | null } | null } | null | undefined) {
+  const beta = reading?.rotation?.beta
+  const gamma = reading?.rotation?.gamma
+  if (typeof beta !== 'number' || !Number.isFinite(beta) || typeof gamma !== 'number' || !Number.isFinite(gamma)) return null
+  return { beta, gamma }
 }
 
 /** Calibrate the held posture, then map a 10-20 degree tilt to a visible 5-9 degree card response. */
