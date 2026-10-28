@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Debug', 'Release', 'CredentialCheck')]
+    [ValidateSet('Debug', 'Release', 'CredentialCheck', 'ConfigCheck')]
     [string]$Mode = 'Debug',
     [string]$AndroidProjectRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'android'),
     [string]$KeystorePath = $env:ECFC_ANDROID_KEYSTORE_FILE,
@@ -13,6 +13,17 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+function Read-AndroidAppConfig([string]$AndroidRoot) {
+    # Windows PowerShell 5 defaults to the legacy ANSI code page, not UTF-8.
+    Get-Content -LiteralPath (Join-Path (Split-Path $AndroidRoot -Parent) 'app.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+if ($Mode -eq 'ConfigCheck') {
+    $config = Read-AndroidAppConfig $AndroidProjectRoot
+    Write-Output "APP_PACKAGE=$($config.expo.android.package)"
+    Write-Output "APP_VERSION=$($config.expo.version)"
+    Write-Output "APP_VERSION_CODE=$($config.expo.android.versionCode)"
+    return
+}
 $gradle = Join-Path $AndroidProjectRoot 'gradlew.bat'
 if (-not (Test-Path -LiteralPath $gradle -PathType Leaf)) { throw 'Android Gradle wrapper is missing. Prepare the native build directory first.' }
 
@@ -133,7 +144,7 @@ try {
     $expectedDigest = '12954323F60A594D2AB69DCB93112E8EB0A63344B11C03DAB5FCCA51A3FCD52B'
     if ($digests.Count -ne 1 -or $digests[0] -ne $expectedDigest) { throw 'APK signer does not match the expected official ECFC certificate.' }
 
-    $app = Get-Content -LiteralPath (Join-Path (Split-Path $AndroidProjectRoot -Parent) 'app.json') -Raw | ConvertFrom-Json
+    $app = Read-AndroidAppConfig $AndroidProjectRoot
     $badging = & (Join-Path $buildTools.FullName 'aapt.exe') dump badging $apk 2>&1
     if ($LASTEXITCODE -ne 0) { throw 'Could not inspect APK package metadata.' }
     $packageLine = @($badging | Where-Object { $_ -match '^package: ' }) | Select-Object -First 1

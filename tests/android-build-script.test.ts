@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -38,6 +38,20 @@ test('debug task does not require release credentials', { skip: process.platform
     assert.match(run.stdout, /DEBUG_WARNING/)
     assert.match(run.stdout, /DEBUG_BUILD=SUCCESS/)
     assert.doesNotMatch(run.stdout, /SIGNING_CHILD_ENV/)
+  } finally { removeFixture(root) }
+})
+
+test('Windows PowerShell reads non-ASCII app configuration as UTF-8', { skip: process.platform !== 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'ecfc-config-check-'))
+  try {
+    const android = join(root, 'android')
+    mkdirSync(android)
+    writeFileSync(join(root, 'app.json'), JSON.stringify({ expo: { name: '私家E院', version: '1.0.0-beta.18', android: { package: 'fans.ecfc.app', versionCode: 18 } } }), 'utf8')
+    const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', scriptPath, '-Mode', 'ConfigCheck', '-AndroidProjectRoot', android], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /APP_PACKAGE=fans\.ecfc\.app/)
+    assert.match(run.stdout, /APP_VERSION=1\.0\.0-beta\.18/)
+    assert.match(run.stdout, /APP_VERSION_CODE=18/)
   } finally { removeFixture(root) }
 })
 
