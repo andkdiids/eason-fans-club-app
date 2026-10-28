@@ -1,12 +1,12 @@
 /* eslint-disable react-hooks/immutability -- Reanimated SharedValue mutations run in UI-thread worklets and sensor listeners. */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { AppState, Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { Canvas, Circle, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, RadialGradient, Rect, vec, type SkImage } from '@shopify/react-native-skia'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { DeviceMotion } from 'expo-sensors'
-import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, filterBadgeMotion, INITIAL_BADGE_MOTION, readBadgeMotionAngles, resolveGestureTilt } from '@/src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, badgeQuaternionMatrix, badgeTiltGlowIntensity, multiplyBadgeQuaternions, quaternionFromBadgeMotion, readBadgeMotionAngles, relativeBadgeMotionAngles, relativeBadgeQuaternion, resolveBadgeTouchRotation, resolveBadgeTwistRotation, shouldRunBadgeMotion } from '@/src/lib/angel-gift-material'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
@@ -171,7 +171,7 @@ export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, a
 })
 
 export type MotionDiagnostic = Readonly<{
-  gestureX: number; gestureY: number; sensorX: number; sensorY: number
+  gestureX: number; gestureY: number; sensorX: number; sensorY: number; sensorZ: number
   effectiveTiltX: number; effectiveTiltY: number; lightX: number; lightY: number
   calibrated: boolean
 }>
@@ -179,11 +179,18 @@ export type MotionDiagnostic = Readonly<{
 const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, reduced, clock, onDiagnostic }: { badge: AngelGiftVisibleBadge; size: number; width: number; enabled: boolean; reduced: boolean; clock: SharedValue<number>; onDiagnostic: (value: MotionDiagnostic) => void }) {
   const rotateX = useSharedValue(0)
   const rotateY = useSharedValue(0)
+  const sensorQuaternionW = useSharedValue(1)
+  const sensorQuaternionX = useSharedValue(0)
+  const sensorQuaternionY = useSharedValue(0)
+  const sensorQuaternionZ = useSharedValue(0)
   const sensorX = useSharedValue(0)
   const sensorY = useSharedValue(0)
-  const gestureX = useSharedValue(0)
-  const gestureY = useSharedValue(0)
-  const touchActive = useSharedValue(false)
+  const sensorZ = useSharedValue(0)
+  const touchRotationX = useSharedValue(0)
+  const touchRotationY = useSharedValue(0)
+  const touchRotationZ = useSharedValue(0)
+  const touchStartRotationX = useSharedValue(0)
+  const touchStartRotationY = useSharedValue(0)
   const gestureUpdateCount = useSharedValue(0)
   const zoom = useSharedValue(1)
   const zoomStart = useSharedValue(1)
@@ -195,77 +202,121 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
   useEffect(() => {
     let mounted = true
     let subscription: ReturnType<typeof DeviceMotion.addListener> | undefined
-    let state = { ...INITIAL_BADGE_MOTION }
-    let lastTimestamp = 0
+    let appStateSubscription: ReturnType<typeof AppState.addEventListener> | undefined
+    let referenceQuaternion: ReturnType<typeof quaternionFromBadgeMotion> = null
+    let referenceAngles: ReturnType<typeof readBadgeMotionAngles> = null
+    let lastOrientation: number | null = null
+    let startGeneration = 0
     lastDiagnosticAt.current = 0
     rotateX.value = 0
     rotateY.value = 0
     sensorX.value = 0
     sensorY.value = 0
-    gestureX.value = 0
-    gestureY.value = 0
-    if (enabled) void (async () => {
-      if (!(await DeviceMotion.isAvailableAsync()) || !mounted) return
+    sensorZ.value = 0
+    sensorQuaternionW.value = 1
+    sensorQuaternionX.value = 0
+    sensorQuaternionY.value = 0
+    sensorQuaternionZ.value = 0
+    const resetSensorPose = () => {
+      referenceQuaternion = null
+      referenceAngles = null
+      lastOrientation = null
+      sensorQuaternionW.value = 1
+      sensorQuaternionX.value = 0
+      sensorQuaternionY.value = 0
+      sensorQuaternionZ.value = 0
+      sensorX.value = 0
+      sensorY.value = 0
+      sensorZ.value = 0
+      rotateX.value = 0
+      rotateY.value = 0
+    }
+    const stopSensor = () => {
+      startGeneration += 1
+      subscription?.remove()
+      subscription = undefined
+      resetSensorPose()
+    }
+    const startSensor = async () => {
+      if (!shouldRunBadgeMotion(enabled, AppState.currentState) || subscription) return
+      const generation = ++startGeneration
+      if (!(await DeviceMotion.isAvailableAsync()) || !mounted || generation !== startGeneration) return
       let permission = await DeviceMotion.getPermissionsAsync()
-      if (permission.status !== 'granted' && permission.canAskAgain && mounted) permission = await DeviceMotion.requestPermissionsAsync()
-      if (permission.status !== 'granted' || !mounted) return
-      DeviceMotion.setUpdateInterval(32)
+      if (permission.status !== 'granted' && permission.canAskAgain && mounted && generation === startGeneration) permission = await DeviceMotion.requestPermissionsAsync()
+      if (permission.status !== 'granted' || !mounted || generation !== startGeneration || AppState.currentState !== 'active') return
+      DeviceMotion.setUpdateInterval(16)
       subscription = DeviceMotion.addListener(({ rotation, orientation }) => {
         if (!mounted) return
         const angles = readBadgeMotionAngles({ rotation })
-        if (!angles) return
-        const now = Date.now()
-        const degrees = 180 / Math.PI
-        const next = filterBadgeMotion(state, angles.beta * degrees, angles.gamma * degrees, orientation, lastTimestamp ? now - lastTimestamp : 32)
-        state = next.state
-        lastTimestamp = now
-        const motionScale = reduced ? 0.85 : 1
-        sensorX.value = next.x * motionScale
-        sensorY.value = next.y * motionScale
-        if (!touchActive.value) {
-          rotateX.value = withSpring(Math.max(-15, Math.min(15, sensorX.value + gestureX.value)), { damping: 24, stiffness: 210, mass: 0.5 })
-          rotateY.value = withSpring(Math.max(-15, Math.min(15, sensorY.value + gestureY.value)), { damping: 24, stiffness: 210, mass: 0.5 })
+        const currentQuaternion = angles ? quaternionFromBadgeMotion(angles) : null
+        if (!angles || !currentQuaternion) return
+        if (!referenceQuaternion || !referenceAngles || lastOrientation !== orientation) {
+          referenceQuaternion = currentQuaternion
+          referenceAngles = angles
+          lastOrientation = orientation
         }
+        const relative = relativeBadgeQuaternion(referenceQuaternion, currentQuaternion)
+        sensorQuaternionW.value = relative.w
+        sensorQuaternionX.value = relative.x
+        sensorQuaternionY.value = relative.y
+        sensorQuaternionZ.value = relative.z
+        const relativeAngles = relativeBadgeMotionAngles(referenceAngles, angles, orientation)
+        sensorX.value = Math.max(-9, Math.min(9, -relativeAngles.pitch * 0.65))
+        sensorY.value = Math.max(-9, Math.min(9, relativeAngles.roll * 0.65))
+        sensorZ.value = relativeAngles.yaw
+        rotateX.value = sensorX.value
+        rotateY.value = sensorY.value
+        const now = Date.now()
         if (__DEV__ && now - lastDiagnosticAt.current >= 120) {
           lastDiagnosticAt.current = now
           const tracking = badgeMaterialTracking(rotateX.value, rotateY.value)
-          onDiagnostic({ gestureX: gestureX.value, gestureY: gestureY.value, sensorX: sensorX.value, sensorY: sensorY.value, effectiveTiltX: rotateX.value, effectiveTiltY: rotateY.value, lightX: tracking.specularX, lightY: tracking.specularY, calibrated: next.state.calibrated })
+          onDiagnostic({ gestureX: touchRotationX.value, gestureY: touchRotationY.value, sensorX: sensorX.value, sensorY: sensorY.value, sensorZ: sensorZ.value, effectiveTiltX: rotateX.value, effectiveTiltY: rotateY.value, lightX: tracking.specularX, lightY: tracking.specularY, calibrated: true })
         }
       })
-    })().catch(() => { /* Keep a static artwork when motion is unavailable or denied. */ })
-    return () => { mounted = false; subscription?.remove(); cancelAnimation(rotateX); cancelAnimation(rotateY) }
-  }, [enabled, gestureX, gestureY, onDiagnostic, reduced, rotateX, rotateY, sensorX, sensorY, touchActive])
+    }
+    appStateSubscription = AppState.addEventListener('change', (appState) => {
+      if (appState === 'active') void startSensor().catch(() => { /* Motion is optional; touch rotation remains available. */ })
+      else stopSensor()
+    })
+    if (shouldRunBadgeMotion(enabled, AppState.currentState)) void startSensor().catch(() => { /* Keep a static artwork when motion is unavailable or denied. */ })
+    return () => {
+      mounted = false
+      appStateSubscription?.remove()
+      stopSensor()
+      cancelAnimation(rotateX)
+      cancelAnimation(rotateY)
+    }
+  }, [enabled, onDiagnostic, rotateX, rotateY, sensorQuaternionW, sensorQuaternionX, sensorQuaternionY, sensorQuaternionZ, sensorX, sensorY, sensorZ, touchRotationX, touchRotationY])
 
   const pan = Gesture.Pan().minDistance(2).onStart(() => {
-    touchActive.value = true
-    gestureX.value = 0
-    gestureY.value = 0
+    touchStartRotationX.value = touchRotationX.value
+    touchStartRotationY.value = touchRotationY.value
     panStartX.value = panX.value
     panStartY.value = panY.value
   }).onUpdate((event) => {
     const maxX = Math.max(0, (width * (zoom.value - 1)) / 2)
     const maxY = Math.max(0, (size * 1.35 * (zoom.value - 1)) / 2)
-    panX.value = Math.max(-maxX, Math.min(maxX, panStartX.value + event.translationX))
-    panY.value = Math.max(-maxY, Math.min(maxY, panStartY.value + event.translationY))
-    const tilt = resolveGestureTilt(event.translationX, event.translationY, 15)
-    gestureX.value = tilt.x
-    gestureY.value = tilt.y
-    rotateX.value = Math.max(-15, Math.min(15, sensorX.value + gestureX.value))
-    rotateY.value = Math.max(-15, Math.min(15, sensorY.value + gestureY.value))
+    if (zoom.value > 1.05) {
+      panX.value = Math.max(-maxX, Math.min(maxX, panStartX.value + event.translationX))
+      panY.value = Math.max(-maxY, Math.min(maxY, panStartY.value + event.translationY))
+    } else {
+      panX.value = 0
+      panY.value = 0
+      const rotation = resolveBadgeTouchRotation(touchStartRotationX.value, touchStartRotationY.value, event.translationX, event.translationY)
+      touchRotationX.value = rotation.x
+      touchRotationY.value = rotation.y
+    }
     if (__DEV__) {
       gestureUpdateCount.value += 1
       if (gestureUpdateCount.value % 4 === 0) {
         const lightX = Math.max(-0.2, Math.min(1.2, 0.5 + rotateY.value / 22))
         const lightY = Math.max(-0.2, Math.min(1.2, 0.5 - rotateX.value / 22))
-        scheduleOnRN(onDiagnostic, { gestureX: gestureX.value, gestureY: gestureY.value, sensorX: sensorX.value, sensorY: sensorY.value, effectiveTiltX: rotateX.value, effectiveTiltY: rotateY.value, lightX, lightY, calibrated: true })
+        scheduleOnRN(onDiagnostic, { gestureX: touchRotationX.value, gestureY: touchRotationY.value, sensorX: sensorX.value, sensorY: sensorY.value, sensorZ: sensorZ.value, effectiveTiltX: rotateX.value, effectiveTiltY: rotateY.value, lightX, lightY, calibrated: sensorQuaternionW.value !== 1 || sensorQuaternionX.value !== 0 || sensorQuaternionY.value !== 0 || sensorQuaternionZ.value !== 0 })
       }
     }
-  }).onFinalize(() => {
-    touchActive.value = false
-    gestureX.value = withSpring(0, { damping: 20, stiffness: 150 })
-    gestureY.value = withSpring(0, { damping: 20, stiffness: 150 })
-    rotateX.value = withSpring(sensorX.value, { damping: 20, stiffness: 150 })
-    rotateY.value = withSpring(sensorY.value, { damping: 20, stiffness: 150 })
+  })
+  const twist = Gesture.Rotation().onChange((event) => {
+    touchRotationZ.value = resolveBadgeTwistRotation(touchRotationZ.value, event.rotationChange)
   })
   const pinch = Gesture.Pinch().onStart(() => { zoomStart.value = zoom.value }).onUpdate((event) => {
     zoom.value = Math.max(1, Math.min(2.4, zoomStart.value * event.scale))
@@ -276,25 +327,32 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
     if (zoom.value > 1.05) { zoom.value = withSpring(1); panX.value = withSpring(0); panY.value = withSpring(0) }
     else zoom.value = withSpring(1.7)
   })
-  const gestures = useMemo(() => Gesture.Simultaneous(pan, pinch, doubleTap), [doubleTap, pan, pinch])
-  const cardTilt = useAnimatedStyle(() => ({ transform: [
-    { perspective: 1100 }, { rotateX: `${rotateX.value}deg` }, { rotateY: `${rotateY.value}deg` },
-    { translateX: panX.value }, { translateY: panY.value }, { scale: zoom.value },
+  const gestures = useMemo(() => Gesture.Simultaneous(pan, pinch, doubleTap, twist), [doubleTap, pan, pinch, twist])
+  const cardFrame = useAnimatedStyle(() => ({ transform: [
+    { perspective: 1100 }, { translateX: panX.value }, { translateY: panY.value }, { scale: zoom.value },
   ] }))
+  const cardRotation = useAnimatedStyle(() => {
+    const device = { w: sensorQuaternionW.value, x: sensorQuaternionX.value, y: sensorQuaternionY.value, z: sensorQuaternionZ.value }
+    const touch = quaternionFromBadgeMotion({ alpha: touchRotationZ.value * Math.PI / 180, beta: touchRotationX.value * Math.PI / 180, gamma: touchRotationY.value * Math.PI / 180 })
+    const user = touch ?? { w: 1, x: 0, y: 0, z: 0 }
+    return { transform: [{ matrix: badgeQuaternionMatrix(multiplyBadgeQuaternions(device, user)) }] }
+  })
   const badgeParallax = useAnimatedStyle(() => ({ transform: [{ translateX: rotateY.value * 1.6 }, { translateY: rotateX.value * 1.45 }] }))
   return <GestureDetector gesture={gestures}>
-    <Animated.View style={[styles.viewerCardFrame, { width }, cardTilt]}>
-      <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned variant="viewer" width={width} height={width * 1.5} active reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
-        <View style={styles.viewerStack} pointerEvents="none">
-          <Animated.View style={[styles.viewerBadge, { width: size, height: size }, badgeParallax]}>
-            <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
-          </Animated.View>
-          <Text style={styles.viewerTitle}>{badge.name}</Text>
-          <Text style={styles.viewerMeta}>{badge.rarity} · 已拥有</Text>
-          {badge.obtainedAt ? <Text style={styles.viewerMeta}>获得时间：{new Date(badge.obtainedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}</Text> : null}
-          <Text style={styles.gestureHint}>拖动或倾斜手机查看光泽</Text>
-        </View>
-      </CollectorCardSurface>
+    <Animated.View style={[styles.viewerCardFrame, { width }, cardFrame]}>
+      <Animated.View style={[styles.rotationLayer, cardRotation]}>
+        <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned variant="viewer" width={width} height={width * 1.5} active reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
+          <View style={styles.viewerStack} pointerEvents="none">
+            <Animated.View style={[styles.viewerBadge, { width: size, height: size }, badgeParallax]}>
+              <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
+            </Animated.View>
+            <Text style={styles.viewerTitle}>{badge.name}</Text>
+            <Text style={styles.viewerMeta}>{badge.rarity} · 已拥有</Text>
+            {badge.obtainedAt ? <Text style={styles.viewerMeta}>获得时间：{new Date(badge.obtainedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}</Text> : null}
+            <Text style={styles.gestureHint}>拖动或倾斜手机旋转卡面</Text>
+          </View>
+        </CollectorCardSurface>
+      </Animated.View>
     </Animated.View>
   </GestureDetector>
 })
@@ -314,7 +372,7 @@ export function OwnedBadgeViewer({ badge, reduced, enabled, clock, onClose }: { 
           <MotionBadge badge={badge} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} />
           <Pressable accessibilityRole="button" onPress={onClose} style={[styles.close, styles.viewerClose]}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>关闭</Text></Pressable>
         </View>
-        {__DEV__ ? <Text pointerEvents="none" style={[styles.diagnostic, { color: theme.colors.text }]}>{diagnostic ? 'gestureX ' + diagnostic.gestureX.toFixed(1) + '°  gestureY ' + diagnostic.gestureY.toFixed(1) + '°\nsensorX ' + diagnostic.sensorX.toFixed(1) + '°  sensorY ' + diagnostic.sensorY.toFixed(1) + '°\neffectiveTiltX ' + diagnostic.effectiveTiltX.toFixed(1) + '°  effectiveTiltY ' + diagnostic.effectiveTiltY.toFixed(1) + '°\nlightX ' + diagnostic.lightX.toFixed(2) + '  lightY ' + diagnostic.lightY.toFixed(2) + ' · calibrated ' + (diagnostic.calibrated ? 'yes' : 'no') : '等待手势或 DeviceMotion 数据…'}</Text> : null}
+        {__DEV__ ? <Text pointerEvents="none" style={[styles.diagnostic, { color: theme.colors.text }]}>{diagnostic ? 'gestureX ' + diagnostic.gestureX.toFixed(1) + '°  gestureY ' + diagnostic.gestureY.toFixed(1) + '°\nsensorX ' + diagnostic.sensorX.toFixed(1) + '°  sensorY ' + diagnostic.sensorY.toFixed(1) + '°  sensorZ ' + diagnostic.sensorZ.toFixed(1) + '°\neffectiveTiltX ' + diagnostic.effectiveTiltX.toFixed(1) + '°  effectiveTiltY ' + diagnostic.effectiveTiltY.toFixed(1) + '°\nlightX ' + diagnostic.lightX.toFixed(2) + '  lightY ' + diagnostic.lightY.toFixed(2) + ' · sensor ' + (diagnostic.calibrated ? 'active' : 'static') : '等待手势或 DeviceMotion 数据…'}</Text> : null}
       </View>
     </GestureHandlerRootView>
   </Modal>
@@ -328,6 +386,7 @@ const styles = StyleSheet.create({
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
   backdrop: { flex: 1, backgroundColor: 'rgba(245, 242, 235, 0.94)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   viewerCardFrame: { borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.015, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 0.5 },
+  rotationLayer: { flex: 1 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 26, paddingBottom: 22, gap: 5 },
   viewerBadge: { marginBottom: 7, alignItems: 'center', justifyContent: 'center' },
   viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: 3, paddingHorizontal: 12 },
