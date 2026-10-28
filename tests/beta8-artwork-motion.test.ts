@@ -214,7 +214,7 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   assert.match(screen, /onViewableItemsChanged/)
   assert.match(screen, /visibleIds\.has\(item\.id\)/)
   assert.match(clock, /useFrameCallback/)
-  assert.match(clock, /frames\.setActive\(\(active \|\| viewerActive\) && !reduced\)/)
+  assert.match(clock, /frames\.setActive\(\(active \|\| overlayActive\) && !reduced\)/)
   assert.match(clock, /0\.035 \+ charge\.value/)
   assert.match(galaxy, /GALAXY_STAR_ARMS/)
   assert.match(galaxy, /galaxyPoolGeometry/)

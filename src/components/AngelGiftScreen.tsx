@@ -90,7 +90,10 @@ export function AngelGiftScreen() {
   const poolVisibility = useRef(true)
   const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(new Set())
   const revealing = isAngelGiftRevealActive(revealPhase)
-  const motion = useAngelGiftMotion(drawing, Boolean(reducedMotion), Boolean(selectedBadge) || (!poolVisible && visibleIds.size === 0), Boolean(selectedBadge))
+  const revealVisible = shouldMountAngelGiftReveal(revealPhase)
+  const overlayVisible = Boolean(selectedBadge) || revealVisible
+  const animationVisible = Boolean(selectedBadge) || revealing
+  const motion = useAngelGiftMotion(drawing, Boolean(reducedMotion), overlayVisible || (!poolVisible && visibleIds.size === 0), animationVisible)
   const viewabilityConfig = useMemo(() => ({ itemVisiblePercentThreshold: 20, minimumViewTime: 100 }), [])
   const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken<AngelGiftVisibleBadge>[] }) => {
     const next = new Set(viewableItems.map((item) => item.item.id))
@@ -426,7 +429,7 @@ export function AngelGiftScreen() {
             {historyHasMore ? <ActionButton title={loadingHistory ? '正在加载…' : '查看更多记录'} onPress={() => void loadMoreHistory()} disabled={loadingHistory} /> : null}
           </View> : null}
         />
-        {shouldMountAngelGiftReveal(revealPhase) ? <AngelGiftReveal
+        {revealVisible ? <AngelGiftReveal
           phase={revealPhase}
           draw={drawResult}
           error={actionError}
