@@ -31,12 +31,24 @@ test('release automation uses Windows generic credentials and verifies the offic
 test('debug task does not require release credentials', { skip: process.platform !== 'win32' }, () => {
   const root = mkdtempSync(join(tmpdir(), 'ecfc-debug-check-'))
   try {
-    writeFileSync(join(root, 'gradlew.bat'), '@echo off\r\necho DEBUG_WRAPPER_RAN\r\nexit /b 0\r\n')
+    writeFileSync(join(root, 'gradlew.bat'), '@echo off\r\necho DEBUG_WARNING 1>&2\r\necho DEBUG_WRAPPER_RAN\r\nexit /b 0\r\n')
     const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', scriptPath, '-Mode', 'Debug', '-AndroidProjectRoot', root], { encoding: 'utf8', timeout: 30000 })
     assert.equal(run.status, 0, run.stderr)
     assert.match(run.stdout, /DEBUG_WRAPPER_RAN/)
+    assert.match(run.stdout, /DEBUG_WARNING/)
     assert.match(run.stdout, /DEBUG_BUILD=SUCCESS/)
     assert.doesNotMatch(run.stdout, /SIGNING_CHILD_ENV/)
+  } finally { removeFixture(root) }
+})
+
+test('a nonzero native Gradle exit remains a build failure', { skip: process.platform !== 'win32' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'ecfc-debug-failure-'))
+  try {
+    writeFileSync(join(root, 'gradlew.bat'), '@echo off\r\necho FAKE_BUILD_ERROR 1>&2\r\nexit /b 7\r\n')
+    const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', scriptPath, '-Mode', 'Debug', '-AndroidProjectRoot', root], { encoding: 'utf8', timeout: 30000 })
+    assert.notEqual(run.status, 0)
+    assert.match(run.stdout + run.stderr, /Debug build failed with exit code 7/)
+    assert.doesNotMatch(run.stdout, /DEBUG_BUILD=SUCCESS/)
   } finally { removeFixture(root) }
 })
 

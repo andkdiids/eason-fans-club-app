@@ -17,8 +17,14 @@ $gradle = Join-Path $AndroidProjectRoot 'gradlew.bat'
 if (-not (Test-Path -LiteralPath $gradle -PathType Leaf)) { throw 'Android Gradle wrapper is missing. Prepare the native build directory first.' }
 
 if ($Mode -eq 'Debug') {
-    & $gradle -p $AndroidProjectRoot --no-daemon --console=plain ':app:assembleDebug'
-    if ($LASTEXITCODE -ne 0) { throw "Debug build failed with exit code $LASTEXITCODE." }
+    # PowerShell 5 treats native stderr as an error record even when the tool succeeds.
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $gradle -p $AndroidProjectRoot --no-daemon --console=plain ':app:assembleDebug' 2>&1 | ForEach-Object { Write-Output $_.ToString() }
+        $gradleExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    if ($gradleExit -ne 0) { throw "Debug build failed with exit code $gradleExit." }
     Write-Output 'DEBUG_BUILD=SUCCESS'
     return
 }
@@ -95,14 +101,23 @@ try {
 
     $task = if ($Mode -eq 'CredentialCheck') { ':app:validateSigningRelease' } else { ':app:assembleRelease' }
     # Redact both full secret values defensively if a tool unexpectedly prints one.
-    & $gradle -p $AndroidProjectRoot --no-daemon --console=plain $task 2>&1 | ForEach-Object {
-        $line = $_.ToString()
-        foreach ($secret in @($storeSecret, $keySecret)) { if ($secret.Length -gt 0) { $line = $line.Replace($secret, '[REDACTED]') } }
-        Write-Output $line
-    }
-    $gradleExit = $LASTEXITCODE
+    $previousPreference = $ErrorActionPreference
+    try {
+        # A native warning on stderr is not itself a build failure; the exit code is authoritative.
+        $ErrorActionPreference = 'Continue'
+        & $gradle -p $AndroidProjectRoot --no-daemon --console=plain $task 2>&1 | ForEach-Object {
+            $line = $_.ToString()
+            foreach ($secret in @($storeSecret, $keySecret)) { if ($secret.Length -gt 0) { $line = $line.Replace($secret, '[REDACTED]') } }
+            Write-Output $line
+        }
+        $gradleExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
     Write-Output "GRADLE_EXIT=$gradleExit"
     if ($gradleExit -ne 0) { throw 'Android Release Gradle task failed.' }
+    # Verification tools do not need access to the signing passwords.
+    foreach ($name in $signingNames) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
+    $storeSecret = $null
+    $keySecret = $null
     if ($Mode -eq 'CredentialCheck') { Write-Output 'RELEASE_CREDENTIAL_CHECK=SUCCESS'; return }
 
     $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
