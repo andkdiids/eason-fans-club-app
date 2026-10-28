@@ -72,7 +72,6 @@ export type BadgeTilt = Readonly<{ x: number; y: number }>
 
 // Ignore tiny stationary sensor noise while retaining responsive card motion.
 export const BADGE_TILT_DEADBAND_DEGREES = 0.12
-export const BADGE_LIGHTING_INTERVAL_MS = 30
 
 export function hasMeaningfulBadgeTilt(previous: BadgeTilt, next: BadgeTilt) {
   if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return false
@@ -81,10 +80,28 @@ export function hasMeaningfulBadgeTilt(previous: BadgeTilt, next: BadgeTilt) {
     Math.abs(next.y - previous.y) >= BADGE_TILT_DEADBAND_DEGREES
 }
 
-/** Lighting can update less often than the card transform; always deliver the latest pose. */
-export function shouldUpdateBadgeLighting(previous: BadgeTilt, next: BadgeTilt, lastUpdatedAt: number | null, now: number) {
-  if (!hasMeaningfulBadgeTilt(previous, next) || !Number.isFinite(now)) return false
-  return lastUpdatedAt === null || !Number.isFinite(lastUpdatedAt) || now < lastUpdatedAt || now - lastUpdatedAt >= BADGE_LIGHTING_INTERVAL_MS
+/** Drag changes the viewing angle only; it cannot spin or turn the medal over. */
+export function resolveBadgeDragTilt(start: BadgeTilt, translationX: number, translationY: number, width: number): BadgeTilt {
+  'worklet'
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : 1
+  const x = Number.isFinite(translationY) ? translationY : 0
+  const y = Number.isFinite(translationX) ? translationX : 0
+  const startX = Number.isFinite(start.x) ? start.x : 0
+  const startY = Number.isFinite(start.y) ? start.y : 0
+  return {
+    x: Math.max(-20, Math.min(20, startX - x / safeWidth * 35)),
+    y: Math.max(-15, Math.min(15, startY + y / safeWidth * 30)),
+  }
+}
+
+/** Sensor and touch share one bounded pose so the foil and card stay in sync. */
+export function combineBadgeTilt(sensor: BadgeTilt, touch: BadgeTilt): BadgeTilt {
+  'worklet'
+  const safe = (value: number) => Number.isFinite(value) ? value : 0
+  return {
+    x: Math.max(-20, Math.min(20, safe(sensor.x) + safe(touch.x))),
+    y: Math.max(-15, Math.min(15, safe(sensor.y) + safe(touch.y))),
+  }
 }
 
 export function shouldAnimateCollectorFoil(active: boolean, owned: boolean, reduced: boolean, variant: 'compact' | 'reveal' | 'viewer') {

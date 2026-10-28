@@ -5,7 +5,7 @@ import { useFrameCallback, useSharedValue, withTiming } from 'react-native-reani
 import { scheduleOnRN } from 'react-native-worklets'
 import { INITIAL_FRAME_QUALITY, sampleFrameQuality } from '@/src/lib/angel-gift-material'
 
-export function useAngelGiftMotion(drawing: boolean, reduced: boolean, obscured: boolean) {
+export function useAngelGiftMotion(drawing: boolean, reduced: boolean, obscured: boolean, viewerVisible = false) {
   const [focused, setFocused] = useState(false)
   useFocusEffect(useCallback(() => { setFocused(true); return () => setFocused(false) }, []))
   const [foreground, setForeground] = useState(AppState.currentState === 'active')
@@ -16,6 +16,7 @@ export function useAngelGiftMotion(drawing: boolean, reduced: boolean, obscured:
   const charge = useSharedValue(0)
   const frameQuality = useSharedValue(INITIAL_FRAME_QUALITY)
   const active = focused && foreground && !obscured
+  const viewerActive = focused && foreground && viewerVisible
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => setForeground(state === 'active'))
@@ -27,6 +28,8 @@ export function useAngelGiftMotion(drawing: boolean, reduced: boolean, obscured:
     if (ms <= 0 || ms > 150) return
     const dt = ms / 1000
     clock.value += dt
+    // The viewer needs its breathing light, but the hidden gallery/galaxy does not.
+    if (!active) return
     const target = 0.035 + charge.value * 0.88
     speed.value += (target - speed.value) * (1 - Math.exp(-dt * 3))
     rotation.value += speed.value * dt
@@ -35,8 +38,8 @@ export function useAngelGiftMotion(drawing: boolean, reduced: boolean, obscured:
     frameQuality.value = next
   }, false)
   useEffect(() => {
-    frames.setActive(active && !reduced)
+    frames.setActive((active || viewerActive) && !reduced)
     return () => frames.setActive(false)
-  }, [active, frames, reduced])
+  }, [active, frames, reduced, viewerActive])
   return { clock, rotation, charge, quality, active, foreground, sensorActive: focused && foreground }
 }

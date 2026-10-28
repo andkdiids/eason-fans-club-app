@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { BADGE_LIGHTING_INTERVAL_MS, hasMeaningfulBadgeTilt, shouldAnimateCollectorFoil, shouldUpdateBadgeLighting, type BadgeTilt } from '../src/lib/angel-gift-material'
+import { combineBadgeTilt, hasMeaningfulBadgeTilt, resolveBadgeDragTilt, shouldAnimateCollectorFoil, type BadgeTilt } from '../src/lib/angel-gift-material'
 import { shouldMountAngelGiftReveal, transitionAngelGiftReveal, type AngelGiftRevealPhase } from '../src/lib/angel-gift-reveal'
 
 test('sensor noise is skipped while accumulated real motion is delivered', () => {
@@ -21,28 +21,23 @@ test('sensor noise is skipped while accumulated real motion is delivered', () =>
   assert.ok(2 - previous.x < 0.12)
 })
 
-test('lighting publishes promptly, coalesces intermediate samples and catches up to the final pose', () => {
+test('drag and sensor share a continuously bounded front-facing pose', () => {
   const neutral = { x: 0, y: 0 }
-  const first = { x: 1, y: -1 }
-  const final = { x: 4, y: -2 }
-  assert.equal(shouldUpdateBadgeLighting(neutral, first, null, 0), true)
-  assert.equal(shouldUpdateBadgeLighting(first, final, 0, BADGE_LIGHTING_INTERVAL_MS - 1), false)
-  assert.equal(shouldUpdateBadgeLighting(first, final, 0, BADGE_LIGHTING_INTERVAL_MS), true)
-  assert.equal(shouldUpdateBadgeLighting(first, first, 0, 100), false)
-  assert.equal(shouldUpdateBadgeLighting(first, final, 100, 1), true)
-  assert.equal(shouldUpdateBadgeLighting(first, final, 0, Number.NaN), false)
-
-  let light: BadgeTilt = neutral
-  let lastAt: number | null = null
-  let updates = 0
-  for (let i = 1; i <= 60; i += 1) {
-    const latest = { x: i / 15, y: -i / 30 }
-    const now = i * 16
-    if (shouldUpdateBadgeLighting(light, latest, lastAt, now)) { light = latest; lastAt = now; updates += 1 }
+  assert.deepEqual(resolveBadgeDragTilt(neutral, 0, 0, 300), neutral)
+  const drag = resolveBadgeDragTilt(neutral, 60, -60, 300)
+  assert.ok(drag.x > 0 && drag.y > 0)
+  assert.deepEqual(combineBadgeTilt({ x: 4, y: -3 }, drag), { x: 11, y: 3 })
+  assert.deepEqual(combineBadgeTilt({ x: 18, y: -14 }, { x: 10, y: -10 }), { x: 20, y: -15 })
+  assert.deepEqual(combineBadgeTilt({ x: Number.NaN, y: 1 }, { x: 2, y: Number.NaN }), { x: 2, y: 1 })
+  assert.deepEqual(resolveBadgeDragTilt(neutral, 10000, -10000, 300), { x: 20, y: 15 })
+  // Starting a second drag during the release starts from the current touch offset.
+  assert.deepEqual(resolveBadgeDragTilt(drag, 0, 0, 300), drag)
+  for (let step = 0; step <= 20; step += 1) {
+    const fraction = 1 - step / 20
+    const pose = combineBadgeTilt({ x: 5, y: -2 }, { x: drag.x * fraction, y: drag.y * fraction })
+    assert.ok(pose.x >= -20 && pose.x <= 20 && pose.y >= -15 && pose.y <= 15)
+    if (step === 20) assert.deepEqual(pose, { x: 5, y: -2 })
   }
-  if (shouldUpdateBadgeLighting(light, final, lastAt, 1100)) light = final
-  assert.ok(updates > 0 && updates <= 30)
-  assert.deepEqual(light, final)
 })
 
 test('foil animation is limited to visible owned cards while viewer tilt remains available', () => {
@@ -62,10 +57,22 @@ test('reveal mounts only when needed without hiding an error or a server result'
   assert.equal(shouldMountAngelGiftReveal(transitionAngelGiftReveal('ERROR', 'RESET')), false)
 })
 
-test('sensor callback does not synchronously read shared values back on the JS thread', () => {
+test('sensor, drag, card and light use the same UI-thread pose without a fixed frame throttle', () => {
   const source = readFileSync('src/components/angel-gift/BadgeMaterial.tsx', 'utf8')
-  const callback = source.slice(source.indexOf('subscription = DeviceMotion.addListener'), source.indexOf('appStateSubscription = AppState.addEventListener'))
-  assert.ok(callback.includes('rotateX.value = tilt.x') && callback.includes('rotateY.value = tilt.y'))
-  assert.doesNotMatch(callback, /=\s*(?:sensorX|sensorY|rotateX|rotateY|lightX|lightY)\.value/)
-  assert.ok(callback.includes('shouldUpdateBadgeLighting(lastLight, tilt, lastLightAt, now)'))
+  const clock = readFileSync('src/components/angel-gift/useAngelGiftMotion.ts', 'utf8')
+  assert.match(source, /useAnimatedSensor\(SensorType\.ROTATION, \{ interval: 'auto'/)
+  assert.match(source, /useAnimatedReaction\(/)
+  assert.match(source, /sensorX\.set\(tilt\.x\)/)
+  assert.match(source, /sensorY\.set\(tilt\.y\)/)
+  assert.match(source, /resolveBadgeDragTilt\(/)
+  assert.match(source, /combineBadgeTilt\(/)
+  assert.match(source, /tiltX=\{rotateX\} tiltY=\{rotateY\}/)
+  assert.match(source, /rotateX=\{rotateX\} rotateY=\{rotateY\}/)
+  assert.match(source, /GestureDetector gesture=\{gestures\}/)
+  assert.match(source, /height: width \* 1\.5/)
+  assert.match(source, /onFinalize\(\(\) => \{/)
+  assert.doesNotMatch(source + clock, /DeviceMotion\.setUpdateInterval|BADGE_LIGHTING_INTERVAL_MS|shouldUpdateBadgeLighting|setInterval|requestAnimationFrame/)
+  assert.match(clock, /useFrameCallback/)
+  assert.match(clock, /frames\.setActive\(\(active \|\| viewerActive\) && !reduced\)/)
+  assert.match(clock, /if \(!active\) return/)
 })
