@@ -68,123 +68,79 @@ export function fullscreenBurstRadius(width: number, height: number, progress: n
 }
 
 export type BadgeMotionAngles = Readonly<{ alpha: number; beta: number; gamma: number }>
-export type BadgeQuaternion = Readonly<{ w: number; x: number; y: number; z: number }>
+export type BadgeTilt = Readonly<{ x: number; y: number }>
 
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-const shortestAngleDelta = (current: number, previous: number) => ((current - previous + 540) % 360) - 180
+// Ignore tiny stationary sensor noise while retaining responsive card motion.
+export const BADGE_TILT_DEADBAND_DEGREES = 0.12
+export const BADGE_LIGHTING_INTERVAL_MS = 30
+
+export function hasMeaningfulBadgeTilt(previous: BadgeTilt, next: BadgeTilt) {
+  if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return false
+  if (!Number.isFinite(previous.x) || !Number.isFinite(previous.y)) return true
+  return Math.abs(next.x - previous.x) >= BADGE_TILT_DEADBAND_DEGREES ||
+    Math.abs(next.y - previous.y) >= BADGE_TILT_DEADBAND_DEGREES
+}
+
+/** Lighting can update less often than the card transform; always deliver the latest pose. */
+export function shouldUpdateBadgeLighting(previous: BadgeTilt, next: BadgeTilt, lastUpdatedAt: number | null, now: number) {
+  if (!hasMeaningfulBadgeTilt(previous, next) || !Number.isFinite(now)) return false
+  return lastUpdatedAt === null || !Number.isFinite(lastUpdatedAt) || now < lastUpdatedAt || now - lastUpdatedAt >= BADGE_LIGHTING_INTERVAL_MS
+}
+
+export function shouldAnimateCollectorFoil(active: boolean, owned: boolean, reduced: boolean, variant: 'compact' | 'reveal' | 'viewer') {
+  return active && owned && (!reduced || variant === 'viewer')
+}
+
+const shortestAngleDelta = (current: number, previous: number) => {
+  'worklet'
+  return ((current - previous + 540) % 360) - 180
+}
 
 /** Expo DeviceMotion supplies fused absolute attitude in radians: alpha/Z, beta/X, gamma/Y. */
 export function readBadgeMotionAngles(reading: { rotation?: { alpha?: number | null; beta?: number | null; gamma?: number | null } | null } | null | undefined): BadgeMotionAngles | null {
-  const alpha = reading?.rotation?.alpha
   const beta = reading?.rotation?.beta
   const gamma = reading?.rotation?.gamma
-  if (typeof alpha !== 'number' || !Number.isFinite(alpha) || typeof beta !== 'number' || !Number.isFinite(beta) || typeof gamma !== 'number' || !Number.isFinite(gamma)) return null
-  return { alpha, beta, gamma }
+  if (typeof beta !== 'number' || !Number.isFinite(beta) || typeof gamma !== 'number' || !Number.isFinite(gamma)) return null
+  // Alpha/yaw is intentionally unused. A missing fused yaw must not disable pitch/roll feedback.
+  return { alpha: 0, beta, gamma }
 }
 
-/** Build a Z-X-Y attitude quaternion from Expo's fused DeviceMotion Euler fields. */
-export function quaternionFromBadgeMotion(angles: BadgeMotionAngles): BadgeQuaternion | null {
-  'worklet'
-  const { alpha, beta, gamma } = angles
-  if (!Number.isFinite(alpha) || !Number.isFinite(beta) || !Number.isFinite(gamma)) return null
-  const halfAlpha = alpha / 2
-  const halfBeta = beta / 2
-  const halfGamma = gamma / 2
-  const cz = Math.cos(halfAlpha); const sz = Math.sin(halfAlpha)
-  const cx = Math.cos(halfBeta); const sx = Math.sin(halfBeta)
-  const cy = Math.cos(halfGamma); const sy = Math.sin(halfGamma)
-  const zxw = cz * cx
-  const zxx = cz * sx
-  const zxy = sz * sx
-  const zxz = sz * cx
-  const w = zxw * cy - zxy * sy
-  const x = zxx * cy - zxz * sy
-  const y = zxw * sy + zxy * cy
-  const z = zxz * cy + zxx * sy
-  const length = Math.hypot(w, x, y, z)
-  if (!Number.isFinite(length) || length < 1e-8) return null
-  return { w: w / length, x: x / length, y: y / length, z: z / length }
-}
-
-export function multiplyBadgeQuaternions(a: BadgeQuaternion, b: BadgeQuaternion): BadgeQuaternion {
-  'worklet'
-  return {
-    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
-    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-  }
-}
-
-export function inverseBadgeQuaternion(value: BadgeQuaternion): BadgeQuaternion {
-  'worklet'
-  return { w: value.w, x: -value.x, y: -value.y, z: -value.z }
-}
-
-/** Relative fused attitude from the first active sample; quaternion matrices stay continuous at Euler wrap boundaries. */
-export function relativeBadgeQuaternion(reference: BadgeQuaternion, current: BadgeQuaternion): BadgeQuaternion {
-  'worklet'
-  return multiplyBadgeQuaternions(inverseBadgeQuaternion(reference), current)
-}
-
-/** Shortest angular distance is sign-invariant, including +179° -> -179° crossings. */
-export function badgeQuaternionDistanceDegrees(a: BadgeQuaternion, b: BadgeQuaternion) {
-  'worklet'
-  const dot = Math.abs(a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z)
-  return 2 * Math.acos(Math.max(-1, Math.min(1, dot))) * (180 / Math.PI)
-}
-
-/** Row-major 4x4 rotation matrix for React Native's single matrix transform. */
-export function badgeQuaternionMatrix(value: BadgeQuaternion): number[] {
-  'worklet'
-  const { w, x, y, z } = value
-  const xx = x * x; const yy = y * y; const zz = z * z
-  const xy = x * y; const xz = x * z; const yz = y * z
-  const wx = w * x; const wy = w * y; const wz = w * z
-  return [
-    1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy), 0,
-    2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx), 0,
-    2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy), 0,
-    0, 0, 0, 1,
-  ]
-}
-
+/** Wrapped pitch/roll delta only. Yaw is deliberately ignored so the badge stays front-facing. */
 export function relativeBadgeMotionAngles(reference: BadgeMotionAngles, current: BadgeMotionAngles, orientation = 0) {
+  'worklet'
   const degrees = 180 / Math.PI
   const beta = shortestAngleDelta(current.beta * degrees, reference.beta * degrees)
   const gamma = shortestAngleDelta(current.gamma * degrees, reference.gamma * degrees)
-  const yaw = shortestAngleDelta(current.alpha * degrees, reference.alpha * degrees)
-  if (orientation === 90) return { pitch: gamma, roll: -beta, yaw }
-  if (orientation === -90) return { pitch: -gamma, roll: beta, yaw }
-  if (orientation === 180) return { pitch: -beta, roll: -gamma, yaw }
-  return { pitch: beta, roll: gamma, yaw }
+  if (orientation === 90) return { pitch: gamma, roll: -beta }
+  if (orientation === -90) return { pitch: -gamma, roll: beta }
+  if (orientation === 180) return { pitch: -beta, roll: -gamma }
+  return { pitch: beta, roll: gamma }
 }
 
-/** One-finger drags accumulate unbounded X/Y rotation; no ±15° tilt clamp. */
-export function resolveBadgeTouchRotation(startX: number, startY: number, translationX: number, translationY: number, degreesPerPoint = 1.2) {
+/** Convert wrapped phone pitch/roll into a small, front-facing medal tilt. */
+export function resolveBadgeTilt(reference: BadgeMotionAngles, current: BadgeMotionAngles, orientation = 0, degreesPerRadian = 0.65, maxTiltX = 20, maxTiltY = 15): BadgeTilt {
   'worklet'
-  const scale = Number.isFinite(degreesPerPoint) ? degreesPerPoint : 1.2
-  return {
-    x: startX - translationY * scale,
-    y: startY + translationX * scale,
+  const sensitivity = Number.isFinite(degreesPerRadian) ? Math.max(0, degreesPerRadian) : 0.65
+  const limitX = Number.isFinite(maxTiltX) ? Math.max(0, Math.min(25, Math.abs(maxTiltX))) : 20
+  const limitY = Number.isFinite(maxTiltY) ? Math.max(0, Math.min(20, Math.abs(maxTiltY))) : 15
+  const delta = relativeBadgeMotionAngles(reference, current, orientation)
+  // A periodic soft mapping has no +/-180-degree seam and cannot accumulate a complete spin.
+  const periodicTilt = (degrees: number, limit: number) => {
+    'worklet'
+    if (limit === 0 || !Number.isFinite(degrees)) return 0
+    const radians = degrees * (Math.PI / 180)
+    const response = (sensitivity * 180) / (Math.PI * limit)
+    const tilt = limit * Math.tanh(response * Math.sin(radians))
+    return Math.abs(tilt) < 1e-8 ? 0 : tilt
   }
-}
-
-export function resolveBadgeTwistRotation(startZ: number, rotationChangeRadians: number) {
-  'worklet'
-  return startZ + rotationChangeRadians * (180 / Math.PI)
+  return {
+    x: periodicTilt(-delta.pitch, limitX),
+    y: periodicTilt(delta.roll, limitY),
+  }
 }
 
 export function shouldRunBadgeMotion(enabled: boolean, appState: string | null | undefined) {
   return enabled && appState === 'active'
-}
-
-export function composeBadgeTilt(sensorX: number, sensorY: number, gestureX: number, gestureY: number, maxTilt = 15) {
-  const safeMax = clamp(Number.isFinite(maxTilt) ? Math.abs(maxTilt) : 15, 0, 18)
-  return {
-    x: clamp(sensorX + gestureX, -safeMax, safeMax),
-    y: clamp(sensorY + gestureY, -safeMax, safeMax),
-  }
 }
 
 export function badgeMaterialTracking(tiltX: number, tiltY: number) {

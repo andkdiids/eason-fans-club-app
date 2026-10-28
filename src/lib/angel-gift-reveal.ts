@@ -43,6 +43,11 @@ export function isAngelGiftRevealActive(phase: AngelGiftRevealPhase) {
   return phase !== 'IDLE' && phase !== 'ERROR'
 }
 
+/** Idle has no reveal UI or animations to keep mounted; errors remain visible. */
+export function shouldMountAngelGiftReveal(phase: AngelGiftRevealPhase) {
+  return phase !== 'IDLE'
+}
+
 export function angelGiftRevealHeading(isNewBadge: boolean, isDuplicate: boolean) {
   if (isNewBadge) return '获得新勋章'
   if (isDuplicate) return '重复收藏'

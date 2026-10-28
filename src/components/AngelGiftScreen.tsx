@@ -5,7 +5,7 @@ import { useReducedMotion } from 'react-native-reanimated'
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
-import { isAngelGiftDrawLocked, isAngelGiftRevealActive, transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
+import { isAngelGiftDrawLocked, isAngelGiftRevealActive, shouldMountAngelGiftReveal, transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import type { AngelGiftDraw, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -426,7 +426,7 @@ export function AngelGiftScreen() {
             {historyHasMore ? <ActionButton title={loadingHistory ? '正在加载…' : '查看更多记录'} onPress={() => void loadMoreHistory()} disabled={loadingHistory} /> : null}
           </View> : null}
         />
-        <AngelGiftReveal
+        {shouldMountAngelGiftReveal(revealPhase) ? <AngelGiftReveal
           phase={revealPhase}
           draw={drawResult}
           error={actionError}
@@ -441,7 +441,7 @@ export function AngelGiftScreen() {
           onDismiss={dismissReveal}
           onDrawAgain={drawAgain}
           onViewCollection={() => { dismissReveal(); router.push('/angel-gift/pharmacy') }}
-        />
+        /> : null}
         {selectedBadge?.isOwned ? <OwnedBadgeViewer badge={selectedBadge} reduced={Boolean(reducedMotion)} enabled={motion.sensorActive} clock={motion.clock} onClose={() => setSelectedBadge(null)} /> : null}
       </View>
     </Screen>

@@ -34,6 +34,9 @@ export function useAngelGiftMotion(drawing: boolean, reduced: boolean, obscured:
     if (next.level !== frameQuality.value.level) scheduleOnRN(setQuality, next.level)
     frameQuality.value = next
   }, false)
-  useEffect(() => { frames.setActive(active && !reduced) }, [active, frames, reduced])
+  useEffect(() => {
+    frames.setActive(active && !reduced)
+    return () => frames.setActive(false)
+  }, [active, frames, reduced])
   return { clock, rotation, charge, quality, active, foreground, sensorActive: focused && foreground }
 }

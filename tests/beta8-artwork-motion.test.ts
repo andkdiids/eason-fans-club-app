@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { MIN_TITLE_QUOTE_GAP, resolvePrescriptionVisual } from '../src/lib/prescription-visual-spec'
-import { badgeFoilStyle, badgeMaterialTracking, badgeQuaternionDistanceDegrees, badgeQuaternionMatrix, badgeTiltGlowIntensity, composeBadgeTilt, galaxyPoolCoreStarFrame, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_FRAME_QUALITY, multiplyBadgeQuaternions, quaternionFromBadgeMotion, readBadgeMotionAngles, relativeBadgeMotionAngles, resolveBadgeTouchRotation, resolveBadgeTwistRotation, sampleFrameQuality, shouldRunBadgeMotion } from '../src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, galaxyPoolCoreStarFrame, galaxyPoolGeometry, GALAXY_QUALITY, GALAXY_SHOOTING_STARS, GALAXY_STAR_ARMS, GALAXY_STAR_LAYERS, INITIAL_FRAME_QUALITY, readBadgeMotionAngles, relativeBadgeMotionAngles, resolveBadgeTilt, sampleFrameQuality, shouldRunBadgeMotion } from '../src/lib/angel-gift-material'
 
 const source = (file: string) => readFileSync(file, 'utf8')
 test('procedural artwork varies actual geometry and keeps text, labels and paper safe across 500 results', () => {
@@ -37,55 +37,58 @@ test('the four QA dates differ in paper, vinyl, decorations and composition, not
   for (const key of ['paperRotation', 'paperX', 'paperY', 'paperScale', 'vinyls', 'stripes', 'accentBlocks', 'quotePosition'] as const) assert.equal(new Set(specs.map((spec) => JSON.stringify(spec[key]))).size, 4, key)
 })
 
-test('fused DeviceMotion maps all three axes through quaternions and preserves wrap continuity', () => {
-  const identity = quaternionFromBadgeMotion({ alpha: 0, beta: 0, gamma: 0 })!
-  const xTurn = quaternionFromBadgeMotion({ alpha: 0, beta: Math.PI / 2, gamma: 0 })!
-  const yTurn = quaternionFromBadgeMotion({ alpha: 0, beta: 0, gamma: Math.PI / 2 })!
-  const zTurn = quaternionFromBadgeMotion({ alpha: Math.PI / 2, beta: 0, gamma: 0 })!
-  assert.notDeepEqual(badgeQuaternionMatrix(xTurn), badgeQuaternionMatrix(identity))
-  assert.notDeepEqual(badgeQuaternionMatrix(yTurn), badgeQuaternionMatrix(identity))
-  assert.notDeepEqual(badgeQuaternionMatrix(zTurn), badgeQuaternionMatrix(identity))
-  assert.notDeepEqual(badgeQuaternionMatrix(xTurn), badgeQuaternionMatrix(yTurn))
-  assert.notDeepEqual(badgeQuaternionMatrix(yTurn), badgeQuaternionMatrix(zTurn))
+test('device pitch and roll map to small centered front-facing badge tilt while yaw is ignored', () => {
+  const reference = { alpha: 0, beta: 0, gamma: 0 }
+  assert.deepEqual(resolveBadgeTilt(reference, reference), { x: 0, y: 0 })
+  const pitch = resolveBadgeTilt(reference, { alpha: 0, beta: 10 * Math.PI / 180, gamma: 0 })
+  const roll = resolveBadgeTilt(reference, { alpha: 0, beta: 0, gamma: 10 * Math.PI / 180 })
+  assert.ok(pitch.x < -5.5 && pitch.x > -7)
+  assert.equal(pitch.y, 0)
+  assert.equal(roll.x, 0)
+  assert.ok(roll.y > 5.5 && roll.y < 7)
+  assert.deepEqual(resolveBadgeTilt(reference, { alpha: Math.PI, beta: 0, gamma: 0 }), { x: 0, y: 0 })
 
-  const plus179 = quaternionFromBadgeMotion({ alpha: 179 * Math.PI / 180, beta: 0, gamma: 0 })!
-  const minus179 = quaternionFromBadgeMotion({ alpha: -179 * Math.PI / 180, beta: 0, gamma: 0 })!
-  assert.ok(badgeQuaternionDistanceDegrees(plus179, minus179) < 2.01)
-  assert.ok(Math.abs(relativeBadgeMotionAngles({ alpha: 179 * Math.PI / 180, beta: 0, gamma: 0 }, { alpha: -179 * Math.PI / 180, beta: 0, gamma: 0 }).yaw - 2) < 0.001)
-
-  let previous = badgeQuaternionMatrix(identity)
-  let maximumStep = 0
-  for (let degree = 1; degree <= 360; degree += 1) {
-    const current = badgeQuaternionMatrix(quaternionFromBadgeMotion({ alpha: degree * Math.PI / 180, beta: 0, gamma: 0 })!)
-    const step = Math.max(...current.map((value, index) => Math.abs(value - previous[index]!)))
-    maximumStep = Math.max(maximumStep, step)
-    previous = current
+  for (const beta of [-Math.PI, -1, -0.2, 0, 0.2, 1, Math.PI]) {
+    for (const gamma of [-Math.PI, -1, -0.2, 0, 0.2, 1, Math.PI]) {
+      const tilt = resolveBadgeTilt(reference, { alpha: 1.4, beta, gamma })
+      assert.ok(tilt.x >= -20 && tilt.x <= 20)
+      assert.ok(tilt.y >= -15 && tilt.y <= 15)
+    }
   }
-  assert.ok(maximumStep < 0.02, `matrix step should remain continuous, saw ${maximumStep}`)
-  assert.ok(previous.every((value, index) => Math.abs(value - badgeQuaternionMatrix(identity)[index]!) < 1e-9))
-
-  const composed = multiplyBadgeQuaternions(xTurn, yTurn)
-  assert.ok(Math.abs(composed.w ** 2 + composed.x ** 2 + composed.y ** 2 + composed.z ** 2 - 1) < 1e-9)
-  assert.deepEqual(readBadgeMotionAngles({ rotation: { alpha: 0.1, beta: 0.2, gamma: 0.3 } }), { alpha: 0.1, beta: 0.2, gamma: 0.3 })
+  assert.deepEqual(readBadgeMotionAngles({ rotation: { alpha: 0.1, beta: 0.2, gamma: 0.3 } }), { alpha: 0, beta: 0.2, gamma: 0.3 })
+  assert.deepEqual(readBadgeMotionAngles({ rotation: { beta: 0.2, gamma: 0.3 } }), { alpha: 0, beta: 0.2, gamma: 0.3 })
   assert.equal(readBadgeMotionAngles(undefined), null)
   assert.equal(readBadgeMotionAngles({ rotation: undefined }), null)
-  assert.equal(readBadgeMotionAngles({ rotation: { beta: 10, gamma: 20 } }), null)
-  assert.equal(readBadgeMotionAngles({ rotation: { alpha: Number.NaN, beta: 10, gamma: 20 } }), null)
   assert.equal(readBadgeMotionAngles({ rotation: { beta: Number.NaN, gamma: 20 } }), null)
   assert.equal(readBadgeMotionAngles({ rotation: { beta: 10, gamma: Number.POSITIVE_INFINITY } }), null)
 })
 
-test('manual drag and twist accumulate complete rotations independently from device pose', () => {
-  assert.deepEqual(resolveBadgeTouchRotation(0, 0, 300, 0), { x: 0, y: 360 })
-  assert.deepEqual(resolveBadgeTouchRotation(360, 360, 300, 0), { x: 360, y: 720 })
-  assert.equal(resolveBadgeTwistRotation(360, 8 * Math.PI), 1800)
-  assert.deepEqual(composeBadgeTilt(9, -9, 12, -12), { x: 15, y: -15 })
+test('angle wrap stays continuous, orientation changes remap tilt, and the badge never accumulates a full turn', () => {
+  const plus179 = { alpha: 0, beta: 179 * Math.PI / 180, gamma: 0 }
+  const minus179 = { alpha: 0, beta: -179 * Math.PI / 180, gamma: 0 }
+  assert.equal(relativeBadgeMotionAngles(plus179, minus179).pitch, 2)
+  assert.ok(Math.abs(resolveBadgeTilt(plus179, minus179).x) < 2)
+  const rotated = relativeBadgeMotionAngles({ alpha: 0, beta: 0, gamma: 0 }, { alpha: 0, beta: 0.2, gamma: 0.3 }, 90)
+  assert.ok(Math.abs(rotated.pitch - 0.3 * 180 / Math.PI) < 1e-10)
+  assert.ok(Math.abs(rotated.roll + 0.2 * 180 / Math.PI) < 1e-10)
+  const reference = { alpha: 0, beta: 0, gamma: 0 }
+  let previous = resolveBadgeTilt(reference, reference)
+  let maxStep = 0
+  for (let degree = 1; degree <= 360; degree += 1) {
+    const tilt = resolveBadgeTilt(reference, { alpha: degree * Math.PI / 180, beta: degree * Math.PI / 180, gamma: 0 })
+    assert.ok(tilt.x >= -20 && tilt.x <= 20)
+    maxStep = Math.max(maxStep, Math.abs(tilt.x - previous.x))
+    previous = tilt
+  }
+  assert.ok(maxStep < 1, `bounded tilt should remain continuous around a full sensor turn, saw ${maxStep}`)
+  assert.ok(Math.abs(previous.x) < 0.001, 'one complete sensor turn returns to the centered front view')
   const material = source('src/components/angel-gift/BadgeMaterial.tsx')
   assert.match(material, /Gesture\.Pan\(\)\.minDistance\(2\)/)
-  assert.match(material, /Gesture\.Rotation\(\)\.onChange/)
-  assert.match(material, /resolveBadgeTwistRotation\(touchRotationZ\.value, event\.rotationChange\)/)
-  assert.match(material, /matrix: badgeQuaternionMatrix/)
-  assert.doesNotMatch(material, /withSpring\(Math\.max\(-15/)
+  assert.match(material, /rotateX: `\$\{rotateX\.value\}deg`/)
+  assert.match(material, /rotateY: `\$\{rotateY\.value\}deg`/)
+  assert.doesNotMatch(material, /rotateZ|Gesture\.Rotation|touchRotation|quaternion|matrix:/i)
+  assert.match(material, /resolveBadgeTilt\(referenceAngles, angles, orientation\)/)
+  assert.match(material, /Gesture\.Simultaneous\(pan, pinch, doubleTap\)/)
 })
 
 test('sensor lifecycle pauses outside foreground, resumes with a fresh reference and removes both listeners', () => {
@@ -99,15 +102,18 @@ test('sensor lifecycle pauses outside foreground, resumes with a fresh reference
   assert.match(material, /else stopSensor\(\)/)
   assert.match(material, /appStateSubscription\?\.remove\(\)/)
   assert.match(material, /subscription\?\.remove\(\)/)
-  assert.match(material, /referenceQuaternion = null/)
+  assert.match(material, /referenceAngles = null/)
+  assert.match(material, /if \(appState === 'active'\) void startSensor\(\)/)
 })
 
-test('motion data failures keep the artwork interactive and do not alter server draw behavior', () => {
-  assert.equal(quaternionFromBadgeMotion({ alpha: Number.NaN, beta: 0, gamma: 0 }), null)
-  assert.equal(quaternionFromBadgeMotion({ alpha: 0, beta: Number.POSITIVE_INFINITY, gamma: 0 }), null)
+test('missing or invalid motion data leaves a static badge and cannot affect server draw behavior', () => {
+  assert.equal(readBadgeMotionAngles(undefined), null)
+  assert.equal(readBadgeMotionAngles({ rotation: { alpha: 0, beta: 0, gamma: Number.POSITIVE_INFINITY } }), null)
   const material = source('src/components/angel-gift/BadgeMaterial.tsx')
   const screen = source('src/components/AngelGiftScreen.tsx')
-  assert.match(material, /touch rotation remains available/)
+  assert.match(material, /the badge remains readable without tilt/)
+  assert.match(material, /rotateX = useSharedValue\(0\)/)
+  assert.match(material, /rotateY = useSharedValue\(0\)/)
   assert.match(material, /DeviceMotion\.isAvailableAsync\(\)/)
   assert.match(screen, /drawLock\.current \|\| !canDraw/)
   assert.match(screen, /setDrawResult\(result\.draw\)/)
@@ -199,7 +205,9 @@ test('runtime boundaries keep animations native, visible-only, alpha-masked and 
   assert.match(material, /subscription\?\.remove\(\)/)
   assert.match(material, /AppState\.addEventListener\('change'/)
   assert.match(material, /DeviceMotion\.setUpdateInterval\(16\)/)
-  assert.match(material, /badgeQuaternionMatrix/)
+  assert.match(material, /rotateX: `\$\{rotateX\.value\}deg`/)
+  assert.match(material, /rotateY: `\$\{rotateY\.value\}deg`/)
+  assert.doesNotMatch(material, /Gesture\.Rotation|rotateZ|quaternion|matrix:/i)
   assert.match(material, /size \* \(0\.5 - tiltX \* 0\.035\)/)
   assert.match(material, /tiltY \* 0\.07/)
   assert.match(screen, /onViewableItemsChanged/)
