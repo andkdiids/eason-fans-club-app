@@ -88,6 +88,17 @@ test('Android Release signing transformation is idempotent and fails closed on u
   assert.throws(() => applyReleaseSigningToGradle('android { }'), /Expo Android signingConfigs template changed/)
 })
 
+test('Android Release signing fails closed when only one generated marker remains', () => {
+  assert.throws(
+    () => applyReleaseSigningToGradle(`${gradleFixture}\n// ECFC_ANDROID_RELEASE_SIGNING_CONFIG\n`),
+    /signing configuration is only partially applied/,
+  )
+  assert.throws(
+    () => applyReleaseSigningToGradle(`${gradleFixture}\n// ECFC_ANDROID_RELEASE_SIGNING_VALIDATION\n`),
+    /signing configuration is only partially applied/,
+  )
+})
+
 test('Android Release plugin applies through Expo appBuildGradle mod and preserves CRLF files', async () => {
   const config = withAndroidReleaseSigning({ mods: { android: {} } })
   const input = gradleFixture.replace(/\n/g, '\r\n')

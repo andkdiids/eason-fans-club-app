@@ -4,8 +4,15 @@ const CONFIG_MARKER = '// ECFC_ANDROID_RELEASE_SIGNING_CONFIG'
 const VALIDATION_MARKER = '// ECFC_ANDROID_RELEASE_SIGNING_VALIDATION'
 
 function applyReleaseSigningToGradle(contents) {
-  if (contents.includes(CONFIG_MARKER) || contents.includes(VALIDATION_MARKER)) {
+  const hasConfigMarker = contents.includes(CONFIG_MARKER)
+  const hasValidationMarker = contents.includes(VALIDATION_MARKER)
+  if (hasConfigMarker && hasValidationMarker) {
     return contents
+  }
+  if (hasConfigMarker || hasValidationMarker) {
+    throw new Error(
+      'Could not safely add ECFC Release signing: the existing signing configuration is only partially applied.',
+    )
   }
 
   const lineEnding = contents.includes('\r\n') ? '\r\n' : '\n'
