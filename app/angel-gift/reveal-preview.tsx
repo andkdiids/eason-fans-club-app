@@ -5,7 +5,7 @@ import { useReducedMotion } from 'react-native-reanimated'
 import { Screen } from '@/src/components/Screen'
 import { AngelGiftReveal } from '@/src/components/angel-gift/AngelGiftReveal'
 import { useAngelGiftMotion } from '@/src/components/angel-gift/useAngelGiftMotion'
-import { angelGiftRevealStyle, ANGEL_GIFT_RARITY_ORDER } from '@/src/lib/angel-gift-material'
+import { angelGiftRevealStyle, ANGEL_GIFT_RARITY_ORDER, getBadgeRarityLabel } from '@/src/lib/angel-gift-material'
 import { transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import { useAppTheme } from '@/src/theme'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
@@ -66,12 +66,12 @@ function AngelGiftRevealPreview() {
           const selected = rarity === item
           return <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setRarity(item)} style={[styles.option, { borderColor: selected ? style.primary : theme.colors.border, backgroundColor: theme.colors.surface }]}>
             <View style={[styles.dot, { backgroundColor: style.primary }]} />
-            <Text style={[styles.optionText, { color: theme.colors.text }]}>{item} · {style.label}</Text>
+            <Text style={[styles.optionText, { color: theme.colors.text }]}>{getBadgeRarityLabel(item)}</Text>
           </Pressable>
         })}
       </ScrollView>
       <Pressable accessibilityRole="button" onPress={start} style={[styles.startButton, { backgroundColor: theme.colors.accent }]}>
-        <Text style={styles.startText}>播放 {rarity} 揭晓</Text>
+        <Text style={styles.startText}>播放 {getBadgeRarityLabel(rarity)} 揭晓</Text>
       </Pressable>
       <AngelGiftReveal
         phase={phase}

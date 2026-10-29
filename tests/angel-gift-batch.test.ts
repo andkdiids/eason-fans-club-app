@@ -44,7 +44,7 @@ test('the screen exposes title-only theme buttons and binds drawing and cabinet 
   assert.match(tabs, /options\.map/)
   assert.match(tabs, /\{option\.title\}/)
   assert.doesNotMatch(tabs, /option\.(subtitle|description|visualUrl|startsAt|endsAt)/)
-  assert.match(tabs, /disabled=\{drawing \|\| switching \|\| Boolean\(batchDraws\) \|\| isAngelGiftDrawLocked\(revealPhase\)\}/)
+  assert.match(tabs, /disabled=\{drawing \|\| switching \|\| Boolean\(batchDraws\) \|\| drawConfirmationOpening \|\| Boolean\(drawConfirmation\) \|\| isAngelGiftDrawLocked\(revealPhase\)\}/)
   assert.match(screen, /isAngelGiftCampaignBound\(selectedCampaignRef\.current, campaign\.id\)/)
   assert.match(screen, /data=\{campaign\?\.collection\.visibleBadges \|\| \[\]\}/)
   assert.match(screen, /setPage\(result\.page\)/)

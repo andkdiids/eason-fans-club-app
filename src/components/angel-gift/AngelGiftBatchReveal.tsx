@@ -4,7 +4,7 @@ import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDime
 import Animated, { cancelAnimation, interpolate, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { angelGiftRevealStyle } from '@/src/lib/angel-gift-material'
+import { angelGiftRevealStyle, getBadgeRarityLabel } from '@/src/lib/angel-gift-material'
 import { useAppTheme } from '@/src/theme'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { BadgeArtwork } from './BadgeMaterial'
@@ -65,7 +65,7 @@ export function AngelGiftBatchReveal({ draws, reduced, onClose }: { draws: reado
           {draws.map((draw) => <View key={draw.id} style={[styles.card, { width: cardWidth, borderColor: angelGiftRevealStyle(draw.badge?.rarity).primary, backgroundColor: theme.colors.surface }]}>
             {draw.badge ? <BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={Math.min(100, cardWidth - 20)} mode="gallery" reduced active={false} /> : <Text style={[styles.reward, { color: theme.colors.accent }]}>✦</Text>}
             <Text numberOfLines={2} style={[styles.name, { color: theme.colors.text }]}>{draw.badge?.name || draw.prizeName}</Text>
-            {draw.badge?.rarity ? <Text style={[styles.meta, { color: angelGiftRevealStyle(draw.badge.rarity).primary }]}>{draw.badge.rarity}</Text> : null}
+            {draw.badge?.rarity ? <Text style={[styles.meta, { color: angelGiftRevealStyle(draw.badge.rarity).primary }]}>{getBadgeRarityLabel(draw.badge.rarity)}</Text> : null}
             {draw.isNewBadge ? <Text style={[styles.meta, { color: theme.colors.success }]}>NEW</Text> : draw.isDuplicate ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>重复 · 余药 +{draw.duplicateQuantity}</Text> : null}
             {draw.rewardAmount !== null ? <Text style={[styles.meta, { color: theme.colors.success }]}>挂号费 +{draw.rewardAmount}</Text> : null}
           </View>)}

@@ -1,13 +1,16 @@
 import { randomUUID } from 'expo-crypto'
+import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
+import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
 import { ApiError } from '@/src/api/client'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
 import { canAffordAngelGiftDraw, canSwitchAngelGiftCampaign, isAngelGiftCampaignBound, isDefinitiveAngelGiftDrawRejection, visibleAngelGiftCampaigns, type PendingAngelGiftDraw } from '@/src/lib/angel-gift-batch'
 import { clearPendingAngelGiftDraw, readPendingAngelGiftDraw, savePendingAngelGiftDraw } from '@/src/lib/angel-gift-pending'
+import { getAngelGiftDrawConfirmation, isAngelGiftDrawConfirmationSkippedToday, saveAngelGiftDrawConfirmationSkipToday, type AngelGiftDrawConfirmation } from '@/src/lib/angel-gift-draw-confirmation'
 import { isAngelGiftDrawLocked, isAngelGiftRevealActive, shouldMountAngelGiftReveal, transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import type { AngelGiftDraw, AngelGiftDrawCount, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
@@ -59,6 +62,10 @@ export function AngelGiftScreen() {
   const router = useRouter()
   const { status: authStatus, user: authUser } = useAuth()
   const reducedMotion = useReducedMotion()
+  const insets = useSafeAreaInsets()
+  const drawPalette = theme.isDark
+    ? { background: '#38342B', pressed: '#4A4438', disabled: '#302F2B', border: '#75694D', title: '#F1E8D1', cost: '#C4BAA3', primary: '#A88E54', primaryText: '#17150F' }
+    : { background: '#FBF8F0', pressed: '#F1E8D5', disabled: '#F0EEE8', border: '#D9C99E', title: '#4A4438', cost: '#777164', primary: '#E8D9B2', primaryText: '#393326' }
   const [page, setPage] = useState<AngelGiftPageData | null>(null)
   const [drawResult, setDrawResult] = useState<AngelGiftDraw | null>(null)
   const [batchDraws, setBatchDraws] = useState<AngelGiftDraw[] | null>(null)
@@ -79,7 +86,13 @@ export function AngelGiftScreen() {
   const [loadError, setLoadError] = useState<ReturnType<typeof angelGiftErrorPresentation> | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
+  const [drawConfirmation, setDrawConfirmation] = useState<AngelGiftDrawConfirmation | null>(null)
+  const [skipDrawConfirmationToday, setSkipDrawConfirmationToday] = useState(false)
+  const [drawConfirmationOpening, setDrawConfirmationOpening] = useState(false)
+  const [drawConfirmationBusy, setDrawConfirmationBusy] = useState(false)
   const drawLock = useRef(false)
+  const drawConfirmationLock = useRef(false)
+  const drawConfirmationBusyLock = useRef(false)
   const selectedCampaignRef = useRef<string | null>(null)
   const switchLock = useRef(false)
   const requestSequence = useRef(0)
@@ -113,7 +126,7 @@ export function AngelGiftScreen() {
     const visible = contentOffset.y < bounds.y + bounds.height && contentOffset.y + layoutMeasurement.height > bounds.y
     if (visible !== poolVisibility.current) { poolVisibility.current = visible; setPoolVisible(visible) }
   }, [])
-  const onSelectBadge = useCallback((badge: AngelGiftVisibleBadge) => setSelectedBadge(badge), [])
+  const onSelectBadge = useCallback((badge: AngelGiftVisibleBadge) => setSelectedBadge(badge), [setSelectedBadge])
   const renderBadge = useCallback(({ item }: { item: AngelGiftVisibleBadge }) => <BadgeGalleryCard
     badge={item}
     width={(width - 52) / 2}
@@ -188,6 +201,10 @@ export function AngelGiftScreen() {
   useEffect(() => {
     requestSequence.current += 1
     selectedCampaignRef.current = null
+    setDrawConfirmation(null)
+    setSkipDrawConfirmationToday(false)
+    drawConfirmationLock.current = false
+    drawConfirmationBusyLock.current = false
     switchLock.current = false
     drawLock.current = false
     phaseRef.current = 'IDLE'
@@ -203,7 +220,7 @@ export function AngelGiftScreen() {
   }, [authStatus, authUser?.id, load, themeFade])
 
   const selectCampaign = useCallback(async (campaignId: string) => {
-    if (!canSwitchAngelGiftCampaign(selectedCampaignRef.current, campaignId, switchLock.current || drawLock.current)) return
+    if (!canSwitchAngelGiftCampaign(selectedCampaignRef.current, campaignId, switchLock.current || drawLock.current || drawConfirmationLock.current || Boolean(drawConfirmation))) return
     const previousId = selectedCampaignRef.current
     const userId = authUserRef.current
     const sequence = ++requestSequence.current
@@ -238,7 +255,7 @@ export function AngelGiftScreen() {
         themeFade.set(withTiming(1, { duration: reducedMotion ? 0 : 250 }))
       }
     }
-  }, [reducedMotion, themeFade])
+  }, [drawConfirmation, reducedMotion, themeFade])
 
   const options = useMemo(() => visibleAngelGiftCampaigns(page?.campaignOptions || []), [page])
   const campaign = page?.campaign?.id === selectedCampaignId && options.some((option) => option.id === selectedCampaignId) ? page.campaign : null
@@ -256,8 +273,10 @@ export function AngelGiftScreen() {
     && (campaign.dailyDrawLimit === null || page.user.todayCount < campaign.dailyDrawLimit)
     && (campaign.totalDrawLimit === null || page.user.totalCount < campaign.totalDrawLimit),
   )
-  const drawDisabled = (count: AngelGiftDrawCount) => !canDraw || Boolean(pendingDraw) || drawing || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)
-    || !campaign || !page?.user || !canAffordAngelGiftDraw(page.user.balance, campaign.drawCost, remainingDraws, count)
+  const drawDisabled = useCallback((count: AngelGiftDrawCount) => !canDraw || Boolean(pendingDraw) || drawing || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)
+    || drawConfirmationOpening || Boolean(drawConfirmation) || drawConfirmationBusy
+    || !campaign || !page?.user || !canAffordAngelGiftDraw(page.user.balance, campaign.drawCost, remainingDraws, count),
+  [batchDraws, canDraw, campaign, drawConfirmation, drawConfirmationBusy, drawConfirmationOpening, drawing, page, pendingDraw, remainingDraws, revealPhase])
   const revealedHiddenResult = useMemo(() => Boolean(
     drawResult?.badge
     && page?.campaign?.collection.visibleBadges.some((badge) => badge.id === drawResult.badge?.id && badge.isHidden),
@@ -371,7 +390,71 @@ export function AngelGiftScreen() {
       drawLock.current = false
       setDrawing(false)
     }
-  }, [authUser, campaign, canDraw, dispatchReveal, load, page, pendingDraw, pendingError, pendingReady, startRevealWhenReady, switching])
+  }, [authUser, campaign, canDraw, dispatchReveal, load, page, pendingDraw, pendingError, pendingReady, setBatchDraws, startRevealWhenReady, switching])
+
+  const requestDraw = useCallback(async (count: AngelGiftDrawCount) => {
+    if (drawConfirmationLock.current || drawLock.current || drawDisabled(count) || !campaign) return
+    const confirmation = getAngelGiftDrawConfirmation(
+      count,
+      campaign.drawCost,
+      campaign.collection.visibleOwnedCount,
+      campaign.collection.visibleTotalCount,
+      campaign.id,
+    )
+    if (!confirmation) {
+      void submitDraw(count)
+      return
+    }
+
+    setSkipDrawConfirmationToday(false)
+    drawConfirmationLock.current = true
+    setDrawConfirmationOpening(true)
+    try {
+      let skippedToday = false
+      try {
+        skippedToday = await isAngelGiftDrawConfirmationSkippedToday(confirmation.kind, SecureStore)
+      } catch {
+        // A local preference read failure must keep the confirmation visible.
+      }
+      if (!screenMounted.current || selectedCampaignRef.current !== confirmation.campaignId) return
+      if (skippedToday) void submitDraw(count)
+      else setDrawConfirmation(confirmation)
+    } finally {
+      drawConfirmationLock.current = false
+      if (screenMounted.current) setDrawConfirmationOpening(false)
+    }
+  }, [campaign, drawDisabled, setSkipDrawConfirmationToday, submitDraw])
+
+  const confirmRequestedDraw = useCallback(async () => {
+    const requested = drawConfirmation
+    if (!requested || drawConfirmationBusyLock.current || drawLock.current) return
+    drawConfirmationBusyLock.current = true
+    setDrawConfirmationBusy(true)
+    try {
+      if (!screenMounted.current || selectedCampaignRef.current !== requested.campaignId) return
+      if (skipDrawConfirmationToday) {
+        try {
+          await saveAngelGiftDrawConfirmationSkipToday(requested.kind, SecureStore)
+        } catch {
+          if (screenMounted.current) setActionError('本日提醒设置未能保存；本次确认仍会继续。')
+        }
+      }
+      if (!screenMounted.current || selectedCampaignRef.current !== requested.campaignId) return
+      setDrawConfirmation(null)
+      drawConfirmationLock.current = false
+      void submitDraw(requested.count)
+    } finally {
+      drawConfirmationBusyLock.current = false
+      if (screenMounted.current) setDrawConfirmationBusy(false)
+    }
+  }, [drawConfirmation, skipDrawConfirmationToday, submitDraw])
+
+  const cancelRequestedDraw = useCallback(() => {
+    if (drawConfirmationBusyLock.current) return
+    drawConfirmationLock.current = false
+    setDrawConfirmation(null)
+    setSkipDrawConfirmationToday(false)
+  }, [setDrawConfirmation, setSkipDrawConfirmationToday])
 
   const skipReveal = useCallback(() => {
     const phase = phaseRef.current
@@ -404,8 +487,8 @@ export function AngelGiftScreen() {
     skipRequested.current = false
     drawResultRef.current = null
     setDrawResult(null)
-    requestAnimationFrame(() => { void submitDraw(1) })
-  }, [dispatchReveal, revealPhase, submitDraw])
+    requestAnimationFrame(() => { void requestDraw(1) })
+  }, [dispatchReveal, requestDraw, revealPhase])
 
   const handleRevealEvent = useCallback((event: AngelGiftRevealEvent) => {
     if (event === 'REQUEST_STARTED') onRequestStarted()
@@ -470,7 +553,7 @@ export function AngelGiftScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} enabled={!drawing && !switching && !batchDraws && !isAngelGiftDrawLocked(revealPhase)} onRefresh={() => { if (!drawLock.current && !switchLock.current) void load(true) }} tintColor={theme.colors.accent} />}
           ListHeaderComponent={<View>
           {options.length ? <View style={styles.themeTabs}>
-            {options.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: selectedCampaignId === option.id, disabled: drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase) }} disabled={drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)} onPress={() => void selectCampaign(option.id)} style={styles.themeButton}>
+            {options.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: selectedCampaignId === option.id, disabled: drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase) }} disabled={drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase)} onPress={() => void selectCampaign(option.id)} style={styles.themeButton}>
               <Text numberOfLines={1} style={[styles.themeTitle, { color: selectedCampaignId === option.id ? theme.colors.text : theme.colors.textMuted, fontWeight: selectedCampaignId === option.id ? '700' : '500' }]}>{option.title}</Text>
               {selectedCampaignId === option.id ? <View style={[styles.themeUnderline, { backgroundColor: theme.colors.accent }]} /> : null}
             </Pressable>)}
@@ -497,16 +580,16 @@ export function AngelGiftScreen() {
                 />
               </View>
 
-              <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]}>
+              <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
                 <Stat label="累计抽取" value={page.user ? String(page.user.totalCount) : '—'} />
               </View>
 
               <View style={styles.drawSection}>
                 <View style={styles.drawActions}>
-                  {([1, 5, 10] as const).map((count) => <Pressable key={count} accessibilityRole="button" accessibilityLabel={`${count === 1 ? '单抽' : `${count}连抽`}，预计消耗 ${campaign.drawCost * count} 挂号费`} accessibilityState={{ disabled: drawDisabled(count) }} disabled={drawDisabled(count)} onPress={() => void submitDraw(count)} testID={count === 1 ? 'angel-gift-draw' : `angel-gift-draw-${count}`} style={[styles.drawOption, { borderColor: theme.colors.border, backgroundColor: drawDisabled(count) ? theme.colors.surfaceMuted : theme.colors.accent }]}>
-                    <Text style={[styles.drawOptionText, { color: drawDisabled(count) ? theme.colors.textMuted : '#FFFFFF' }]}>{count === 1 ? '单抽' : `${count} 连抽`}</Text>
-                    <Text style={[styles.drawOptionCost, { color: drawDisabled(count) ? theme.colors.textMuted : '#FFFFFF' }]}>{campaign.drawCost * count} 挂号费</Text>
+                  {([1, 5, 10] as const).map((count) => <Pressable key={count} accessibilityRole="button" accessibilityLabel={`${count === 1 ? '单抽' : `${count}连抽`}，预计消耗 ${campaign.drawCost * count} 挂号费`} accessibilityState={{ disabled: drawDisabled(count) }} disabled={drawDisabled(count)} onPress={() => void requestDraw(count)} testID={count === 1 ? 'angel-gift-draw' : `angel-gift-draw-${count}`} style={({ pressed }) => [styles.drawOption, { borderColor: drawPalette.border, backgroundColor: drawDisabled(count) ? drawPalette.disabled : pressed ? drawPalette.pressed : drawPalette.background }, pressed && !drawDisabled(count) ? styles.drawOptionPressed : null]}>
+                    <Text style={[styles.drawOptionText, { color: drawPalette.title }]}>{count === 1 ? '单抽' : `${count} 连抽`}</Text>
+                    <Text style={[styles.drawOptionCost, { color: drawPalette.cost }]}>{campaign.drawCost * count} 挂号费</Text>
                   </Pressable>)}
                 </View>
                 {drawing ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>正在确认抽取结果…</Text> : null}
@@ -590,6 +673,27 @@ export function AngelGiftScreen() {
         /> : null}
         {batchDraws ? <AngelGiftBatchReveal draws={batchDraws} reduced={Boolean(reducedMotion)} onClose={() => { setBatchDraws(null); drawLock.current = false }} /> : null}
         {selectedBadge?.isOwned ? <OwnedBadgeViewer badge={selectedBadge} reduced={Boolean(reducedMotion)} enabled={motion.sensorActive} clock={motion.clock} onClose={() => setSelectedBadge(null)} /> : null}
+        {drawConfirmation ? <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={cancelRequestedDraw}>
+          <View style={[styles.confirmationScrim, { backgroundColor: theme.colors.modalScrim, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
+            <View accessibilityViewIsModal style={[styles.confirmationDialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+              <Text accessibilityRole="header" style={[styles.confirmationTitle, { color: theme.colors.text }]}>{drawConfirmation.title}</Text>
+              <Text style={[styles.confirmationMessage, { color: theme.colors.textMuted }]}>{drawConfirmation.message}</Text>
+              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: skipDrawConfirmationToday, disabled: drawConfirmationBusy }} disabled={drawConfirmationBusy} onPress={() => setSkipDrawConfirmationToday((value) => !value)} style={styles.confirmationPreference}>
+                <View style={[styles.confirmationCheckbox, { borderColor: theme.colors.border, backgroundColor: skipDrawConfirmationToday ? drawPalette.primary : theme.colors.surface }]}><Text style={{ color: drawPalette.primaryText, fontWeight: '700' }}>{skipDrawConfirmationToday ? '✓' : ''}</Text></View>
+                <Text style={[styles.confirmationPreferenceText, { color: theme.colors.textMuted }]}>本日不再提醒</Text>
+              </Pressable>
+              <View style={styles.confirmationActions}>
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: drawConfirmationBusy, disabled: drawConfirmationBusy }} disabled={drawConfirmationBusy} onPress={() => void confirmRequestedDraw()} style={({ pressed }) => [styles.confirmationPrimary, { backgroundColor: drawPalette.primary, borderColor: drawPalette.border }, pressed ? styles.confirmationPressed : null]}>
+                  {drawConfirmationBusy ? <ActivityIndicator size="small" color={drawPalette.primaryText} /> : null}
+                  <Text style={[styles.confirmationButtonText, { color: drawPalette.primaryText }]}>{drawConfirmation.count === 1 ? '继续抽取' : '确认抽取'}</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" accessibilityState={{ disabled: drawConfirmationBusy }} disabled={drawConfirmationBusy} onPress={cancelRequestedDraw} style={[styles.confirmationCancel, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
+                  <Text style={[styles.confirmationButtonText, { color: theme.colors.text }]}>取消</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal> : null}
       </View>
     </Screen>
   )
@@ -639,6 +743,7 @@ const styles = StyleSheet.create({
   themeLoading: { minHeight: 180, alignItems: 'center', justifyContent: 'center' },
   drawActions: { flexDirection: 'row', gap: 8 },
   drawOption: { flex: 1, minHeight: 50, borderWidth: 1, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
+  drawOptionPressed: { transform: [{ scale: 0.985 }] },
   drawOptionText: { fontSize: 14, fontWeight: '700' },
   drawOptionCost: { fontSize: 10, marginTop: 2 },
   pendingBlock: { gap: 8 },
@@ -653,8 +758,8 @@ const styles = StyleSheet.create({
   body: { fontSize: 14, lineHeight: 21 },
   meta: { fontSize: 12, lineHeight: 18 },
   statsRow: { flexDirection: 'row', paddingVertical: 13, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
-  stat: { flex: 1, gap: 3 },
-  statValue: { fontSize: 18, fontWeight: '700' },
+  stat: { flex: 1, gap: 3, alignItems: 'center' },
+  statValue: { fontSize: 18, fontWeight: '700', textAlign: 'center' },
   drawSection: { paddingVertical: 18, gap: 12 },
   devPreviewEntry: { minHeight: 44, justifyContent: 'center' },
   actionButton: { minHeight: 48, borderWidth: 1, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
@@ -664,6 +769,18 @@ const styles = StyleSheet.create({
   sectionHeading: { fontSize: 17, fontWeight: '700', marginBottom: 5 },
   resultTitle: { fontSize: 15, fontWeight: '700' },
   notice: { fontSize: 13, lineHeight: 19, marginTop: 3 },
+  confirmationScrim: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
+  confirmationDialog: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 20, gap: 12, maxWidth: 480, width: '100%', alignSelf: 'center' },
+  confirmationTitle: { fontSize: 18, fontWeight: '700' },
+  confirmationMessage: { fontSize: 14, lineHeight: 21 },
+  confirmationPreference: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  confirmationCheckbox: { width: 20, height: 20, borderWidth: 1, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
+  confirmationPreferenceText: { fontSize: 13 },
+  confirmationActions: { flexDirection: 'column', gap: 8, marginTop: 4 },
+  confirmationPrimary: { width: '100%', minHeight: 48, borderWidth: 1, borderRadius: 9, flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'center' },
+  confirmationCancel: { width: '100%', minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: 9, justifyContent: 'center', alignItems: 'center' },
+  confirmationButtonText: { fontSize: 15, fontWeight: '700' },
+  confirmationPressed: { opacity: 0.84 },
   collectionSection: { paddingTop: 20, paddingBottom: 18 },
   pharmacyEntry: { minHeight: 48, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   pharmacyTitle: { flex: 1, fontSize: 14, fontWeight: '700' },

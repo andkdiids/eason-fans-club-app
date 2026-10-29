@@ -31,6 +31,22 @@ export function badgeFoilStyle(id: string, rarity: string, owned: boolean, dark 
 export const ANGEL_GIFT_RARITY_ORDER = ['COMMON', 'RARE', 'EPIC', 'LEGENDARY', 'LIMITED'] as const
 export type AngelGiftRarity = typeof ANGEL_GIFT_RARITY_ORDER[number]
 
+export const BADGE_RARITY_LABELS: Readonly<Record<AngelGiftRarity, string>> = {
+  COMMON: '普通',
+  RARE: '稀有',
+  EPIC: '史诗',
+  LEGENDARY: '传说',
+  LIMITED: '限定',
+}
+
+export function getBadgeRarityLabel(rarity: string | null | undefined) {
+  if (rarity && Object.prototype.hasOwnProperty.call(BADGE_RARITY_LABELS, rarity)) {
+    return BADGE_RARITY_LABELS[rarity as AngelGiftRarity]
+  }
+  if (rarity && typeof __DEV__ !== 'undefined' && __DEV__) console.warn(`[AngelGift] Unknown badge rarity: ${rarity}`)
+  return '特殊'
+}
+
 export type AngelGiftRevealStyle = Readonly<{
   rarity: AngelGiftRarity
   label: string
@@ -42,16 +58,19 @@ export type AngelGiftRevealStyle = Readonly<{
   intensity: number
 }>
 
-const REVEAL_STYLES: Record<AngelGiftRarity, AngelGiftRevealStyle> = {
-  COMMON: { rarity: 'COMMON', label: '普通', primary: '#C8B98F', secondary: '#E8DDBB', glow: '#F8EAC5', particleCount: 8, rayCount: 6, intensity: 0.52 },
-  RARE: { rarity: 'RARE', label: '稀有', primary: '#8AAFC4', secondary: '#C4DBE6', glow: '#DFEFF3', particleCount: 12, rayCount: 8, intensity: 0.62 },
-  EPIC: { rarity: 'EPIC', label: '史诗', primary: '#A894B8', secondary: '#DEC5DF', glow: '#F0DDF1', particleCount: 16, rayCount: 10, intensity: 0.72 },
-  LEGENDARY: { rarity: 'LEGENDARY', label: '传说', primary: '#C7A95D', secondary: '#F0DCA0', glow: '#FFF0C7', particleCount: 20, rayCount: 12, intensity: 0.82 },
-  LIMITED: { rarity: 'LIMITED', label: '限定', primary: '#BAA775', secondary: '#D9C9E8', glow: '#FFF1D4', particleCount: 24, rayCount: 16, intensity: 0.9 },
+const REVEAL_STYLES: Record<AngelGiftRarity, Omit<AngelGiftRevealStyle, 'label'>> = {
+  COMMON: { rarity: 'COMMON', primary: '#C8B98F', secondary: '#E8DDBB', glow: '#F8EAC5', particleCount: 8, rayCount: 6, intensity: 0.52 },
+  RARE: { rarity: 'RARE', primary: '#8AAFC4', secondary: '#C4DBE6', glow: '#DFEFF3', particleCount: 12, rayCount: 8, intensity: 0.62 },
+  EPIC: { rarity: 'EPIC', primary: '#A894B8', secondary: '#DEC5DF', glow: '#F0DDF1', particleCount: 16, rayCount: 10, intensity: 0.72 },
+  LEGENDARY: { rarity: 'LEGENDARY', primary: '#C7A95D', secondary: '#F0DCA0', glow: '#FFF0C7', particleCount: 20, rayCount: 12, intensity: 0.82 },
+  LIMITED: { rarity: 'LIMITED', primary: '#BAA775', secondary: '#D9C9E8', glow: '#FFF1D4', particleCount: 24, rayCount: 16, intensity: 0.9 },
 }
 
 export function angelGiftRevealStyle(rarity: string | null | undefined): AngelGiftRevealStyle {
-  return REVEAL_STYLES[rarity as AngelGiftRarity] || REVEAL_STYLES.COMMON
+  const knownRarity = rarity && Object.prototype.hasOwnProperty.call(REVEAL_STYLES, rarity)
+    ? rarity as AngelGiftRarity
+    : 'COMMON'
+  return { ...REVEAL_STYLES[knownRarity], label: getBadgeRarityLabel(rarity) }
 }
 
 export function getRevealPopupWidth(screenWidth: number) {

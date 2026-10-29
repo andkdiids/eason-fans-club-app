@@ -122,12 +122,12 @@ export function AngelGiftPharmacyScreen() {
             本次可回收 {duplicate.recyclableCount} 枚余药，预计获得 {duplicate.recyclableReward} 挂号费。确认后将按照当前回收规则完成兑换。
           </Text>
           <View style={styles.dialogActions}>
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: recycling, disabled: recycling }} disabled={recycling} onPress={() => { setConfirmVisible(false); void recycle() }} style={[styles.dialogPrimary, { backgroundColor: theme.isDark ? '#A88E54' : '#E8D9B2', borderColor: theme.isDark ? '#75694D' : '#D9C99E' }]}>
+              {recycling ? <ActivityIndicator size="small" color={theme.isDark ? '#17150F' : '#393326'} /> : null}
+              <Text style={[styles.dialogButtonText, { color: theme.isDark ? '#17150F' : '#393326' }]}>确认回收</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={() => setConfirmVisible(false)} style={[styles.dialogSecondary, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
               <Text style={[styles.dialogButtonText, { color: theme.colors.text }]}>取消</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityState={{ busy: recycling, disabled: recycling }} disabled={recycling} onPress={() => { setConfirmVisible(false); void recycle() }} style={[styles.dialogPrimary, { backgroundColor: theme.colors.accent }]}>
-              {recycling ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
-              <Text style={[styles.dialogButtonText, styles.dialogPrimaryText]}>确认回收</Text>
             </Pressable>
           </View>
         </View>
@@ -164,9 +164,9 @@ const styles = StyleSheet.create({
   dialog: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 20, gap: 12 },
   dialogTitle: { fontSize: 18, fontWeight: '700' },
   dialogBody: { fontSize: 14, lineHeight: 21 },
-  dialogActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 6 },
-  dialogSecondary: { minHeight: 44, minWidth: 78, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12 },
-  dialogPrimary: { minHeight: 44, minWidth: 96, flexDirection: 'row', gap: 8, borderRadius: 8, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 14 },
+  dialogActions: { flexDirection: 'column', gap: 8, marginTop: 6 },
+  dialogSecondary: { width: '100%', minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12 },
+  dialogPrimary: { width: '100%', minHeight: 48, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: 8, borderRadius: 8, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 14 },
   dialogButtonText: { fontSize: 14, fontWeight: '600' },
   dialogPrimaryText: { color: '#FFFFFF' },
 })
