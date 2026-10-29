@@ -7,7 +7,7 @@ const motionStart = source.indexOf('const MotionBadge = memo')
 const motionEnd = source.indexOf('export function OwnedBadgeViewer', motionStart)
 const motion = source.slice(motionStart, motionEnd)
 const rootStart = motion.indexOf('<Animated.View collapsable={false} style={[styles.cardTransformRoot')
-const rootEnd = motion.indexOf('</Animated.View>', rootStart)
+const rootEnd = motion.lastIndexOf('</Animated.View>')
 const root = motion.slice(rootStart, rootEnd)
 
 test('close, badge artwork, and all information are descendants of one native card transform root', () => {
@@ -36,7 +36,7 @@ test('card artwork and information share a stable local vertical layout with a f
   const stylesStart = source.indexOf('const styles = StyleSheet.create')
   const styles = source.slice(stylesStart)
   assert.match(source, /<View style=\{\[styles\.viewerArtwork,[\s\S]*?<BadgeArtwork[\s\S]*?<\/View>\s*<View style=\{styles\.viewerInformation\}>[\s\S]*?viewerTitle[\s\S]*?viewerMeta[\s\S]*?gestureHint/)
-  assert.match(styles, /viewerArtwork: \{ marginBottom: 24,[^}]*flexShrink: 0 \}/)
+  assert.match(styles, /viewerArtwork: \{[^}]*marginBottom: 24,[^}]*flexShrink: 0 \}/)
   assert.doesNotMatch(styles.match(/viewerInformation: \{([^}]+)\}/)?.[1] ?? '', /position:\s*['"]absolute|transform|rotateX|rotateY|perspective/)
 })
 
@@ -60,4 +60,24 @@ test('shadow shares the same card root and light tracking stays material-only', 
   assert.match(root, /CollectorCardSurface[^>]+tiltX=\{rotateX\} tiltY=\{rotateY\}/)
   assert.match(root, /BadgeArtwork[^>]+rotateX=\{rotateX\} rotateY=\{rotateY\}/)
   assert.match(source, /getBadgeRarityLabel\(badge\.rarity\)/)
+})
+
+test('badge alone gets a translation-only depth layer while information and close stay on the card plane', () => {
+  assert.match(motion, /const badgeDepthPose = useDerivedValue\(\(\) => resolveBadgeDepthPose\(rotateX\.value, rotateY\.value, reduced\)\)/)
+  assert.match(motion, /const badgeDepthLayer = useAnimatedStyle\(\(\) => \(\{ transform: \[\s*\{ translateX: badgeDepthPose\.value\.parallaxX \},\s*\{ translateY: badgeDepthPose\.value\.parallaxY \},\s*\] \}\)\)/)
+  const depthLayer = root.slice(root.indexOf('styles.badgeDepthLayer'), root.indexOf('</Animated.View>', root.indexOf('styles.badgeDepthLayer')))
+  assert.ok(depthLayer.includes('<BadgeArtwork'), 'only the artwork belongs to the depth layer')
+  assert.doesNotMatch(depthLayer, /viewerInformation|viewerTitle|viewerMeta|cardCloseButton/)
+  assert.match(motion, /const badgeDepthLayer = useAnimatedStyle\(\(\) => \(\{ transform: \[\s*\{ translateX: badgeDepthPose\.value\.parallaxX \},\s*\{ translateY: badgeDepthPose\.value\.parallaxY \},\s*\] \}\)\)/)
+  assert.doesNotMatch(motion, /const badgeDepthLayer = useAnimatedStyle\(\(\) => \(\{ transform:[^}]*rotate/)
+  assert.ok(root.indexOf('</Animated.View>', root.indexOf('styles.badgeDepthLayer')) < root.indexOf('<View style={styles.viewerInformation}'))
+  assert.ok(root.indexOf('viewerInformation') < root.indexOf('cardCloseButton'))
+})
+
+test('badge projection shadow follows the shared depth pose inside the artwork canvas', () => {
+  assert.match(source, /const shadowX = useDerivedValue\(\(\) => props\.depthPose\?\.value\.shadowX \?\? 0\)/)
+  assert.match(source, /const shadowY = useDerivedValue\(\(\) => props\.depthPose\?\.value\.shadowY \?\? 0\)/)
+  assert.match(source, /const shadowOpacity = useDerivedValue\(\(\) => props\.depthPose\?\.value\.shadowOpacity \?\? 0\)/)
+  assert.match(source, /mode === 'viewer' && owned && props\.depthPose \? <SkiaGroup opacity=\{shadowOpacity\}>[\s\S]*?<SkiaImage image=\{image\} x=\{shadowX\} y=\{shadowY\}[^>]*>[\s\S]*?<Shadow dx=\{0\} dy=\{4\} blur=\{4\.5\}[^>]*shadowOnly \/>/)
+  assert.doesNotMatch(root, /shadow.*rotateX|shadow.*rotateY/i)
 })
