@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native'
-import { Asset, usePermissions } from 'expo-media-library'
+import { Asset, getPermissionsAsync, requestPermissionsAsync } from 'expo-media-library'
 import { useAppTheme } from '@/src/theme'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { exportPrescriptionPng } from '@/src/lib/prescription-export'
@@ -11,7 +11,6 @@ type SaveState = 'idle' | 'saving' | 'success' | 'permission' | 'error'
 
 export function PrescriptionSaveAction({ draw, compact = false, uid, nickname, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean } & PrescriptionArtworkIdentity>) {
   const theme = useAppTheme()
-  const [permission, requestPermission] = usePermissions({ writeOnly: true, granularPermissions: ['photo'] })
   const [state, setState] = useState<SaveState>('idle')
   const [message, setMessage] = useState('')
   const [canAskAgain, setCanAskAgain] = useState(true)
@@ -23,10 +22,19 @@ export function PrescriptionSaveAction({ draw, compact = false, uid, nickname, a
     setState('saving')
     setMessage('正在准备处方图片…')
     try {
+      let currentPermission: { status: string; canAskAgain: boolean } | null = null
+      try {
+        const current = await getPermissionsAsync(true, ['photo'])
+        currentPermission = { status: current.status, canAskAgain: current.canAskAgain }
+      } catch {
+        setState('error')
+        setMessage('无法确认照片写入权限，请稍后重试。')
+        return
+      }
       const result = await savePrescriptionImage({
-        permission: permission ? { status: permission.status, canAskAgain: permission.canAskAgain } : null,
+        permission: currentPermission,
         requestPermission: async () => {
-          const next = await requestPermission()
+          const next = await requestPermissionsAsync(true, ['photo'])
           return { status: next.status, canAskAgain: next.canAskAgain }
         },
         capture: async () => (await exportPrescriptionPng(draw, undefined, { uid, nickname, avatarUrl })).uri,

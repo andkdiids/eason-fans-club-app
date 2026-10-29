@@ -1,0 +1,262 @@
+/* eslint-disable react-hooks/immutability -- Reanimated SharedValue mutations are required inside worklets and animation effects. */
+import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Canvas, Circle, Group, Line, Points, RadialGradient, vec } from '@shopify/react-native-skia'
+import Animated, { cancelAnimation, interpolate, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { angelGiftRevealHeading, isAngelGiftRevealCopyVisible, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
+import { angelGiftRevealStyle, GALAXY_STAR_LAYERS, getRevealPopupWidth } from '@/src/lib/angel-gift-material'
+import { useAppTheme } from '@/src/theme'
+import type { AngelGiftDraw } from '@/src/types/angel-gift'
+import { BadgeArtwork } from './BadgeMaterial'
+
+type Props = Readonly<{
+  phase: AngelGiftRevealPhase
+  draw: AngelGiftDraw | null
+  error: string | null
+  clock: SharedValue<number>
+  quality: number
+  reduced: boolean
+  canDrawAgain: boolean
+  onEvent: (event: AngelGiftRevealEvent) => void
+  onMinimumChargeElapsed: () => void
+  onBadgeReady: () => void
+  onSkip: () => void
+  onDismiss: () => void
+  onDrawAgain: () => void
+  onViewCollection: () => void
+}>
+
+const REVEAL_CARD_START = 0.82
+
+export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, canDrawAgain, onEvent, onMinimumChargeElapsed, onBadgeReady, onSkip, onDismiss, onDrawAgain, onViewCollection }: Props) {
+  const theme = useAppTheme()
+  const insets = useSafeAreaInsets()
+  const { width, height } = useWindowDimensions()
+  const visible = phase !== 'IDLE'
+  const resultReady = phase === 'BADGE_POPUP' || phase === 'RESULT_IDLE'
+  const isFailure = phase === 'ERROR'
+  const showRevealCopy = isAngelGiftRevealCopyVisible(phase)
+  const isRevealTimelineActive = phase === 'LIGHT_ACCELERATION' || phase === 'BADGE_POPUP'
+  const style = angelGiftRevealStyle(draw?.badge?.rarity)
+  const popupWidth = getRevealPopupWidth(width)
+  const badgeSize = Math.min(158, Math.max(108, popupWidth * 0.43))
+  const chargeProgress = useSharedValue(0)
+  const revealTimeline = useSharedValue(0)
+  const accelerationProgress = useDerivedValue(() => Math.max(0, Math.min(1, revealTimeline.value / 0.21)))
+  const burstProgress = useDerivedValue(() => Math.max(0, Math.min(1, (revealTimeline.value - 0.21) / 0.26)))
+  const rarityProgress = useDerivedValue(() => Math.max(0, Math.min(1, (revealTimeline.value - 0.47) / 0.35)))
+  const whiteoutOpacity = useDerivedValue(() => {
+    const phase = revealTimeline.value
+    if (phase < 0.82 || phase > 0.91) return 0
+    return Math.sin(((phase - 0.82) / 0.09) * Math.PI) * 0.58
+  })
+  const popupProgress = useDerivedValue(() => Math.max(0, Math.min(1, (revealTimeline.value - REVEAL_CARD_START) / (1 - REVEAL_CARD_START))))
+  const revealSceneOpacity = useDerivedValue(() => Math.max(0, Math.min(1, revealTimeline.value / 0.07)) * (1 - popupProgress.value))
+  const badgeReadyId = useRef<string | null>(null)
+  const centerX = width / 2
+  const centerY = height * 0.48
+  const burstMax = Math.hypot(width, height)
+  const starScale = Math.min(width / 360, 1.35)
+  const starPoints = useMemo(() => GALAXY_STAR_LAYERS.flatMap((layer) => layer.map(({ x, y }) => ({
+    x: centerX + (x - 160) * starScale,
+    y: centerY + (y - 102) * starScale,
+  }))), [centerX, centerY, starScale])
+  const activeRayCount = Math.max(4, Math.floor(style.rayCount * (quality === 0 ? 1 : quality === 1 ? 0.7 : 0.45)))
+  const activeParticleCount = Math.max(5, Math.floor(style.particleCount * (quality === 0 ? 1 : quality === 1 ? 0.68 : 0.42)))
+  const rays = useMemo(() => Array.from({ length: 16 }, (_, index) => {
+    const angle = (Math.PI * 2 * index) / 16 + 0.08
+    const inner = burstMax * (0.1 + (index % 4) * 0.018)
+    const outer = burstMax * (0.76 + (index % 3) * 0.08)
+    return {
+      index,
+      start: vec(centerX + Math.cos(angle) * inner, centerY + Math.sin(angle) * inner),
+      end: vec(centerX + Math.cos(angle) * outer, centerY + Math.sin(angle) * outer),
+      width: index % 5 === 0 ? 2.2 : index % 2 === 0 ? 1.2 : 0.65,
+    }
+  }), [burstMax, centerX, centerY])
+  const particles = useMemo(() => Array.from({ length: activeParticleCount }, (_, index) => {
+    const angle = index * 2.399963229728653 + 0.17
+    const startRadius = burstMax * (0.025 + (index % 7) * 0.012)
+    const endRadius = startRadius + burstMax * (0.025 + (index % 4) * 0.009)
+    return {
+      index,
+      start: vec(centerX + Math.cos(angle) * startRadius, centerY + Math.sin(angle) * startRadius),
+      end: vec(centerX + Math.cos(angle) * endRadius, centerY + Math.sin(angle) * endRadius),
+    }
+  }), [activeParticleCount, burstMax, centerX, centerY])
+  const particleTransform = useDerivedValue(() => [
+    { translateX: centerX }, { translateY: centerY },
+    { scale: 0.72 + accelerationProgress.value * 0.58 + burstProgress.value * 1.08 },
+    { translateX: -centerX }, { translateY: -centerY },
+  ])
+  const particleOpacity = useDerivedValue(() =>
+    Math.max(0, Math.min(1, accelerationProgress.value * 0.58 + burstProgress.value * 0.58)) *
+    (1 - rarityProgress.value) * style.intensity * revealSceneOpacity.value,
+  )
+  const galaxyScale = useDerivedValue(() => 1 - chargeProgress.value * 0.22)
+  const galaxyTransform = useDerivedValue(() => [
+    { translateX: centerX }, { translateY: centerY }, { rotate: clock.value * 0.035 }, { scale: galaxyScale.value },
+    { translateX: -centerX }, { translateY: -centerY },
+  ])
+  const coreRadius = useDerivedValue(() => 9 + chargeProgress.value * 14 + accelerationProgress.value * Math.min(width, height) * 0.16 + Math.sin(clock.value * 1.8) * 1.2)
+  const chargeRingRadius = useDerivedValue(() => 28 + chargeProgress.value * 32)
+  const chargeRingOpacity = useDerivedValue(() => 0.24 + chargeProgress.value * 0.42)
+  const haloRadius = useDerivedValue(() => 34 + chargeProgress.value * 54 + burstProgress.value * burstMax * 1.3)
+  const burstOpacity = useDerivedValue(() => Math.max(0, Math.min(1, burstProgress.value * 1.7)) * style.intensity * revealSceneOpacity.value)
+  const rayOpacity = useDerivedValue(() => Math.max(0, Math.min(1, accelerationProgress.value * 0.24 + burstProgress.value * 0.52 + rarityProgress.value * 0.4)) * style.intensity * revealSceneOpacity.value)
+  const rarityHaloOpacity = useDerivedValue(() => Math.max(0, Math.min(1, (rarityProgress.value - 0.08) / 0.6)) * style.intensity * revealSceneOpacity.value)
+  const rarityOuterHaloOpacity = useDerivedValue(() => rarityHaloOpacity.value * 0.74)
+  const rarityInnerRadius = useDerivedValue(() => 42 + rarityProgress.value * 78)
+  const rarityOuterRadius = useDerivedValue(() => 57 + rarityProgress.value * 96)
+  const rarityStrokeWidth = useDerivedValue(() => 1.1 + rarityProgress.value * 1.3)
+  const flashStyle = useAnimatedStyle(() => ({ opacity: whiteoutOpacity.value }))
+  const popupStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(popupProgress.value, [0, 0.1, 1], [0, 1, 1]),
+    transform: [
+      { perspective: 900 },
+      { rotateY: `${interpolate(popupProgress.value, [0, 1], [5, 0])}deg` },
+      { scale: interpolate(popupProgress.value, [0, 1], [0.94, 1]) },
+      { translateY: interpolate(popupProgress.value, [0, 1], [5, 0]) },
+    ],
+  }))
+
+  const reportBadgeReady = useCallback(() => {
+    if (!draw?.badge || badgeReadyId.current === draw.id) return
+    badgeReadyId.current = draw.id
+    onBadgeReady()
+  }, [draw, onBadgeReady])
+
+  useEffect(() => { badgeReadyId.current = null }, [draw?.id])
+
+  useAnimatedReaction(
+    () => revealTimeline.value >= REVEAL_CARD_START,
+    (ready, previous) => {
+      if (ready && previous !== true) scheduleOnRN(onEvent, 'CARD_REVEALED')
+    },
+    [onEvent],
+  )
+
+  useEffect(() => {
+    let timeout: ReturnType<typeof setTimeout> | null = null
+    if (phase === 'REQUESTING') {
+      timeout = setTimeout(() => onEvent('REQUEST_STARTED'), reduced ? 50 : 110)
+    } else if (phase === 'GALAXY_CHARGE') {
+      chargeProgress.value = 0
+      chargeProgress.value = withTiming(1, { duration: reduced ? 180 : 380 }, (finished) => {
+        if (finished) scheduleOnRN(onMinimumChargeElapsed)
+      })
+    }
+    return () => {
+      if (timeout) clearTimeout(timeout)
+      if (phase === 'GALAXY_CHARGE') cancelAnimation(chargeProgress)
+    }
+  }, [chargeProgress, onEvent, onMinimumChargeElapsed, phase, reduced])
+
+  // Keep the same UI-thread timeline running while the result card and its actions appear.
+  useEffect(() => {
+    if (!isRevealTimelineActive) return
+    revealTimeline.value = 0
+    chargeProgress.value = withTiming(0, { duration: reduced ? 90 : 210 })
+    revealTimeline.value = withTiming(1, { duration: reduced ? 550 : 1150 }, (finished) => {
+      if (finished) scheduleOnRN(onEvent, 'REVEAL_COMPLETE')
+    })
+    return () => cancelAnimation(revealTimeline)
+  }, [chargeProgress, isRevealTimelineActive, onEvent, reduced, revealTimeline])
+
+  useEffect(() => {
+    if (phase === 'RESULT_IDLE') {
+      // A hardware-back skip fast-forwards the presentation without changing the server result.
+      revealTimeline.value = 1
+      chargeProgress.value = withTiming(0, { duration: reduced ? 0 : 120 })
+    } else if (phase === 'ERROR' || phase === 'IDLE') {
+      chargeProgress.value = 0
+      if (phase === 'IDLE') revealTimeline.value = 0
+    }
+  }, [chargeProgress, phase, reduced, revealTimeline])
+
+  return <Modal visible={visible} transparent animationType="none" statusBarTranslucent onRequestClose={resultReady || isFailure ? onDismiss : onSkip}>
+    <GestureHandlerRootView style={styles.modalRoot} unstable_forceActive>
+      <View style={[styles.backdrop, { backgroundColor: theme.colors.background, paddingTop: Math.max(insets.top, 16), paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Group transform={galaxyTransform}>
+            <Points points={starPoints} mode="points" strokeWidth={1.65} color="#DCCB9C" opacity={0.58} />
+            <Circle c={vec(centerX, centerY)} r={haloRadius} opacity={0.72}>
+            <RadialGradient c={vec(centerX, centerY)} r={haloRadius} colors={[style.glow + '74', style.primary + '20', '#FFF8E900']} />
+            </Circle>
+            <Circle c={vec(centerX, centerY)} r={chargeRingRadius} style="stroke" strokeWidth={1.1} color={style.secondary} opacity={chargeRingOpacity} />
+          </Group>
+          <Circle c={vec(centerX, centerY)} r={haloRadius} opacity={burstOpacity}>
+            <RadialGradient c={vec(centerX, centerY)} r={haloRadius} colors={[style.glow + 'EE', style.primary + 'A8', style.secondary + '54', '#FFFFFF00']} positions={[0, 0.26, 0.63, 1]} />
+          </Circle>
+          <Circle c={vec(centerX, centerY)} r={coreRadius} opacity={0.95}>
+            <RadialGradient c={vec(centerX, centerY)} r={Math.max(1, Math.min(width, height) * 0.44)} colors={['#FFFFFFFF', style.glow + 'DD', style.primary + '52', '#FFFFFF00']} positions={[0, 0.08, 0.42, 1]} />
+          </Circle>
+          {rays.slice(0, activeRayCount).map((ray) => <Line key={'ray-' + ray.index} p1={ray.start} p2={ray.end} color={ray.index % 3 === 0 ? style.glow : style.secondary} strokeWidth={ray.width} strokeCap="round" opacity={rayOpacity} />)}
+          <Group transform={particleTransform}>
+            {particles.map((particle) => <Line key={'particle-' + particle.index} p1={particle.start} p2={particle.end} color={particle.index % 4 === 0 ? style.glow : style.secondary} strokeWidth={particle.index % 5 === 0 ? 1.3 : 0.75} strokeCap="round" opacity={particleOpacity} />)}
+          </Group>
+          <Circle c={vec(centerX, centerY)} r={rarityInnerRadius} style="stroke" strokeWidth={rarityStrokeWidth} color={style.primary} opacity={rarityHaloOpacity} />
+          <Circle c={vec(centerX, centerY)} r={rarityOuterRadius} style="stroke" strokeWidth={0.8} color={style.secondary} opacity={rarityOuterHaloOpacity} />
+        </Canvas>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.whiteout, { backgroundColor: theme.colors.background }, flashStyle]} />
+        {draw?.badge ? <View pointerEvents="none" style={styles.preload}><BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={1} mode="reveal" reduced active clock={clock} onReady={reportBadgeReady} onLoadError={reportBadgeReady} /></View> : null}
+        {showRevealCopy ? <View style={styles.topBar}>
+          <Text style={[styles.brand, { color: theme.colors.text }]}>天使的礼物</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭揭晓" onPress={onDismiss} style={styles.closeButton}><Text style={[styles.closeText, { color: theme.colors.accent }]}>关闭</Text></Pressable>
+        </View> : null}
+        <View style={styles.stage}>
+          {resultReady && draw ? <Animated.View style={[styles.popup, { width: popupWidth, backgroundColor: theme.colors.surface, borderColor: style.primary, shadowColor: style.glow }, popupStyle]}>
+            <Text style={[styles.popupEyebrow, { color: theme.colors.textMuted }]}>抽取结果</Text>
+            <View style={[styles.artworkFrame, { width: badgeSize, height: badgeSize, borderColor: style.secondary, backgroundColor: theme.colors.surfaceMuted }]}>
+              {draw.badge
+                ? <BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={badgeSize} mode="reveal" reduced={reduced} active clock={clock} onReady={reportBadgeReady} onLoadError={reportBadgeReady} />
+                : <Text style={[styles.rewardGlyph, { color: style.primary }]}>✦</Text>}
+            </View>
+            <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>{angelGiftRevealHeading(draw.isNewBadge, draw.isDuplicate)}</Text>
+            <Text style={[styles.name, { color: theme.colors.text }]} numberOfLines={2}>{draw.badge?.name || draw.prizeName}</Text>
+            {draw.badge?.rarity ? <Text style={[styles.meta, { color: style.primary }]}>{style.label}{draw.isDuplicate ? ' · 已收入余药架' : draw.isNewBadge ? ' · 新收藏' : ''}</Text> : null}
+            {draw.rewardAmount ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>服务器记账 +{draw.rewardAmount} 挂号费</Text> : null}
+            <View style={styles.actions}>
+              <Pressable accessibilityRole="button" onPress={onDismiss} style={[styles.actionButton, styles.primaryButton]}><Text style={styles.primaryText}>收下</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={onViewCollection} style={[styles.actionButton, styles.secondaryButton, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}><Text style={[styles.secondaryText, { color: theme.colors.text }]}>查看收藏</Text></Pressable>
+              {canDrawAgain ? <Pressable accessibilityRole="button" onPress={onDrawAgain} style={[styles.actionButton, styles.secondaryButton, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}><Text style={[styles.secondaryText, { color: theme.colors.text }]}>再抽一次</Text></Pressable> : null}
+            </View>
+          </Animated.View> : isFailure ? <View style={[styles.errorPanel, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <Text accessibilityLiveRegion="polite" style={[styles.error, { color: theme.colors.danger }]}>{error || '本次抽取未能完成，请稍后重试。'}</Text>
+            <Pressable accessibilityRole="button" onPress={onDismiss} style={[styles.actionButton, styles.primaryButton]}><Text style={styles.primaryText}>知道了</Text></Pressable>
+          </View> : null}
+        </View>
+      </View>
+    </GestureHandlerRootView>
+  </Modal>
+}
+
+const styles = StyleSheet.create({
+  modalRoot: { flex: 1 },
+  backdrop: { flex: 1, alignItems: 'center', paddingHorizontal: 20 },
+  topBar: { width: '100%', minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  brand: { fontSize: 13, letterSpacing: 1.4, fontWeight: '700' },
+  closeButton: { position: 'absolute', right: 0, minWidth: 56, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  closeText: { fontSize: 14, fontWeight: '700' },
+  stage: { width: '100%', flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12 },
+  popup: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 16, borderWidth: 1.2, borderRadius: 20, shadowOpacity: 0.07, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
+  popupEyebrow: { fontSize: 11, letterSpacing: 1.5, fontWeight: '700', marginBottom: 11 },
+  artworkFrame: { alignItems: 'center', justifyContent: 'center', borderRadius: 16, borderWidth: 1, overflow: 'hidden', marginBottom: 9 },
+  rewardGlyph: { fontSize: 70, fontWeight: '300' },
+  heading: { fontSize: 17, lineHeight: 23, fontWeight: '700', textAlign: 'center', marginTop: 2 },
+  name: { fontSize: 16, lineHeight: 22, fontWeight: '700', textAlign: 'center', marginTop: 5 },
+  meta: { fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 5 },
+  actions: { width: '100%', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 14 },
+  actionButton: { width: '100%', minHeight: 44, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  primaryButton: { backgroundColor: '#D7BF78' },
+  primaryText: { color: '#23272C', fontSize: 14, fontWeight: '700' },
+  secondaryButton: { borderWidth: 1 },
+  secondaryText: { fontSize: 13, fontWeight: '600' },
+  errorPanel: { width: '82%', alignItems: 'center', padding: 22, borderRadius: 16, borderWidth: 1, gap: 18 },
+  error: { fontSize: 14, lineHeight: 21, textAlign: 'center' },
+  preload: { position: 'absolute', width: 1, height: 1, opacity: 0, left: -4, top: -4 },
+  whiteout: {},
+})

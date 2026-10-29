@@ -29,22 +29,23 @@ export const PRESCRIPTION_DESIGN_CANVAS = Object.freeze({
     uidFontSize: 22,
   },
   identity: {
-    x: 788,
-    nicknameY: 198,
-    uidY: 241,
-    width: 130,
-    nicknameHeight: 28,
-    uidHeight: 30,
-    nicknameFontSizes: [20, 18, 16, 14, 12],
-    uidFontSizes: [22, 20, 18, 16, 14, 12],
+    x: 550,
+    nicknameY: 80,
+    uidY: 116,
+    width: 240,
+    avatarX: 510,
+    avatarY: 107,
+    avatarRadius: 28,
+    nicknameFontSizes: [25, 23, 21, 19, 17, 15, 13],
+    uidFontSizes: [20, 18, 16, 14, 12],
   },
   title: {
     x: 150,
     y: 475,
     width: 690,
     height: 180,
-    maxLines: 2,
-    fontSizes: [98, 90, 82, 74, 66, 58, 50, 42],
+    maxLines: 1,
+    fontSizes: [98, 90, 82, 74, 66, 58, 50, 42, 36, 30, 24],
   },
   quote: {
     x: 154,
@@ -101,4 +102,13 @@ export function prescriptionPreviewFrame(availableWidth: number) {
     designWidth: PRESCRIPTION_DESIGN_CANVAS.width,
     designHeight: PRESCRIPTION_DESIGN_CANVAS.height,
   }
+}
+
+export function parsePrescriptionDateParam(value: unknown): string | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(Date.UTC(year!, month! - 1, day!))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month! - 1 && date.getUTCDate() === day
+    ? value
+    : null
 }
