@@ -16,6 +16,7 @@ import { Screen } from '@/src/components/Screen'
 import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
 import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
 import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
+import { UpdateProvider } from '@/src/features/app-update/UpdateProvider'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -137,14 +138,16 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <ThemePreferenceProvider>
         <SafeAreaProvider>
-          <BetaAccessProvider>
-            <RootOverlayPortalProvider>
-              <View style={styles.root}>
-                <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
-                {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
-              </View>
-            </RootOverlayPortalProvider>
-          </BetaAccessProvider>
+          <UpdateProvider>
+            <BetaAccessProvider>
+              <RootOverlayPortalProvider>
+                <View style={styles.root}>
+                  <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+                  {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
+                </View>
+              </RootOverlayPortalProvider>
+            </BetaAccessProvider>
+          </UpdateProvider>
         </SafeAreaProvider>
       </ThemePreferenceProvider>
     </GestureHandlerRootView>
