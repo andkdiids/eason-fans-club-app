@@ -9,7 +9,7 @@ import { ANDROID_DOWNLOAD_URL, compareUpdate, parseUpdateManifest, UPDATE_FALLBA
 
 const local = { packageName: 'fans.ecfc.app', versionName: '1.0.0-beta.19', versionCode: 19 }
 const apkSha256 = 'ab'.repeat(32)
-const update: UpdateManifest = { platform: 'android', versionName: '1.0.0-beta.19', versionCode: 20, minimumVersionCode: 19, forceUpdate: false, downloadUrl: ANDROID_DOWNLOAD_URL, apkSha256, releaseNotes: ['修复问题'] }
+const update: UpdateManifest = { platform: 'android', versionName: '1.0.0-beta.20', versionCode: 20, minimumVersionCode: 19, forceUpdate: false, downloadUrl: ANDROID_DOWNLOAD_URL, apkSha256, releaseNotes: ['修复问题'] }
 
 function dependencies(overrides: Partial<UpdateDependencies> = {}): UpdateDependencies {
   return {

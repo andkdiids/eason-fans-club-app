@@ -72,7 +72,7 @@ test('DAILY_RX_ARTWORK_CONTENT_IS_REAL_AND_FIXED', () => {
   assert.match(artworkModel, /brand: '私家E院 ECFC'/)
   assert.equal(artworkModel.includes("reward: '挂号费 +' + draw.points"), true)
   assert.doesNotMatch(sleeve + artwork, /DAILY RX|本次获得挂号费/)
-  assert.match(artwork, /if \(avatarImage\) drawAvatar\(canvas, avatarImage\)/)
+  assert.match(artwork, /if \(avatarImage\) drawAvatar\(canvas, avatarImage, identityLayout\.avatarX, identityLayout\.avatarY\)/)
   assert.match(sleeve, /<Canvas[\s\S]*?<Picture picture=\{picture\}/)
   assert.match(artwork, /PRESCRIPTION_DESIGN_CANVAS/)
 })
