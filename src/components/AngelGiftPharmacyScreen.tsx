@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
 import type { AngelGiftPageData, AngelGiftRecycleAllResult } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
@@ -16,6 +16,8 @@ function ActionButton({ title, onPress, disabled, loading }: { title: string; on
 export function AngelGiftPharmacyScreen() {
   const theme = useAppTheme()
   const router = useRouter()
+  const params = useLocalSearchParams<{ campaignId?: string }>()
+  const campaignId = typeof params.campaignId === 'string' ? params.campaignId : undefined
   const { status: authStatus } = useAuth()
   const [page, setPage] = useState<AngelGiftPageData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -32,7 +34,8 @@ export function AngelGiftPharmacyScreen() {
     else setLoading(true)
     setError(null)
     try {
-      const next = await angelGiftApi.status()
+      const next = await angelGiftApi.status(campaignId)
+      if (campaignId && next.campaign?.id !== campaignId) throw new Error('CAMPAIGN_MISMATCH')
       if (mounted.current) setPage(next)
     } catch {
       if (mounted.current) setError('余药架暂时无法加载，请稍后重试。')
@@ -42,7 +45,7 @@ export function AngelGiftPharmacyScreen() {
         setRefreshing(false)
       }
     }
-  }, [])
+  }, [campaignId])
 
   useEffect(() => {
     mounted.current = true
@@ -60,10 +63,12 @@ export function AngelGiftPharmacyScreen() {
     setRecycling(true)
     setError(null)
     try {
-      const result = await angelGiftApi.recycleAll(idempotencyKey)
+      const result = await angelGiftApi.recycleAll(idempotencyKey, campaignId)
       if (!mounted.current) return
+      if (campaignId && result.campaignId !== campaignId) throw new Error('CAMPAIGN_MISMATCH')
       setLastResult(result)
-      const next = result.page || await angelGiftApi.status()
+      const next = result.page || await angelGiftApi.status(campaignId)
+      if (campaignId && next.campaign?.id !== campaignId) throw new Error('CAMPAIGN_MISMATCH')
       if (mounted.current) setPage(next)
       retryKey.current = null
     } catch {
@@ -72,7 +77,7 @@ export function AngelGiftPharmacyScreen() {
       recycleLock.current = false
       if (mounted.current) setRecycling(false)
     }
-  }, [duplicate, recycling])
+  }, [campaignId, duplicate, recycling])
 
   const confirmRecycle = () => {
     if (!duplicate || duplicate.recyclableCount <= 0) return

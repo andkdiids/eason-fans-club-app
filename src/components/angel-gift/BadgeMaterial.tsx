@@ -6,6 +6,7 @@ import Animated, { cancelAnimation, Easing, SensorType, useAnimatedReaction, use
 import { scheduleOnRN } from 'react-native-worklets'
 import { DeviceMotion } from 'expo-sensors'
 import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, combineBadgeTilt, resolveBadgeDragTilt, resolveBadgeTilt, shouldRunBadgeMotion, type BadgeMotionAngles } from '@/src/lib/angel-gift-material'
+import { UNOWNED_BADGE_COLOR_MATRIX } from '@/src/lib/angel-gift-batch'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
@@ -22,7 +23,6 @@ type ArtworkProps = {
 
 const SPECULAR_POSITIONS = [0, 0.28, 0.45, 0.5, 0.55, 0.72, 1]
 const SILHOUETTE_MATRIX = [0, 0, 0, 0, 0.12, 0, 0, 0, 0, 0.15, 0, 0, 0, 0, 0.2, 0, 0, 0, 1, 0]
-const UNOWNED_MATRIX = [0, 0, 0, 0, 0.36, 0, 0, 0, 0, 0.4, 0, 0, 0, 0, 0.42, 0, 0, 0, 0.38, 0]
 
 function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress, reduced }: Omit<ArtworkProps, 'imageUrl'> & { image: SkImage }) {
   const travel = useSharedValue(-1.5)
@@ -145,7 +145,7 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
       </SkiaGroup> : null}
       <SkiaGroup opacity={actualOpacity}>
         <SkiaImage image={image} x={0} y={0} width={size} height={size} fit="contain">
-          {!owned ? <ColorMatrix matrix={UNOWNED_MATRIX} /> : null}
+          {!owned ? <ColorMatrix matrix={UNOWNED_BADGE_COLOR_MATRIX} /> : null}
         </SkiaImage>
         {owned && active ? <Specular id={id} rarity={rarity} size={size} mode={mode} clock={props.clock} rotateX={props.rotateX} rotateY={props.rotateY} revealProgress={props.revealProgress} reduced={reduced} image={image} /> : null}
       </SkiaGroup>
@@ -158,7 +158,7 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
 }
 
 export function BadgeArtwork(props: ArtworkProps) {
-  return props.mode === 'gallery' ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} />
+  return props.mode === 'gallery' && props.owned !== false ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} active={props.owned === false ? false : props.active} />
 }
 
 export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; onPress: (badge: AngelGiftVisibleBadge) => void }) {
@@ -168,7 +168,7 @@ export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, a
   const hiddenUnowned = badge.isHidden && !badge.isOwned
   const label = hiddenUnowned ? '未揭晓收藏款' : badge.name
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !badge.isOwned }} accessibilityLabel={`${badge.isOwned ? '已拥有' : '尚未收集'} ${label}，${badge.rarity}`} disabled={!badge.isOwned} onPress={() => onPress(badge)} style={{ width, height }}>
-    <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned={badge.isOwned} variant="compact" width={width} height={height} active={active && quality < 2} reduced={reduced} clock={clock}>
+    <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned={badge.isOwned} variant="compact" width={width} height={height} active={badge.isOwned && active && quality < 2} reduced={reduced} clock={clock}>
       <View style={styles.galleryContent}>
         <BadgeArtwork id={badge.id} imageUrl={hiddenUnowned ? null : badge.imageUrl} rarity={badge.rarity} size={artworkSize} owned={badge.isOwned} mode="gallery" clock={clock} active={active && quality < 2} reduced={reduced} />
         <Text style={[styles.cardName, { color: badge.isOwned ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={1}>{label}</Text>

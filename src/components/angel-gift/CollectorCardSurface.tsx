@@ -72,13 +72,13 @@ export function CollectorCardSurface({ id, rarity, owned, variant, width, height
     <View style={{ width, height, borderRadius: radius, overflow: 'hidden' }}>
       <Canvas pointerEvents="none" style={StyleSheet.absoluteFill}>
         <RoundedRect x={0} y={0} width={width} height={height} r={radius} color={material.paper} />
-        <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={foilOpacity}>
+        {owned ? <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={foilOpacity}>
           <LinearGradient start={vec(0, height * material.highlightX)} end={vec(width, height * (0.5 + Math.sin(material.angle * Math.PI / 180) * 0.32))} colors={material.foil} />
-        </RoundedRect>
-        {animateFoil ? <MovingFoil width={width} height={height} radius={radius} opacity={movingFoilOpacity} seed={material.seed} clock={clock} tiltX={tiltX} tiltY={tiltY} /> :
+        </RoundedRect> : null}
+        {owned && (animateFoil ? <MovingFoil width={width} height={height} radius={radius} opacity={movingFoilOpacity} seed={material.seed} clock={clock} tiltX={tiltX} tiltY={tiltY} /> :
           <RoundedRect x={1.5} y={1.5} width={width - 3} height={height - 3} r={radius - 1.5} opacity={movingFoilOpacity}>
             <LinearGradient start={staticReflection} end={staticEnd} positions={FOIL_POSITIONS} colors={FOIL_COLORS} />
-          </RoundedRect>}
+          </RoundedRect>)}
         <Points points={grain} mode="points" strokeWidth={0.7} color="#7E776A" opacity={0.045} />
         <RoundedRect x={1} y={1} width={width - 2} height={height - 2} r={radius - 1} style="stroke" strokeWidth={variant === 'compact' ? 1.7 : 2.6}>
           <LinearGradient start={vec(0, 0)} end={vec(width, height)} colors={material.metal} />

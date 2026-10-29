@@ -1,29 +1,25 @@
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
-import { useReducedMotion } from 'react-native-reanimated'
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
+import { ApiError } from '@/src/api/client'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
+import { canAffordAngelGiftDraw, canSwitchAngelGiftCampaign, isAngelGiftCampaignBound, isDefinitiveAngelGiftDrawRejection, visibleAngelGiftCampaigns, type PendingAngelGiftDraw } from '@/src/lib/angel-gift-batch'
+import { clearPendingAngelGiftDraw, readPendingAngelGiftDraw, savePendingAngelGiftDraw } from '@/src/lib/angel-gift-pending'
 import { isAngelGiftDrawLocked, isAngelGiftRevealActive, shouldMountAngelGiftReveal, transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
-import type { AngelGiftDraw, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
+import type { AngelGiftDraw, AngelGiftDrawCount, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 import { BadgeArtwork, BadgeGalleryCard, OwnedBadgeViewer } from '@/src/components/angel-gift/BadgeMaterial'
 import { GalaxyPool } from '@/src/components/angel-gift/GalaxyPool'
 import { AngelGiftReveal } from '@/src/components/angel-gift/AngelGiftReveal'
+import { AngelGiftBatchReveal } from '@/src/components/angel-gift/AngelGiftBatchReveal'
 import { useAngelGiftMotion } from '@/src/components/angel-gift/useAngelGiftMotion'
 
 
-
-function statusLabel(status: string) {
-  if (status === 'ACTIVE') return '进行中'
-  if (status === 'PAUSED') return '暂时暂停'
-  if (status === 'SCHEDULED') return '即将开始'
-  if (status === 'ENDED') return '已结束'
-  return '暂不可用'
-}
 
 function formatDate(value: string | null) {
   if (!value) return null
@@ -61,10 +57,16 @@ function HistoryRow({ item }: { item: AngelGiftHistoryItem }) {
 export function AngelGiftScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status: authStatus } = useAuth()
+  const { status: authStatus, user: authUser } = useAuth()
   const reducedMotion = useReducedMotion()
   const [page, setPage] = useState<AngelGiftPageData | null>(null)
   const [drawResult, setDrawResult] = useState<AngelGiftDraw | null>(null)
+  const [batchDraws, setBatchDraws] = useState<AngelGiftDraw[] | null>(null)
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null)
+  const [switching, setSwitching] = useState(false)
+  const [pendingDraw, setPendingDraw] = useState<PendingAngelGiftDraw | null>(null)
+  const [pendingReady, setPendingReady] = useState(false)
+  const [pendingError, setPendingError] = useState<string | null>(null)
   const [history, setHistory] = useState<AngelGiftHistoryItem[]>([])
   const [historyPage, setHistoryPage] = useState(1)
   const [historyHasMore, setHistoryHasMore] = useState(false)
@@ -78,6 +80,12 @@ export function AngelGiftScreen() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const drawLock = useRef(false)
+  const selectedCampaignRef = useRef<string | null>(null)
+  const switchLock = useRef(false)
+  const requestSequence = useRef(0)
+  const authUserRef = useRef<string | null>(null)
+  const themeFade = useSharedValue(1)
+  const themeTransitionStyle = useAnimatedStyle(() => ({ opacity: themeFade.value }))
   const phaseRef = useRef<AngelGiftRevealPhase>('IDLE')
   const readiness = useRef({ result: false, image: false, charge: false })
   const drawResultRef = useRef<AngelGiftDraw | null>(null)
@@ -91,7 +99,7 @@ export function AngelGiftScreen() {
   const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(new Set())
   const revealing = isAngelGiftRevealActive(revealPhase)
   const revealVisible = shouldMountAngelGiftReveal(revealPhase)
-  const overlayVisible = Boolean(selectedBadge) || revealVisible
+  const overlayVisible = Boolean(selectedBadge) || revealVisible || Boolean(batchDraws)
   const animationVisible = Boolean(selectedBadge) || revealing
   const motion = useAngelGiftMotion(drawing, Boolean(reducedMotion), overlayVisible || (!poolVisible && visibleIds.size === 0), animationVisible)
   const viewabilityConfig = useMemo(() => ({ itemVisiblePercentThreshold: 20, minimumViewTime: 100 }), [])
@@ -119,39 +127,137 @@ export function AngelGiftScreen() {
     screenMounted.current = true
     return () => {
       screenMounted.current = false
+      requestSequence.current += 1
     }
   }, [])
+  useEffect(() => {
+    const userId = authUser?.id || null
+    authUserRef.current = userId
+    setPendingReady(false)
+    setPendingDraw(null)
+    setPendingError(null)
+    if (authStatus !== 'authenticated' || !userId) return
+    let active = true
+    void readPendingAngelGiftDraw(userId).then((pending) => {
+      if (active) { setPendingDraw(pending); setPendingReady(true) }
+    }).catch(() => {
+      if (active) setPendingError('无法读取上次抽取状态，暂不能发起新抽取。请稍后重新进入。')
+    })
+    return () => { active = false }
+  }, [authStatus, authUser?.id])
   const load = useCallback(async (refresh = false) => {
+    const userId = authUserRef.current
+    const campaignId = selectedCampaignRef.current
+    const sequence = ++requestSequence.current
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setLoadError(null)
     try {
-      const next = await angelGiftApi.status()
+      let next: AngelGiftPageData
+      let requestedCampaign = campaignId
+      try {
+        next = await angelGiftApi.status(campaignId || undefined)
+      } catch (error) {
+        // A selected campaign may have ended since the previous refresh.
+        if (!campaignId || !(error instanceof ApiError) || error.code !== 'CAMPAIGN_NOT_FOUND') throw error
+        requestedCampaign = null
+        next = await angelGiftApi.status()
+      }
+      if (!screenMounted.current || authUserRef.current !== userId || sequence !== requestSequence.current) return
+      if (requestedCampaign && next.campaign?.id !== requestedCampaign) throw new Error('CAMPAIGN_MISMATCH')
+      const visible = visibleAngelGiftCampaigns(next.campaignOptions)
+      if (visible.length > 0 && !visible.some((option) => option.id === next.campaign?.id)) {
+        next = await angelGiftApi.status(visible[0].id)
+        if (!screenMounted.current || authUserRef.current !== userId || sequence !== requestSequence.current) return
+        if (next.campaign?.id !== visible[0].id || !visibleAngelGiftCampaigns(next.campaignOptions).some((option) => option.id === next.campaign?.id)) throw new Error('CAMPAIGN_MISMATCH')
+      }
+      const selected = visibleAngelGiftCampaigns(next.campaignOptions).find((option) => option.id === next.campaign?.id)?.id || null
+      selectedCampaignRef.current = selected
+      setSelectedCampaignId(selected)
       setPage(next)
       setHistory(next.history)
       setHistoryPage(1)
       setHistoryHasMore(next.historyHasMore)
     } catch (error) {
-      setLoadError(angelGiftErrorPresentation(error, '天使的礼物暂时无法加载，请稍后重试。'))
+      if (screenMounted.current && sequence === requestSequence.current) setLoadError(angelGiftErrorPresentation(error, '天使的礼物暂时无法加载，请稍后重试。'))
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (screenMounted.current && sequence === requestSequence.current) { setLoading(false); setRefreshing(false) }
     }
   }, [])
 
   useEffect(() => {
-    if (authStatus === 'authenticated') void load()
-  }, [authStatus, load])
+    requestSequence.current += 1
+    selectedCampaignRef.current = null
+    switchLock.current = false
+    drawLock.current = false
+    phaseRef.current = 'IDLE'
+    setRevealPhase('IDLE')
+    setDrawing(false)
+    setBatchDraws(null)
+    setDrawResult(null)
+    setSwitching(false)
+    themeFade.set(1)
+    setSelectedCampaignId(null)
+    setPage(null)
+    if (authStatus === 'authenticated' && authUser?.id) void load()
+  }, [authStatus, authUser?.id, load, themeFade])
 
-  const campaign = page?.campaign || null
+  const selectCampaign = useCallback(async (campaignId: string) => {
+    if (!canSwitchAngelGiftCampaign(selectedCampaignRef.current, campaignId, switchLock.current || drawLock.current)) return
+    const previousId = selectedCampaignRef.current
+    const userId = authUserRef.current
+    const sequence = ++requestSequence.current
+    switchLock.current = true
+    setSwitching(true)
+    setActionError(null)
+    setHistoryError(null)
+    setLoadingHistory(false)
+    setSelectedBadge(null)
+    setDrawResult(null)
+    selectedCampaignRef.current = campaignId
+    setSelectedCampaignId(campaignId)
+    themeFade.set(0)
+    try {
+      const next = await angelGiftApi.status(campaignId)
+      if (!screenMounted.current || authUserRef.current !== userId || sequence !== requestSequence.current) return
+      if (next.campaign?.id !== campaignId || !visibleAngelGiftCampaigns(next.campaignOptions).some((option) => option.id === campaignId)) throw new Error('CAMPAIGN_UNAVAILABLE')
+      setPage(next)
+      setHistory(next.history)
+      setHistoryPage(1)
+      setHistoryHasMore(next.historyHasMore)
+    } catch (error) {
+      if (screenMounted.current && sequence === requestSequence.current) {
+        selectedCampaignRef.current = previousId
+        setSelectedCampaignId(previousId)
+        setActionError(angelGiftErrorPresentation(error, '所选主题暂不可用，请稍后重试。').message)
+      }
+    } finally {
+      if (screenMounted.current && sequence === requestSequence.current) {
+        switchLock.current = false
+        setSwitching(false)
+        themeFade.set(withTiming(1, { duration: reducedMotion ? 0 : 250 }))
+      }
+    }
+  }, [reducedMotion, themeFade])
+
+  const options = useMemo(() => visibleAngelGiftCampaigns(page?.campaignOptions || []), [page])
+  const campaign = page?.campaign?.id === selectedCampaignId && options.some((option) => option.id === selectedCampaignId) ? page.campaign : null
+  const selectedOption = options.find((option) => option.id === campaign?.id)
+  const remainingDraws = selectedOption?.remainingDraws ?? null
   const canDraw = Boolean(
     campaign
     && page?.user
+    && authUser?.id
+    && pendingReady
+    && !pendingError
+    && !switching
     && campaign.status === 'ACTIVE'
     && campaign.prizePoolValid
     && (campaign.dailyDrawLimit === null || page.user.todayCount < campaign.dailyDrawLimit)
     && (campaign.totalDrawLimit === null || page.user.totalCount < campaign.totalDrawLimit),
   )
+  const drawDisabled = (count: AngelGiftDrawCount) => !canDraw || Boolean(pendingDraw) || drawing || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)
+    || !campaign || !page?.user || !canAffordAngelGiftDraw(page.user.balance, campaign.drawCost, remainingDraws, count)
   const revealedHiddenResult = useMemo(() => Boolean(
     drawResult?.badge
     && page?.campaign?.collection.visibleBadges.some((badge) => badge.id === drawResult.badge?.id && badge.isHidden),
@@ -190,31 +296,59 @@ export function AngelGiftScreen() {
     }
   }, [dispatchReveal, load])
 
-  const submitDraw = useCallback(async () => {
-    if (drawLock.current || !canDraw || !campaign) return
+  const submitDraw = useCallback(async (count: AngelGiftDrawCount = 1, recovery = false) => {
+    if (drawLock.current || (!canDraw && !recovery) || !campaign || !isAngelGiftCampaignBound(selectedCampaignRef.current, campaign.id) || switchLock.current || !page?.user || !authUser?.id || switching || !pendingReady || pendingError) return
+    if (pendingDraw && (!recovery || pendingDraw.campaignId !== campaign.id || pendingDraw.drawCount !== count)) return
+    if (recovery && !pendingDraw) return
+    const remaining = page.campaignOptions.find((option) => option.id === campaign.id)?.remainingDraws ?? null
+    if (!recovery && !canAffordAngelGiftDraw(page.user.balance, campaign.drawCost, remaining, count)) return
+    const userId = authUser.id
+    const request: PendingAngelGiftDraw = pendingDraw || { campaignId: campaign.id, idempotencyKey: randomUUID(), drawCount: count }
     drawLock.current = true
     drawResultRef.current = null
     skipRequested.current = false
     readiness.current = { result: false, image: false, charge: false }
-    dispatchReveal('START')
+    if (count === 1) dispatchReveal('START')
     setDrawing(true)
     setActionError(null)
     setDrawResult(null)
     try {
-      const result = await angelGiftApi.draw({ campaignId: campaign.id, idempotencyKey: randomUUID() })
-      if (!screenMounted.current) return
-      drawResultRef.current = result.draw
-      setDrawResult(result.draw)
-      readiness.current.result = true
-      if (!result.draw.badge?.imageUrl) readiness.current.image = true
-      if (result.page) {
+      if (!pendingDraw) {
+        try { await savePendingAngelGiftDraw(userId, request) } catch {
+          setPendingError('无法保存抽取确认状态，本次没有发送请求。请重新进入后再试。')
+          throw new Error('DRAW_STORAGE_UNAVAILABLE')
+        }
+        if (!screenMounted.current || authUserRef.current !== userId) return
+        setPendingDraw(request)
+      }
+      const result = await angelGiftApi.draw({ campaignId: request.campaignId, idempotencyKey: request.idempotencyKey, drawCount: request.drawCount })
+      if (!screenMounted.current || authUserRef.current !== userId) return
+      try {
+        await clearPendingAngelGiftDraw(userId)
+        if (screenMounted.current && authUserRef.current === userId) setPendingDraw(null)
+      } catch {
+        setPendingError('结果已收到，但本地确认状态未能清除；重新进入后可安全核对。')
+      }
+      if (!screenMounted.current || authUserRef.current !== userId) return
+      if (result.page?.campaign?.id === request.campaignId) {
         setPage(result.page)
         setHistory(result.page.history)
         setHistoryPage(1)
         setHistoryHasMore(result.page.historyHasMore)
+        if (!visibleAngelGiftCampaigns(result.page.campaignOptions).some((option) => option.id === request.campaignId)) refreshAfterReveal.current = true
       } else {
         refreshAfterReveal.current = true
       }
+      if (count !== 1) {
+        setBatchDraws(result.draws)
+        setDrawing(false)
+        if (refreshAfterReveal.current) { refreshAfterReveal.current = false; void load(true) }
+        return
+      }
+      drawResultRef.current = result.draw
+      setDrawResult(result.draw)
+      readiness.current.result = true
+      if (!result.draw.badge?.imageUrl) readiness.current.image = true
       if (skipRequested.current) {
         skipRequested.current = false
         dispatchReveal('SKIP')
@@ -225,14 +359,19 @@ export function AngelGiftScreen() {
         }
       } else startRevealWhenReady()
     } catch (error) {
-      if (!screenMounted.current) return
+      if (!screenMounted.current || authUserRef.current !== userId) return
       skipRequested.current = false
-      setActionError(angelGiftErrorPresentation(error, '本次抽取未能完成，请稍后重试。').message)
-      dispatchReveal('FAILED')
+      if (error instanceof ApiError && isDefinitiveAngelGiftDrawRejection(error.code)) {
+        try { await clearPendingAngelGiftDraw(userId); setPendingDraw(null) } catch { setPendingError('无法清除上次抽取状态，请重新进入后核对。') }
+        setActionError(error.message)
+      } else {
+        setActionError(error instanceof Error && error.message === 'DRAW_STORAGE_UNAVAILABLE' ? '本次抽取没有发送，请重新进入后再试。' : '结果暂未确认。请使用原请求重试，避免重复扣费。')
+      }
+      if (count === 1) dispatchReveal('FAILED')
       drawLock.current = false
       setDrawing(false)
     }
-  }, [campaign, canDraw, dispatchReveal, load, startRevealWhenReady])
+  }, [authUser, campaign, canDraw, dispatchReveal, load, page, pendingDraw, pendingError, pendingReady, startRevealWhenReady, switching])
 
   const skipReveal = useCallback(() => {
     const phase = phaseRef.current
@@ -265,7 +404,7 @@ export function AngelGiftScreen() {
     skipRequested.current = false
     drawResultRef.current = null
     setDrawResult(null)
-    requestAnimationFrame(() => { void submitDraw() })
+    requestAnimationFrame(() => { void submitDraw(1) })
   }, [dispatchReveal, revealPhase, submitDraw])
 
   const handleRevealEvent = useCallback((event: AngelGiftRevealEvent) => {
@@ -276,18 +415,21 @@ export function AngelGiftScreen() {
 
   const loadMoreHistory = useCallback(async () => {
     if (!campaign || loadingHistory || !historyHasMore) return
+    const campaignId = campaign.id
+    const sequence = requestSequence.current
     setLoadingHistory(true)
     setHistoryError(null)
     const nextPage = historyPage + 1
     try {
       const result = await angelGiftApi.history(campaign.id, nextPage)
+      if (!screenMounted.current || sequence !== requestSequence.current || selectedCampaignRef.current !== campaignId) return
       setHistory((current) => [...current, ...result.items])
       setHistoryPage(result.page)
       setHistoryHasMore(result.hasMore)
     } catch (error) {
-      setHistoryError(angelGiftErrorPresentation(error, '记录暂时无法加载。').message)
+      if (screenMounted.current && sequence === requestSequence.current && selectedCampaignRef.current === campaignId) setHistoryError(angelGiftErrorPresentation(error, '记录暂时无法加载。').message)
     } finally {
-      setLoadingHistory(false)
+      if (screenMounted.current && sequence === requestSequence.current && selectedCampaignRef.current === campaignId) setLoadingHistory(false)
     }
   }, [campaign, historyHasMore, historyPage, loadingHistory])
 
@@ -306,13 +448,13 @@ export function AngelGiftScreen() {
             <Text style={[styles.headerTitle, { color: theme.colors.text }]}>天使的礼物</Text>
             <Text style={[styles.meta, { color: theme.colors.textMuted }]}>结果与收藏由服务器记录</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="刷新天使的礼物" onPress={() => void load(true)} style={styles.refreshButton} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="刷新天使的礼物" disabled={drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)} onPress={() => { if (!drawLock.current && !switchLock.current) void load(true) }} style={styles.refreshButton} hitSlop={8}>
             <Text style={[styles.refreshGlyph, { color: theme.colors.accent }]}>↻</Text>
           </Pressable>
         </View>
 
         <FlatList
-          data={page?.campaign?.collection.visibleBadges || []}
+          data={campaign?.collection.visibleBadges || []}
           keyExtractor={(badge) => badge.id}
           numColumns={2}
           columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 12 }}
@@ -325,8 +467,15 @@ export function AngelGiftScreen() {
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentContainerStyle={styles.content}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
+          refreshControl={<RefreshControl refreshing={refreshing} enabled={!drawing && !switching && !batchDraws && !isAngelGiftDrawLocked(revealPhase)} onRefresh={() => { if (!drawLock.current && !switchLock.current) void load(true) }} tintColor={theme.colors.accent} />}
           ListHeaderComponent={<View>
+          {options.length ? <View style={styles.themeTabs}>
+            {options.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: selectedCampaignId === option.id, disabled: drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase) }} disabled={drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)} onPress={() => void selectCampaign(option.id)} style={styles.themeButton}>
+              <Text numberOfLines={1} style={[styles.themeTitle, { color: selectedCampaignId === option.id ? theme.colors.text : theme.colors.textMuted, fontWeight: selectedCampaignId === option.id ? '700' : '500' }]}>{option.title}</Text>
+              {selectedCampaignId === option.id ? <View style={[styles.themeUnderline, { backgroundColor: theme.colors.accent }]} /> : null}
+            </Pressable>)}
+          </View> : null}
+          {switching ? <View style={styles.themeLoading}><ActivityIndicator color={theme.colors.accent} /></View> : null}
           {loadError && !page ? (
             <View style={styles.errorBlock}>
               <Text style={[styles.sectionHeading, { color: theme.colors.text }]}>{loadError.title}</Text>
@@ -335,22 +484,8 @@ export function AngelGiftScreen() {
             </View>
           ) : null}
           {loadError && page ? <InlineNotice message={loadError.message} tone="danger" /> : null}
-          {page?.campaign ? (
-            <>
-              <View style={styles.campaignHeader}>
-                <View style={styles.campaignTitleRow}>
-                  <View style={styles.campaignCopy}>
-                    <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>本期主题</Text>
-                    <Text style={[styles.campaignTitle, { color: theme.colors.text }]}>{page.campaign.title}</Text>
-                  </View>
-                  <View style={[styles.statusTag, { borderColor: theme.colors.border }]}>
-                    <Text style={[styles.statusText, { color: theme.colors.textMuted }]}>{statusLabel(page.campaign.status)}</Text>
-                  </View>
-                </View>
-                {page.campaign.subtitle ? <Text style={[styles.body, { color: theme.colors.textMuted }]}>{page.campaign.subtitle}</Text> : null}
-                {page.campaign.endsAt ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本期结束：{formatDate(page.campaign.endsAt) || '以服务器时间为准'}</Text> : null}
-              </View>
-
+          {campaign && page && !switching ? (
+            <Animated.View style={themeTransitionStyle}>
               <View onLayout={(event) => { poolBounds.current = event.nativeEvent.layout }}>
                 <GalaxyPool
                   reduced={Boolean(reducedMotion)}
@@ -369,14 +504,26 @@ export function AngelGiftScreen() {
               </View>
 
               <View style={styles.drawSection}>
-                <Text style={[styles.body, { color: theme.colors.textMuted }]}>消耗 {page.campaign.drawCost} 挂号费{page.user ? ` · 当前余额 ${page.user.balance}` : ''}。结果由服务器结算。</Text>
-                <ActionButton title={revealing ? '星光揭晓中…' : drawing ? '正在连接奖池…' : '抽取一次'} onPress={() => void submitDraw()} disabled={!canDraw || drawing || isAngelGiftDrawLocked(revealPhase)} loading={drawing} testID="angel-gift-draw" />
+                <Text style={[styles.body, { color: theme.colors.textMuted }]}>单次 {campaign.drawCost} 挂号费{page.user ? ` · 当前余额 ${page.user.balance}` : ''}。结果由服务器结算。</Text>
+                <View style={styles.drawActions}>
+                  {([1, 5, 10] as const).map((count) => <Pressable key={count} accessibilityRole="button" accessibilityLabel={`${count === 1 ? '单抽' : `${count}连抽`}，预计消耗 ${campaign.drawCost * count} 挂号费`} accessibilityState={{ disabled: drawDisabled(count) }} disabled={drawDisabled(count)} onPress={() => void submitDraw(count)} testID={count === 1 ? 'angel-gift-draw' : `angel-gift-draw-${count}`} style={[styles.drawOption, { borderColor: theme.colors.border, backgroundColor: drawDisabled(count) ? theme.colors.surfaceMuted : theme.colors.accent }]}>
+                    <Text style={[styles.drawOptionText, { color: drawDisabled(count) ? theme.colors.textMuted : '#FFFFFF' }]}>{count === 1 ? '单抽' : `${count} 连抽`}</Text>
+                    <Text style={[styles.drawOptionCost, { color: drawDisabled(count) ? theme.colors.textMuted : '#FFFFFF' }]}>{campaign.drawCost * count} 挂号费</Text>
+                  </Pressable>)}
+                </View>
+                {drawing ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>正在确认抽取结果…</Text> : null}
+                {pendingDraw ? <View style={styles.pendingBlock}>
+                  <Text style={[styles.meta, { color: theme.colors.textMuted }]}>上次 {pendingDraw.drawCount} 次抽取尚待确认；重试使用同一请求标识。</Text>
+                  <ActionButton title="确认上次抽取" onPress={() => void submitDraw(pendingDraw.drawCount, true)} disabled={drawing || switching || !pendingReady || Boolean(pendingError) || campaign.id !== pendingDraw.campaignId || isAngelGiftDrawLocked(revealPhase)} />
+                  {campaign.id !== pendingDraw.campaignId ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>请先选择上次抽取的主题；若主题已不在列表，请联系管理员核对。</Text> : null}
+                </View> : null}
+                {pendingError ? <InlineNotice message={pendingError} tone="danger" /> : null}
                 {__DEV__ ? <Pressable accessibilityRole="button" onPress={() => router.push('/angel-gift/reveal-preview')} style={styles.devPreviewEntry}><Text style={[styles.meta, { color: theme.colors.accent }]}>开发预览：抽卡稀有度</Text></Pressable> : null}
-                {!page.campaign.prizePoolValid ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本期奖品暂不可用。</Text> : null}
-                {page.campaign.status !== 'ACTIVE' ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>当前主题未开放抽取。</Text> : null}
-                {page.user && page.campaign.dailyDrawLimit !== null && page.user.todayCount >= page.campaign.dailyDrawLimit
+                {!campaign.prizePoolValid ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本期奖品暂不可用。</Text> : null}
+                {campaign.status !== 'ACTIVE' ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>当前主题未开放抽取。</Text> : null}
+                {page.user && campaign.dailyDrawLimit !== null && page.user.todayCount >= campaign.dailyDrawLimit
                   ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>今日抽取次数已达上限。</Text> : null}
-                {page.user && page.campaign.totalDrawLimit !== null && page.user.totalCount >= page.campaign.totalDrawLimit
+                {page.user && campaign.totalDrawLimit !== null && page.user.totalCount >= campaign.totalDrawLimit
                   ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本期抽取次数已达上限。</Text> : null}
                 {actionError ? <InlineNotice message={actionError} tone="danger" /> : null}
               </View>
@@ -394,35 +541,33 @@ export function AngelGiftScreen() {
               ) : null}
 
               <View style={styles.collectionSection}>
-                <SectionHeading>银河勋章展架</SectionHeading>
-                <Text style={[styles.body, { color: theme.colors.textMuted }]}>已拥有 {page.campaign.collection.visibleOwnedCount} / {page.campaign.collection.visibleTotalCount}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="打开余药架" onPress={() => router.push('/angel-gift/pharmacy')} style={[styles.pharmacyEntry, { borderBottomColor: theme.colors.border }]}>
+                <SectionHeading>勋章柜</SectionHeading>
+                <Text style={[styles.body, { color: theme.colors.textMuted }]}>已拥有 {campaign.collection.visibleOwnedCount} / {campaign.collection.visibleTotalCount}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="打开余药架" onPress={() => router.push({ pathname: '/angel-gift/pharmacy', params: { campaignId: campaign.id } })} style={[styles.pharmacyEntry, { borderBottomColor: theme.colors.border }]}>
                   <Text style={[styles.pharmacyTitle, { color: theme.colors.text }]}>余药架</Text>
                   <Text style={[styles.pharmacyCount, { color: theme.colors.textMuted }]}>{page.duplicate ? `${page.duplicate.total} 枚 · 可回收 ${page.duplicate.recyclableCount}` : '数量暂不可用'}</Text>
                   <Text style={{ color: theme.colors.accent, fontSize: 20 }}>›</Text>
                 </Pressable>
-                {page.campaign.collection.hiddenRevealedCount > 0
-                  ? <Text style={[styles.meta, { color: theme.colors.accent }]}>已揭晓隐藏款 {page.campaign.collection.hiddenRevealedCount} 枚</Text> : null}
-                {page.campaign.collection.collectionRewardRevealed
+                {campaign.collection.hiddenRevealedCount > 0
+                  ? <Text style={[styles.meta, { color: theme.colors.accent }]}>已揭晓隐藏款 {campaign.collection.hiddenRevealedCount} 枚</Text> : null}
+                {campaign.collection.collectionRewardRevealed
                   ? <Text style={[styles.meta, { color: theme.colors.accent }]}>系列奖励已揭晓</Text> : null}
-                {page.campaign.collection.collectionComplete
+                {campaign.collection.collectionComplete
                   ? <Text style={[styles.meta, { color: theme.colors.success }]}>本期收藏已完成</Text> : null}
-                {page.campaign.collection.visibleBadges.length === 0
+                {campaign.collection.visibleBadges.length === 0
                   ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>暂无可展示的收藏项目。</Text> : null}
               </View>
 
-            </>
+            </Animated.View>
           ) : null}
-          {!loadError && page && !page.campaign ? (
+          {!loadError && page && !campaign && !switching ? (
             <View style={styles.emptyState}>
               <Text style={[styles.sectionHeading, { color: theme.colors.text }]}>暂无进行中的主题</Text>
-              <Text style={[styles.body, { color: theme.colors.textMuted }]}>{page.upcomingCampaign?.title || '新主题开放后会显示在这里。'}</Text>
-              {page.upcomingCampaign?.startsAt
-                ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>预计开始：{formatDate(page.upcomingCampaign.startsAt) || '以服务器时间为准'}</Text> : null}
+              <Text style={[styles.body, { color: theme.colors.textMuted }]}>新主题开放后会显示在这里。</Text>
             </View>
           ) : null}
           </View>}
-          ListFooterComponent={page?.campaign ? <View style={styles.historySection}>
+          ListFooterComponent={campaign && !switching ? <View style={styles.historySection}>
             <SectionHeading>最近记录</SectionHeading>
             {history.length ? history.map((item) => <HistoryRow key={item.id} item={item} />) : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>暂无记录。</Text>}
             {historyError ? <InlineNotice message={historyError} tone="danger" /> : null}
@@ -436,15 +581,16 @@ export function AngelGiftScreen() {
           clock={motion.clock}
           quality={motion.quality}
           reduced={Boolean(reducedMotion)}
-          canDrawAgain={canDraw}
+          canDrawAgain={canDraw && !pendingDraw && !pendingError}
           onEvent={handleRevealEvent}
           onMinimumChargeElapsed={onMinimumChargeElapsed}
           onBadgeReady={onBadgeReady}
           onSkip={skipReveal}
           onDismiss={dismissReveal}
           onDrawAgain={drawAgain}
-          onViewCollection={() => { dismissReveal(); router.push('/angel-gift/pharmacy') }}
+          onViewCollection={() => { dismissReveal(); if (campaign) router.push({ pathname: '/angel-gift/pharmacy', params: { campaignId: campaign.id } }) }}
         /> : null}
+        {batchDraws ? <AngelGiftBatchReveal draws={batchDraws} reduced={Boolean(reducedMotion)} onClose={() => { setBatchDraws(null); drawLock.current = false }} /> : null}
         {selectedBadge?.isOwned ? <OwnedBadgeViewer badge={selectedBadge} reduced={Boolean(reducedMotion)} enabled={motion.sensorActive} clock={motion.clock} onClose={() => setSelectedBadge(null)} /> : null}
       </View>
     </Screen>
@@ -488,6 +634,16 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 18, fontWeight: '700' },
   refreshButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   refreshGlyph: { fontSize: 25 },
+  themeTabs: { minHeight: 54, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', gap: 20 },
+  themeButton: { maxWidth: '46%', minWidth: 100, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  themeTitle: { fontSize: 15, lineHeight: 22, textAlign: 'center' },
+  themeUnderline: { width: 24, height: 2, borderRadius: 1, position: 'absolute', bottom: 5 },
+  themeLoading: { minHeight: 180, alignItems: 'center', justifyContent: 'center' },
+  drawActions: { flexDirection: 'row', gap: 8 },
+  drawOption: { flex: 1, minHeight: 50, borderWidth: 1, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
+  drawOptionText: { fontSize: 14, fontWeight: '700' },
+  drawOptionCost: { fontSize: 10, marginTop: 2 },
+  pendingBlock: { gap: 8 },
   content: { paddingHorizontal: 20, paddingBottom: 36 },
   campaignHeader: { paddingTop: 20, paddingBottom: 18, gap: 7 },
   campaignTitleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },

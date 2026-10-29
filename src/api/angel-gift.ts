@@ -8,6 +8,7 @@ import type {
   AngelGiftPageData,
   AngelGiftVisibleBadge,
   AngelGiftRecycleAllResult,
+  AngelGiftDrawCount,
 } from '@/src/types/angel-gift'
 
 export type AngelGiftApiClient = Pick<ApiClient, 'get' | 'post'>
@@ -151,6 +152,13 @@ function parsePageData(value: unknown): AngelGiftPageData {
     isAuthenticated: booleanValue(value.isAuthenticated),
     user,
     campaign,
+    campaignOptions: value.campaignOptions === undefined ? [] : (() => {
+      if (!Array.isArray(value.campaignOptions)) throw contractError()
+      return value.campaignOptions.map((option) => {
+        if (!isRecord(option)) throw contractError()
+        return { id: stringValue(option.id), title: stringValue(option.title), status: stringValue(option.status), drawCost: numberValue(option.drawCost), remainingDraws: nullableNumber(option.remainingDraws), availability: stringValue(option.availability) }
+      })
+    })(),
     upcomingCampaign,
     history: value.history.map(parseHistoryItem),
     historyHasMore: booleanValue(value.historyHasMore),
@@ -195,14 +203,16 @@ function parseDraw(value: unknown): AngelGiftDraw {
   }
 }
 
-function parseDrawEnvelope(value: unknown): AngelGiftDrawResponse {
+function parseDrawEnvelope(value: unknown, expectedCount: AngelGiftDrawCount, campaignId: string): AngelGiftDrawResponse {
   if (!isRecord(value) || value.ok !== true || !isRecord(value.data)) throw contractError()
   const data = value.data
   const draws = Array.isArray(data.draws) ? data.draws.map(parseDraw) : []
-  const draw = parseDraw(data.draw ?? draws[0])
+  const results = draws.length ? draws : expectedCount === 1 ? [parseDraw(data.draw)] : []
+  if (results.length !== expectedCount || results.some((item) => item.campaignId !== campaignId) || new Set(results.map((item) => item.id)).size !== results.length) throw contractError()
+  const draw = results[0]
   return {
     duplicateRequest: booleanValue(data.duplicateRequest),
-    draws: draws.length ? draws : [draw],
+    draws: results,
     draw,
     balance: numberValue(data.balance),
     duplicateTotal: numberValue(data.duplicateTotal),
@@ -238,19 +248,19 @@ function parseRecycleAllEnvelope(value: unknown): AngelGiftRecycleAllResult {
 
 export function createAngelGiftApi(client: AngelGiftApiClient = apiClient) {
   return {
-    status: async () => parsePageEnvelope(await client.get<unknown>('/api/angel-gift', { authenticated: true })),
+    status: async (campaignId?: string) => parsePageEnvelope(await client.get<unknown>(campaignId ? '/api/angel-gift?' + new URLSearchParams({ campaignId }).toString() : '/api/angel-gift', { authenticated: true })),
     history: async (campaignId: string, page: number) => {
       const params = new URLSearchParams({ campaignId, page: String(page), pageSize: '10' })
       return parseHistoryEnvelope(await client.get<unknown>('/api/angel-gift/history?' + params.toString(), { authenticated: true }))
     },
-    draw: async (input: { campaignId: string; idempotencyKey: string }) => parseDrawEnvelope(await client.post<unknown>(
+    draw: async (input: { campaignId: string; idempotencyKey: string; drawCount?: AngelGiftDrawCount }) => parseDrawEnvelope(await client.post<unknown>(
       '/api/angel-gift',
-      { campaignId: input.campaignId, idempotencyKey: input.idempotencyKey, drawCount: 1 },
+      { campaignId: input.campaignId, idempotencyKey: input.idempotencyKey, drawCount: input.drawCount ?? 1 },
       { authenticated: true },
-    )),
-    recycleAll: async (idempotencyKey: string) => parseRecycleAllEnvelope(await client.post<unknown>(
+    ), input.drawCount ?? 1, input.campaignId),
+    recycleAll: async (idempotencyKey: string, campaignId?: string) => parseRecycleAllEnvelope(await client.post<unknown>(
       '/api/angel-gift/recycle/all',
-      { idempotencyKey },
+      { idempotencyKey, ...(campaignId ? { campaignId } : {}) },
       { authenticated: true },
     )),
   }

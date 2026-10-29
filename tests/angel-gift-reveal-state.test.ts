@@ -74,7 +74,7 @@ test('server response, image readiness, and minimum galaxy charge still gate the
   const screen = source('src/components/AngelGiftScreen.tsx')
   const reveal = source('src/components/angel-gift/AngelGiftReveal.tsx')
   assert.match(screen, /phaseRef\.current === 'GALAXY_CHARGE' && state\.result && state\.image && state\.charge/)
-  assert.match(screen, /angelGiftApi\.draw\(\{ campaignId: campaign\.id, idempotencyKey: randomUUID\(\) \}\)/)
+  assert.match(screen, /angelGiftApi\.draw\(\{ campaignId: request\.campaignId, idempotencyKey: request\.idempotencyKey, drawCount: request\.drawCount \}\)/)
   assert.match(screen, /readiness\.current\.result = true/)
   assert.match(screen, /readiness\.current\.image = true/)
   assert.match(screen, /readiness\.current\.charge = true/)
@@ -94,7 +94,7 @@ test('skip fast-forwards an active animation without skipping the server result'
   assert.match(screen, /if \(!drawResultRef\.current\) \{\s*skipRequested\.current = true/)
   assert.match(screen, /drawResultRef\.current = result\.draw/)
   assert.match(screen, /onSkip=\{skipReveal\}/)
-  assert.match(screen, /angelGiftApi\.draw\(\{ campaignId: campaign\.id, idempotencyKey: randomUUID\(\) \}\)/)
+  assert.match(screen, /angelGiftApi\.draw\(\{ campaignId: request\.campaignId, idempotencyKey: request\.idempotencyKey, drawCount: request\.drawCount \}\)/)
 })
 
 test('full-screen light, rarity reveal, short whiteout, and a compact reward popup replace the old meteor and full-screen badge', () => {

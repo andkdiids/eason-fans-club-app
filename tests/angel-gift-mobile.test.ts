@@ -144,7 +144,8 @@ test('ANGEL_GIFT_PHARMACY never presents missing inventory as zero or applies op
   assert.match(source, /数量暂不可用/u)
   assert.match(source, /setPage\(next\)/u)
   assert.match(source, /const result = await angelGiftApi\.recycleAll/u)
-  assert.match(source, /result\.page \|\| await angelGiftApi\.status\(\)/u)
+  assert.match(source, /result\.page \|\| await angelGiftApi\.status\(campaignId\)/u)
+  assert.match(source, /angelGiftApi\.recycleAll\(idempotencyKey, campaignId\)/u)
   assert.match(source, /retryKey\.current = idempotencyKey/u)
   assert.doesNotMatch(source, /balance\s*[-+]=|setBalance|setPoints/u)
   assert.match(source, /不能单独选择勋章/u)
@@ -177,9 +178,10 @@ test('ANGEL_GIFT_BADGE_VIEWER is owned-only, holographic, reduced-motion aware a
 
 test('ANGEL_GIFT_DRAW_LOADING_LOCK, RESULT, ERROR and NO_CLIENT_RANDOM/REWARD', async () => {
   const file = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
-  assert.match(file, /drawLock\.current \|\| !canDraw/u)
+  assert.match(file, /drawLock\.current \|\| \(!canDraw && !recovery\)/u)
   assert.match(file, /setDrawResult\(result\.draw\)/u)
-  assert.match(file, /angelGiftErrorPresentation\(error, '本次抽取未能完成/u)
+  assert.match(file, /结果暂未确认。请使用原请求重试/u)
+  assert.match(file, /savePendingAngelGiftDraw\(userId, request\)/u)
   assert.doesNotMatch(file, /Math\.random|setBalance|balance\s*[-+]=/u)
   assert.doesNotMatch(file, /hardcoded|mock success|模拟成功/iu)
   assert.match(file, /randomUUID\(\)/u)
