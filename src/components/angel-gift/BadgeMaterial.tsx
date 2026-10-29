@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { Canvas, Circle, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, RadialGradient, Rect, Shadow, vec, type SkImage } from '@shopify/react-native-skia'
+import { Canvas, Circle, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, RadialGradient, Rect, vec, type SkImage } from '@shopify/react-native-skia'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { cancelAnimation, Easing, SensorType, useAnimatedReaction, useAnimatedSensor, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { DeviceMotion } from 'expo-sensors'
-import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, combineBadgeTilt, getBadgeRarityLabel, resolveBadgeDepthPose, resolveBadgeDragTilt, resolveBadgeTilt, shouldRunBadgeMotion, type BadgeDepthPose, type BadgeMotionAngles } from '@/src/lib/angel-gift-material'
+import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, combineBadgeTilt, getBadgeRarityLabel, resolveBadgeDragTilt, resolveBadgeTilt, shouldRunBadgeMotion, type BadgeMotionAngles } from '@/src/lib/angel-gift-material'
 import { UNOWNED_BADGE_COLOR_MATRIX } from '@/src/lib/angel-gift-batch'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { useAppTheme } from '@/src/theme'
@@ -17,7 +17,6 @@ type ArtworkProps = {
   mode: 'gallery' | 'viewer' | 'reveal'; reduced: boolean; active?: boolean
   clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number>
   revealProgress?: SharedValue<number>
-  depthPose?: SharedValue<BadgeDepthPose>
   accessibilityLabel?: string
   onReady?: () => void; onLoadError?: (error: Error) => void
 }
@@ -134,16 +133,8 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
   const actualOpacity = useDerivedValue(() => props.revealProgress ? Math.max(0, Math.min(1, (props.revealProgress.value - 0.28) / 0.24)) : 1)
   const silhouetteOpacity = useDerivedValue(() => props.revealProgress ? 1 - Math.max(0, Math.min(1, (props.revealProgress.value - 0.18) / 0.32)) : 0)
   const auraOpacity = useDerivedValue(() => 0.1 + badgeTiltGlowIntensity(props.rotateX?.value ?? 0, props.rotateY?.value ?? 0) * 0.36)
-  const shadowX = useDerivedValue(() => props.depthPose?.value.shadowX ?? 0)
-  const shadowY = useDerivedValue(() => props.depthPose?.value.shadowY ?? 0)
-  const shadowOpacity = useDerivedValue(() => props.depthPose?.value.shadowOpacity ?? 0)
   return <View style={{ width: size, height: size }}>
     {image ? <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      {mode === 'viewer' && owned && props.depthPose ? <SkiaGroup opacity={shadowOpacity}>
-        <SkiaImage image={image} x={shadowX} y={shadowY} width={size} height={size} fit="contain">
-          <Shadow dx={0} dy={4} blur={4.5} color="#30271D" shadowOnly />
-        </SkiaImage>
-      </SkiaGroup> : null}
       {mode === 'viewer' && owned ? <Circle cx={size / 2} cy={size / 2} r={size * 0.47} opacity={auraOpacity}>
         <RadialGradient c={vec(size / 2, size / 2)} r={size * 0.47} positions={[0, 0.52, 1]} colors={auraColors} />
       </Circle> : null}
@@ -235,7 +226,6 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
   const combinedTilt = useDerivedValue(() => combineBadgeTilt({ x: sensorX.value, y: sensorY.value }, { x: touchX.value, y: touchY.value }))
   const rotateX = useDerivedValue(() => combinedTilt.value.x)
   const rotateY = useDerivedValue(() => combinedTilt.value.y)
-  const badgeDepthPose = useDerivedValue(() => resolveBadgeDepthPose(rotateX.value, rotateY.value, reduced))
   const gestureUpdateCount = useSharedValue(0)
   const zoom = useSharedValue(1)
   const zoomStart = useSharedValue(1)
@@ -326,9 +316,12 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
     { perspective: 1100 }, { translateX: panX.value }, { translateY: panY.value },
     { rotateX: `${rotateX.value}deg` }, { rotateY: `${rotateY.value}deg` }, { scale: zoom.value },
   ] }))
-  const badgeDepthLayer = useAnimatedStyle(() => ({ transform: [
-    { translateX: badgeDepthPose.value.parallaxX },
-    { translateY: badgeDepthPose.value.parallaxY },
+  // Preserve the original RC4 artwork-local micro parallax. Metal highlights
+  // continue to use the shared card pose; this layer only adds the historical
+  // 1.6/1.45dp translation and never rotates the badge independently.
+  const badgeArtworkMotion = useAnimatedStyle(() => ({ transform: [
+    { translateX: rotateY.value * 1.6 },
+    { translateY: rotateX.value * 1.45 },
   ] }))
   const rarityLabel = getBadgeRarityLabel(badge.rarity)
   return <GestureDetector gesture={gestures}>
@@ -337,8 +330,8 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
       <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned variant="viewer" width={width} height={width * 1.5} active reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
         <View style={styles.viewerStack} pointerEvents="none">
           <View style={[styles.viewerArtwork, { width: size, height: size }]}>
-            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.badgeDepthLayer, badgeDepthLayer]}>
-              <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} depthPose={badgeDepthPose} active reduced={reduced} />
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, badgeArtworkMotion]}>
+              <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
             </Animated.View>
           </View>
           <View style={styles.viewerInformation}>
@@ -388,7 +381,6 @@ const styles = StyleSheet.create({
   cardTransformRoot: { position: 'relative', borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.015, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 0.5 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 32, paddingBottom: 24, paddingHorizontal: 18 },
   viewerArtwork: { position: 'relative', overflow: 'visible', marginBottom: 24, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  badgeDepthLayer: { width: '100%', height: '100%' },
   viewerInformation: { width: '100%', alignItems: 'center', gap: 4 },
   viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', paddingHorizontal: 12 },
   viewerMeta: { color: '#737169', fontSize: 12, lineHeight: 18, textAlign: 'center' },

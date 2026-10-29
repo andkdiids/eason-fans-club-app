@@ -1,42 +1,35 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveBadgeDepthPose } from '../src/lib/angel-gift-material'
+import { badgeMaterialTracking } from '../src/lib/angel-gift-material'
 
-test('resting medal has no added parallax and keeps a subtle projection shadow', () => {
-  assert.deepEqual(resolveBadgeDepthPose(0, 0), {
-    parallaxX: 0,
-    parallaxY: 0,
-    shadowX: 0,
-    shadowY: 0,
-    shadowOpacity: 0.12,
+test('the badge metal highlight stays centered at the neutral card pose', () => {
+  assert.deepEqual(badgeMaterialTracking(0, 0), {
+    specularX: 0.5,
+    specularY: 0.5,
+    foilGradientX: 0.5,
+    foilGradientY: 0.45,
+    pearlescentShift: 0,
+    badgeGlint: 0,
   })
 })
 
-test('bounded card tilt creates small opposite badge parallax and an independently offset soft shadow', () => {
-  const pose = resolveBadgeDepthPose(20, 15)
-  assert.equal(pose.parallaxX, -6)
-  assert.equal(pose.parallaxY, 6)
-  assert.equal(pose.shadowX, 2.1)
-  assert.ok(Math.abs(pose.shadowY + 1.8) < 1e-9)
-  assert.ok(pose.shadowOpacity >= 0.12 && pose.shadowOpacity <= 0.18)
-  assert.ok(Math.abs(pose.parallaxX) <= 6 && Math.abs(pose.parallaxY) <= 6)
+test('shared card tilt moves the badge-local specular and foil light positions', () => {
+  const neutral = badgeMaterialTracking(0, 0)
+  const tilted = badgeMaterialTracking(12, -9)
+  assert.notEqual(tilted.specularX, neutral.specularX)
+  assert.notEqual(tilted.specularY, neutral.specularY)
+  assert.notEqual(tilted.foilGradientX, neutral.foilGradientX)
+  assert.notEqual(tilted.foilGradientY, neutral.foilGradientY)
+  assert.notEqual(tilted.pearlescentShift, neutral.pearlescentShift)
+  assert.notEqual(tilted.badgeGlint, neutral.badgeGlint)
 })
 
-test('non-finite tilt falls back to a centered stable pose', () => {
-  assert.deepEqual(resolveBadgeDepthPose(Number.NaN, Number.POSITIVE_INFINITY), resolveBadgeDepthPose(0, 0))
-})
-
-test('reduced motion removes dynamic parallax while retaining a light static shadow', () => {
-  const pose = resolveBadgeDepthPose(20, -15, true)
-  assert.equal(pose.parallaxX, 0)
-  assert.equal(pose.parallaxY, 0)
-  assert.equal(pose.shadowX, 0)
-  assert.equal(pose.shadowY, 0)
-  assert.equal(pose.shadowOpacity, 0.12)
-})
-
-test('the depth pose exposes only translations and shadow appearance, never an independent rotation', () => {
-  assert.deepEqual(Object.keys(resolveBadgeDepthPose(12, -9)).sort(), [
-    'parallaxX', 'parallaxY', 'shadowOpacity', 'shadowX', 'shadowY',
-  ])
+test('extreme and non-finite tilt remains bounded for stable material lighting', () => {
+  const bounded = badgeMaterialTracking(1000, Number.POSITIVE_INFINITY)
+  assert.ok(bounded.specularX >= -0.2 && bounded.specularX <= 1.2)
+  assert.ok(bounded.specularY >= -0.2 && bounded.specularY <= 1.2)
+  assert.ok(bounded.foilGradientX >= -0.2 && bounded.foilGradientX <= 1.2)
+  assert.ok(bounded.foilGradientY >= -0.2 && bounded.foilGradientY <= 1.2)
+  assert.ok(Number.isFinite(bounded.pearlescentShift))
+  assert.ok(Number.isFinite(bounded.badgeGlint))
 })

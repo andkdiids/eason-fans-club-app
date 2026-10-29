@@ -89,31 +89,6 @@ export function fullscreenBurstRadius(width: number, height: number, progress: n
 export type BadgeMotionAngles = Readonly<{ alpha: number; beta: number; gamma: number }>
 export type BadgeTilt = Readonly<{ x: number; y: number }>
 
-export type BadgeDepthPose = Readonly<{
-  parallaxX: number
-  parallaxY: number
-  shadowX: number
-  shadowY: number
-  shadowOpacity: number
-}>
-
-/** Adds a small, front-facing depth offset to the medal without rotating it independently. */
-export function resolveBadgeDepthPose(tiltX: number, tiltY: number, reduced = false): BadgeDepthPose {
-  'worklet'
-  const safeX = Math.max(-20, Math.min(20, Number.isFinite(tiltX) ? tiltX : 0))
-  const safeY = Math.max(-15, Math.min(15, Number.isFinite(tiltY) ? tiltY : 0))
-  if (reduced) return { parallaxX: 0, parallaxY: 0, shadowX: 0, shadowY: 0, shadowOpacity: 0.12 }
-  return {
-    parallaxX: safeY === 0 ? 0 : Math.max(-6, Math.min(6, -safeY * 0.4)),
-    parallaxY: Math.max(-6, Math.min(6, safeX * 0.3)),
-    // The cast shadow moves gently opposite to the floating badge, while the
-    // fixed Skia drop-shadow filter keeps a soft, readable distance at rest.
-    shadowX: Math.max(-2.2, Math.min(2.2, safeY * 0.14)),
-    shadowY: safeX === 0 ? 0 : Math.max(-1.8, Math.min(1.8, -safeX * 0.09)),
-    shadowOpacity: Math.max(0.12, Math.min(0.18, 0.12 + (Math.abs(safeX) + Math.abs(safeY)) * 0.0015)),
-  }
-}
-
 // Ignore tiny stationary sensor noise while retaining responsive card motion.
 export const BADGE_TILT_DEADBAND_DEGREES = 0.12
 

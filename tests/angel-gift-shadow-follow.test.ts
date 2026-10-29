@@ -19,5 +19,6 @@ test('viewer card and its shadow share the same bounded pose and outer gesture t
   assert.match(source, /<GestureDetector gesture=\{gestures\}>\s*<Animated\.View collapsable=\{false\} style=\{\[styles\.cardTransformRoot/)
   assert.match(source, /<BadgeArtwork[^>]+mode="viewer"[^>]+rotateX=\{rotateX\} rotateY=\{rotateY\}/)
   assert.match(source, /<GestureDetector gesture=\{closeTap\}>[\s\S]*?关闭勋章详情[\s\S]*?×[\s\S]*?<\/Animated\.View>/)
-  assert.doesNotMatch(source, /rotationLayer|cardRotation|badgeParallax|viewerShadow|viewerClose|rotateZ|Gesture\.Rotation/)
+  assert.doesNotMatch(source, /rotationLayer|cardRotation|viewerShadow|viewerClose|rotateZ|Gesture\.Rotation|<Shadow\b|shadowOnly|resolveBadgeDepthPose/)
+  assert.match(source, /const badgeArtworkMotion = useAnimatedStyle\(\(\) => \(\{ transform: \[\s*\{ translateX: rotateY\.value \* 1\.6 \},\s*\{ translateY: rotateX\.value \* 1\.45 \}/)
 })
