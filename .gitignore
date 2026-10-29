@@ -44,6 +44,7 @@ yarn-error.*
 /ios
 /android
 *.apk
+/logs/
 
 # signing and local credentials
 *.keystore

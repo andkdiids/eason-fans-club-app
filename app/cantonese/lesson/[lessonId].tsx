@@ -8,6 +8,7 @@ import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provide
 import { formatAudioQaReport } from '@/src/features/cantonese/audio/qa-diagnostic'
 import { isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
+import { LessonCompletionGate } from '@/src/features/cantonese/lesson-completion-gate'
 import { ToneContourChart } from '@/src/features/cantonese/components/ToneContourChart'
 import type { LessonSessionSnapshot, SavedPhrase } from '@/src/features/cantonese/domain'
 import { ExerciseRenderer, type ExerciseResponse } from '@/src/features/cantonese/components/ExerciseRenderer'
@@ -15,7 +16,7 @@ import { FeedbackSheet, type FeedbackState } from '@/src/features/cantonese/comp
 import { ActionButton, CantonesePage, PageHeader, ProgressTrack, StatusLine } from '@/src/features/cantonese/components/ui'
 import { useAppTheme } from '@/src/theme'
 
-type Phase = 'loading' | 'locked' | 'resume' | 'active' | 'error'
+type Phase = 'loading' | 'locked' | 'resume' | 'active' | 'saving' | 'complete' | 'error'
 const audioQaBuild = isQaDiagnosticBuildEnabled()
 
 export default function LessonScreen() {
@@ -33,6 +34,7 @@ function LocalLessonFixtureScreen() {
   const lessonCourse = lessonMatch?.course || null
   const lesson = lessonMatch?.entry?.lesson || null
   const exercises = useMemo(() => lesson ? playableExercises(lesson) : [], [lesson])
+  const completionGate = useMemo(() => ({ lessonId: lesson?.id, gate: new LessonCompletionGate() }), [lesson?.id]).gate
   const audio = useLearningAudioProvider()
   const stopAudio = audio.stop
   const [phase, setPhase] = useState<Phase>('loading')
@@ -48,10 +50,12 @@ function LocalLessonFixtureScreen() {
   const [qaCopied, setQaCopied] = useState(false)
   const answerLock = useRef(false)
   const finishLock = useRef(false)
+  const screenFocused = useRef(false)
   const lessonNumber = String(lesson?.order || 1).padStart(2, '0')
 
   useFocusEffect(useCallback(() => {
     let active = true
+    screenFocused.current = true
     async function initialize() {
       if (!repository || !lessonCourse || !lesson) {
         if (active) { setErrorMessage('没有找到这节课程。'); setPhase('error') }
@@ -99,6 +103,7 @@ function LocalLessonFixtureScreen() {
     void initialize()
     return () => {
       active = false
+      screenFocused.current = false
       stopAudio()
     }
   }, [stopAudio, lessonCourse, lesson, exercises, repository]))
@@ -125,8 +130,11 @@ function LocalLessonFixtureScreen() {
     if (!repository || !lesson || finishLock.current) return
     finishLock.current = true
     setBusy(true)
+    setErrorMessage(null)
+    setPhase('saving')
     try {
-      const completedAt = new Date().toISOString()
+      // The saved final answer timestamp makes retries and process restoration idempotent.
+      const completedAt = finalSnapshot.updatedAt
       const result = makeLessonResult({
         courseId: lessonCourse?.id || CANTONESE_BEGINNER_COURSE.id,
         lesson,
@@ -135,16 +143,19 @@ function LocalLessonFixtureScreen() {
         startedAt: finalSnapshot.startedAt,
         completedAt,
       })
-      await repository.completeLesson(lesson.id, result)
+      await completionGate.run(() => repository.completeLesson(lesson.id, result))
+      if (!screenFocused.current) return
+      setPhase('complete')
       router.replace({ pathname: '/cantonese/result', params: { mode: reviewing && mode === 'review' ? 'review' : 'single' } })
     } catch {
-      finishLock.current = false
+      if (!screenFocused.current) return
       setErrorMessage('本课结果暂时无法保存，请重试。')
       setPhase('error')
     } finally {
-      setBusy(false)
+      finishLock.current = false
+      if (screenFocused.current) setBusy(false)
     }
-  }, [exercises.length, lesson, lessonCourse, mode, repository, reviewing, router])
+  }, [completionGate, exercises.length, lesson, lessonCourse, mode, repository, reviewing, router])
 
   useEffect(() => {
     if (!finishOnResume || !snapshot) return
@@ -260,10 +271,18 @@ function LocalLessonFixtureScreen() {
     )
   }
 
+  if (phase === 'saving') {
+    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在保存本课结果…</StatusLine></View></CantonesePage>
+  }
+
+  if (phase === 'complete') {
+    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><Text accessibilityRole="header" style={[styles.screenTitle, { color: theme.colors.text }]}>本课已完成</Text><StatusLine>学习结果已保存。</StatusLine><ActionButton label="查看学习结果" onPress={() => router.replace({ pathname: '/cantonese/result', params: { mode: reviewing && mode === 'review' ? 'review' : 'single' } })} /><ActionButton label="返回课程" secondary onPress={() => router.back()} /></View></CantonesePage>
+  }
+
   if (!lesson || !snapshot) return <CantonesePage><PageHeader title="粤语入门" onBack={() => router.back()} /><View style={styles.center}><StatusLine tone="danger">无法打开这一课。</StatusLine></View></CantonesePage>
 
   if (snapshot.currentExerciseIndex >= exercises.length) {
-    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在保存本课结果…</StatusLine></View></CantonesePage>
+    return <CantonesePage><PageHeader title={'第 ' + lessonNumber + ' 课'} onBack={() => router.back()} /><View style={styles.center}><StatusLine>本课题目已完成。</StatusLine><ActionButton label={busy ? '正在保存…' : '保存并查看结果'} disabled={busy} onPress={() => void finishLesson(snapshot)} /><ActionButton label="返回课程" secondary onPress={() => router.back()} /></View></CantonesePage>
   }
 
   const exercise = exercises[snapshot.currentExerciseIndex]
