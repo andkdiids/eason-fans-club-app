@@ -48,14 +48,9 @@ test('recycle dialog confirms first in a full-width vertical layout and cancels 
   assert.match(pharmacy, /dialogSecondary: \{ width: '100%'/)
 })
 
-test('badge card artwork, rarity, ownership, date, and hint share one pose transform; close remains outside it', () => {
+test('badge card artwork, rarity, ownership, date, hint, and close control belong to the card transform root', () => {
   const badge = read('src/components/angel-gift/BadgeMaterial.tsx')
   assert.match(badge, /const cardTransform = useAnimatedStyle\(\(\) => \(\{ transform:/)
-  assert.match(badge, /<Animated\.View style=\{\[styles\.viewerCardFrame,[\s\S]*?cardTransform\]\}>[\s\S]*?<CollectorCardSurface[\s\S]*?viewerTitle[\s\S]*?viewerMeta[\s\S]*?gestureHint/)
-  assert.doesNotMatch(badge, /rotationLayer|cardRotation/)
-  assert.match(badge, /<Pressable accessibilityRole="button" accessibilityLabel="关闭勋章详情"[\s\S]*?>[\s\S]*?×/)
-  const viewer = badge.slice(badge.indexOf('export function OwnedBadgeViewer'), badge.indexOf('const styles = StyleSheet.create'))
-  const motionBadge = viewer.indexOf('<MotionBadge badge=')
-  const closeButton = viewer.indexOf('<Pressable accessibilityRole="button" accessibilityLabel="关闭勋章详情"', motionBadge)
-  assert.ok(motionBadge >= 0 && closeButton > motionBadge, 'close control stays outside the transformed badge card')
+  assert.match(badge, /<Animated\.View collapsable=\{false\} style=\{\[styles\.cardTransformRoot,[\s\S]*?cardTransform\]\}>[\s\S]*?<CollectorCardSurface[\s\S]*?viewerTitle[\s\S]*?viewerMeta[\s\S]*?gestureHint[\s\S]*?<GestureDetector gesture=\{closeTap\}>[\s\S]*?关闭勋章详情[\s\S]*?×[\s\S]*?<\/Animated\.View>/)
+  assert.doesNotMatch(badge, /rotationLayer|cardRotation|viewerClose/)
 })

@@ -5,7 +5,6 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 import Animated, { cancelAnimation, Easing, SensorType, useAnimatedReaction, useAnimatedSensor, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { DeviceMotion } from 'expo-sensors'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, combineBadgeTilt, getBadgeRarityLabel, resolveBadgeDragTilt, resolveBadgeTilt, shouldRunBadgeMotion, type BadgeMotionAngles } from '@/src/lib/angel-gift-material'
 import { UNOWNED_BADGE_COLOR_MATRIX } from '@/src/lib/angel-gift-batch'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
@@ -216,7 +215,7 @@ function BadgeMotionSensor({ sensorX, sensorY, sensorReady }: { sensorX: SharedV
   return null
 }
 
-const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, reduced, clock, onDiagnostic }: { badge: AngelGiftVisibleBadge; size: number; width: number; enabled: boolean; reduced: boolean; clock: SharedValue<number>; onDiagnostic: (value: MotionDiagnostic) => void }) {
+const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, reduced, clock, onDiagnostic, onClose }: { badge: AngelGiftVisibleBadge; size: number; width: number; enabled: boolean; reduced: boolean; clock: SharedValue<number>; onDiagnostic: (value: MotionDiagnostic) => void; onClose: () => void }) {
   const sensorX = useSharedValue(0)
   const sensorY = useSharedValue(0)
   const sensorReady = useSharedValue(false)
@@ -268,7 +267,10 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
     }
   }, [enabled, sensorReady, sensorX, sensorY, touchX, touchY])
 
-  const pan = Gesture.Pan().minDistance(2).onStart(() => {
+  const closeTap = useMemo(() => Gesture.Tap().maxDuration(400).onEnd(() => {
+    scheduleOnRN(onClose)
+  }), [onClose])
+  const pan = Gesture.Pan().minDistance(2).requireExternalGestureToFail(closeTap).onStart(() => {
     cancelAnimation(touchX)
     cancelAnimation(touchY)
     touchStartX.value = touchX.value
@@ -305,7 +307,7 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
   }).onEnd(() => {
     if (zoom.value <= 1.02) { zoom.value = withSpring(1); panX.value = withSpring(0); panY.value = withSpring(0) }
   })
-  const doubleTap = Gesture.Tap().numberOfTaps(2).onEnd(() => {
+  const doubleTap = Gesture.Tap().numberOfTaps(2).requireExternalGestureToFail(closeTap).onEnd(() => {
     if (zoom.value > 1.05) { zoom.value = withSpring(1); panX.value = withSpring(0); panY.value = withSpring(0) }
     else zoom.value = withSpring(1.7)
   })
@@ -314,29 +316,34 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
     { perspective: 1100 }, { translateX: panX.value }, { translateY: panY.value },
     { rotateX: `${rotateX.value}deg` }, { rotateY: `${rotateY.value}deg` }, { scale: zoom.value },
   ] }))
-  const badgeParallax = useAnimatedStyle(() => ({ transform: [{ translateX: rotateY.value * 1.6 }, { translateY: rotateX.value * 1.45 }] }))
   const rarityLabel = getBadgeRarityLabel(badge.rarity)
   return <GestureDetector gesture={gestures}>
-    <Animated.View style={[styles.viewerCardFrame, { width, height: width * 1.5 }, cardTransform]}>
+    <Animated.View collapsable={false} style={[styles.cardTransformRoot, { width, height: width * 1.5 }, cardTransform]}>
       {sensorEnabled ? <BadgeMotionSensor sensorX={sensorX} sensorY={sensorY} sensorReady={sensorReady} /> : null}
       <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned variant="viewer" width={width} height={width * 1.5} active reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
         <View style={styles.viewerStack} pointerEvents="none">
-          <Animated.View style={[styles.viewerBadge, { width: size, height: size }, badgeParallax]}>
+          <View style={[styles.viewerArtwork, { width: size, height: size }]}>
             <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
-          </Animated.View>
-          <Text style={styles.viewerTitle}>{badge.name}</Text>
-          <Text style={styles.viewerMeta}>{rarityLabel} · 已拥有</Text>
-          {badge.obtainedAt ? <Text style={styles.viewerMeta}>获得时间：{new Date(badge.obtainedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}</Text> : null}
-          <Text style={styles.gestureHint}>拖动或倾斜手机查看勋章光泽</Text>
+          </View>
+          <View style={styles.viewerInformation}>
+            <Text style={styles.viewerTitle}>{badge.name}</Text>
+            <Text style={styles.viewerMeta}>{rarityLabel} · 已拥有</Text>
+            {badge.obtainedAt ? <Text style={styles.viewerMeta}>获得时间：{new Date(badge.obtainedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}</Text> : null}
+            <Text style={styles.gestureHint}>拖动或倾斜手机查看勋章光泽</Text>
+          </View>
         </View>
       </CollectorCardSurface>
+      <GestureDetector gesture={closeTap}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭勋章详情" onAccessibilityTap={onClose} style={styles.cardCloseButton}>
+          <Text style={styles.cardCloseGlyph}>×</Text>
+        </Pressable>
+      </GestureDetector>
     </Animated.View>
   </GestureDetector>
 })
 
 export function OwnedBadgeViewer({ badge, reduced, enabled, clock, onClose }: { badge: AngelGiftVisibleBadge; reduced: boolean; enabled: boolean; clock: SharedValue<number>; onClose: () => void }) {
   const theme = useAppTheme()
-  const insets = useSafeAreaInsets()
   const { width: screenWidth, height: screenHeight } = useWindowDimensions()
   const cardWidth = Math.max(240, Math.min(screenWidth - 48, 400, (screenHeight - 56) / 1.5))
   const artworkSize = cardWidth * 0.64
@@ -347,9 +354,8 @@ export function OwnedBadgeViewer({ badge, reduced, enabled, clock, onClose }: { 
       <View style={styles.backdrop}>
         <Pressable accessibilityLabel="关闭勋章详情" onPress={onClose} style={StyleSheet.absoluteFill} />
         <View style={{ width: cardWidth, height: cardWidth * 1.5 }}>
-          <MotionBadge badge={badge} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} />
+          <MotionBadge badge={badge} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} onClose={onClose} />
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭勋章详情" hitSlop={6} onPress={onClose} style={[styles.close, styles.viewerClose, { top: insets.top + 8 }]}><Text style={{ color: theme.colors.accent, fontSize: 25, lineHeight: 28, fontWeight: '500' }}>×</Text></Pressable>
         {__DEV__ ? <Text pointerEvents="none" style={[styles.diagnostic, { color: theme.colors.text }]}>{diagnostic ? 'sensorX ' + diagnostic.sensorX.toFixed(1) + '°  sensorY ' + diagnostic.sensorY.toFixed(1) + '°\neffectiveTiltX ' + diagnostic.effectiveTiltX.toFixed(1) + '°  effectiveTiltY ' + diagnostic.effectiveTiltY.toFixed(1) + '°\nlightX ' + diagnostic.lightX.toFixed(2) + '  lightY ' + diagnostic.lightY.toFixed(2) + ' · sensor ' + (diagnostic.calibrated ? 'active' : 'static') : '等待 DeviceMotion 数据…'}</Text> : null}
       </View>
     </GestureHandlerRootView>
@@ -363,17 +369,18 @@ const styles = StyleSheet.create({
   cardName: { fontSize: 13, fontWeight: '600', marginTop: 2, paddingHorizontal: 9, textAlign: 'center' },
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
   backdrop: { flex: 1, backgroundColor: 'rgba(245, 242, 235, 0.94)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  viewerCardFrame: { borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.015, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 0.5 },
-  viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 26, paddingBottom: 22, gap: 5 },
-  viewerBadge: { marginBottom: 7, alignItems: 'center', justifyContent: 'center' },
-  viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', marginTop: 3, paddingHorizontal: 12 },
-  viewerMeta: { color: '#737169', fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 3 },
-  gestureHint: { color: '#737169', fontSize: 11, textAlign: 'center', marginTop: 6 },
+  cardTransformRoot: { position: 'relative', borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.015, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 0.5 },
+  viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 32, paddingBottom: 24, paddingHorizontal: 18 },
+  viewerArtwork: { marginBottom: 24, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  viewerInformation: { width: '100%', alignItems: 'center', gap: 4 },
+  viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', paddingHorizontal: 12 },
+  viewerMeta: { color: '#737169', fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  gestureHint: { color: '#737169', fontSize: 11, lineHeight: 15, textAlign: 'center', marginTop: 4 },
   badgeSparkle: { position: 'absolute', color: '#FFF2C5', textShadowColor: '#DAB96F', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 10 },
   imageError: { color: '#74756F', fontSize: 10, textAlign: 'center', marginTop: 2 },
   imageRetry: { minWidth: 44, minHeight: 40, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   imageRetryText: { color: '#527D9B', fontSize: 11, fontWeight: '700' },
-  close: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  viewerClose: { position: 'absolute', right: 20, zIndex: 3 },
+  cardCloseButton: { position: 'absolute', top: 8, right: 8, width: 48, height: 48, zIndex: 4, alignItems: 'center', justifyContent: 'center' },
+  cardCloseGlyph: { color: '#5A554C', fontSize: 25, lineHeight: 30, fontWeight: '500' },
   diagnostic: { position: 'absolute', bottom: 20, alignSelf: 'center', padding: 8, fontSize: 9, lineHeight: 13, backgroundColor: '#FFFFFFD9', borderRadius: 6 },
 })
