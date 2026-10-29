@@ -73,7 +73,7 @@ export class UpdateController {
         }
       } catch {
         this.set({ phase: this.manualRequested ? 'error' : 'idle', visible: this.manualRequested, update: null, mandatory: false, progress: null,
-          message: this.manualRequested ? '检查更新失败，请稍后重试。' : null })
+          message: this.manualRequested ? '暂时无法获取版本信息，请稍后重试。' : null })
       } finally {
         this.checkTask = null
       }

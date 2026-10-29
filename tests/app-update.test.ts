@@ -81,7 +81,7 @@ test('manual network failures are visible; automatic failures remain silent', as
   assert.equal(automatic.getState().installed?.versionName, local.versionName)
   const manual = new UpdateController(failure)
   await manual.check('manual')
-  assert.equal(manual.getState().message, '检查更新失败，请稍后重试。')
+  assert.equal(manual.getState().message, '暂时无法获取版本信息，请稍后重试。')
   assert.equal(manual.getState().visible, true)
 })
 
@@ -104,7 +104,7 @@ test('a manual check during the startup check shares the request and reports fai
   await Promise.all([automatic, manual])
   assert.equal(requests, 1)
   assert.equal(controller.getState().visible, true)
-  assert.equal(controller.getState().message, '检查更新失败，请稍后重试。')
+  assert.equal(controller.getState().message, '暂时无法获取版本信息，请稍后重试。')
 })
 
 test('a failed download can be retried; permission return reuses the downloaded APK', async () => {

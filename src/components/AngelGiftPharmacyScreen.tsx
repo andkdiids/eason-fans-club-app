@@ -1,6 +1,6 @@
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
 import type { AngelGiftPageData, AngelGiftRecycleAllResult } from '@/src/types/angel-gift'
@@ -23,6 +23,7 @@ export function AngelGiftPharmacyScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [recycling, setRecycling] = useState(false)
+  const [confirmVisible, setConfirmVisible] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [lastResult, setLastResult] = useState<AngelGiftRecycleAllResult | null>(null)
   const retryKey = useRef<string | null>(null)
@@ -38,7 +39,7 @@ export function AngelGiftPharmacyScreen() {
       if (campaignId && next.campaign?.id !== campaignId) throw new Error('CAMPAIGN_MISMATCH')
       if (mounted.current) setPage(next)
     } catch {
-      if (mounted.current) setError('余药架暂时无法加载，请稍后重试。')
+      if (mounted.current) setError('暂时无法读取余药数量，请稍后重试。')
     } finally {
       if (mounted.current) {
         setLoading(false)
@@ -81,12 +82,7 @@ export function AngelGiftPharmacyScreen() {
 
   const confirmRecycle = () => {
     if (!duplicate || duplicate.recyclableCount <= 0) return
-    const remainder = duplicate.total > duplicate.recyclableCount ? '\\n未达到完整回收条件的余药会保留。' : ''
-    Alert.alert(
-      '批量回收余药？',
-      `服务器会按当前规则回收可兑换的完整组合：${duplicate.recyclableCount} 枚，预计获得挂号费 +${duplicate.recyclableReward}。${remainder}回收范围由服务器确定，不能单独选择勋章。`,
-      [{ text: '取消', style: 'cancel' }, { text: '确认回收', onPress: () => void recycle() }],
-    )
+    setConfirmVisible(true)
   }
 
   if (loading && !page) return <Screen><View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取余药架…</Text></View></Screen>
@@ -98,9 +94,9 @@ export function AngelGiftPharmacyScreen() {
       <Pressable accessibilityRole="button" accessibilityLabel="刷新余药架" onPress={() => void load(true)} style={styles.refresh}><Text style={{ color: theme.colors.accent, fontSize: 22 }}>↻</Text></Pressable>
     </View>
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}>
-      <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>重复勋章由服务器记录；回收数量、资格和挂号费均以服务器结算为准。</Text>
+      <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>重复获得的勋章会存入余药架，可按当前规则进行回收。</Text>
       {error ? <Text accessibilityLiveRegion="polite" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
-      {!duplicate ? <View style={[styles.unknown, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={{ color: theme.colors.textMuted }}>当前服务没有提供余药数据，数量暂不可用。请稍后刷新。</Text></View> : <>
+      {!duplicate ? <View style={[styles.unknown, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={{ color: theme.colors.textMuted }}>暂时无法读取余药数量，请稍后刷新。</Text></View> : <>
         <View style={[styles.summary, { borderBottomColor: theme.colors.border }]}>
           <Text style={[styles.count, { color: theme.colors.text }]}>{duplicate.total} 枚余药</Text>
           {duplicate.required !== null ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>每 {duplicate.required} 枚相同勋章组成一个完整兑换组合</Text> : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>当前没有可用的完整兑换组合</Text>}
@@ -115,9 +111,28 @@ export function AngelGiftPharmacyScreen() {
         </View>) : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>目前没有重复勋章。</Text>}
         <Text style={[styles.rule, { color: theme.colors.textMuted }]}>批量回收仅处理当前符合完整组合规则的部分；剩余不足一组的余药会继续保留在架上。</Text>
         {lastResult ? <Text accessibilityLiveRegion="polite" style={[styles.success, { color: theme.colors.success }]}>已回收 {lastResult.recycledCount} 枚 · 挂号费 +{lastResult.rewardAmount} · 当前余额 {lastResult.balance}</Text> : null}
-        <ActionButton title={recycling ? '正在按服务器规则回收…' : '批量回收可兑换余药'} onPress={confirmRecycle} disabled={recycling || duplicate.recyclableCount <= 0} loading={recycling} />
+        <ActionButton title={recycling ? '正在回收…' : '批量回收可兑换余药'} onPress={confirmRecycle} disabled={recycling || duplicate.recyclableCount <= 0} loading={recycling} />
       </>}
     </ScrollView>
+    {confirmVisible && duplicate ? <Modal visible={confirmVisible} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setConfirmVisible(false)}>
+      <View style={[styles.dialogScrim, { backgroundColor: theme.colors.modalScrim }]}>
+        <View accessibilityViewIsModal style={[styles.dialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <Text accessibilityRole="header" style={[styles.dialogTitle, { color: theme.colors.text }]}>回收余药？</Text>
+          <Text style={[styles.dialogBody, { color: theme.colors.textMuted }]}>
+            本次可回收 {duplicate.recyclableCount} 枚余药，预计获得 {duplicate.recyclableReward} 挂号费。确认后将按照当前回收规则完成兑换。
+          </Text>
+          <View style={styles.dialogActions}>
+            <Pressable accessibilityRole="button" onPress={() => setConfirmVisible(false)} style={[styles.dialogSecondary, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
+              <Text style={[styles.dialogButtonText, { color: theme.colors.text }]}>取消</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: recycling, disabled: recycling }} disabled={recycling} onPress={() => { setConfirmVisible(false); void recycle() }} style={[styles.dialogPrimary, { backgroundColor: theme.colors.accent }]}>
+              {recycling ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+              <Text style={[styles.dialogButtonText, styles.dialogPrimaryText]}>确认回收</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal> : null}
   </Screen>
 }
 
@@ -145,4 +160,13 @@ const styles = StyleSheet.create({
   action: { minHeight: 48, borderWidth: 1, borderRadius: 8, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
   actionText: { fontSize: 15, fontWeight: '700' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
+  dialogScrim: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
+  dialog: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 20, gap: 12 },
+  dialogTitle: { fontSize: 18, fontWeight: '700' },
+  dialogBody: { fontSize: 14, lineHeight: 21 },
+  dialogActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 6 },
+  dialogSecondary: { minHeight: 44, minWidth: 78, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12 },
+  dialogPrimary: { minHeight: 44, minWidth: 96, flexDirection: 'row', gap: 8, borderRadius: 8, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 14 },
+  dialogButtonText: { fontSize: 14, fontWeight: '600' },
+  dialogPrimaryText: { color: '#FFFFFF' },
 })

@@ -446,7 +446,7 @@ export function AngelGiftScreen() {
           </Pressable>
           <View style={styles.headerCopy}>
             <Text style={[styles.headerTitle, { color: theme.colors.text }]}>天使的礼物</Text>
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>结果与收藏由服务器记录</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>收藏每一枚属于你的星光</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="刷新天使的礼物" disabled={drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)} onPress={() => { if (!drawLock.current && !switchLock.current) void load(true) }} style={styles.refreshButton} hitSlop={8}>
             <Text style={[styles.refreshGlyph, { color: theme.colors.accent }]}>↻</Text>
@@ -499,12 +499,10 @@ export function AngelGiftScreen() {
 
               <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]}>
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
-                <Stat label="今日抽取" value={page.user ? String(page.user.todayCount) : '—'} />
                 <Stat label="累计抽取" value={page.user ? String(page.user.totalCount) : '—'} />
               </View>
 
               <View style={styles.drawSection}>
-                <Text style={[styles.body, { color: theme.colors.textMuted }]}>单次 {campaign.drawCost} 挂号费{page.user ? ` · 当前余额 ${page.user.balance}` : ''}。结果由服务器结算。</Text>
                 <View style={styles.drawActions}>
                   {([1, 5, 10] as const).map((count) => <Pressable key={count} accessibilityRole="button" accessibilityLabel={`${count === 1 ? '单抽' : `${count}连抽`}，预计消耗 ${campaign.drawCost * count} 挂号费`} accessibilityState={{ disabled: drawDisabled(count) }} disabled={drawDisabled(count)} onPress={() => void submitDraw(count)} testID={count === 1 ? 'angel-gift-draw' : `angel-gift-draw-${count}`} style={[styles.drawOption, { borderColor: theme.colors.border, backgroundColor: drawDisabled(count) ? theme.colors.surfaceMuted : theme.colors.accent }]}>
                     <Text style={[styles.drawOptionText, { color: drawDisabled(count) ? theme.colors.textMuted : '#FFFFFF' }]}>{count === 1 ? '单抽' : `${count} 连抽`}</Text>
@@ -534,8 +532,8 @@ export function AngelGiftScreen() {
                   {drawResult.badge?.imageUrl ? <BadgeArtwork id={drawResult.badge.id} imageUrl={drawResult.badge.imageUrl} rarity={drawResult.badge.rarity || ''} size={136} mode="gallery" reduced={Boolean(reducedMotion)} active={false} accessibilityLabel={drawResult.badge.name} /> : null}
                   <Text style={[styles.resultTitle, { color: theme.colors.text }]}>{resultTitle(drawResult)}</Text>
                   <Text style={[styles.body, { color: theme.colors.text }]}>{drawResult.prizeName}</Text>
-                  {drawResult.rewardAmount ? <Text style={[styles.body, { color: theme.colors.success }]}>服务器记账 +{drawResult.rewardAmount} 挂号费</Text> : null}
-                  {revealedHiddenResult ? <InlineNotice message="服务器已揭晓一枚隐藏款，收藏列表已更新。" tone="success" /> : null}
+                  {drawResult.rewardAmount ? <Text style={[styles.body, { color: theme.colors.success }]}>挂号费 +{drawResult.rewardAmount}</Text> : null}
+                  {revealedHiddenResult ? <InlineNotice message="隐藏款已揭晓，收藏列表已更新。" tone="success" /> : null}
                   <Text style={[styles.meta, { color: theme.colors.textMuted }]}>余额：{drawResult.balanceAfter} 挂号费</Text>
                 </View>
               ) : null}
