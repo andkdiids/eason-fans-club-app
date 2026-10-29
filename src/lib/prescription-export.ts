@@ -2,7 +2,7 @@ import { File, Paths } from 'expo-file-system'
 import { ClipOp, ImageFormat, PaintStyle, Skia, TextAlign } from '@shopify/react-native-skia'
 import type { SkCanvas, SkImage, SkParagraph, SkPicture } from '@shopify/react-native-skia'
 import type { PrescriptionDraw } from '@/src/types/phase5'
-import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
+import { PRESCRIPTION_DESIGN_CANVAS, prescriptionIdentityLayout } from '@/src/lib/prescription-design'
 import { PRESCRIPTION_ARTWORK_VERSION, resolvePrescriptionVisual, seededRandom, type PrescriptionLayout, type PrescriptionVisualSpec } from '@/src/lib/prescription-visual-spec'
 import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 import { prescriptionArtworkForeground } from '@/src/lib/prescription-artwork-model'
@@ -197,8 +197,8 @@ function drawAccentBlocks(canvas: SkCanvas, spec: PrescriptionVisualSpec) {
   }
 }
 
-function drawAvatar(canvas: SkCanvas, image: SkImage) {
-  const { avatarX: x, avatarY: y, avatarRadius: radius } = PRESCRIPTION_DESIGN_CANVAS.identity
+function drawAvatar(canvas: SkCanvas, image: SkImage, x: number, y: number) {
+  const { avatarRadius: radius } = PRESCRIPTION_DESIGN_CANVAS.identity
   const sourceSize = Math.min(image.width(), image.height())
   const clip = Skia.Path.Make()
   try {
@@ -309,27 +309,31 @@ export function recordPrescriptionArtwork(draw: PrescriptionDraw, forcedLayout?:
     brand = buildParagraph(foreground.brand, geometry.header.brandFontSize, ink, TextAlign.Left, 800)
     brand.layout(430)
     brand.paint(canvas, 82, 110)
-    if (avatarImage) drawAvatar(canvas, avatarImage)
-
     const identityBox = geometry.identity
+    const textMaxWidth = identityBox.width - identityBox.avatarRadius * 2 - identityBox.avatarGap
+    let fittedNickname: ReturnType<typeof fitSingleLineParagraph> = null
     if (foreground.nickname) {
-      const fittedNickname = fitSingleLineParagraph(foreground.nickname, identityBox.nicknameFontSizes, ink, identityBox.width)
+      fittedNickname = fitSingleLineParagraph(foreground.nickname, identityBox.nicknameFontSizes, ink, textMaxWidth)
       nickname = fittedNickname?.paragraph || null
-      if (nickname && fittedNickname) {
-        canvas.save()
-        const x = identityBox.x + identityBox.width - fittedNickname.measuredWidth * fittedNickname.horizontalScale
-        canvas.translate(x, identityBox.nicknameY)
-        canvas.scale(fittedNickname.horizontalScale, 1)
-        nickname.paint(canvas, 0, 0)
-        canvas.restore()
-      }
     }
-    const fittedUid = fitSingleLineParagraph(foreground.uid, identityBox.uidFontSizes, ink, identityBox.width)
+    const fittedUid = fitSingleLineParagraph(foreground.uid, identityBox.uidFontSizes, ink, textMaxWidth)
     uid = fittedUid?.paragraph || null
+    const identityLayout = prescriptionIdentityLayout(
+      fittedNickname ? fittedNickname.measuredWidth * fittedNickname.horizontalScale : 0,
+      fittedUid ? fittedUid.measuredWidth * fittedUid.horizontalScale : 0,
+    )
+    if (avatarImage) drawAvatar(canvas, avatarImage, identityLayout.avatarX, identityLayout.avatarY)
+
+    if (nickname && fittedNickname) {
+      canvas.save()
+      canvas.translate(identityLayout.nicknameX, identityBox.nicknameY)
+      canvas.scale(fittedNickname.horizontalScale, 1)
+      nickname.paint(canvas, 0, 0)
+      canvas.restore()
+    }
     if (uid && fittedUid) {
       canvas.save()
-      const x = identityBox.x + identityBox.width - fittedUid.measuredWidth * fittedUid.horizontalScale
-      canvas.translate(x, identityBox.uidY)
+      canvas.translate(identityLayout.uidX, identityBox.uidY)
       canvas.scale(fittedUid.horizontalScale, 1)
       uid.paint(canvas, 0, 0)
       canvas.restore()

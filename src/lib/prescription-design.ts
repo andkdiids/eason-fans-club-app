@@ -33,9 +33,9 @@ export const PRESCRIPTION_DESIGN_CANVAS = Object.freeze({
     nicknameY: 80,
     uidY: 116,
     width: 240,
-    avatarX: 510,
     avatarY: 107,
     avatarRadius: 28,
+    avatarGap: 14,
     nicknameFontSizes: [25, 23, 21, 19, 17, 15, 13],
     uidFontSizes: [20, 18, 16, 14, 12],
   },
@@ -91,6 +91,26 @@ export const PRESCRIPTION_DESIGN_CANVAS = Object.freeze({
     date: 24,
   }),
 })
+
+export function prescriptionIdentityLayout(nicknameWidth: number, uidWidth: number) {
+  const identity = PRESCRIPTION_DESIGN_CANVAS.identity
+  const textMaxWidth = Math.max(1, identity.width - identity.avatarRadius * 2 - identity.avatarGap)
+  const fittedNicknameWidth = Math.min(textMaxWidth, Math.max(0, nicknameWidth))
+  const fittedUidWidth = Math.min(textMaxWidth, Math.max(0, uidWidth))
+  const textWidth = Math.max(fittedNicknameWidth, fittedUidWidth)
+  const textRight = identity.x + identity.width
+  const textLeft = textRight - textWidth
+
+  return {
+    textMaxWidth,
+    textWidth,
+    textLeft,
+    nicknameX: textRight - fittedNicknameWidth,
+    uidX: textRight - fittedUidWidth,
+    avatarX: textLeft - identity.avatarGap - identity.avatarRadius,
+    avatarY: identity.avatarY,
+  }
+}
 
 export function prescriptionPreviewFrame(availableWidth: number) {
   const width = Number.isFinite(availableWidth) && availableWidth > 0 ? availableWidth : 0
