@@ -49,7 +49,10 @@ test('only the ECFC-owned download endpoint is accepted; redirects must stay HTT
   }
   assert.equal(validateDownloadUrl(ANDROID_DOWNLOAD_URL), ANDROID_DOWNLOAD_URL)
   assert.throws(() => validateDownloadUrl(`${ANDROID_DOWNLOAD_URL}?path=/etc/passwd`))
-  assert.match(validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'https://bucket.cos.ap-shanghai.myqcloud.com/android/releases/app.apk?q-signature=temporary'), /^https:/)
+  assert.equal(validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'https://media.ecfc.fans/android/releases/app.apk'), 'https://media.ecfc.fans/android/releases/app.apk')
+  assert.throws(() => validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'https://media.ecfc.fans.evil.example/android/releases/app.apk'))
+  assert.throws(() => validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'https://media.ecfc.fans/other/app.apk'))
+  assert.throws(() => validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'https://bucket.cos.ap-shanghai.myqcloud.com/android/releases/app.apk?q-signature=temporary'))
   assert.throws(() => validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'http://bucket.example/app.apk'))
   assert.throws(() => validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'https://127.0.0.1/app.apk'))
   assert.throws(() => validateDownloadRedirect(update.downloadUrl, update.downloadUrl, 'https://bucket.example:443/app.apk'))

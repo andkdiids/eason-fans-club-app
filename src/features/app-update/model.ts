@@ -38,9 +38,8 @@ export function validateDownloadRedirect(initialUrl: string, currentUrl: string,
   const target = secureUrl(location, currentUrl)
   const hostname = target.hostname.toLowerCase()
   const ipLiteral = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || /^\[[0-9a-f:]+\]$/i.test(hostname)
-  const isCosObjectHost = /^[a-z0-9][a-z0-9-]*\.cos\.[a-z0-9-]+\.myqcloud\.com$/i.test(hostname)
-  const isSignedCosUrl = target.searchParams.has('q-signature') || target.searchParams.has('sign')
-  if (ipLiteral || !isCosObjectHost || !target.pathname.toLowerCase().endsWith('.apk') || !isSignedCosUrl) throw new Error('UNSAFE_DOWNLOAD_REDIRECT')
+  const isReleaseObject = target.pathname.startsWith('/android/releases/') && target.pathname.toLowerCase().endsWith('.apk')
+  if (ipLiteral || hostname !== 'media.ecfc.fans' || !isReleaseObject) throw new Error('UNSAFE_DOWNLOAD_REDIRECT')
   return target.toString()
 }
 
