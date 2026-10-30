@@ -1,18 +1,11 @@
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { Screen } from '@/src/components/Screen'
 import { useAppTheme } from '@/src/theme'
-import { useAppUpdate } from '@/src/features/app-update/UpdateProvider'
 
 export default function ProfileSettingsScreen() {
   const router = useRouter()
   const theme = useAppTheme()
-  const { currentVersion, state: updateState, checkForUpdate, showDownloadStatus } = useAppUpdate()
-  const updateBusy = updateState.phase === 'downloading'
-  const updateReady = updateState.phase === 'ready' || updateState.phase === 'permission'
-  const updateDescription = updateBusy
-    ? `正在后台下载${updateState.progress === null ? '…' : ` · ${updateState.progress}%`}`
-    : updateReady ? '更新包已准备好 · 点击继续安装' : `当前版本 ${currentVersion || '暂不可用'}`
 
   return (
     <Screen>
@@ -36,13 +29,13 @@ export default function ProfileSettingsScreen() {
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
         </Pressable>
-        {Platform.OS === 'android' ? <Pressable accessibilityRole="button" accessibilityLabel={updateBusy || updateReady ? '查看更新下载状态' : '检查更新'} onPress={updateBusy || updateReady ? showDownloadStatus : checkForUpdate} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-check-update">
+        <Pressable accessibilityRole="button" accessibilityLabel="反馈与更新" onPress={() => router.push('/feedback-and-updates')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-feedback-updates">
           <View style={styles.rowCopy}>
-            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>检查更新</Text>
-            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>{updateDescription}</Text>
+            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>反馈与更新</Text>
+            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>意见反馈 · 检查 App 更新</Text>
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
-        </Pressable> : null}
+        </Pressable>
       </View>
     </Screen>
   )

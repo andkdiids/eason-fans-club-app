@@ -10,7 +10,7 @@ import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantone
 import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
 import { useAppTheme } from '@/src/theme'
 
-const CANTONESE_FEATURE_NAME = '番茄牛腩面不吃辣'
+const CANTONESE_FEATURE_NAME = '番茄酱牛腩面不吃辣'
 
 export default function CantoneseHomeScreen() {
   const theme = useAppTheme()

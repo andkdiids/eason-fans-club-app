@@ -277,7 +277,7 @@ export function ProfileHero({
         ) : <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.heroIconSpacer} />}
         <View style={{ flex: 1 }} />
         <View style={styles.heroActions}>
-          <Pressable accessibilityLabel="扫一扫" accessibilityRole="button" hitSlop={0} onPress={onScan} style={styles.heroActionHitbox} testID="profile-scan-button">
+          <Pressable accessibilityLabel="二维码与扫一扫" accessibilityRole="button" hitSlop={0} onPress={onScan} style={styles.heroActionHitbox} testID="profile-scan-button">
             <Svg accessibilityElementsHidden width={24} height={24} viewBox="0 0 24 24">
               <Path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M8 8h3v3H8zM13 8h3M13 11h3M8 13h3v3H8zM13 14v2" fill="none" stroke={nameColor} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} />
             </Svg>

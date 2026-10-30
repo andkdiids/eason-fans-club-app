@@ -80,6 +80,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
         <Stack.Screen name="badge-series/[seriesId]" />
         <Stack.Screen name="profile-history" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
         <Stack.Screen name="profile-settings" />
+        <Stack.Screen name="feedback-and-updates" />
         <Stack.Screen name="admin" />
         <Stack.Screen name="profile-privacy" />
         <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />

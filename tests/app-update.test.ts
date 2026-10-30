@@ -6,6 +6,7 @@ import { UpdateController, type UpdateDependencies } from '../src/features/app-u
 import { downloadUpdateApk, type DownloadIO } from '../src/features/app-update/download-core'
 import { cleanupUpdateCacheEntries, UPDATE_APK_CACHE_TTL_MS } from '../src/features/app-update/cleanup-cache-core'
 import { ANDROID_DOWNLOAD_URL, compareUpdate, parseUpdateManifest, UPDATE_FALLBACK_NOTE, validateDownloadRedirect, validateDownloadUrl, type UpdateManifest } from '../src/features/app-update/model'
+import { createAutoUpdateSessionGuard } from '../src/features/app-update/auto-check-session'
 
 const local = { packageName: 'fans.ecfc.app', versionName: '1.0.0-beta.19', versionCode: 19 }
 const apkSha256 = 'ab'.repeat(32)
@@ -27,6 +28,53 @@ test('versionCode determines updates even when versionName is unchanged', () => 
   assert.deepEqual(compareUpdate(local, update), { available: true, mandatory: false })
   assert.deepEqual(compareUpdate(local, { ...update, versionCode: 19 }), { available: false, mandatory: false })
   assert.deepEqual(compareUpdate(local, { ...update, versionCode: 18, minimumVersionCode: 18 }), { available: false, mandatory: false })
+})
+
+test('cold start auto-check is guarded once per JavaScript session and a fresh session may check again', () => {
+  const session = createAutoUpdateSessionGuard()
+  assert.equal(session(), true)
+  assert.equal(session(), false)
+  assert.equal(createAutoUpdateSessionGuard()(), true)
+})
+
+test('automatic newer-version checks open the shared update state and dismiss only for this session', async () => {
+  const controller = new UpdateController(dependencies())
+  await controller.check('auto')
+  assert.equal(controller.getState().phase, 'available')
+  assert.equal(controller.getState().visible, true)
+  assert.equal(controller.getState().update?.versionCode, 20)
+  controller.dismiss()
+  assert.equal(controller.getState().visible, false)
+
+  const upToDate = new UpdateController(dependencies({ getManifest: async () => ({ ...update, versionCode: local.versionCode }) }))
+  await upToDate.check('auto')
+  assert.equal(upToDate.getState().phase, 'idle')
+  assert.equal(upToDate.getState().visible, false)
+})
+
+test('update manifest size is validated and displayed by the existing modal', () => {
+  const sized = parseUpdateManifest({ ...update, size: 180_000_000 })
+  assert.equal(sized.size, 180_000_000)
+  assert.throws(() => parseUpdateManifest({ ...update, size: 0 }), /INVALID_UPDATE_MANIFEST/)
+  const source = readFileSync(path.join(process.cwd(), 'src/features/app-update/UpdateProvider.tsx'), 'utf8')
+  assert.match(source, /update\.size[\s\S]*安装包大小/)
+  assert.match(source, /立即更新/)
+  assert.match(source, /稍后更新/)
+})
+
+test('startup auto-check is non-blocking, independent from cleanup, and not retriggered by foreground or navigation', () => {
+  const source = readFileSync(path.join(process.cwd(), 'src/features/app-update/UpdateProvider.tsx'), 'utf8')
+  const startupStart = source.indexOf("if (Platform.OS === 'android' && claimAutoUpdateCheckForSession())")
+  const appStateStart = source.indexOf("AppState.addEventListener('change'")
+  assert.ok(startupStart >= 0 && appStateStart > startupStart)
+  const startup = source.slice(startupStart, appStateStart)
+  assert.match(startup, /void controller\.check\('auto'\)/)
+  assert.match(startup, /void cleanupExpiredAndroidUpdates\(\)/)
+  assert.ok(startup.indexOf("controller.check('auto')") < startup.indexOf('cleanupExpiredAndroidUpdates'))
+  const appState = source.slice(appStateStart, source.indexOf('return () =>', appStateStart))
+  assert.doesNotMatch(appState, /controller\.check\('auto'\)/)
+  assert.match(source, /createAutoUpdateSessionGuard/)
+  assert.match(source, /\[\]\)/)
 })
 
 test('optional updates can be dismissed; forced and minimum-version updates cannot', async () => {

@@ -26,6 +26,7 @@ import {
   getActiveLoadErrorCopy,
   getDailyDuelTask,
   getMobileTaskRoute,
+  resolveTaskNavigation,
   getNextWeeklyMilestone,
   getPendingNewLifeClaims,
   isNewLifeComplete,
@@ -50,15 +51,17 @@ function SectionHeading({ title, trailing }: { title: string; trailing?: string 
 
 function TaskCell({ task, completed = false, onPress }: { task: ActiveSyndromeTask; completed?: boolean; onPress?: () => void }) {
   const { colors } = useAppTheme()
+  const navigation = resolveTaskNavigation(task.code)
   const content = <>
     <Text style={[styles.taskMark, { color: completed ? colors.success : colors.accent }]}>{completed ? '✓' : '○'}</Text>
     <Text numberOfLines={2} style={[styles.taskTitle, { color: colors.text }, completed && styles.completedTask]}>{task.title}</Text>
     <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
+    {!navigation.clickable ? <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{navigation.fallback}</Text> : null}
   </>
   const cellStyle = [styles.taskCell, { borderBottomColor: colors.border }]
   return onPress
     ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={cellStyle}>{content}</Pressable>
-    : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} style={cellStyle}>{content}</View>
+    : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}${navigation.clickable ? '' : `，${navigation.fallback}`}`} style={cellStyle}>{content}</View>
 }
 
 function TaskGrid({ tasks, onTaskPress, completed = false }: {
@@ -85,11 +88,13 @@ function CompactTaskRow({ task, onPress, onClaim, claiming = false }: {
   claiming?: boolean
 }) {
   const { colors } = useAppTheme()
+  const navigation = resolveTaskNavigation(task.code)
   const row = <>
     <Text style={[styles.taskMark, { color: task.completed ? colors.success : colors.accent }]}>{task.completed ? '✓' : '○'}</Text>
     <View style={styles.compactTaskCopy}>
       <Text style={[styles.compactTaskTitle, { color: colors.text }]}>{task.title}</Text>
       <Text style={[styles.compactTaskMeta, { color: colors.textMuted }]}>{activeTaskStatusLabel(task)}{task.reward !== undefined ? ` · ${task.displayReward || `${task.reward} 积分`}` : ''}</Text>
+      {!navigation.clickable ? <Text style={[styles.compactTaskMeta, { color: colors.textMuted }]}>{navigation.fallback}</Text> : null}
     </View>
     {task.progress !== undefined && task.cap !== undefined
       ? <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
@@ -101,7 +106,7 @@ function CompactTaskRow({ task, onPress, onClaim, claiming = false }: {
   const style = [styles.compactTaskRow, { borderBottomColor: colors.border }]
   return onPress
     ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={style}>{row}</Pressable>
-    : <View style={style}>{row}</View>
+    : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}${navigation.clickable ? '' : `，${navigation.fallback}`}`} style={style}>{row}</View>
 }
 
 export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: ActiveSyndromeScreenProps) {
@@ -167,12 +172,13 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const quickActions = getActiveQuickAccessItems(overview)
 
   const goToTask = useCallback((task: ActiveSyndromeTask) => {
+    const navigation = resolveTaskNavigation(task.code)
+    if (!navigation.clickable) return
     if (onTaskPress) {
       onTaskPress(task)
       return
     }
-    const route = getMobileTaskRoute(task.code)
-    if (route) router.push(route as never)
+    router.push(navigation.route as never)
   }, [onTaskPress, router])
 
   const handleQuickAccess = useCallback((key: ActiveQuickAccessKey) => {

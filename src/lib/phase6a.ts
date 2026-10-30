@@ -38,7 +38,7 @@ const requiredMobileEcenterFeatures: readonly MobileEcenterFeature[] = [
   { featureKey: 'TODAY', label: '今日', href: '/today', icon: 'archive', sortOrder: 4, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'STUDIO', label: '贝多芬与我', href: '/studio', icon: 'palette', sortOrder: 11, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'ANGEL_GIFT', label: '天使的礼物', href: '/angel-gift', icon: 'gift', sortOrder: 18, editable: false, hideable: false, isEnabled: true, showInCenter: true },
-  { featureKey: 'CANTONESE', label: '番茄牛腩面不吃辣', href: '/cantonese', icon: 'music', sortOrder: 23, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'CANTONESE', label: '番茄酱牛腩面不吃辣', href: '/cantonese', icon: 'music', sortOrder: 23, editable: false, hideable: false, isEnabled: true, showInCenter: true },
 ]
 
 export function includeRequiredMobileEcenterFeatures(features: readonly MobileEcenterFeature[]) {
@@ -50,7 +50,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
     if (featureKeys.has(canonicalKey)) continue
     featureKeys.add(canonicalKey)
     normalized.push(feature.featureKey === 'CANTONESE'
-      ? { ...feature, label: '番茄牛腩面不吃辣', href: '/cantonese' }
+      ? { ...feature, label: '番茄酱牛腩面不吃辣', href: '/cantonese' }
       : feature)
   }
   return [...normalized, ...requiredMobileEcenterFeatures

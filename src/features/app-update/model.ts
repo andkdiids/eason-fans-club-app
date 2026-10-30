@@ -14,6 +14,7 @@ export type UpdateManifest = {
   forceUpdate: boolean
   downloadUrl: string
   apkSha256: string
+  size?: number
   releaseNotes: string[]
   publishedAt?: string
 }
@@ -56,6 +57,7 @@ export function parseUpdateManifest(value: unknown): UpdateManifest {
       typeof data.apkSha256 !== 'string' || !/^[a-f\d]{64}$/i.test(data.apkSha256)) {
     throw new Error('INVALID_UPDATE_MANIFEST')
   }
+  if (data.size !== undefined && (typeof data.size !== 'number' || !Number.isSafeInteger(data.size) || data.size <= 0)) throw new Error('INVALID_UPDATE_MANIFEST')
   if (data.releaseNotes !== undefined && (!Array.isArray(data.releaseNotes) || data.releaseNotes.length > 50 || data.releaseNotes.some((note) => typeof note !== 'string' || note.length > 500))) throw new Error('INVALID_UPDATE_MANIFEST')
   const releaseNotes = (data.releaseNotes as string[] | undefined)?.map((note) => note.trim()).filter(Boolean) || []
   return {
@@ -63,6 +65,7 @@ export function parseUpdateManifest(value: unknown): UpdateManifest {
     minimumVersionCode: data.minimumVersionCode, forceUpdate: data.forceUpdate,
     downloadUrl: validateDownloadUrl(data.downloadUrl),
     apkSha256: data.apkSha256.toLowerCase(),
+    ...(typeof data.size === 'number' ? { size: data.size } : {}),
     releaseNotes: releaseNotes.length ? releaseNotes : [UPDATE_FALLBACK_NOTE],
     ...(typeof data.publishedAt === 'string' && data.publishedAt ? { publishedAt: data.publishedAt } : {}),
   }

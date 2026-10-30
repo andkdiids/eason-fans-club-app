@@ -35,7 +35,7 @@ test('foundation starts with teaching and quiz opens only after teaching stages'
 })
 
 test('nine supplied readings are explicit and have server audio IDs', () => {
-  assert.equal(FOUNDATION_MNEMONIC, '番茄牛腩面不吃辣')
+  assert.equal(FOUNDATION_MNEMONIC, '番茄酱牛腩面不吃辣')
   assert.deepEqual(FOUNDATION_TONES.map(({ character, jyutping }) => [character, jyutping]), [
     ['番', 'faan1'], ['茄', 'ke2'], ['酱', 'zoeng3'], ['牛', 'ngau4'], ['腩', 'naam5'],
     ['面', 'min6'], ['不', 'bat1'], ['吃', 'hek3'], ['辣', 'laat6'],

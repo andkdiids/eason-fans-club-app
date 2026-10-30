@@ -5,6 +5,7 @@ import { getAndroidUpdateManifest } from './api'
 import { UpdateController, type UpdateState } from './controller'
 import { cleanupExpiredAndroidUpdates, prepareAndroidUpdate } from './download'
 import { androidUpdateNative } from './native'
+import { createAutoUpdateSessionGuard } from './auto-check-session'
 
 const controller = new UpdateController({
   getInstalledVersion: androidUpdateNative.getInstalledVersion,
@@ -14,7 +15,12 @@ const controller = new UpdateController({
   openInstallSettings: androidUpdateNative.openInstallSettings,
   openInstaller: androidUpdateNative.openInstaller,
 })
-let autoCheckStarted = false
+const claimAutoUpdateCheckForSession = createAutoUpdateSessionGuard()
+
+function formatApkSize(bytes: number) {
+  const mib = bytes / (1024 * 1024)
+  return `${mib >= 100 ? mib.toFixed(0) : mib.toFixed(1)} MiB`
+}
 
 type UpdateContextValue = { currentVersion: string | null; state: UpdateState; checkForUpdate: () => void; showDownloadStatus: () => void }
 const UpdateContext = createContext<UpdateContextValue | null>(null)
@@ -40,9 +46,10 @@ export function UpdateProvider({ children }: PropsWithChildren) {
       if (next.phase === 'downloading') setCompletionNoticeVisible(false)
       lastPhase.current = next.phase
     })
-    if (Platform.OS === 'android' && !autoCheckStarted) {
-      autoCheckStarted = true
-      void cleanupExpiredAndroidUpdates().catch(() => undefined).finally(() => controller.check('auto'))
+    if (Platform.OS === 'android' && claimAutoUpdateCheckForSession()) {
+      // Checking is a non-blocking cold-start task. Cache maintenance must not delay it.
+      void controller.check('auto')
+      void cleanupExpiredAndroidUpdates().catch(() => undefined)
     }
     const appState = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
@@ -107,6 +114,7 @@ function UpdateDialog({ state }: { state: UpdateState }) {
         {state.phase === 'up-to-date' ? <Text style={[styles.body, { color: theme.colors.textMuted }]}>当前版本：{state.installed?.versionName}</Text> : null}
         {update && state.phase !== 'idle' && state.phase !== 'checking' && state.phase !== 'up-to-date' ? <>
           <Text style={[styles.version, { color: theme.colors.text }]}>ECFC {update.versionName}</Text>
+          {update.size ? <Text style={[styles.body, { color: theme.colors.textMuted }]}>安装包大小：{formatApkSize(update.size)}</Text> : null}
           <Text style={[styles.subtitle, { color: theme.colors.text }]}>更新内容</Text>
           <ScrollView style={styles.notes} nestedScrollEnabled>{update.releaseNotes.map((note, index) => <Text key={`${index}-${note}`} style={[styles.note, { color: theme.colors.textMuted }]}>• {note}</Text>)}</ScrollView>
         </> : null}
