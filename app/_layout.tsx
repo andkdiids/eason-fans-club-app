@@ -17,6 +17,7 @@ import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
 import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
 import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
 import { UpdateProvider } from '@/src/features/app-update/UpdateProvider'
+import { GlobalShareCardProvider } from '@/src/components/GlobalShareCardProvider'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -137,8 +138,9 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <ThemePreferenceProvider>
-        <SafeAreaProvider>
-          <UpdateProvider>
+        <GlobalShareCardProvider>
+          <SafeAreaProvider>
+            <UpdateProvider>
             <BetaAccessProvider>
               <RootOverlayPortalProvider>
                 <View style={styles.root}>
@@ -147,8 +149,9 @@ export default function RootLayout() {
                 </View>
               </RootOverlayPortalProvider>
             </BetaAccessProvider>
-          </UpdateProvider>
-        </SafeAreaProvider>
+            </UpdateProvider>
+          </SafeAreaProvider>
+        </GlobalShareCardProvider>
       </ThemePreferenceProvider>
     </GestureHandlerRootView>
   )

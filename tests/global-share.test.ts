@@ -36,15 +36,15 @@ test('activity, topic activity, topic, and Salon use verified public routes', ()
   assert.equal(buildGlobalSharePayload({ kind: 'salon', salonPostId: 'salon-2', title: '街角演出' }).webUrl, 'https://ecfc.fans/salon/salon-2')
 })
 
-test('badge and Daily Rx share safe descriptions without private detail routes', () => {
-  const badge = buildGlobalSharePayload({ kind: 'badge', name: '金色勋章', rarityLabel: '稀有' })
-  assert.equal(badge.webUrl, null)
+test('badge and Daily Rx cards have real canonical QR destinations while Rx stays authenticated', () => {
+  const badge = buildGlobalSharePayload({ kind: 'badge', name: '金色勋章', rarityLabel: '稀有', uid: 1 })
+  assert.equal(badge.webUrl, 'https://ecfc.fans/user/00001/badges')
   assert.equal(badge.deepLink, null)
-  assert.equal(badge.message, '勋章：金色勋章 · 稀有\n来自私家E院')
+  assert.equal(badge.message, '勋章：金色勋章 · 稀有\n来自私家E院\nhttps://ecfc.fans/user/00001/badges')
   const prescription = buildGlobalSharePayload({ kind: 'prescription', dateKey: '2026-10-30', songTitle: '今日歌曲' })
-  assert.equal(prescription.webUrl, null)
+  assert.equal(prescription.webUrl, 'https://ecfc.fans/prescription/history?date=2026-10-30')
   assert.equal(prescription.deepLink, null)
-  assert.equal(prescription.message, '每日处方：今日歌曲 · 2026.10.30\n来自私家E院')
+  assert.equal(prescription.message, '每日处方：今日歌曲 · 2026.10.30\n来自私家E院\nhttps://ecfc.fans/prescription/history?date=2026-10-30')
 })
 
 test('share content removes credentials and contact data and rejects unsafe route segments', () => {
@@ -57,13 +57,22 @@ test('share content removes credentials and contact data and rejects unsafe rout
   assert.equal(encoded.title.length, 220)
 })
 
-test('native share service sends rendered prescription PNG through Expo file sharing', () => {
+test('native share service sends a captured image and text through the Android sharesheet', () => {
   const service = source('src/lib/global-share-native.ts')
   const formatter = source('src/lib/global-share.ts')
+  const provider = source('src/components/GlobalShareCardProvider.tsx')
+  const nativeModule = source('modules/ecfc-global-share/android/src/main/java/expo/modules/ecfcshare/EcfcGlobalShareModule.kt')
   const prescription = source('src/components/PrescriptionShareAction.tsx')
-  assert.match(service, /shareFile: \(uri, options\) => Sharing\.shareAsync\(uri, options\)/u)
+  assert.match(service, /module\.shareImage\(uri, payload\.title, payload\.message\)/u)
+  assert.match(nativeModule, /Intent\.ACTION_SEND/u)
+  assert.match(nativeModule, /Intent\.EXTRA_STREAM/u)
+  assert.match(nativeModule, /Intent\.EXTRA_TEXT/u)
+  assert.match(nativeModule, /FLAG_GRANT_READ_URI_PERMISSION/u)
+  assert.match(nativeModule, /FileProvider\.getUriForFile/u)
   assert.match(formatter, /mimeType: 'image\/png'/u)
-  assert.match(service, /createGlobalShareDispatcher/u)
+  assert.match(provider, /QRCode value=\{payload\.webUrl\}/u)
+  assert.match(provider, /captureRef\(cardRef\.current, \{ format: 'png',[^}]*width: 1080, height: 1440/u)
+  assert.match(provider, /resizeMode="contain"/u)
   assert.match(prescription, /exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/u)
   assert.match(prescription, /shareGlobalTarget\([^\n]+artwork\.uri/u)
   assert.doesNotMatch(service, /file:\/\/\$\{imageUri\}|console\.(log|info|debug)/u)
@@ -71,7 +80,7 @@ test('native share service sends rendered prescription PNG through Expo file sha
 
 test('share dispatcher uses injected native adapters without opening a real sharesheet', async () => {
   const textCalls: { title: string; message: string }[] = []
-  const fileCalls: { uri: string; options: { mimeType: string; dialogTitle: string; UTI: string } }[] = []
+  const fileCalls: { uri: string; options: { mimeType: string; dialogTitle: string; UTI: string; message: string } }[] = []
   let availabilityChecks = 0
   const dispatch = createGlobalShareDispatcher({
     shareText: async (payload) => { textCalls.push(payload) },
@@ -89,6 +98,7 @@ test('share dispatcher uses injected native adapters without opening a real shar
   assert.equal(fileCalls[0]?.uri, 'content://ecfc/cache/prescription.png')
   assert.equal(fileCalls[0]?.options.mimeType, 'image/png')
   assert.equal(fileCalls[0]?.options.UTI, 'public.png')
+  assert.match(fileCalls[0]?.options.message || '', /prescription\/history\?date=2026-10-30/u)
 })
 
 test('share controls are wired to real detail data and never expose pending posts', () => {
@@ -104,4 +114,24 @@ test('share controls are wired to real detail data and never expose pending post
   assert.match(topicActivity, /kind: 'topicActivity', activityId: activity\.id/u)
   assert.match(topic, /kind: 'topic', topicId: topic\.id/u)
   assert.match(profile, /shareSalon=\{workType === 'salon'\}/u)
+})
+
+test('prescription shelf shares the newest visible artwork from its top-right header', () => {
+  const history = source('app/prescription-history.tsx')
+  assert.match(history, /<PrescriptionShareAction compact draw=\{latestDraw\}/u)
+  assert.match(history, /const latestDraw = records\[0\] \? prescriptionHistoryRecordToDraw\(records\[0\]\) : null/u)
+  assert.match(history, /topActions: \{[^}]*flexDirection: 'row'/u)
+  assert.doesNotMatch(history, /Share the prescription|分享处方[\s\S]{0,120}ListFooterComponent/u)
+})
+
+test('prescription image opens a full-screen zoomable viewer with save and global share actions', () => {
+  const detail = source('app/prescription-detail.tsx')
+  const viewer = source('src/components/PrescriptionArtworkViewer.tsx')
+  assert.match(detail, /<Modal visible=\{fullScreenOpen\}/u)
+  assert.match(detail, /<PrescriptionSaveAction compact/u)
+  assert.match(detail, /<PrescriptionShareAction compact/u)
+  assert.match(detail, /onOpen=\{\(\) => setFullScreenOpen\(true\)\}/u)
+  assert.match(viewer, /Gesture\.Pinch\(\)/u)
+  assert.match(viewer, /numberOfTaps\(2\)/u)
+  assert.match(viewer, /Gesture\.Pan\(\)/u)
 })

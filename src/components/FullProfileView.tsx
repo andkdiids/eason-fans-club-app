@@ -484,7 +484,7 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, o
 export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove, shareSalon = false }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void; shareSalon?: boolean }) {
   return (
     <View accessibilityLabel="帖子档案墙" style={styles.gridRow}>
-      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} onShare={shareSalon ? () => shareGlobalTarget({ kind: 'salon', salonPostId: tile.postId, title: tile.title }) : undefined} /></View>)}
+      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} onShare={shareSalon ? () => shareGlobalTarget({ kind: 'salon', salonPostId: tile.postId, title: tile.title, imageUrl: tile.uri }) : undefined} /></View>)}
       {items.length < columns ? Array.from({ length: columns - items.length }, (_, index) => <View key={`empty-${index}`} style={styles.gridCell} />) : null}
     </View>
   )
@@ -1085,7 +1085,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
 
   const shareProfile = useCallback(() => {
     setMenuVisible(false)
-    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
+    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname, avatarUrl: profile?.avatarUrl, bio: profile?.bio }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
   }, [profile, uid])
 
   const openPost = useCallback((postId: string) => {

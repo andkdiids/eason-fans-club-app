@@ -1,13 +1,13 @@
 import { formatPublicUid } from '@/src/lib/user-identity'
 
 export type GlobalShareTarget =
-  | { kind: 'post'; postId: string; title: string; summary?: string | null }
-  | { kind: 'profile'; uid: number; nickname?: string | null }
-  | { kind: 'badge'; name: string; rarityLabel?: string | null }
-  | { kind: 'activity'; activityId: string; title: string; description?: string | null; date?: string | null; location?: string | null }
-  | { kind: 'topicActivity'; activityId: string; title: string; description?: string | null; date?: string | null }
-  | { kind: 'topic'; topicId: string; title: string }
-  | { kind: 'salon'; salonPostId: string; title?: string | null }
+  | { kind: 'post'; postId: string; title: string; summary?: string | null; authorName?: string | null; imageUrl?: string | null }
+  | { kind: 'profile'; uid: number; nickname?: string | null; avatarUrl?: string | null; bio?: string | null }
+  | { kind: 'badge'; name: string; rarityLabel?: string | null; uid: number; ownerName?: string | null; imageUrl?: string | null }
+  | { kind: 'activity'; activityId: string; title: string; description?: string | null; date?: string | null; location?: string | null; imageUrl?: string | null; statusLabel?: string | null }
+  | { kind: 'topicActivity'; activityId: string; title: string; description?: string | null; date?: string | null; imageUrl?: string | null; statusLabel?: string | null }
+  | { kind: 'topic'; topicId: string; title: string; description?: string | null; imageUrl?: string | null }
+  | { kind: 'salon'; salonPostId: string; title?: string | null; summary?: string | null; imageUrl?: string | null }
   | { kind: 'prescription'; dateKey: string; songTitle: string }
 
 export type GlobalSharePayload = Readonly<{
@@ -15,12 +15,13 @@ export type GlobalSharePayload = Readonly<{
   message: string
   webUrl: string | null
   deepLink: string | null
+  imageUrl: string | null
 }>
 
 export type GlobalShareAdapter = Readonly<{
   shareText: (payload: { title: string; message: string }) => Promise<unknown>
   isFileSharingAvailable: () => Promise<boolean>
-  shareFile: (uri: string, options: { mimeType: string; dialogTitle: string; UTI: string }) => Promise<unknown>
+  shareFile: (uri: string, options: { mimeType: string; dialogTitle: string; UTI: string; message: string }) => Promise<unknown>
 }>
 
 const WEB_ORIGIN = 'https://ecfc.fans'
@@ -54,7 +55,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
       const id = safePathSegment(target.postId, 'post id')
       title = sanitizeShareText(target.title) || '帖子'
       const summary = sanitizeShareText(target.summary || '', 180)
-      label = [`《${title}》`, summary, '来自私家E院'].filter(Boolean).join('\n')
+      label = [`《${title}》`, target.authorName ? `发布者：${sanitizeShareText(target.authorName, 50)}` : '', summary, '来自私家E院'].filter(Boolean).join('\n')
       webPath = `/posts/${id}`
       appPath = `/post/${id}`
       break
@@ -66,6 +67,8 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
       label = `来看看 ${name} 的私家E院主页`
       webPath = `/user/${uid}`
       appPath = `/user/${uid}`
+      if (target.bio) label += `\n${sanitizeShareText(target.bio, 100)}`
+      label += `\nUID ${uid}`
       break
     }
     case 'badge': {
@@ -74,7 +77,9 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
       const rarity = sanitizeShareText(target.rarityLabel || '', 30)
       title = '勋章分享'
       label = `勋章：${name}${rarity ? ` · ${rarity}` : ''}\n来自私家E院`
-      // Badge IDs are account-scoped in Mobile; no public detail URL is known.
+      const uid = formatPublicUid(target.uid)
+      if (target.ownerName) label = `${label}\n获得者：${sanitizeShareText(target.ownerName, 50)}`
+      webPath = `/user/${uid}/badges`
       break
     }
     case 'activity': {
@@ -85,6 +90,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
         sanitizeShareText(target.description || '', 180),
         sanitizeShareText(target.date || '', 90),
         sanitizeShareText(target.location || '', 120),
+        sanitizeShareText(target.statusLabel || '', 40),
         '在私家E院查看活动详情',
       ].filter(Boolean).join('\n')
       webPath = `/activities/${id}`
@@ -98,6 +104,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
         `话题活动：${title}`,
         sanitizeShareText(target.description || '', 180),
         sanitizeShareText(target.date || '', 90),
+        sanitizeShareText(target.statusLabel || '', 40),
         '在私家E院查看活动详情',
       ].filter(Boolean).join('\n')
       webPath = `/activities/${id}`
@@ -107,7 +114,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
     case 'topic': {
       const id = safePathSegment(target.topicId, 'topic id')
       title = sanitizeShareText(target.title) || '话题'
-      label = `话题：${title}`
+      label = [`话题：${title}`, sanitizeShareText(target.description || '', 160)].filter(Boolean).join('\n')
       webPath = `/topics/${id}`
       appPath = `/topic/${id}`
       break
@@ -115,7 +122,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
     case 'salon': {
       const id = safePathSegment(target.salonPostId, 'salon id')
       title = sanitizeShareText(target.title || '') || '沙龙作品'
-      label = `沙龙作品：${title}`
+      label = [`沙龙作品：${title}`, sanitizeShareText(target.summary || '', 160)].filter(Boolean).join('\n')
       webPath = `/salon/${id}`
       // There is no Mobile Salon detail route in this release.
       break
@@ -126,14 +133,16 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
       if (!song) throw new Error('Invalid prescription title')
       title = '每日处方图片'
       label = `每日处方：${song} · ${target.dateKey.replaceAll('-', '.')}\n来自私家E院`
-      // The history/detail is account-scoped; share the rendered artwork without a private route.
+      // The web history remains authenticated and only shows the current user's own record.
+      webPath = `/prescription/history?date=${encodeURIComponent(target.dateKey)}`
       break
     }
   }
 
   const webUrl = webPath ? `${WEB_ORIGIN}${webPath}` : null
   const deepLink = appPath ? `ecfc://${appPath.replace(/^\//u, '')}` : null
-  return { title, message: webUrl ? `${label}\n${webUrl}` : label, webUrl, deepLink }
+  const imageUrl = 'imageUrl' in target && target.imageUrl ? target.imageUrl : 'avatarUrl' in target && target.avatarUrl ? target.avatarUrl : null
+  return { title, message: webUrl ? `${label}\n${webUrl}` : label, webUrl, deepLink, imageUrl }
 }
 
 export function isShareablePublishedPost(moderationStatus?: string | null) {
@@ -147,7 +156,7 @@ export function createGlobalShareDispatcher(adapter: GlobalShareAdapter) {
 
     if (imageUri) {
       if (!(await adapter.isFileSharingAvailable())) throw new Error('当前设备暂不支持分享文件。')
-      await adapter.shareFile(imageUri, { mimeType: 'image/png', dialogTitle: payload.title, UTI: 'public.png' })
+      await adapter.shareFile(imageUri, { mimeType: 'image/png', dialogTitle: payload.title, UTI: 'public.png', message: payload.message })
       return
     }
 

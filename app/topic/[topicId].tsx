@@ -99,7 +99,7 @@ export default function TopicDetailScreen() {
       <View style={styles.topBar}>
         <Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
         <Text numberOfLines={1} style={[styles.topTitle, { color: theme.colors.text }]}>{topic ? `#${topic.name}` : '话题'}</Text>
-        {topic ? <GlobalShareButton target={{ kind: 'topic', topicId: topic.id, title: topic.name }} accessibilityLabel="分享话题" /> : <View style={styles.topSpacer} />}
+        {topic ? <GlobalShareButton target={{ kind: 'topic', topicId: topic.id, title: topic.name, description: topic.description, imageUrl: topic.coverImage }} accessibilityLabel="分享话题" /> : <View style={styles.topSpacer} />}
       </View>
       <View style={[styles.topicHeader, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
         <Text style={[styles.topicName, { color: theme.colors.text }]}>{topic ? `#${topic.name}` : '话题'}</Text>

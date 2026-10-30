@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -17,11 +18,14 @@ export default function PrescriptionDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { width: screenWidth } = useWindowDimensions()
+  const { height: screenHeight } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
   const { status, user } = useAuth()
   const { date } = useLocalSearchParams<{ date?: string | string[] }>()
   const [draw, setDraw] = useState<PrescriptionDraw | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [fullScreenOpen, setFullScreenOpen] = useState(false)
   const requestId = useRef(0)
   const dateKey = useMemo(() => parsePrescriptionDateParam(date), [date])
   const availableWidth = Number.isFinite(screenWidth) && screenWidth > 0 ? screenWidth : 320
@@ -79,6 +83,7 @@ export default function PrescriptionDetailScreen() {
             nickname={user?.nickname}
             avatarUrl={user?.avatarUrl}
             onClose={() => router.back()}
+            onOpen={() => setFullScreenOpen(true)}
           />
         </View>
         <View style={styles.metadata}>
@@ -94,6 +99,21 @@ export default function PrescriptionDetailScreen() {
         </View>
       </> : null}
     </ScrollView>
+    {draw?.lyric ? <Modal visible={fullScreenOpen} animationType="fade" onRequestClose={() => setFullScreenOpen(false)} statusBarTranslucent>
+      <View style={[styles.fullScreen, { backgroundColor: theme.colors.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+        <View style={[styles.fullScreenHeader, { borderBottomColor: theme.colors.border }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭处方图片" onPress={() => setFullScreenOpen(false)} style={styles.fullScreenClose}><Text style={{ color: theme.colors.accent, fontSize: 26, lineHeight: 30 }}>×</Text></Pressable>
+          <Text numberOfLines={1} style={[styles.fullScreenTitle, { color: theme.colors.text }]}>{draw.lyric.songTitle}</Text>
+          <View style={styles.fullScreenActions}>
+            <PrescriptionSaveAction compact draw={draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+            <PrescriptionShareAction compact draw={draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+          </View>
+        </View>
+        <View style={styles.fullScreenImageArea}>
+          <PrescriptionArtworkViewer draw={draw} width={Math.min(screenWidth - 28, (screenHeight - insets.top - insets.bottom - 64) * PRESCRIPTION_DESIGN_CANVAS.aspectRatio)} height={Math.min((screenWidth - 28) / PRESCRIPTION_DESIGN_CANVAS.aspectRatio, screenHeight - insets.top - insets.bottom - 64)} title={draw.lyric.songTitle || '每日处方'} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} onClose={() => setFullScreenOpen(false)} />
+        </View>
+      </View>
+    </Modal> : null}
   </Screen>
 }
 
@@ -112,4 +132,10 @@ const styles = StyleSheet.create({
   metaText: { fontSize: 12 },
   reward: { fontSize: 13, fontWeight: '700' },
   code: { marginTop: 8, marginBottom: 15, fontSize: 10, letterSpacing: 0.6 },
+  fullScreen: { flex: 1 },
+  fullScreenHeader: { minHeight: 52, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center' },
+  fullScreenClose: { width: 42, height: 44, alignItems: 'center', justifyContent: 'center' },
+  fullScreenTitle: { flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '700' },
+  fullScreenActions: { width: 138, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
+  fullScreenImageArea: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 })

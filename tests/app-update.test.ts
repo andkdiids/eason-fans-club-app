@@ -122,6 +122,10 @@ test('a failed download can be retried; permission return reuses the downloaded 
   await controller.downloadAndInstall()
   assert.equal(controller.getState().phase, 'error')
   await controller.downloadAndInstall()
+  assert.equal(controller.getState().phase, 'ready')
+  assert.equal(opened, 0)
+  assert.equal(attempts, 2)
+  await controller.continueInstall()
   assert.equal(controller.getState().phase, 'permission')
   permitted = true
   await controller.refreshPermission()
@@ -130,6 +134,62 @@ test('a failed download can be retried; permission return reuses the downloaded 
   assert.equal(opened, 1)
   assert.equal(attempts, 2)
   assert.ok(phases.includes('downloading:70'))
+})
+
+test('backgrounding hides the dialog without cancelling the single download and restores live progress', async () => {
+  let resolveDownload!: (uri: string) => void
+  let emitProgress!: (progress: number | null) => void
+  let calls = 0
+  const controller = new UpdateController(dependencies({
+    prepareApk: async (_manifest, progress) => {
+      calls += 1
+      emitProgress = progress
+      return new Promise((resolve) => { resolveDownload = resolve })
+    },
+  }))
+  await controller.check('manual')
+  const download = controller.downloadAndInstall()
+  emitProgress(37)
+  controller.hideDownloadDialog()
+  assert.equal(controller.getState().visible, false)
+  assert.equal(controller.getState().phase, 'downloading')
+  controller.showDownloadStatus()
+  assert.equal(controller.getState().visible, true)
+  assert.equal(controller.getState().progress, 37)
+  const duplicate = controller.downloadAndInstall()
+  resolveDownload('file:///cache/ecfc-updates/ecfc-20.apk')
+  await Promise.all([download, duplicate])
+  assert.equal(calls, 1)
+  assert.equal(controller.getState().phase, 'ready')
+  assert.equal(controller.getState().progress, 100)
+})
+
+test('a hidden completed download shows an in-app notice that reopens the verified install state', () => {
+  const provider = readFileSync(path.join(process.cwd(), 'src/features/app-update/UpdateProvider.tsx'), 'utf8')
+  assert.match(provider, /lastPhase\.current === 'downloading' && next\.phase === 'ready' && !next\.visible/u)
+  assert.match(provider, /setCompletionNoticeVisible\(true\)/u)
+  assert.match(provider, /completionNoticePending\.current = true/u)
+  assert.match(provider, /onView=\{\(\) => \{ setCompletionNoticeVisible\(false\); controller\.showDownloadStatus\(\) \}\}/u)
+  assert.match(provider, /<Text style=\{styles\.primaryText\}>查看更新<\/Text>/u)
+  assert.doesNotMatch(provider, /Alert\.alert/u)
+})
+
+test('cancelling a download aborts it and leaves a retryable update state', async () => {
+  const captured: { signal?: AbortSignal } = {}
+  const controller = new UpdateController(dependencies({
+    prepareApk: async (_manifest, _progress, nextSignal) => {
+      captured.signal = nextSignal
+      return new Promise((_resolve, reject) => nextSignal?.addEventListener('abort', () => reject(new Error('DOWNLOAD_CANCELLED')), { once: true }))
+    },
+  }))
+  await controller.check('manual')
+  const download = controller.downloadAndInstall()
+  controller.cancelDownload()
+  await download
+  assert.equal(captured.signal?.aborted, true)
+  assert.equal(controller.getState().phase, 'available')
+  assert.equal(controller.getState().progress, null)
+  assert.match(controller.getState().message || '', /已取消下载/u)
 })
 
 test('APK digest mismatch is visible and the installer is never opened', async () => {
@@ -156,6 +216,8 @@ test('a permission change while opening the installer preserves the downloaded A
   }))
   await controller.check('manual')
   await controller.downloadAndInstall()
+  assert.equal(controller.getState().phase, 'ready')
+  await controller.continueInstall()
   assert.equal(controller.getState().phase, 'permission')
   allowed = true
   await controller.continueInstall()

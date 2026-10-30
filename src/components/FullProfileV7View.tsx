@@ -789,7 +789,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   }, [])
   const shareProfile = useCallback(() => {
     setMenuVisible(false)
-    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
+    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname, avatarUrl: profile?.avatarUrl, bio: profile?.bio }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
   }, [profile, uid])
   const openProfileSettings = useCallback(() => {
     setMenuVisible(false)
