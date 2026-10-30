@@ -28,7 +28,7 @@ import { profileRouteForUid } from '@/src/lib/user-identity'
 import { navigateToPostAuthorProfile } from '@/src/lib/post-author-navigation'
 import { publishPostDeleted, publishPostMutation, subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { canDeleteReplyAction, postActionVisibility } from '@/src/lib/post-action-policy'
-import { isShareablePublishedPost } from '@/src/lib/global-share'
+import { firstPostImageCandidates, isShareablePublishedPost } from '@/src/lib/global-share'
 import { publicAuthorUidFromRoute } from '@/src/lib/post-detail-navigation'
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import { richTextImageSources } from '@/src/lib/rich-content-editor'
@@ -435,7 +435,7 @@ export default function PostDetailScreen() {
 
   return (
     <Screen edges={['top']}>
-      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topActions}>{post && isShareablePublishedPost(post.moderationStatus) ? <GlobalShareButton target={{ kind: 'post', postId: post.id, title: post.title, summary: post.contentPreview || post.content, authorName: post.author.displayName || post.author.nickname, imageUrl: post.media[0]?.thumbnail || post.media[0]?.url }} accessibilityLabel="分享帖子" /> : null}{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : null}</View></View>
+      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topActions}>{post && isShareablePublishedPost(post.moderationStatus) ? <GlobalShareButton target={{ kind: 'post', postId: post.id, title: post.title, summary: post.contentPreview || post.content, authorName: post.author.displayName || post.author.nickname, authorAvatarUrl: authorAvatar(post), publishedAt: post.publishedAt || post.createdAt, imageUrl: firstPostImageCandidates(post.media)[0] || null, imageFallbackUrl: firstPostImageCandidates(post.media)[1] || null }} accessibilityLabel="分享帖子" /> : null}{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : null}</View></View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
           ref={repliesListRef}

@@ -1,7 +1,9 @@
 import { formatPublicUid } from '@/src/lib/user-identity'
 
+export type ShareSource = 'app' | 'web'
+
 export type GlobalShareTarget =
-  | { kind: 'post'; postId: string; title: string; summary?: string | null; authorName?: string | null; imageUrl?: string | null }
+  | { kind: 'post'; postId: string; title: string; summary?: string | null; authorName?: string | null; authorAvatarUrl?: string | null; publishedAt?: string | null; imageUrl?: string | null; imageFallbackUrl?: string | null }
   | { kind: 'profile'; uid: number; nickname?: string | null; avatarUrl?: string | null; bio?: string | null }
   | { kind: 'badge'; name: string; rarityLabel?: string | null; uid: number; ownerName?: string | null; imageUrl?: string | null }
   | { kind: 'activity'; activityId: string; title: string; description?: string | null; date?: string | null; location?: string | null; imageUrl?: string | null; statusLabel?: string | null }
@@ -13,9 +15,11 @@ export type GlobalShareTarget =
 export type GlobalSharePayload = Readonly<{
   title: string
   message: string
-  webUrl: string | null
+  canonicalUrl: string | null
   deepLink: string | null
   imageUrl: string | null
+  source: ShareSource
+  sourceLabel: string
 }>
 
 export type GlobalShareAdapter = Readonly<{
@@ -25,6 +29,17 @@ export type GlobalShareAdapter = Readonly<{
 }>
 
 const WEB_ORIGIN = 'https://ecfc.fans'
+
+export type PostShareMedia = Readonly<{ url?: string | null; thumbnail?: string | null }>
+
+/** Keep the first post image as the hero, with its alternate rendition as a load fallback. */
+export function firstPostImageCandidates(media: readonly PostShareMedia[] | null | undefined) {
+  const first = media?.find((item) => Boolean(item.url?.trim() || item.thumbnail?.trim()))
+  if (!first) return []
+  return [first.url, first.thumbnail]
+    .map((value) => value?.trim() || '')
+    .filter((value, index, values) => Boolean(value) && values.indexOf(value) === index)
+}
 
 function safePathSegment(value: string, field: string) {
   const segment = value.trim()
@@ -44,7 +59,7 @@ export function sanitizeShareText(value: string, maxLength = 220) {
     .slice(0, maxLength)
 }
 
-export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalSharePayload {
+export function buildGlobalSharePayload(target: GlobalShareTarget, source: ShareSource = 'app'): GlobalSharePayload {
   let title: string
   let label: string
   let webPath: string | null = null
@@ -55,7 +70,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
       const id = safePathSegment(target.postId, 'post id')
       title = sanitizeShareText(target.title) || '帖子'
       const summary = sanitizeShareText(target.summary || '', 180)
-      label = [`《${title}》`, target.authorName ? `发布者：${sanitizeShareText(target.authorName, 50)}` : '', summary, '来自私家E院'].filter(Boolean).join('\n')
+      label = [`《${title}》`, target.authorName ? `发布者：${sanitizeShareText(target.authorName, 50)}` : '', summary].filter(Boolean).join('\n')
       webPath = `/posts/${id}`
       appPath = `/post/${id}`
       break
@@ -76,7 +91,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
       if (!name) throw new Error('Invalid share badge name')
       const rarity = sanitizeShareText(target.rarityLabel || '', 30)
       title = '勋章分享'
-      label = `勋章：${name}${rarity ? ` · ${rarity}` : ''}\n来自私家E院`
+      label = `勋章：${name}${rarity ? ` · ${rarity}` : ''}`
       const uid = formatPublicUid(target.uid)
       if (target.ownerName) label = `${label}\n获得者：${sanitizeShareText(target.ownerName, 50)}`
       webPath = `/user/${uid}/badges`
@@ -132,17 +147,18 @@ export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalShareP
       const song = sanitizeShareText(target.songTitle)
       if (!song) throw new Error('Invalid prescription title')
       title = '每日处方图片'
-      label = `每日处方：${song} · ${target.dateKey.replaceAll('-', '.')}\n来自私家E院`
-      // The web history remains authenticated and only shows the current user's own record.
-      webPath = `/prescription/history?date=${encodeURIComponent(target.dateKey)}`
+      label = `每日处方：${song} · ${target.dateKey.replaceAll('-', '.')}`
+      // Prescription history is authenticated and user-scoped, so it is not a public share destination.
       break
     }
   }
 
-  const webUrl = webPath ? `${WEB_ORIGIN}${webPath}` : null
+  const canonicalUrl = webPath ? `${WEB_ORIGIN}${webPath}` : null
   const deepLink = appPath ? `ecfc://${appPath.replace(/^\//u, '')}` : null
   const imageUrl = 'imageUrl' in target && target.imageUrl ? target.imageUrl : 'avatarUrl' in target && target.avatarUrl ? target.avatarUrl : null
-  return { title, message: webUrl ? `${label}\n${webUrl}` : label, webUrl, deepLink, imageUrl }
+  const sourceLabel = source === 'app' ? '来自 私家E院 App' : '来自 私家E院 Web'
+  const message = [label, sourceLabel, canonicalUrl].filter(Boolean).join('\n')
+  return { title, message, canonicalUrl, deepLink, imageUrl, source, sourceLabel }
 }
 
 export function isShareablePublishedPost(moderationStatus?: string | null) {
@@ -151,8 +167,8 @@ export function isShareablePublishedPost(moderationStatus?: string | null) {
 
 /** Injectable boundary keeps the share builder verifiable without opening a native sharesheet in tests. */
 export function createGlobalShareDispatcher(adapter: GlobalShareAdapter) {
-  return async (target: GlobalShareTarget, imageUri?: string) => {
-    const payload = buildGlobalSharePayload(target)
+  return async (target: GlobalShareTarget, imageUri?: string, source: ShareSource = 'app') => {
+    const payload = buildGlobalSharePayload(target, source)
 
     if (imageUri) {
       if (!(await adapter.isFileSharingAvailable())) throw new Error('当前设备暂不支持分享文件。')

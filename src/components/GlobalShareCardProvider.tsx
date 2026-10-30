@@ -2,24 +2,30 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildr
 import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { captureRef } from 'react-native-view-shot'
 import QRCode from 'react-native-qrcode-svg'
-import { buildGlobalSharePayload, sanitizeShareText, type GlobalShareTarget } from '@/src/lib/global-share'
+import { Avatar } from '@/src/components/Avatar'
+import { buildGlobalSharePayload, firstPostImageCandidates, sanitizeShareText, type GlobalShareTarget, type ShareSource } from '@/src/lib/global-share'
 import { registerGlobalShareCardHandler, shareGlobalImage, shareGlobalText } from '@/src/lib/global-share-native'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
 
-type ShareJob = { id: number; target: GlobalShareTarget; imageUri?: string; finish: () => void }
-type CardCopy = { eyebrow: string; summary: string; meta?: string }
+type ShareJob = { id: number; target: GlobalShareTarget; imageUri?: string; source: ShareSource; finish: () => void }
+type CardCopy = { summary: string; meta?: string }
+
+function postDate(value?: string | null) {
+  const match = /^(\d{4}-\d{2}-\d{2})/u.exec(value?.trim() || '')
+  return match?.[1]
+}
 
 function copyFor(target: GlobalShareTarget): CardCopy {
   switch (target.kind) {
-    case 'post': return { eyebrow: target.authorName ? `发布者 · ${sanitizeShareText(target.authorName, 40)}` : '院友动态', summary: sanitizeShareText(target.summary || '打开私家E院，查看帖子详情。', 160) }
-    case 'profile': return { eyebrow: `UID ${String(target.uid).padStart(5, '0')}`, summary: sanitizeShareText(target.bio || '来看看这位院友的私家E院主页。', 120) }
-    case 'badge': return { eyebrow: target.rarityLabel ? `勋章 · ${sanitizeShareText(target.rarityLabel, 24)}` : '勋章收藏', summary: target.ownerName ? `获得者 · ${sanitizeShareText(target.ownerName, 40)}` : '一枚来自私家E院的勋章' }
-    case 'activity': return { eyebrow: target.statusLabel ? `活动 · ${sanitizeShareText(target.statusLabel, 24)}` : '活动中心', summary: sanitizeShareText(target.description || '打开私家E院，查看活动详情。', 140), meta: [target.date, target.location].filter(Boolean).map((value) => sanitizeShareText(value || '', 50)).join(' · ') }
-    case 'topicActivity': return { eyebrow: target.statusLabel ? `话题活动 · ${sanitizeShareText(target.statusLabel, 24)}` : '话题活动', summary: sanitizeShareText(target.description || '打开私家E院，查看活动详情。', 140), meta: target.date ? sanitizeShareText(target.date, 80) : undefined }
-    case 'topic': return { eyebrow: '话题', summary: sanitizeShareText(target.description || '打开私家E院，查看话题内容。', 140) }
-    case 'salon': return { eyebrow: '沙龙作品', summary: sanitizeShareText(target.summary || '打开私家E院，欣赏这件沙龙作品。', 140) }
-    case 'prescription': return { eyebrow: `每日处方 · ${target.dateKey.replaceAll('-', '.')}`, summary: '保存这一页，扫码查看处方记录。' }
+    case 'post': return { summary: sanitizeShareText(target.summary || '打开私家E院，查看帖子详情。', 180), meta: postDate(target.publishedAt) }
+    case 'profile': return { summary: sanitizeShareText(target.bio || '来看看这位院友的私家E院主页。', 120) }
+    case 'badge': return { summary: target.ownerName ? `获得者 · ${sanitizeShareText(target.ownerName, 40)}` : '一枚来自私家E院的勋章' }
+    case 'activity': return { summary: sanitizeShareText(target.description || '打开私家E院，查看活动详情。', 140), meta: [target.date, target.location].filter(Boolean).map((value) => sanitizeShareText(value || '', 50)).join(' · ') }
+    case 'topicActivity': return { summary: sanitizeShareText(target.description || '打开私家E院，查看活动详情。', 140), meta: target.date ? sanitizeShareText(target.date, 80) : undefined }
+    case 'topic': return { summary: sanitizeShareText(target.description || '打开私家E院，查看话题内容。', 140) }
+    case 'salon': return { summary: sanitizeShareText(target.summary || '打开私家E院，欣赏这件沙龙作品。', 140) }
+    case 'prescription': return { summary: '保存这一页，分享每日处方。' }
   }
 }
 
@@ -33,9 +39,14 @@ function titleFor(target: GlobalShareTarget) {
   }
 }
 
-function imageFor(target: GlobalShareTarget, localImage?: string) {
-  const candidate = localImage || ('imageUrl' in target ? target.imageUrl || null : 'avatarUrl' in target ? target.avatarUrl || null : null)
-  return candidate ? resolveMediaUrl(candidate) || candidate : null
+function imageCandidatesFor(target: GlobalShareTarget, localImage?: string) {
+  const candidates = localImage
+    ? [localImage]
+    : target.kind === 'post'
+      ? firstPostImageCandidates([{ url: target.imageUrl, thumbnail: target.imageFallbackUrl }])
+      : ['imageUrl' in target && target.imageUrl ? target.imageUrl : 'avatarUrl' in target && target.avatarUrl ? target.avatarUrl : null].filter((value): value is string => Boolean(value))
+
+  return candidates.map((value) => resolveMediaUrl(value) || value)
 }
 
 export function GlobalShareCardProvider({ children }: PropsWithChildren) {
@@ -51,14 +62,21 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const [imageSettled, setImageSettled] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const [imageAttempt, setImageAttempt] = useState(0)
+  const [authorAvatarSettled, setAuthorAvatarSettled] = useState(true)
+  const [authorAvatarFailed, setAuthorAvatarFailed] = useState(false)
   const [captureError, setCaptureError] = useState(false)
   const [generating, setGenerating] = useState(false)
   const cardWidth = Math.max(220, Math.min(320, windowWidth - 36))
   const cardHeight = Math.round(cardWidth * 4 / 3)
-  const payload = useMemo(() => job ? buildGlobalSharePayload(job.target) : null, [job])
+  const payload = useMemo(() => job ? buildGlobalSharePayload(job.target, job.source) : null, [job])
   const cardTitle = job ? titleFor(job.target) : ''
   const cardCopy = useMemo(() => job ? copyFor(job.target) : null, [job])
-  const imageUri = job ? imageFor(job.target, job.imageUri) : null
+  const imageCandidates = useMemo(() => job ? imageCandidatesFor(job.target, job.imageUri) : [], [job])
+  const imageUri = imageCandidates[imageAttempt] || null
+  const postTarget = job?.target.kind === 'post' ? job.target : null
+  const hasPostImage = Boolean(postTarget && imageUri && !imageFailed)
+  const authorName = postTarget?.authorName ? sanitizeShareText(postTarget.authorName, 50) : '院友'
+  const authorAvatarUri = postTarget && !authorAvatarFailed ? postTarget.authorAvatarUrl : null
 
   const finishJob = useCallback((id: number) => {
     const current = activeJob.current
@@ -68,17 +86,23 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
     current.finish()
     setJob(null)
   }, [])
-  const beginShare = useCallback((target: GlobalShareTarget, localImage?: string) => new Promise<void>((resolve, reject) => {
+
+  const beginShare = useCallback((target: GlobalShareTarget, localImage?: string, source: ShareSource = 'app') => new Promise<void>((resolve, reject) => {
     if (activeId.current !== null) { reject(new Error('已有分享图片正在生成。')); return }
     const id = ++nextId.current
     activeId.current = id
     captureStartedFor.current = null
+    const candidates = imageCandidatesFor(target, localImage)
+    const needsAuthorAvatar = target.kind === 'post' && Boolean(target.authorAvatarUrl)
     setCardLaidOut(false)
-    setImageSettled(!imageFor(target, localImage))
+    setImageAttempt(0)
+    setImageSettled(candidates.length === 0)
     setImageFailed(false)
+    setAuthorAvatarSettled(!needsAuthorAvatar)
+    setAuthorAvatarFailed(false)
     setCaptureError(false)
     setGenerating(true)
-    const nextJob = { id, target, imageUri: localImage, finish: resolve }
+    const nextJob = { id, target, imageUri: localImage, source, finish: resolve }
     activeJob.current = nextJob
     setJob(nextJob)
   }), [])
@@ -86,7 +110,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   useEffect(() => registerGlobalShareCardHandler(beginShare), [beginShare])
 
   useEffect(() => {
-    if (!job || !imageUri || imageSettled) return
+    if (!job || imageCandidates.length === 0 || imageSettled) return
     const id = job.id
     const timeout = setTimeout(() => {
       if (activeId.current === id && !imageSettled) {
@@ -95,10 +119,22 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
       }
     }, 15_000)
     return () => clearTimeout(timeout)
-  }, [imageSettled, imageUri, job])
+  }, [imageCandidates.length, imageSettled, job])
 
   useEffect(() => {
-    if (!job || !payload?.webUrl || !cardLaidOut || !imageSettled || captureStartedFor.current === job.id) return
+    if (!job || job.target.kind !== 'post' || !job.target.authorAvatarUrl || authorAvatarSettled) return
+    const id = job.id
+    const timeout = setTimeout(() => {
+      if (activeId.current === id && !authorAvatarSettled) {
+        setAuthorAvatarFailed(true)
+        setAuthorAvatarSettled(true)
+      }
+    }, 15_000)
+    return () => clearTimeout(timeout)
+  }, [authorAvatarSettled, job])
+
+  useEffect(() => {
+    if (!job || !payload || !cardLaidOut || !imageSettled || !authorAvatarSettled || captureStartedFor.current === job.id) return
     const current = job
     captureStartedFor.current = current.id
     let active = true
@@ -108,7 +144,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
         if (!cardRef.current) throw new Error('分享卡片暂不可用。')
         const uri = await captureRef(cardRef.current, { format: 'png', quality: 1, result: 'tmpfile', width: 1080, height: 1440 })
         if (!active || activeId.current !== current.id) return
-        await shareGlobalImage(uri, current.target)
+        await shareGlobalImage(uri, current.target, current.source)
         if (active) finishJob(current.id)
       } catch {
         if (active && activeId.current === current.id) {
@@ -119,21 +155,34 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
     }
     void generateAndShare()
     return () => { active = false }
-  }, [cardLaidOut, finishJob, imageSettled, job, payload?.webUrl])
+  }, [authorAvatarSettled, cardLaidOut, finishJob, imageSettled, job, payload])
 
   const close = () => { if (job) finishJob(job.id) }
   const retryImage = () => {
-    setImageSettled(!imageUri)
-    setImageFailed(false)
-    setCaptureError(false)
+    if (!job) return
     captureStartedFor.current = null
+    setImageAttempt(0)
+    setImageSettled(imageCandidates.length === 0)
+    setImageFailed(false)
+    setAuthorAvatarSettled(!(job.target.kind === 'post' && job.target.authorAvatarUrl))
+    setAuthorAvatarFailed(false)
+    setCaptureError(false)
     setCardLaidOut(false)
-    setImageAttempt((value) => value + 1)
     setGenerating(true)
   }
+  const onMainImageError = () => {
+    if (imageAttempt + 1 < imageCandidates.length) {
+      setImageSettled(false)
+      setImageAttempt((current) => current + 1)
+      return
+    }
+    setImageFailed(true)
+    setImageSettled(true)
+  }
+  const markAuthorAvatarReady = () => setAuthorAvatarSettled(true)
   const shareTextFallback = async () => {
     if (!job) return
-    try { await shareGlobalText(job.target); finishJob(job.id) }
+    try { await shareGlobalText(job.target, job.source); finishJob(job.id) }
     catch { setCaptureError(true) }
   }
 
@@ -143,29 +192,40 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
       <View style={styles.scrim}>
         <View style={[styles.dialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <View style={styles.statusRow}>
-            <Text style={[styles.statusTitle, { color: theme.colors.text }]}>{captureError ? '图片卡片暂未生成' : imageFailed ? '部分图片暂不可用' : '正在准备分享图片'}</Text>
+            <Text style={[styles.statusTitle, { color: theme.colors.text }]}>{captureError ? '图片卡片暂未生成' : imageFailed ? '原帖图片暂不可用' : '正在准备分享图片'}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="关闭分享" onPress={close} hitSlop={10}><Text style={{ color: theme.colors.accent, fontSize: 20 }}>×</Text></Pressable>
           </View>
-          <Text style={[styles.statusText, { color: theme.colors.textMuted }]}>{captureError ? '可以重试，或改为分享安全的文字链接。' : imageFailed ? '关联图片未能载入，卡片将使用品牌占位图。' : '正在生成带可扫描二维码的图片卡片…'}</Text>
-          {job && payload?.webUrl && cardCopy ? <View style={{ width: cardWidth, height: cardHeight }}>
-            <View ref={cardRef} collapsable={false} onLayout={() => setCardLaidOut(true)} style={[styles.card, { width: cardWidth, height: cardHeight }]}>
-              <View style={styles.brandRow}><View><Text style={styles.brand}>私家E院 ECFC</Text><Text style={styles.brandSub}>SHARE A MOMENT</Text></View><View style={styles.brandMark}><Text style={styles.brandMarkText}>E</Text></View></View>
-              <Text numberOfLines={2} style={styles.title}>{cardTitle}</Text>
-              <View style={styles.mediaFrame}>
-                {imageUri && !imageFailed ? <Image key={`${job.id}-${imageAttempt}`} source={{ uri: imageUri }} resizeMode="contain" onLoadEnd={() => setImageSettled(true)} onError={() => { setImageFailed(true); setImageSettled(true) }} style={job.target.kind === 'profile' ? styles.avatar : styles.media} /> : <View style={styles.placeholder}><Text style={styles.placeholderMark}>✦</Text><Text style={styles.placeholderText}>私家E院</Text></View>}
+          <Text style={[styles.statusText, { color: theme.colors.textMuted }]}>{captureError ? '可以重试，或改为分享安全的文字链接。' : imageFailed ? '原图与备用缩略图均未能载入，已自动改用文字卡片。' : '正在生成图片卡片并准备分享…'}</Text>
+          {job && payload && cardCopy ? <View style={{ width: cardWidth, height: cardHeight }}>
+            <View ref={cardRef} collapsable={false} onLayout={() => setCardLaidOut(true)} style={[styles.card, { width: cardWidth, height: cardHeight }]} testID="global-share-card">
+              <View style={styles.brandRow}>
+                <Image accessibilityLabel="私家E院 Logo" source={require('../../assets/images/icon.png')} resizeMode="contain" style={styles.brandLogo} />
+                <View style={styles.brandCopy}><Text style={styles.brand}>私家E院 ECFC</Text><Text style={styles.brandSub}>SHARE A MOMENT</Text></View>
               </View>
-              <Text numberOfLines={4} style={styles.summary}>{cardCopy.summary}</Text>
-              {cardCopy.meta ? <Text numberOfLines={1} style={styles.meta}>{cardCopy.meta}</Text> : null}
+              <Text numberOfLines={2} style={styles.title}>{cardTitle}</Text>
+              {postTarget ? <View style={styles.authorRow} testID="post-share-author">
+                <Avatar uri={authorAvatarUri} label={authorName} size={34} onImageReady={markAuthorAvatarReady} />
+                <View style={styles.authorCopy}>
+                  <Text numberOfLines={1} style={styles.authorName}>{authorName}</Text>
+                  {cardCopy.meta ? <Text numberOfLines={1} style={styles.authorDate}>{cardCopy.meta}</Text> : null}
+                </View>
+              </View> : null}
+              {imageUri && !imageFailed ? <View style={[styles.mediaFrame, { height: Math.round(cardWidth * 0.46) }]} testID={postTarget ? 'post-share-image' : 'share-card-image'}>
+                <Image key={`${job.id}-${imageAttempt}`} source={{ uri: imageUri }} resizeMode="contain" onLoad={() => setImageSettled(true)} onError={onMainImageError} style={job.target.kind === 'profile' ? styles.avatar : styles.media} />
+              </View> : null}
+              <Text numberOfLines={hasPostImage ? 3 : 5} style={styles.summary}>{cardCopy.summary}</Text>
+              {cardCopy.meta && !postTarget ? <Text numberOfLines={1} style={styles.meta}>{cardCopy.meta}</Text> : null}
               <View style={styles.footer}>
-                <View style={styles.qrCopy}><Text style={styles.qrTitle}>扫码查看</Text><Text numberOfLines={2} style={styles.qrUrl}>{payload.webUrl.replace(/^https:\/\//u, '')}</Text></View>
-                <QRCode value={payload.webUrl} size={62} quietZone={6} ecl="H" color="#171717" backgroundColor="#FFFFFF" />
+                {payload.canonicalUrl ? <>
+                  <View style={styles.qrCopy}><Text style={styles.qrTitle}>扫码查看</Text><Text numberOfLines={2} style={styles.qrUrl}>{payload.canonicalUrl.replace(/^https:\/\//u, '')}</Text><Text style={styles.sourceLabel}>{payload.sourceLabel}</Text></View>
+                  <QRCode value={payload.canonicalUrl} size={62} quietZone={6} ecl="H" color="#171717" backgroundColor="#FFFFFF" />
+                </> : <Text style={styles.sourceOnly}>{payload.sourceLabel}</Text>}
               </View>
             </View>
           </View> : null}
           <View style={styles.actions}>
             {captureError ? <Pressable accessibilityRole="button" onPress={retryImage} style={[styles.secondaryButton, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text }}>重试</Text></Pressable> : null}
-            {imageFailed && !captureError ? <Pressable accessibilityRole="button" onPress={() => { captureStartedFor.current = null; setCaptureError(false); setGenerating(true); setCardLaidOut(true) }} style={[styles.secondaryButton, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text }}>无图继续</Text></Pressable> : null}
-            {captureError ? <Pressable accessibilityRole="button" onPress={() => void shareTextFallback()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent }]}><Text style={styles.primaryText}>分享文字链接</Text></Pressable> : <View style={styles.progressAction}><ActivityIndicator size="small" color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>{generating ? '生成并打开分享面板…' : '正在加载图片…'}</Text></View>}
+            {captureError ? <Pressable accessibilityRole="button" onPress={() => void shareTextFallback()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent }]}><Text style={styles.primaryText}>分享文字内容</Text></Pressable> : <View style={styles.progressAction}><ActivityIndicator size="small" color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>{generating ? '生成并打开分享面板…' : '正在加载图片…'}</Text></View>}
           </View>
         </View>
       </View>
@@ -180,24 +240,27 @@ const styles = StyleSheet.create({
   statusTitle: { fontSize: 16, fontWeight: '700' },
   statusText: { alignSelf: 'flex-start', fontSize: 12, lineHeight: 18 },
   card: { overflow: 'hidden', padding: 15, backgroundColor: '#F8F7F3', borderRadius: 10, justifyContent: 'space-between' },
-  brandRow: { height: 28, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  brandRow: { height: 36, flexDirection: 'row', alignItems: 'center' },
+  brandLogo: { width: 32, height: 32, borderRadius: 7 },
+  brandCopy: { marginLeft: 8 },
   brand: { color: '#172A3A', fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
   brandSub: { color: '#78828A', fontSize: 6, letterSpacing: 1.2, marginTop: 1 },
-  brandMark: { width: 23, height: 23, borderRadius: 12, borderWidth: 1, borderColor: '#C6A45B', alignItems: 'center', justifyContent: 'center' },
-  brandMarkText: { color: '#9D7C35', fontSize: 13, fontWeight: '800' },
   title: { color: '#17212B', fontSize: 19, lineHeight: 24, fontWeight: '800', marginTop: 4 },
-  mediaFrame: { flex: 1, minHeight: 96, marginVertical: 7, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 7, backgroundColor: '#FFFFFF' },
+  authorRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', marginTop: 3, gap: 8 },
+  authorCopy: { flex: 1, minWidth: 0 },
+  authorName: { color: '#26333C', fontSize: 11, fontWeight: '700' },
+  authorDate: { color: '#78828A', fontSize: 8, marginTop: 2 },
+  mediaFrame: { width: '100%', marginVertical: 6, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderRadius: 7, backgroundColor: '#FFFFFF' },
   media: { width: '100%', height: '100%' },
   avatar: { width: 92, height: 92, borderRadius: 46 },
-  placeholder: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: '#EAF0F0' },
-  placeholderMark: { color: '#B49755', fontSize: 34 },
-  placeholderText: { color: '#64727A', fontSize: 10, letterSpacing: 1 },
   summary: { color: '#3F474D', fontSize: 10, lineHeight: 15 },
   meta: { color: '#737B80', fontSize: 8, marginTop: 3 },
-  footer: { minHeight: 68, marginTop: 8, paddingTop: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#D8D6D0', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  footer: { minHeight: 70, marginTop: 8, paddingTop: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#D8D6D0', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   qrCopy: { flex: 1, paddingRight: 8 },
   qrTitle: { color: '#172A3A', fontSize: 10, fontWeight: '700' },
   qrUrl: { color: '#737B80', fontSize: 7, marginTop: 3 },
+  sourceLabel: { color: '#78828A', fontSize: 7, marginTop: 3 },
+  sourceOnly: { color: '#78828A', fontSize: 9 },
   actions: { width: '100%', minHeight: 42, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 },
   progressAction: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
   secondaryButton: { minHeight: 40, paddingHorizontal: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },

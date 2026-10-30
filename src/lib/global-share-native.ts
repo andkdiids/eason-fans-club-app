@@ -1,9 +1,9 @@
 import { Platform, Share } from 'react-native'
 import * as Sharing from 'expo-sharing'
 import { requireNativeModule } from 'expo-modules-core'
-import { buildGlobalSharePayload, type GlobalShareTarget } from '@/src/lib/global-share'
+import { buildGlobalSharePayload, type GlobalShareTarget, type ShareSource } from '@/src/lib/global-share'
 
-type ShareCardHandler = (target: GlobalShareTarget, imageUri?: string) => Promise<void>
+type ShareCardHandler = (target: GlobalShareTarget, imageUri?: string, source?: ShareSource) => Promise<void>
 type AndroidShareModule = { shareImage: (uri: string, title: string, message: string) => Promise<boolean> }
 let cardHandler: ShareCardHandler | null = null
 
@@ -13,14 +13,14 @@ export function registerGlobalShareCardHandler(handler: ShareCardHandler) {
 }
 
 /** Used when a render/capture fails and the user chooses the accessible text-link fallback. */
-export async function shareGlobalText(target: GlobalShareTarget) {
-  const payload = buildGlobalSharePayload(target)
+export async function shareGlobalText(target: GlobalShareTarget, source: ShareSource = 'app') {
+  const payload = buildGlobalSharePayload(target, source)
   await Share.share({ title: payload.title, message: payload.message }, { dialogTitle: payload.title })
 }
 
 /** Share a locally rendered card. Android uses ACTION_SEND with a FileProvider URI and text. */
-export async function shareGlobalImage(uri: string, target: GlobalShareTarget) {
-  const payload = buildGlobalSharePayload(target)
+export async function shareGlobalImage(uri: string, target: GlobalShareTarget, source: ShareSource = 'app') {
+  const payload = buildGlobalSharePayload(target, source)
   if (Platform.OS === 'android') {
     const module = requireNativeModule<AndroidShareModule>('EcfcGlobalShare')
     await module.shareImage(uri, payload.title, payload.message)
@@ -31,8 +31,8 @@ export async function shareGlobalImage(uri: string, target: GlobalShareTarget) {
 }
 
 /** Share entry points are routed through one card generator mounted at the app root. */
-export async function shareGlobalTarget(target: GlobalShareTarget, imageUri?: string) {
-  if (cardHandler) return cardHandler(target, imageUri)
+export async function shareGlobalTarget(target: GlobalShareTarget, imageUri?: string, source: ShareSource = 'app') {
+  if (cardHandler) return cardHandler(target, imageUri, source)
   // Safe fallback for contexts mounted outside the app provider (for example isolated previews).
-  await shareGlobalText(target)
+  await shareGlobalText(target, source)
 }

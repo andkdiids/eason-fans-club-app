@@ -2,67 +2,114 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildGlobalSharePayload, createGlobalShareDispatcher, isShareablePublishedPost, sanitizeShareText } from '@/src/lib/global-share'
+import { buildGlobalSharePayload, createGlobalShareDispatcher, firstPostImageCandidates, isShareablePublishedPost, sanitizeShareText } from '@/src/lib/global-share'
 
 const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
-test('post share uses the verified public route and only approved posts are shareable', () => {
-  const payload = buildGlobalSharePayload({ kind: 'post', postId: 'public-post-1', title: '社區新消息', summary: '活動即將開始' })
-  assert.equal(payload.webUrl, 'https://ecfc.fans/posts/public-post-1')
+test('post share uses one public canonical URL for message and QR, with a natural source label', () => {
+  const payload = buildGlobalSharePayload({ kind: 'post', postId: 'public-post-1', title: '社區新消息', summary: '活动即将开始', authorName: 'Andkdiids' })
+  assert.equal(payload.canonicalUrl, 'https://ecfc.fans/posts/public-post-1')
   assert.equal(payload.deepLink, 'ecfc://post/public-post-1')
   assert.match(payload.message, /https:\/\/ecfc\.fans\/posts\/public-post-1/u)
-  assert.match(payload.message, /活動即將開始/u)
-  assert.match(payload.message, /\n/u)
+  assert.match(payload.message, /活动即将开始/u)
+  assert.match(payload.message, /发布者：Andkdiids/u)
+  assert.match(payload.message, /来自 私家E院 App/u)
+  assert.equal(payload.source, 'app')
   assert.equal(isShareablePublishedPost('APPROVED'), true)
   assert.equal(isShareablePublishedPost('PENDING'), false)
   assert.equal(isShareablePublishedPost('REJECTED'), false)
 })
 
-test('profile share preserves public UID formatting including leading zeros', () => {
-  const payload = buildGlobalSharePayload({ kind: 'profile', uid: 1, nickname: '院友' })
-  assert.equal(payload.webUrl, 'https://ecfc.fans/user/00001')
-  assert.equal(payload.deepLink, 'ecfc://user/00001')
+test('post card uses the first original image and only falls back to that image thumbnail', () => {
+  const candidates = firstPostImageCandidates([
+    { url: 'https://media.ecfc.fans/posts/first-original.jpg', thumbnail: 'https://media.ecfc.fans/posts/first-thumb.jpg' },
+    { url: 'https://media.ecfc.fans/posts/second.jpg', thumbnail: 'https://media.ecfc.fans/posts/second-thumb.jpg' },
+  ])
+  assert.deepEqual(candidates, ['https://media.ecfc.fans/posts/first-original.jpg', 'https://media.ecfc.fans/posts/first-thumb.jpg'])
+  assert.deepEqual(firstPostImageCandidates([{ thumbnail: 'https://media.ecfc.fans/posts/only-thumb.jpg' }]), ['https://media.ecfc.fans/posts/only-thumb.jpg'])
+  assert.deepEqual(firstPostImageCandidates([]), [])
 })
 
-test('activity, topic activity, topic, and Salon use verified public routes', () => {
+test('post payload carries original image, author avatar and reliable publish date into the card', () => {
+  const post = source('app/post/[postId].tsx')
+  const provider = source('src/components/GlobalShareCardProvider.tsx')
+  assert.match(post, /firstPostImageCandidates\(post\.media\)\[0\]/u)
+  assert.match(post, /imageFallbackUrl: firstPostImageCandidates\(post\.media\)\[1\]/u)
+  assert.match(post, /authorAvatarUrl: authorAvatar\(post\)/u)
+  assert.match(post, /publishedAt: post\.publishedAt \|\| post\.createdAt/u)
+  assert.match(provider, /<Avatar uri=\{authorAvatarUri\} label=\{authorName\}/u)
+  assert.match(provider, /postTarget \? <View style=\{styles\.authorRow\}/u)
+  assert.match(provider, /postDate\(target\.publishedAt\)/u)
+})
+
+test('text-only post share has no fake media placeholder, and failed image loads settle to text-only layout', () => {
+  const provider = source('src/components/GlobalShareCardProvider.tsx')
+  const noImagePayload = buildGlobalSharePayload({ kind: 'post', postId: 'post-no-image', title: '文字帖子', summary: '只有文字内容' })
+  assert.equal(noImagePayload.imageUrl, null)
+  assert.match(provider, /imageUri && !imageFailed \? <View style=\{\[styles\.mediaFrame/u)
+  assert.doesNotMatch(provider, /placeholderMark|placeholderText|品牌占位图/u)
+  assert.match(provider, /原图与备用缩略图均未能载入，已自动改用文字卡片/u)
+  assert.match(provider, /const onMainImageError = \(\) =>/u)
+})
+
+test('App and Web sources are human-readable, canonical URLs remain clean, and long text is bounded', () => {
+  const target = { kind: 'post' as const, postId: 'post-21', title: '标题'.repeat(200), summary: '正文'.repeat(300) }
+  const app = buildGlobalSharePayload(target, 'app')
+  const web = buildGlobalSharePayload(target, 'web')
+  assert.equal(app.sourceLabel, '来自 私家E院 App')
+  assert.equal(web.sourceLabel, '来自 私家E院 Web')
+  assert.equal(app.canonicalUrl, 'https://ecfc.fans/posts/post-21')
+  assert.equal(app.canonicalUrl, web.canonicalUrl)
+  assert.doesNotMatch(app.canonicalUrl || '', /utm_source|localhost|file:|content:/iu)
+  assert.match(app.message, /来自 私家E院 App/u)
+  assert.match(web.message, /来自 私家E院 Web/u)
+  assert.equal(app.title.length, 220)
+  assert.ok(app.message.length < 600)
+})
+
+test('profile share preserves public UID formatting including leading zeros', () => {
+  const payload = buildGlobalSharePayload({ kind: 'profile', uid: 1, nickname: '院友' })
+  assert.equal(payload.canonicalUrl, 'https://ecfc.fans/user/00001')
+  assert.equal(payload.deepLink, 'ecfc://user/00001')
+  assert.match(payload.message, /UID 00001/u)
+})
+
+test('activity, topic activity, topic, badge and Salon use verified public routes', () => {
   const activity = buildGlobalSharePayload({ kind: 'activity', activityId: 'event-7', title: '線下聚會', description: '欢迎参加', date: '2026年10月30日', location: '九龙' })
-  assert.equal(activity.webUrl, 'https://ecfc.fans/activities/event-7')
+  assert.equal(activity.canonicalUrl, 'https://ecfc.fans/activities/event-7')
   assert.match(activity.message, /2026年10月30日/u)
   assert.match(activity.message, /九龙/u)
   assert.match(activity.message, /欢迎参加/u)
   assert.equal(buildGlobalSharePayload({ kind: 'activity', activityId: 'event-7', title: '線下聚會' }).deepLink, 'ecfc://event-center/event-7')
   assert.equal(buildGlobalSharePayload({ kind: 'topicActivity', activityId: 'topic-event-7', title: '話題活動' }).deepLink, 'ecfc://activities/topic-event-7')
-  assert.equal(buildGlobalSharePayload({ kind: 'topic', topicId: 'topic-3', title: '香港生活' }).webUrl, 'https://ecfc.fans/topics/topic-3')
-  assert.equal(buildGlobalSharePayload({ kind: 'salon', salonPostId: 'salon-2', title: '街角演出' }).webUrl, 'https://ecfc.fans/salon/salon-2')
+  assert.equal(buildGlobalSharePayload({ kind: 'topic', topicId: 'topic-3', title: '香港生活' }).canonicalUrl, 'https://ecfc.fans/topics/topic-3')
+  assert.equal(buildGlobalSharePayload({ kind: 'salon', salonPostId: 'salon-2', title: '街角演出' }).canonicalUrl, 'https://ecfc.fans/salon/salon-2')
+  assert.equal(buildGlobalSharePayload({ kind: 'badge', name: '金色勋章', rarityLabel: '稀有', uid: 1 }).canonicalUrl, 'https://ecfc.fans/user/00001/badges')
 })
 
-test('badge and Daily Rx cards have real canonical QR destinations while Rx stays authenticated', () => {
-  const badge = buildGlobalSharePayload({ kind: 'badge', name: '金色勋章', rarityLabel: '稀有', uid: 1 })
-  assert.equal(badge.webUrl, 'https://ecfc.fans/user/00001/badges')
-  assert.equal(badge.deepLink, null)
-  assert.equal(badge.message, '勋章：金色勋章 · 稀有\n来自私家E院\nhttps://ecfc.fans/user/00001/badges')
+test('prescription shares keep their image and source but do not invent a private-history URL or QR target', () => {
   const prescription = buildGlobalSharePayload({ kind: 'prescription', dateKey: '2026-10-30', songTitle: '今日歌曲' })
-  assert.equal(prescription.webUrl, 'https://ecfc.fans/prescription/history?date=2026-10-30')
+  const provider = source('src/components/GlobalShareCardProvider.tsx')
+  assert.equal(prescription.canonicalUrl, null)
   assert.equal(prescription.deepLink, null)
-  assert.equal(prescription.message, '每日处方：今日歌曲 · 2026.10.30\n来自私家E院\nhttps://ecfc.fans/prescription/history?date=2026-10-30')
+  assert.equal(prescription.message, '每日处方：今日歌曲 · 2026.10.30\n来自 私家E院 App')
+  assert.match(provider, /payload\.canonicalUrl \? <>/u)
+  assert.match(provider, /QRCode value=\{payload\.canonicalUrl\}/u)
+  assert.match(provider, /payload\.canonicalUrl\.replace/u)
 })
 
-test('share content removes credentials and contact data and rejects unsafe route segments', () => {
+test('share text sanitizes contact details and rejects unsafe route segments and invalid dates', () => {
   const clean = sanitizeShareText('Bearer secret-value hello@example.test +1 415-555-0138')
   assert.doesNotMatch(clean, /Bearer|secret-value|hello@example|415-555/u)
   assert.throws(() => buildGlobalSharePayload({ kind: 'post', postId: '../private', title: '帖子' }))
   assert.throws(() => buildGlobalSharePayload({ kind: 'prescription', dateKey: 'not-a-date', songTitle: '歌曲' }))
-  const encoded = buildGlobalSharePayload({ kind: 'post', postId: 'post 21', title: '标题'.repeat(200) })
-  assert.equal(encoded.webUrl, 'https://ecfc.fans/posts/post%2021')
-  assert.equal(encoded.title.length, 220)
 })
 
-test('native share service sends a captured image and text through the Android sharesheet', () => {
+test('Android native image sharing includes PNG stream, text URL, secure URI grant and the same QR canonical target', () => {
   const service = source('src/lib/global-share-native.ts')
   const formatter = source('src/lib/global-share.ts')
   const provider = source('src/components/GlobalShareCardProvider.tsx')
   const nativeModule = source('modules/ecfc-global-share/android/src/main/java/expo/modules/ecfcshare/EcfcGlobalShareModule.kt')
-  const prescription = source('src/components/PrescriptionShareAction.tsx')
   assert.match(service, /module\.shareImage\(uri, payload\.title, payload\.message\)/u)
   assert.match(nativeModule, /Intent\.ACTION_SEND/u)
   assert.match(nativeModule, /Intent\.EXTRA_STREAM/u)
@@ -70,15 +117,15 @@ test('native share service sends a captured image and text through the Android s
   assert.match(nativeModule, /FLAG_GRANT_READ_URI_PERMISSION/u)
   assert.match(nativeModule, /FileProvider\.getUriForFile/u)
   assert.match(formatter, /mimeType: 'image\/png'/u)
-  assert.match(provider, /QRCode value=\{payload\.webUrl\}/u)
+  assert.match(provider, /QRCode value=\{payload\.canonicalUrl\}/u)
+  assert.match(provider, /payload\.canonicalUrl\.replace/u)
   assert.match(provider, /captureRef\(cardRef\.current, \{ format: 'png',[^}]*width: 1080, height: 1440/u)
-  assert.match(provider, /resizeMode="contain"/u)
-  assert.match(prescription, /exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/u)
-  assert.match(prescription, /shareGlobalTarget\([^\n]+artwork\.uri/u)
+  assert.match(provider, /source=\{require\('\.\.\/\.\.\/assets\/images\/icon\.png'\)\}/u)
+  assert.match(provider, /imageAttempt \+ 1 < imageCandidates\.length/u)
   assert.doesNotMatch(service, /file:\/\/\$\{imageUri\}|console\.(log|info|debug)/u)
 })
 
-test('share dispatcher uses injected native adapters without opening a real sharesheet', async () => {
+test('dispatcher sends captured PNG and matching canonical text, while image failure safely keeps text sharing', async () => {
   const textCalls: { title: string; message: string }[] = []
   const fileCalls: { uri: string; options: { mimeType: string; dialogTitle: string; UTI: string; message: string } }[] = []
   let availabilityChecks = 0
@@ -89,19 +136,22 @@ test('share dispatcher uses injected native adapters without opening a real shar
   })
 
   await dispatch({ kind: 'profile', uid: 1, nickname: '院友' })
-  await dispatch({ kind: 'prescription', dateKey: '2026-10-30', songTitle: '今日歌曲' }, 'content://ecfc/cache/prescription.png')
+  await dispatch({ kind: 'post', postId: 'post-21', title: '图文帖子', imageUrl: 'https://media.ecfc.fans/posts/first.jpg' }, 'file:///cache/post.png')
+  await dispatch({ kind: 'prescription', dateKey: '2026-10-30', songTitle: '今日歌曲' }, 'file:///cache/prescription.png')
 
   assert.equal(textCalls.length, 1)
   assert.equal(textCalls[0]?.title, '分享个人主页')
   assert.match(textCalls[0]?.message || '', /00001/u)
-  assert.equal(availabilityChecks, 1)
-  assert.equal(fileCalls[0]?.uri, 'content://ecfc/cache/prescription.png')
+  assert.equal(availabilityChecks, 2)
+  assert.equal(fileCalls[0]?.uri, 'file:///cache/post.png')
   assert.equal(fileCalls[0]?.options.mimeType, 'image/png')
   assert.equal(fileCalls[0]?.options.UTI, 'public.png')
-  assert.match(fileCalls[0]?.options.message || '', /prescription\/history\?date=2026-10-30/u)
+  assert.match(fileCalls[0]?.options.message || '', /https:\/\/ecfc\.fans\/posts\/post-21/u)
+  assert.match(fileCalls[1]?.options.message || '', /来自 私家E院 App/u)
+  assert.doesNotMatch(fileCalls[1]?.options.message || '', /prescription\/history/u)
 })
 
-test('share controls are wired to real detail data and never expose pending posts', () => {
+test('share controls remain wired to real entity data and pending posts stay private', () => {
   const post = source('app/post/[postId].tsx')
   const badge = source('app/badges/[badgeId].tsx')
   const formalActivity = source('app/event-center/[activityId].tsx')
