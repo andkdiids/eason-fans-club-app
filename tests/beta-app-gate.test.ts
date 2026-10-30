@@ -69,7 +69,7 @@ test('RELEASE_BUILD_DOES_NOT_BYPASS_GATE=PASS', () => {
   const config = JSON.parse(source('app.json')) as { expo: { version: string; android: { versionCode: number }; extra?: Record<string, unknown> } }
   const provider = source('src/beta/BetaAccessProvider.tsx')
   assert.equal(config.expo.version, '1.0.0-beta.21')
-  assert.equal(config.expo.android.versionCode, 23)
+  assert.equal(config.expo.android.versionCode, 24)
   assert.equal(config.expo.extra?.APP_BETA_GATE_ENABLED, 'YES')
   assert.equal(isAppBetaGateRequired(true, false), true)
   assert.equal(isAppBetaGateRequired(true, true), true)

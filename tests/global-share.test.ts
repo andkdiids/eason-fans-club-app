@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildGlobalSharePayload, createGlobalShareDispatcher, firstPostImageCandidates, isShareablePublishedPost, sanitizeShareText } from '@/src/lib/global-share'
+import { buildGlobalShareFriendMessage, buildGlobalShareLinkPayload, buildGlobalSharePayload, createGlobalShareDispatcher, firstPostImageCandidates, isShareablePublishedPost, sanitizeShareText } from '@/src/lib/global-share'
 
 const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
@@ -184,4 +184,63 @@ test('prescription image opens a full-screen zoomable viewer with save and globa
   assert.match(viewer, /Gesture\.Pinch\(\)/u)
   assert.match(viewer, /numberOfTaps\(2\)/u)
   assert.match(viewer, /Gesture\.Pan\(\)/u)
+})
+
+test('RC4 share panel exposes independent friend, image, and link actions without eager card generation', () => {
+  const provider = source('src/components/GlobalShareCardProvider.tsx')
+  const native = source('src/lib/global-share-native.ts')
+  const button = source('src/components/GlobalShareButton.tsx')
+  assert.match(button, /shareGlobalTarget\(target\)/u)
+  assert.match(native, /openGlobalShareMenu\(\{ target, imageUri, source, prepareImage \}\)/u)
+  assert.match(provider, /私信给好友/u)
+  assert.match(provider, /分享图片/u)
+  assert.match(provider, /分享链接/u)
+  assert.match(provider, /const shareAsImage = useCallback\(async \(\) =>/u)
+  assert.match(provider, /await request\.prepareImage\?\.\(\)/u)
+  assert.match(provider, /onPress=\{\(\) => void shareAsImage\(\)\}/u)
+  assert.match(provider, /onPress=\{\(\) => void shareAsLink\(\)\}/u)
+  assert.match(provider, /shareGlobalLink\(request\.target\)/u)
+  assert.doesNotMatch(provider.slice(provider.indexOf('const openShareMenu'), provider.indexOf('const shareToFriend')), /captureRef|prepareImage\?\.\(\)/u)
+})
+
+test('RC4 link sharing uses canonical HTTPS text, has no image stream, and supports copy', () => {
+  const target = { kind: 'post' as const, postId: 'rc4-post-1', title: '一篇帖子', authorName: 'Andkdiids' }
+  const link = buildGlobalShareLinkPayload(target)
+  const native = source('src/lib/global-share-native.ts')
+  const module = source('modules/ecfc-global-share/android/src/main/java/expo/modules/ecfcshare/EcfcGlobalShareModule.kt')
+  assert.ok(link)
+  assert.equal(link.canonicalUrl, 'https://ecfc.fans/posts/rc4-post-1')
+  assert.match(link.message, /https:\/\/ecfc\.fans\/posts\/rc4-post-1/u)
+  assert.doesNotMatch(link.canonicalUrl, /utm_|localhost|ecfc:\/\//u)
+  const intentStart = module.indexOf('AsyncFunction("shareTextLink")')
+  const intentEnd = module.indexOf('\n    }', intentStart)
+  const textIntent = intentStart >= 0 && intentEnd > intentStart ? module.slice(intentStart, intentEnd) : ''
+  assert.match(textIntent, /Intent\.ACTION_SEND/u)
+  assert.match(textIntent, /type = "text\/plain"/u)
+  assert.match(textIntent, /Intent\.EXTRA_TEXT/u)
+  assert.match(textIntent, /Intent\.EXTRA_SUBJECT/u)
+  assert.doesNotMatch(textIntent, /EXTRA_STREAM|ClipData|FileProvider/u)
+  assert.match(native, /module\.shareTextLink\(link\.title, link\.message\)/u)
+  assert.match(native, /Clipboard\.setStringAsync\(link\.canonicalUrl\)/u)
+})
+
+test('RC4 in-app friend share uses existing contacts, server-authorized DM, and stable retry id', () => {
+  const contacts = source('app/contacts.tsx')
+  const friendText = buildGlobalShareFriendMessage({ kind: 'profile', uid: 8, nickname: '院友' })
+  assert.match(friendText, /https:\/\/ecfc\.fans\/user\/00008/u)
+  assert.match(contacts, /useLocalSearchParams<\{ shareText\?: string \| string\[\]; shareTitle\?: string \| string\[\] \}>\(\)/u)
+  assert.match(contacts, /phase4Api\.friends\(selectedGroup, requestedPage, 50\)/u)
+  assert.match(contacts, /directMessagesApi\.openForUid\(friend\.uid\)/u)
+  assert.match(contacts, /directMessagesApi\.sendText\(conversationId, shareText, clientMessageId\)/u)
+  assert.match(contacts, /shareMessageIds\.current\.set\(conversationId, clientMessageId\)/u)
+  assert.match(contacts, /发送分享/u)
+  assert.doesNotMatch(contacts, /shareGlobalImage|Share\.share/u)
+})
+
+test('RC4 prescription PNG export is deferred until the user chooses image sharing', () => {
+  const action = source('src/components/PrescriptionShareAction.tsx')
+  const provider = source('src/components/GlobalShareCardProvider.tsx')
+  assert.match(action, /shareGlobalTarget\([\s\S]*?async \(\) => \(await exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)\)\.uri/u)
+  assert.doesNotMatch(action, /const artwork = await exportPrescriptionPng/u)
+  assert.match(provider, /const localImage = request\.imageUri \|\| await request\.prepareImage\?\.\(\)/u)
 })

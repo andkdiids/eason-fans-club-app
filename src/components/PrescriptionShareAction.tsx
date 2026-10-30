@@ -18,8 +18,12 @@ export function PrescriptionShareAction({ draw, uid, nickname, avatarUrl, compac
     if (pending || !draw.lyric?.text || !draw.lyric.songTitle) return
     setPending(true)
     try {
-      const artwork = await exportPrescriptionPng(draw, undefined, { uid, nickname, avatarUrl })
-      await shareGlobalTarget({ kind: 'prescription', dateKey: draw.dateKey, songTitle: draw.lyric.songTitle }, artwork.uri)
+      await shareGlobalTarget(
+        { kind: 'prescription', dateKey: draw.dateKey, songTitle: draw.lyric.songTitle },
+        undefined,
+        'app',
+        async () => (await exportPrescriptionPng(draw, undefined, { uid, nickname, avatarUrl })).uri,
+      )
     } catch {
       Alert.alert('暂时无法分享', '请稍后重试。')
     } finally {

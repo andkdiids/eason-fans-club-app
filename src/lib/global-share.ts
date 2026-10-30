@@ -22,6 +22,12 @@ export type GlobalSharePayload = Readonly<{
   sourceLabel: string
 }>
 
+export type GlobalShareLinkPayload = Readonly<{
+  title: string
+  message: string
+  canonicalUrl: string
+}>
+
 export type GlobalShareAdapter = Readonly<{
   shareText: (payload: { title: string; message: string }) => Promise<unknown>
   isFileSharingAvailable: () => Promise<boolean>
@@ -159,6 +165,42 @@ export function buildGlobalSharePayload(target: GlobalShareTarget, source: Share
   const sourceLabel = source === 'app' ? '来自 私家E院 App' : '来自 私家E院 Web'
   const message = [label, sourceLabel, canonicalUrl].filter(Boolean).join('\n')
   return { title, message, canonicalUrl, deepLink, imageUrl, source, sourceLabel }
+}
+
+/** Link shares are text-only and always use the same public URL embedded in the image-card QR. */
+export function buildGlobalShareLinkPayload(target: GlobalShareTarget): GlobalShareLinkPayload | null {
+  const payload = buildGlobalSharePayload(target)
+  if (!payload.canonicalUrl) return null
+
+  let message: string
+  switch (target.kind) {
+    case 'post': {
+      const title = sanitizeShareText(target.title) || '帖子'
+      const author = target.authorName ? sanitizeShareText(target.authorName, 50) : '院友'
+      message = [`《${title}》`, `${author} 发布于私家E院`, payload.canonicalUrl].join('\n')
+      break
+    }
+    case 'profile': {
+      const name = sanitizeShareText(target.nickname || '') || '院友'
+      message = [`${name} 的私家E院主页`, payload.canonicalUrl].join('\n')
+      break
+    }
+    case 'badge':
+      message = [sanitizeShareText(target.name), '来自私家E院', payload.canonicalUrl].join('\n')
+      break
+    case 'activity': case 'topicActivity': case 'topic': case 'salon':
+      message = [payload.title, '来自私家E院', payload.canonicalUrl].join('\n')
+      break
+    case 'prescription':
+      return null
+  }
+
+  return { title: payload.title, message, canonicalUrl: payload.canonicalUrl }
+}
+
+/** In-app messages use the existing authenticated text-message contract. */
+export function buildGlobalShareFriendMessage(target: GlobalShareTarget, source: ShareSource = 'app') {
+  return buildGlobalSharePayload(target, source).message
 }
 
 export function isShareablePublishedPost(moderationStatus?: string | null) {

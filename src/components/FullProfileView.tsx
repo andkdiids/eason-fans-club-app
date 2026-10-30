@@ -66,6 +66,7 @@ import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
 import { useAppTheme } from '@/src/theme'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
+import type { GlobalShareTarget } from '@/src/lib/global-share'
 
 export type ProfileUiData = MobileProfile & {
   followerCount?: number
@@ -443,7 +444,7 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
   )
 }
 
-export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, onShare }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void; onShare?: () => Promise<void> }) {
+export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, shareTarget }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void; shareTarget?: GlobalShareTarget }) {
   const theme = useAppTheme()
   const [failed, setFailed] = useState(false)
   const [opacity] = useState(() => new Animated.Value(0))
@@ -476,7 +477,7 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, o
       {tile.isVideo ? <View style={[styles.videoMark, { backgroundColor: theme.colors.overlay }]}><SymbolView name={ICON.video} tintColor={theme.colors.surface} size={19} /></View> : null}
       {tile.isPinned || tile.isFeatured ? <View style={{ position: 'absolute', top: 5, left: 5, flexDirection: 'row', gap: 3 }}>{tile.isPinned ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>置顶</Text> : null}{tile.isFeatured ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>精华</Text> : null}</View> : null}
       </Pressable>
-      {onShare ? <GlobalShareButton onShare={onShare} accessibilityLabel="分享沙龙作品" style={[styles.tileShareButton, { backgroundColor: theme.colors.surface }]} /> : null}
+      {shareTarget ? <GlobalShareButton target={shareTarget} accessibilityLabel="分享沙龙作品" style={[styles.tileShareButton, { backgroundColor: theme.colors.surface }]} /> : null}
     </View>
   )
 }
@@ -484,7 +485,7 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, o
 export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove, shareSalon = false }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void; shareSalon?: boolean }) {
   return (
     <View accessibilityLabel="帖子档案墙" style={styles.gridRow}>
-      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} onShare={shareSalon ? () => shareGlobalTarget({ kind: 'salon', salonPostId: tile.postId, title: tile.title, imageUrl: tile.uri }) : undefined} /></View>)}
+      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} shareTarget={shareSalon ? { kind: 'salon', salonPostId: tile.postId, title: tile.title, imageUrl: tile.uri } : undefined} /></View>)}
       {items.length < columns ? Array.from({ length: columns - items.length }, (_, index) => <View key={`empty-${index}`} style={styles.gridCell} />) : null}
     </View>
   )

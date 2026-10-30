@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useRouter } from 'expo-router'
 import { captureRef } from 'react-native-view-shot'
 import QRCode from 'react-native-qrcode-svg'
 import { Avatar } from '@/src/components/Avatar'
-import { buildGlobalSharePayload, firstPostImageCandidates, sanitizeShareText, type GlobalShareTarget, type ShareSource } from '@/src/lib/global-share'
-import { registerGlobalShareCardHandler, shareGlobalImage, shareGlobalText } from '@/src/lib/global-share-native'
+import { buildGlobalShareFriendMessage, buildGlobalShareLinkPayload, buildGlobalSharePayload, firstPostImageCandidates, sanitizeShareText, type GlobalShareTarget, type ShareSource } from '@/src/lib/global-share'
+import { copyGlobalShareLink, registerGlobalShareCardHandler, registerGlobalShareMenuHandler, shareGlobalImage, shareGlobalLink, shareGlobalText, type GlobalShareMenuRequest } from '@/src/lib/global-share-native'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
 
@@ -51,6 +52,7 @@ function imageCandidatesFor(target: GlobalShareTarget, localImage?: string) {
 
 export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const theme = useAppTheme()
+  const router = useRouter()
   const { width: windowWidth } = useWindowDimensions()
   const cardRef = useRef<View>(null)
   const nextId = useRef(0)
@@ -66,6 +68,8 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const [authorAvatarFailed, setAuthorAvatarFailed] = useState(false)
   const [captureError, setCaptureError] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [shareMenuRequest, setShareMenuRequest] = useState<GlobalShareMenuRequest | null>(null)
+  const [preparingImage, setPreparingImage] = useState(false)
   const cardWidth = Math.max(220, Math.min(320, windowWidth - 36))
   const cardHeight = Math.round(cardWidth * 4 / 3)
   const payload = useMemo(() => job ? buildGlobalSharePayload(job.target, job.source) : null, [job])
@@ -77,6 +81,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const hasPostImage = Boolean(postTarget && imageUri && !imageFailed)
   const authorName = postTarget?.authorName ? sanitizeShareText(postTarget.authorName, 50) : '院友'
   const authorAvatarUri = postTarget && !authorAvatarFailed ? postTarget.authorAvatarUrl : null
+  const linkPayload = useMemo(() => shareMenuRequest ? buildGlobalShareLinkPayload(shareMenuRequest.target) : null, [shareMenuRequest])
 
   const finishJob = useCallback((id: number) => {
     const current = activeJob.current
@@ -108,6 +113,58 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   }), [])
 
   useEffect(() => registerGlobalShareCardHandler(beginShare), [beginShare])
+
+  const openShareMenu = useCallback((request: GlobalShareMenuRequest) => setShareMenuRequest(request), [])
+  useEffect(() => registerGlobalShareMenuHandler(openShareMenu), [openShareMenu])
+
+  const closeShareMenu = useCallback(() => setShareMenuRequest(null), [])
+  const shareToFriend = useCallback(() => {
+    if (!shareMenuRequest) return
+    const { target, source = 'app' } = shareMenuRequest
+    const payload = buildGlobalSharePayload(target, source)
+    setShareMenuRequest(null)
+    router.push({ pathname: '/contacts', params: { shareText: buildGlobalShareFriendMessage(target, source), shareTitle: payload.title } })
+  }, [router, shareMenuRequest])
+  const shareAsImage = useCallback(async () => {
+    const request = shareMenuRequest
+    if (!request) return
+    setShareMenuRequest(null)
+    setPreparingImage(true)
+    try {
+      const localImage = request.imageUri || await request.prepareImage?.()
+      const pendingShare = beginShare(request.target, localImage, request.source || 'app')
+      setPreparingImage(false)
+      await pendingShare
+    } catch {
+      setPreparingImage(false)
+      Alert.alert('暂时无法准备分享图片', '请稍后重试。')
+    }
+  }, [beginShare, shareMenuRequest])
+  const shareAsLink = useCallback(async () => {
+    const request = shareMenuRequest
+    if (!request || !linkPayload) return
+    setShareMenuRequest(null)
+    try {
+      await shareGlobalLink(request.target)
+    } catch {
+      try {
+        await copyGlobalShareLink(request.target)
+        Alert.alert('链接已复制', '分享面板无法打开，已将网页链接复制到剪贴板。')
+      } catch {
+        Alert.alert('暂时无法分享链接', '请稍后重试。')
+      }
+    }
+  }, [linkPayload, shareMenuRequest])
+  const copyLink = useCallback(async () => {
+    if (!shareMenuRequest || !linkPayload) return
+    try {
+      await copyGlobalShareLink(shareMenuRequest.target)
+      setShareMenuRequest(null)
+      Alert.alert('链接已复制')
+    } catch {
+      Alert.alert('复制失败', '请稍后重试。')
+    }
+  }, [linkPayload, shareMenuRequest])
 
   useEffect(() => {
     if (!job || imageCandidates.length === 0 || imageSettled) return
@@ -188,6 +245,28 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
 
   return <>
     {children}
+    <Modal visible={Boolean(shareMenuRequest)} transparent animationType="slide" onRequestClose={closeShareMenu}>
+      <View style={styles.menuScrim}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭分享面板" onPress={closeShareMenu} style={StyleSheet.absoluteFill} />
+        <View accessibilityViewIsModal style={[styles.shareSheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="global-share-menu">
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}><Text style={[styles.sheetTitle, { color: theme.colors.text }]}>分享</Text><Pressable accessibilityRole="button" onPress={closeShareMenu} hitSlop={10}><Text style={{ color: theme.colors.textMuted, fontSize: 15 }}>取消</Text></Pressable></View>
+          <Pressable accessibilityRole="button" onPress={shareToFriend} style={[styles.shareOption, { borderColor: theme.colors.border }]}>
+            <Text style={[styles.optionTitle, { color: theme.colors.text }]}>私信给好友</Text><Text style={[styles.optionSubtitle, { color: theme.colors.textMuted }]}>发送给私家E院好友</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => void shareAsImage()} style={[styles.shareOption, { borderColor: theme.colors.border }]}>
+            <Text style={[styles.optionTitle, { color: theme.colors.text }]}>分享图片</Text><Text style={[styles.optionSubtitle, { color: theme.colors.textMuted }]}>生成带二维码的分享卡片</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={!linkPayload} onPress={() => void shareAsLink()} style={[styles.shareOption, { borderColor: theme.colors.border, opacity: linkPayload ? 1 : 0.48 }]}>
+            <Text style={[styles.optionTitle, { color: theme.colors.text }]}>分享链接</Text><Text style={[styles.optionSubtitle, { color: theme.colors.textMuted }]}>{linkPayload ? '分享可直接打开的网页链接' : '此内容没有公开网页链接'}</Text>
+          </Pressable>
+          {linkPayload ? <Pressable accessibilityRole="button" accessibilityLabel="复制链接" onPress={() => void copyLink()} style={styles.copyLinkButton}><Text style={{ color: theme.colors.accent, fontWeight: '600' }}>复制链接</Text></Pressable> : null}
+        </View>
+      </View>
+    </Modal>
+    <Modal visible={preparingImage} transparent animationType="fade" onRequestClose={() => undefined}>
+      <View style={styles.preparingScrim}><View style={[styles.preparingBox, { backgroundColor: theme.colors.surface }]}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.text, marginTop: 10 }}>正在准备分享图片…</Text></View></View>
+    </Modal>
     <Modal visible={Boolean(job)} transparent animationType="fade" onRequestClose={close}>
       <View style={styles.scrim}>
         <View style={[styles.dialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
@@ -234,6 +313,17 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
 }
 
 const styles = StyleSheet.create({
+  menuScrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(12, 20, 28, 0.42)' },
+  shareSheet: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 24, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: StyleSheet.hairlineWidth, gap: 10 },
+  sheetHandle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#A7ADB2', marginBottom: 3 },
+  sheetHeader: { minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
+  sheetTitle: { fontSize: 18, fontWeight: '800' },
+  shareOption: { minHeight: 58, paddingHorizontal: 14, paddingVertical: 9, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, justifyContent: 'center' },
+  optionTitle: { fontSize: 15, fontWeight: '700' },
+  optionSubtitle: { fontSize: 12, marginTop: 3 },
+  copyLinkButton: { minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  preparingScrim: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(12,20,28,.25)' },
+  preparingBox: { minWidth: 200, paddingHorizontal: 24, paddingVertical: 20, borderRadius: 12, alignItems: 'center' },
   scrim: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(12, 20, 28, 0.48)', padding: 16 },
   dialog: { maxWidth: '100%', maxHeight: '100%', alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 16, gap: 8 },
   statusRow: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

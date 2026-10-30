@@ -5,9 +5,8 @@ import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import type { GlobalShareTarget } from '@/src/lib/global-share'
 import { useAppTheme } from '@/src/theme'
 
-export function GlobalShareButton({ target, onShare, accessibilityLabel = '分享', style }: Readonly<{
-  target?: GlobalShareTarget
-  onShare?: () => Promise<void>
+export function GlobalShareButton({ target, accessibilityLabel = '分享', style }: Readonly<{
+  target: GlobalShareTarget
   accessibilityLabel?: string
   style?: StyleProp<ViewStyle>
 }>) {
@@ -18,9 +17,7 @@ export function GlobalShareButton({ target, onShare, accessibilityLabel = '分�
     if (sharing) return
     setSharing(true)
     try {
-      if (onShare) await onShare()
-      else if (target) await shareGlobalTarget(target)
-      else throw new Error('分享内容暂不可用。')
+      await shareGlobalTarget(target)
     } catch {
       Alert.alert('暂时无法分享', '请稍后重试。')
     } finally {

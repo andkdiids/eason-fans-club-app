@@ -39,5 +39,18 @@ class EcfcGlobalShareModule : Module() {
       }
       true
     }
+
+    AsyncFunction("shareTextLink") Coroutine { title: String, message: String ->
+      val activity = appContext.currentActivity ?: throw IllegalStateException("SHARE_ACTIVITY_UNAVAILABLE")
+      val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, message)
+        putExtra(Intent.EXTRA_SUBJECT, title)
+      }
+      withContext(Dispatchers.Main) {
+        activity.startActivity(Intent.createChooser(sendIntent, title))
+      }
+      true
+    }
   }
 }
