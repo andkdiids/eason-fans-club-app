@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { Canvas, Picture } from '@shopify/react-native-skia'
 import { useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
@@ -57,7 +58,7 @@ export default function BeethovenPreviewScreen() {
       writeLocalBeethovenDraft({ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
       Alert.alert('已保存', '作品项目已保存，可以稍后继续编辑。')
     } catch (error) {
-      Alert.alert('保存失败', error instanceof Error ? error.message : '作品仍保存在本机草稿中。')
+      Alert.alert('保存失败', getUserFacingErrorMessage(error, '作品仍保存在本机草稿中。'))
     } finally {
       setSaving(false)
     }
@@ -71,7 +72,7 @@ export default function BeethovenPreviewScreen() {
       await savePngToPhotoLibrary(output.uri)
       Alert.alert('已保存到照片', '拼豆作品已按图纸尺寸导出，参考图未包含在图片中。')
     } catch (error) {
-      Alert.alert('保存失败', error instanceof Error ? error.message : '请检查照片权限后重试。')
+      Alert.alert('保存失败', getUserFacingErrorMessage(error, '请检查照片权限后重试。'))
     } finally {
       setExporting(false)
     }

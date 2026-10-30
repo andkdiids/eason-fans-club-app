@@ -210,7 +210,7 @@ test('course routes use an approved V2 Server response or the bundled local fall
   assert.match(screen, /error\.status === 0/)
   assert.match(screen, /onPress=\{\(\) => void load\(\)\}/)
   assert.match(screen, /重试/)
-  assert.match(screen, /离线不会开放新课程/)
+  assert.match(screen, /离线时暂不能开启新课程/)
 })
 
 test('lesson runner grades against the Server or local V2 repository and restores progress', () => {

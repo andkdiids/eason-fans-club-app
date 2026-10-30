@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import {
+  Alert,
   ActivityIndicator,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,8 +15,8 @@ import { SymbolView } from 'expo-symbols'
 import { apiClient } from '@/src/api/client'
 import { growthApi } from '@/src/api/growth'
 import { notificationsApi } from '@/src/api/notifications'
-import { formatQaRequestFailure, getQaRequestFailureDetails, isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { Screen } from '@/src/components/Screen'
+import { ActiveTaskPressTarget } from '@/src/components/ActiveTaskPressTarget'
 import { useAuth } from '@/src/auth/AuthProvider'
 import {
   activeTaskStatusLabel,
@@ -25,7 +27,9 @@ import {
   getActiveQuickAccessItems,
   getActiveLoadErrorCopy,
   getDailyDuelTask,
-  getMobileTaskRoute,
+  canNavigateTask,
+  dispatchTaskNavigation,
+  resolveTaskNavigation,
   getNextWeeklyMilestone,
   getPendingNewLifeClaims,
   isNewLifeComplete,
@@ -50,15 +54,18 @@ function SectionHeading({ title, trailing }: { title: string; trailing?: string 
 
 function TaskCell({ task, completed = false, onPress }: { task: ActiveSyndromeTask; completed?: boolean; onPress?: () => void }) {
   const { colors } = useAppTheme()
+  const navigation = resolveTaskNavigation(task)
+  const canNavigate = navigation.type !== 'none'
   const content = <>
     <Text style={[styles.taskMark, { color: completed ? colors.success : colors.accent }]}>{completed ? '✓' : '○'}</Text>
     <Text numberOfLines={2} style={[styles.taskTitle, { color: colors.text }, completed && styles.completedTask]}>{task.title}</Text>
     <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
+    {navigation.type === 'none' ? <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{navigation.fallback}</Text> : null}
   </>
   const cellStyle = [styles.taskCell, { borderBottomColor: colors.border }]
   return onPress
-    ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={cellStyle}>{content}</Pressable>
-    : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} style={cellStyle}>{content}</View>
+    ? <ActiveTaskPressTarget PressableComponent={Pressable} accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={cellStyle}>{content}</ActiveTaskPressTarget>
+    : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}${canNavigate ? '' : `，${navigation.type === 'none' ? navigation.fallback : ''}`}`} style={cellStyle}>{content}</View>
 }
 
 function TaskGrid({ tasks, onTaskPress, completed = false }: {
@@ -70,9 +77,9 @@ function TaskGrid({ tasks, onTaskPress, completed = false }: {
   for (let index = 0; index < tasks.length; index += 2) rows.push([tasks[index], tasks[index + 1]])
   return <View style={styles.taskGrid}>
     {rows.map(([first, second]) => <View key={first.code} style={styles.taskGridRow}>
-      <TaskCell task={first} completed={completed} onPress={onTaskPress && getMobileTaskRoute(first.code) ? () => onTaskPress(first) : undefined} />
+      <TaskCell task={first} completed={completed} onPress={onTaskPress && canNavigateTask(first) ? () => onTaskPress(first) : undefined} />
       {second
-        ? <TaskCell task={second} completed={completed} onPress={onTaskPress && getMobileTaskRoute(second.code) ? () => onTaskPress(second) : undefined} />
+        ? <TaskCell task={second} completed={completed} onPress={onTaskPress && canNavigateTask(second) ? () => onTaskPress(second) : undefined} />
         : <View style={styles.taskCell} />}
     </View>)}
   </View>
@@ -85,11 +92,14 @@ function CompactTaskRow({ task, onPress, onClaim, claiming = false }: {
   claiming?: boolean
 }) {
   const { colors } = useAppTheme()
+  const navigation = resolveTaskNavigation(task)
+  const canNavigate = navigation.type !== 'none'
   const row = <>
     <Text style={[styles.taskMark, { color: task.completed ? colors.success : colors.accent }]}>{task.completed ? '✓' : '○'}</Text>
     <View style={styles.compactTaskCopy}>
       <Text style={[styles.compactTaskTitle, { color: colors.text }]}>{task.title}</Text>
       <Text style={[styles.compactTaskMeta, { color: colors.textMuted }]}>{activeTaskStatusLabel(task)}{task.reward !== undefined ? ` · ${task.displayReward || `${task.reward} 积分`}` : ''}</Text>
+      {navigation.type === 'none' ? <Text style={[styles.compactTaskMeta, { color: colors.textMuted }]}>{navigation.fallback}</Text> : null}
     </View>
     {task.progress !== undefined && task.cap !== undefined
       ? <Text style={[styles.taskProgress, { color: colors.textMuted }]}>{formatActiveTaskProgress(task)}</Text>
@@ -100,8 +110,8 @@ function CompactTaskRow({ task, onPress, onClaim, claiming = false }: {
   </>
   const style = [styles.compactTaskRow, { borderBottomColor: colors.border }]
   return onPress
-    ? <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={style}>{row}</Pressable>
-    : <View style={style}>{row}</View>
+    ? <ActiveTaskPressTarget PressableComponent={Pressable} accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={style}>{row}</ActiveTaskPressTarget>
+    : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}${canNavigate ? '' : `，${navigation.type === 'none' ? navigation.fallback : ''}`}`} style={style}>{row}</View>
 }
 
 export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: ActiveSyndromeScreenProps) {
@@ -160,19 +170,32 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const todayTasks = useMemo(() => overview ? splitTodayTasks(overview.today.items) : null, [overview])
   const pendingClaims = useMemo(() => getPendingNewLifeClaims(overview), [overview])
   const loadErrorCopy = getActiveLoadErrorCopy(error, authStatus, Boolean(apiClient.getAccessToken()))
-  const qaFailureDetails = useMemo(() => error ? getQaRequestFailureDetails(error, Boolean(apiClient.getAccessToken())) : null, [error])
   const completedNewLifeTasks = useMemo(() => overview?.newLife.items.filter((task) => task.completed && task.claimed !== false) || [], [overview])
   const unfinishedNewLifeTasks = useMemo(() => overview?.newLife.items.filter((task) => !task.completed) || [], [overview])
   const weeklyMilestone = getNextWeeklyMilestone(overview)
   const quickActions = getActiveQuickAccessItems(overview)
 
   const goToTask = useCallback((task: ActiveSyndromeTask) => {
+    const navigation = resolveTaskNavigation(task)
+    if (navigation.type === 'none') {
+      if (__DEV__) console.warn('[ActiveSyndrome] No safe destination for task', task.code, task.actionHref)
+      Alert.alert('暂时无法打开', navigation.fallback)
+      return
+    }
     if (onTaskPress) {
       onTaskPress(task)
       return
     }
-    const route = getMobileTaskRoute(task.code)
-    if (route) router.push(route as never)
+    const dispatched = dispatchTaskNavigation(task, {
+      push: (href) => router.push(href as never),
+      openExternal: (url) => {
+        void Linking.openURL(url).catch(() => Alert.alert('暂时无法打开', '请稍后重试'))
+      },
+    })
+    if (!dispatched) {
+      if (__DEV__) console.warn('[ActiveSyndrome] Rejected unsafe task destination', task.code, task.actionHref)
+      Alert.alert('暂时无法打开', '该任务暂无可直达页面')
+    }
   }, [onTaskPress, router])
 
   const handleQuickAccess = useCallback((key: ActiveQuickAccessKey) => {
@@ -195,7 +218,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const renderTaskRows = (tasks: readonly ActiveSyndromeTask[]) => tasks.map((task) => <CompactTaskRow
     key={task.code}
     task={task}
-    onPress={!task.completed && getMobileTaskRoute(task.code) ? () => goToTask(task) : undefined}
+    onPress={!task.completed && canNavigateTask(task) ? () => goToTask(task) : undefined}
     onClaim={task.completed && task.claimed === false && dataSource.claimNewLifeTask ? () => void claimNewLifeTask(task.code) : undefined}
     claiming={claimingTaskCode !== null}
   />)
@@ -212,7 +235,6 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
               <Text style={[styles.loadRetryLabel, { color: colors.accent }]}>重试</Text>
             </Pressable>
           </View>
-          {isQaDiagnosticBuildEnabled() && qaFailureDetails ? <Text testID="active-qa-diagnostic" style={[styles.qaDiagnostic, { color: colors.textMuted }]}>{formatQaRequestFailure(qaFailureDetails)}</Text> : null}
         </>}
     </View>
     const { unfinished, completed } = todayTasks
@@ -249,15 +271,22 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const renderDuel = () => {
     if (!overview) return <View style={styles.section}><SectionHeading title="1v1" /><Text style={[styles.emptyText, { color: colors.textMuted }]}>个人记录暂不可用</Text></View>
     const task = getDailyDuelTask(overview)
+    const navigation = resolveTaskNavigation(task)
     return <View style={styles.section} testID="active-duel-section">
       <SectionHeading title="1v1" trailing="我的记录" />
-      {task ? <View style={styles.duelRecord}>
+      {task ? navigation.type === 'none' ? <View accessibilityLabel={`${task.title}，${navigation.fallback}`} style={styles.duelRecord}>
         <View style={styles.duelCopy}>
           <Text style={[styles.duelTitle, { color: colors.text }]}>{task.title}</Text>
           <Text style={[styles.sectionHint, { color: colors.textMuted }]}>{activeTaskStatusLabel(task)}</Text>
         </View>
         <Text style={[styles.duelProgress, { color: colors.text }]}>{formatActiveTaskProgress(task)}</Text>
-      </View> : <Text style={[styles.emptyText, { color: colors.textMuted }]}>暂无 1v1 个人记录</Text>}
+      </View> : <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}，打开 1v1`} testID="active-duel-entry" onPress={() => goToTask(task)} style={styles.duelRecord}>
+        <View style={styles.duelCopy}>
+          <Text style={[styles.duelTitle, { color: colors.text }]}>{task.title}</Text>
+          <Text style={[styles.sectionHint, { color: colors.textMuted }]}>{activeTaskStatusLabel(task)}</Text>
+        </View>
+        <Text style={[styles.duelProgress, { color: colors.text }]}>{formatActiveTaskProgress(task)}　›</Text>
+      </Pressable> : <Text style={[styles.emptyText, { color: colors.textMuted }]}>暂无 1v1 个人记录</Text>}
     </View>
   }
 
@@ -290,7 +319,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
 
   const renderPendingClaims = () => pendingClaims.length ? <View style={styles.section} testID="active-pending-claims">
     <SectionHeading title="待领取" trailing={String(pendingClaims.length)} />
-    <Text style={[styles.sectionHint, { color: colors.textMuted }]}>奖励状态由服务端确认</Text>
+    <Text style={[styles.sectionHint, { color: colors.textMuted }]}>奖励状态更新后会显示在这里</Text>
     {renderTaskRows(pendingClaims)}
   </View> : null
 
@@ -318,7 +347,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
       <View style={styles.quickAccess}>
         {quickActions.map((item) => <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.label} testID={`active-quick-${item.key}`} onPress={() => handleQuickAccess(item.key)} style={styles.quickAction}>
           <View style={styles.quickIconSlot}><SymbolView name={quickAccessIcon(item.key)} tintColor={item.key === 'today' ? colors.accent : colors.textMuted} size={20} /></View>
-          <Text numberOfLines={1} style={[styles.quickLabel, { color: item.unavailable ? colors.textMuted : colors.text }]}>{item.label}</Text>
+          <Text numberOfLines={2} style={[styles.quickLabel, { color: item.unavailable ? colors.textMuted : colors.text }]}>{item.label}</Text>
         </Pressable>)}
       </View>
       {error && overview ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: colors.danger }]}>刷新失败，当前显示上次加载的数据</Text><Pressable onPress={() => void reload()}><Text style={{ color: colors.accent }}>重试</Text></Pressable></View> : null}
@@ -333,7 +362,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
         {renderWeekly()}
         {renderDuel()}
         {overview?.passive.items.some((task) => task.code !== 'LISTEN_DUEL_BRANCH') ? <View style={styles.section} testID="active-passive-section">
-          <SectionHeading title="其他支线" />
+          <SectionHeading title="之外" />
           {overview.passive.items.filter((task) => task.code !== 'LISTEN_DUEL_BRANCH').map((task) => <CompactTaskRow key={task.code} task={task} />)}
         </View> : null}
         {renderNewLife()}
@@ -351,9 +380,9 @@ const styles = StyleSheet.create({
   notificationButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', position: 'relative' },
   notificationBadge: { position: 'absolute', top: 3, right: 1, minWidth: 17, paddingHorizontal: 4, overflow: 'hidden', borderRadius: 10, color: '#fff', fontSize: 9, lineHeight: 16, fontWeight: '800', textAlign: 'center' },
   quickAccess: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingVertical: 4 },
-  quickAction: { flex: 1, minWidth: 0, minHeight: 52, paddingHorizontal: 2, paddingVertical: 3, alignItems: 'center', justifyContent: 'center' },
+  quickAction: { flex: 1, minWidth: 0, minHeight: 60, paddingHorizontal: 2, paddingVertical: 3, alignItems: 'center', justifyContent: 'center' },
   quickIconSlot: { width: 26, height: 25, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
-  quickLabel: { fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  quickLabel: { fontSize: 11, lineHeight: 14, minHeight: 28, textAlign: 'center' },
   body: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 28 },
   section: { paddingTop: 10, paddingBottom: 9 },
@@ -392,6 +421,5 @@ const styles = StyleSheet.create({
   loadErrorText: { flex: 1, fontSize: 12, lineHeight: 18 },
   loadRetryButton: { minWidth: 48, minHeight: 34, justifyContent: 'center', alignItems: 'flex-end' },
   loadRetryLabel: { fontSize: 12, lineHeight: 18, fontWeight: '700' },
-  qaDiagnostic: { fontSize: 9, lineHeight: 13, paddingTop: 2 },
   loading: { marginVertical: 8 },
 })

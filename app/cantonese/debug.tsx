@@ -63,7 +63,7 @@ function LearningDebuggerFixtureScreen() {
     <CantonesePage>
       <PageHeader title="学习调试器" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.content}>
-        <StatusLine>仅 Development / QA 可访问。课程内容为本地静态数据。</StatusLine>
+        <StatusLine>课程内容预览。</StatusLine>
         {notice ? <Text style={[styles.notice, { color: theme.colors.success }]}>{notice}</Text> : null}
         <SectionLabel>COURSES</SectionLabel>
         <Text style={[styles.title, { color: theme.colors.text }]}>{course.title}</Text>

@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -64,7 +65,7 @@ export default function BeethovenPrepareScreen() {
       })
       router.push('/beethoven/editor')
     } catch (generationError) {
-      setError(generationError instanceof Error ? generationError.message : '图纸生成失败，请重试。')
+      setError(getUserFacingErrorMessage(generationError, '图纸生成失败，请重试。'))
     } finally {
       setProcessing(false)
     }

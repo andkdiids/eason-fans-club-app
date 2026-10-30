@@ -1,13 +1,11 @@
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { Screen } from '@/src/components/Screen'
 import { useAppTheme } from '@/src/theme'
-import { useAppUpdate } from '@/src/features/app-update/UpdateProvider'
 
 export default function ProfileSettingsScreen() {
   const router = useRouter()
   const theme = useAppTheme()
-  const { currentVersion, checkForUpdate } = useAppUpdate()
 
   return (
     <Screen>
@@ -31,13 +29,13 @@ export default function ProfileSettingsScreen() {
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
         </Pressable>
-        {Platform.OS === 'android' ? <Pressable accessibilityRole="button" accessibilityLabel="检查更新" onPress={checkForUpdate} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-check-update">
+        <Pressable accessibilityRole="button" accessibilityLabel="反馈与更新" onPress={() => router.push('/feedback-and-updates')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-feedback-updates">
           <View style={styles.rowCopy}>
-            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>检查更新</Text>
-            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>当前版本 {currentVersion || '暂不可用'}</Text>
+            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>反馈与更新</Text>
+            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>意见反馈 · 检查 App 更新</Text>
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
-        </Pressable> : null}
+        </Pressable>
       </View>
     </Screen>
   )

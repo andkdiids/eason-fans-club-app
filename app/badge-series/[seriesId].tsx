@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { BadgeCard } from '@/src/components/BadgeCard'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { ErrorView } from '@/src/components/ErrorView'
@@ -26,7 +26,7 @@ export default function BadgeSeriesScreen() {
     try {
       setData(await badgesApi.series(seriesId))
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '勋章系列暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '勋章系列暂时无法加载'))
     } finally {
       setLoading(false)
     }
@@ -49,7 +49,7 @@ export default function BadgeSeriesScreen() {
         <View style={styles.stats}><Text style={[styles.stat, { color: theme.colors.text }]}>{data.collected}/{data.total} <Text style={{ color: theme.colors.textMuted }}>已收集</Text></Text><Text style={[styles.stat, { color: theme.colors.text }]}>{data.percentage}% <Text style={{ color: theme.colors.textMuted }}>完成度</Text></Text><Text style={[styles.stat, { color: data.completed ? theme.colors.success : theme.colors.textMuted }]}>{data.completed ? '已完成' : '进行中'}</Text></View>
         <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceMuted }]}><View style={[styles.progressFill, { backgroundColor: theme.colors.accent, width: `${Math.max(0, Math.min(100, data.percentage))}%` }]} /></View>
       </View>
-      {data.reward ? <View style={[styles.reward, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.border }]}><BadgeImage badge={data.reward} size={48} /><View style={styles.rewardCopy}><Text style={[styles.rewardLabel, { color: theme.colors.accent }]}>系列奖励</Text><Text style={[styles.rewardName, { color: theme.colors.text }]}>{data.reward.name}</Text><Text style={[styles.rewardStatus, { color: theme.colors.textMuted }]}>{data.completed ? '已完成并由服务端发放' : '完成系列后获得'}</Text></View></View> : null}
+      {data.reward ? <View style={[styles.reward, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.border }]}><BadgeImage badge={data.reward} size={48} /><View style={styles.rewardCopy}><Text style={[styles.rewardLabel, { color: theme.colors.accent }]}>系列奖励</Text><Text style={[styles.rewardName, { color: theme.colors.text }]}>{data.reward.name}</Text><Text style={[styles.rewardStatus, { color: theme.colors.textMuted }]}>{data.completed ? '已完成并获得' : '完成系列后获得'}</Text></View></View> : null}
       {errorMessage ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
       <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>系列成员</Text>
     </View>
@@ -63,7 +63,7 @@ export default function BadgeSeriesScreen() {
         keyExtractor={(item) => item.id}
         ListHeaderComponent={header}
         ListEmptyComponent={<Text style={[styles.empty, { color: theme.colors.textMuted }]}>当前系列没有可见成员</Text>}
-        ListFooterComponent={<View style={styles.footer}><Text style={[styles.footerText, { color: theme.colors.textMuted }]}>系列完成度与成员可见性均来自服务端。</Text></View>}
+        ListFooterComponent={<View style={styles.footer}><Text style={[styles.footerText, { color: theme.colors.textMuted }]}>查看系列完成进度与成员可见范围。</Text></View>}
         ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
         renderItem={({ item }) => <BadgeCard badge={item} onPress={() => router.push({ pathname: '/badges/[badgeId]', params: { badgeId: item.id } })} />}
       />

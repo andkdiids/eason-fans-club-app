@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native'
 import { adminReviewsApi } from '@/src/api/admin-reviews'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
 import type { AdminReviewItem, ReviewDecision, ReviewSourceType } from '@/src/lib/admin-review'
@@ -36,7 +36,7 @@ export default function AdminReviewDetailScreen() {
     try {
       setItem(await adminReviewsApi.detail(sourceId, sourceType))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '审核内容加载失败')
+      setError(getUserFacingErrorMessage(cause, '审核内容加载失败'))
     } finally {
       setLoading(false)
     }
@@ -57,7 +57,7 @@ export default function AdminReviewDetailScreen() {
       if (router.canGoBack()) router.back()
       else router.replace('/admin/reviews')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '审核操作失败，请重试')
+      setError(getUserFacingErrorMessage(cause, '审核操作失败，请重试'))
       if (cause instanceof ApiError && cause.status === 409) void load()
     } finally {
       busyRef.current = false
@@ -71,7 +71,7 @@ export default function AdminReviewDetailScreen() {
   ])
   const remove = () => Alert.alert('删除审核内容', '确认删除这项内容吗？此操作无法撤回。', [
     { text: '取消', style: 'cancel' },
-    { text: '删除', style: 'destructive', onPress: () => { void (async () => { if (busyRef.current || !item) return; busyRef.current = true; setBusy(true); setError(null); try { await adminReviewsApi.remove(item.id, item.sourceType); publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision: 'REJECT' }); router.replace('/admin/reviews') } catch (cause) { setError(cause instanceof Error ? cause.message : '删除失败') } finally { busyRef.current = false; setBusy(false) } })() } },
+    { text: '删除', style: 'destructive', onPress: () => { void (async () => { if (busyRef.current || !item) return; busyRef.current = true; setBusy(true); setError(null); try { await adminReviewsApi.remove(item.id, item.sourceType); publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision: 'REJECT' }); router.replace('/admin/reviews') } catch (cause) { setError(getUserFacingErrorMessage(cause, '删除失败')) } finally { busyRef.current = false; setBusy(false) } })() } },
   ])
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin/reviews')
 

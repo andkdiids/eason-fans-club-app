@@ -79,7 +79,8 @@ test('four equal quick actions are returned while New Life remains incomplete', 
   assert.equal(items.find((item) => item.key === 'today')?.label, '今天只做一件事')
   const component = read('src/components/ActiveSyndromeOverlay.tsx')
   assert.match(component, /quickAccess: \{ flexDirection: 'row', alignItems: 'center'/)
-  assert.match(component, /quickAction: \{ flex: 1, minWidth: 0, minHeight: 52/)
+  assert.match(component, /quickAction: \{ flex: 1, minWidth: 0, minHeight: 60/)
+  assert.match(component, /quickLabel: \{ fontSize: 11, lineHeight: 14, minHeight: 28/)
   assert.doesNotMatch(component, /quickSlot|borderLeftWidth/)
   assert.doesNotMatch(component, /quickAccess: \{[^}]*borderBottomWidth/)
   assert.doesNotMatch(component, /<ErrorView/)
@@ -162,8 +163,9 @@ test('1v1 shows only the server LISTEN_DUEL_BRANCH record and a real empty state
 })
 
 test('New Life task actions use known native routes and claims remain API-driven', () => {
-  assert.equal(getMobileTaskRoute('DAILY_CHECKIN'), '/checkin')
-  assert.equal(getMobileTaskRoute('FIRST_BADGE'), '/badges')
-  assert.equal(getMobileTaskRoute('UNMAPPED'), undefined)
+  assert.equal(getMobileTaskRoute({ code: 'DAILY_CHECKIN', actionHref: '/checkin' }), '/checkin')
+  assert.equal(getMobileTaskRoute({ code: 'FIRST_BADGE', actionHref: '/badges' }), '/badges')
+  assert.equal(getMobileTaskRoute({ code: 'UNMAPPED', actionHref: '/badges' }), undefined)
+  assert.equal(getMobileTaskRoute({ code: 'DAILY_CHECKIN' }), undefined)
   assert.match(read('src/components/ActiveSyndromeOverlay.tsx'), /dataSource\.claimNewLifeTask\(taskCode\)/)
 })

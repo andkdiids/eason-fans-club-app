@@ -4,7 +4,7 @@ const items: KnowledgeItem[] = [
   {
     id: 'tone-foundation-mnemonic',
     type: 'PHRASE',
-    text: '番茄牛腩面不吃辣',
+    text: '番茄酱牛腩面不吃辣',
     jyutping: 'faan1 ke2 zoeng3 ngau4 naam5 min6 bat1 hek3 laat6',
     meaning: '这句短语包含六个舒声调示例，以及以 -p、-t、-k 收尾的入声音节。传统调类常称“九声六调”。课程内容待粤语母语者复核。',
     audioId: 'foundation.phrase',

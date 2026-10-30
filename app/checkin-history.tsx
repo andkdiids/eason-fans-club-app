@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
@@ -14,7 +14,7 @@ import { useAppTheme } from '@/src/theme'
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
 function errorMessage(error: unknown) {
-  return error instanceof ApiError ? error.message : '挂号历史暂时无法加载'
+  return getUserFacingErrorMessage(error, '挂号历史暂时无法加载')
 }
 
 export default function CheckinHistoryScreen() {

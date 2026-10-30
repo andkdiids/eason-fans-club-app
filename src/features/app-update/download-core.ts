@@ -15,7 +15,7 @@ export type DownloadIO = {
 const MAX_APK_BYTES = 1024 * 1024 * 1024
 const NETWORK_IDLE_TIMEOUT_MS = 60_000
 
-export async function downloadUpdateApk(update: UpdateManifest, tempUri: string, apkUri: string, io: DownloadIO, onProgress: (percent: number | null) => void) {
+export async function downloadUpdateApk(update: UpdateManifest, tempUri: string, apkUri: string, io: DownloadIO, onProgress: (percent: number | null) => void, externalSignal?: AbortSignal) {
   const initialUrl = validateDownloadUrl(update.downloadUrl)
   if (await io.exists(apkUri)) {
     try {
@@ -26,6 +26,9 @@ export async function downloadUpdateApk(update: UpdateManifest, tempUri: string,
   }
   await io.remove(tempUri)
   const abort = new AbortController()
+  const abortFromCaller = () => abort.abort()
+  if (externalSignal?.aborted) abort.abort()
+  else externalSignal?.addEventListener('abort', abortFromCaller, { once: true })
   let timer: ReturnType<typeof setTimeout> | undefined
   let writer: DownloadWriter | null = null
   let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
@@ -63,8 +66,10 @@ export async function downloadUpdateApk(update: UpdateManifest, tempUri: string,
     let lastProgress: number | null = null
     onProgress(null)
     while (true) {
+      if (abort.signal.aborted) throw new Error('DOWNLOAD_CANCELLED')
       resetTimeout()
       const chunk = await reader.read()
+      if (abort.signal.aborted) throw new Error('DOWNLOAD_CANCELLED')
       if (chunk.done) break
       if (!chunk.value?.length) continue
       written += chunk.value.length
@@ -89,6 +94,7 @@ export async function downloadUpdateApk(update: UpdateManifest, tempUri: string,
     throw error
   } finally {
     if (timer) clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', abortFromCaller)
     abort.abort()
   }
 }

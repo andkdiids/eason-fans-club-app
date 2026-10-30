@@ -14,7 +14,7 @@ export const CANTONESE_V2_LOCAL_METADATA = {
 export const LOCAL_CANTONESE_V2_FOUNDATION = {
   "id": "foundation.nine-tones",
   "title": "發音基礎 · 九聲六調",
-  "canonicalProductName": "番茄牛腩面不吃辣",
+  "canonicalProductName": "番茄酱牛腩面不吃辣",
   "contentApproval": "CONTENT_APPROVED",
   "publicationApproved": false,
   "sourceCopyrightApproved": false,

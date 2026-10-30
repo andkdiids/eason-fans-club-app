@@ -17,6 +17,7 @@ import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
 import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
 import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
 import { UpdateProvider } from '@/src/features/app-update/UpdateProvider'
+import { GlobalShareCardProvider } from '@/src/components/GlobalShareCardProvider'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -79,6 +80,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
         <Stack.Screen name="badge-series/[seriesId]" />
         <Stack.Screen name="profile-history" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
         <Stack.Screen name="profile-settings" />
+        <Stack.Screen name="feedback-and-updates" />
         <Stack.Screen name="admin" />
         <Stack.Screen name="profile-privacy" />
         <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
@@ -137,8 +139,9 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <ThemePreferenceProvider>
-        <SafeAreaProvider>
-          <UpdateProvider>
+        <GlobalShareCardProvider>
+          <SafeAreaProvider>
+            <UpdateProvider>
             <BetaAccessProvider>
               <RootOverlayPortalProvider>
                 <View style={styles.root}>
@@ -147,8 +150,9 @@ export default function RootLayout() {
                 </View>
               </RootOverlayPortalProvider>
             </BetaAccessProvider>
-          </UpdateProvider>
-        </SafeAreaProvider>
+            </UpdateProvider>
+          </SafeAreaProvider>
+        </GlobalShareCardProvider>
       </ThemePreferenceProvider>
     </GestureHandlerRootView>
   )

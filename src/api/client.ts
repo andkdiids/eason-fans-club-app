@@ -96,6 +96,35 @@ export function classifyTransportError(error: unknown): ApiErrorCategory {
   return 'NETWORK_ERROR'
 }
 
+const technicalUserMessagePattern = /(?:\b(?:api|http(?:\s|_)\d{3}|server|client|database|db|prisma|payload|request|response|route|endpoint|token|jwt|session|versioncode|debug|development|production|fallback|mock|cache|localstorage|asyncstorage|json|stack trace|unmatched route)\b|服务端|服务器|客户端|数据库|接口|字段|缓存|接口返回|请求失败|网络请求失败|network request failed|fetch failed|ecfc:\/\/|\/api\/|\{\s*["']|\bat\s+[\w.$<>]+\s*\()/iu
+
+function safeApiErrorMessage(status: number, code: string, rawMessage: string) {
+  const message = rawMessage.trim()
+  if (status === 401) return '登录状态已失效，请重新登录'
+  if (status === 0 || ['NETWORK_ERROR', 'DNS_ERROR', 'TLS_ERROR', 'TIMEOUT'].includes(code)) {
+    return '网络连接异常，请检查网络后重试'
+  }
+  if (status >= 500 || code.includes('CONTRACT') || code.includes('INVALID_RESPONSE')) {
+    return '暂时无法完成，请稍后重试'
+  }
+  if (!message || technicalUserMessagePattern.test(message) || !/[\u3400-\u9fff]/u.test(message)) {
+    return status === 403 ? '当前账号暂不具备此操作权限' : '操作未完成，请稍后重试'
+  }
+  return message.slice(0, 160)
+}
+
+/** Safe copy for UI state. Raw diagnostics remain available on ApiError.rawMessage. */
+export function getUserFacingErrorMessage(error: unknown, fallback: string) {
+  if (isDevelopmentBuild() && error instanceof Error) {
+    const diagnostic = error instanceof ApiError
+      ? { name: error.name, status: error.status, code: error.code, category: error.category, requestId: error.requestId, message: safeDiagnosticText(error.rawMessage), stack: safeDiagnosticText(error.stack || '') }
+      : { name: error.name, message: safeDiagnosticText(error.message), stack: safeDiagnosticText(error.stack || '') }
+    console.warn('[ECFC] Operation failed', diagnostic)
+  }
+  if (error instanceof ApiError) return error.message || fallback
+  return fallback
+}
+
 function betaAccessEndpoint(path: string) {
   const normalizedPath = path.split('?', 1)[0] || ''
   return BETA_ACCESS_ENDPOINTS.has(normalizedPath) ? normalizedPath : null
@@ -136,16 +165,19 @@ export class ApiError extends Error {
   readonly code: string
   readonly requestId?: string
   readonly category: ApiErrorCategory
+  readonly rawMessage: string
   requestTokenPresent?: boolean
   authRetryDiagnostic?: ApiAuthRetryDiagnostic
 
   constructor(status: number, code: string, message: string, requestId?: string, category?: ApiErrorCategory) {
-    super(message)
+    const rawMessage = typeof message === 'string' ? message : String(message)
+    super(safeApiErrorMessage(status, code, rawMessage))
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.requestId = requestId
     this.category = category || inferApiErrorCategory(status, code)
+    this.rawMessage = rawMessage
   }
 }
 
@@ -186,7 +218,7 @@ function ecenterHttpCategory(status: number) {
 export function normalizeApiErrorPayload(status: number, payload: unknown, requestId?: string) {
   const data = isRecord(payload) ? payload as ApiErrorPayload : {}
   const nestedFormError = data.errors && typeof data.errors.form === 'string' ? data.errors.form : undefined
-  const message = data.message || nestedFormError || (status === 401 ? '登录状态已失效，请重新登录' : '请求失败，请稍后重试')
+  const message = data.message || nestedFormError || (status === 401 ? '登录状态已失效，请重新登录' : '操作未完成，请稍后重试')
   const code = data.code || (status === 429 ? 'RATE_LIMITED' : `HTTP_${status}`)
   return new ApiError(status, code, message, requestId || data.requestId)
 }

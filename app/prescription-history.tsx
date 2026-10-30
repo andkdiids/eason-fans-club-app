@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { LoadingView } from '@/src/components/LoadingView'
 import { PrescriptionThumbnail } from '@/src/components/PrescriptionSleeve'
+import { PrescriptionShareAction } from '@/src/components/PrescriptionShareAction'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
 import { Screen } from '@/src/components/Screen'
@@ -13,7 +14,7 @@ import type { PrescriptionHistory, PrescriptionHistoryRecord } from '@/src/types
 import { useAppTheme } from '@/src/theme'
 
 function getErrorMessage(error: unknown) {
-  return error instanceof ApiError ? error.message : '历史处方暂时无法加载'
+  return getUserFacingErrorMessage(error, '历史处方暂时无法加载')
 }
 
 export default function PrescriptionHistoryScreen() {
@@ -71,6 +72,7 @@ export default function PrescriptionHistoryScreen() {
   }
 
   const records = history?.records || []
+  const latestDraw = records[0] ? prescriptionHistoryRecordToDraw(records[0]) : null
   const renderItem = ({ item }: { item: PrescriptionHistoryRecord }) => {
     const draw = prescriptionHistoryRecordToDraw(item)
     return <Pressable
@@ -108,7 +110,10 @@ export default function PrescriptionHistoryScreen() {
         <View style={styles.topBar}>
           <Pressable accessibilityRole="button" onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
           <View style={styles.heading}><Text style={[styles.title, { color: theme.colors.text }]}>我的处方</Text><Text style={[styles.english, { color: theme.colors.textMuted }]}>PRESCRIPTION COLLECTION</Text></View>
-          <Pressable accessibilityRole="button" accessibilityLabel={searchOpen ? '关闭搜索' : '搜索处方'} onPress={() => setSearchOpen((open) => !open)} style={styles.searchToggle}><Text style={[styles.searchIcon, { color: theme.colors.text }]}>⌕</Text></Pressable>
+          <View style={styles.topActions}>
+            {latestDraw ? <PrescriptionShareAction compact draw={latestDraw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} /> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel={searchOpen ? '关闭搜索' : '搜索处方'} onPress={() => setSearchOpen((open) => !open)} style={styles.searchToggle}><Text style={[styles.searchIcon, { color: theme.colors.text }]}>⌕</Text></Pressable>
+          </View>
         </View>
         <View style={styles.stats}>
           <Text style={[styles.statPrimary, { color: theme.colors.text }]}>{history ? `已收集 ${history.pagination.total} 张处方` : '正在读取收藏…'}</Text>
@@ -120,7 +125,7 @@ export default function PrescriptionHistoryScreen() {
             <TextInput value={dateDraft} onChangeText={setDateDraft} onSubmitEditing={applySearch} returnKeyType="search" placeholder="日期 YYYY-MM-DD（可选）" placeholderTextColor={theme.colors.textMuted} autoCapitalize="none" style={[styles.dateInput, { color: theme.colors.text, backgroundColor: theme.colors.surfaceMuted }]} />
             <Pressable accessibilityRole="button" onPress={applySearch} style={[styles.searchButton, { backgroundColor: theme.colors.accent }]}><Text style={styles.searchButtonText}>查找</Text></Pressable>
           </View>
-          <Text style={[styles.searchHint, { color: theme.colors.textMuted }]}>结果仍来自处方历史服务端搜索。</Text>
+          <Text style={[styles.searchHint, { color: theme.colors.textMuted }]}>搜索处方历史记录。</Text>
         </View> : null}
         <View style={styles.shelfHeader}><Text style={[styles.shelfTitle, { color: theme.colors.text }]}>{appliedQuery || appliedDate ? '搜索结果' : '唱片架'}</Text><Text style={[styles.shelfCount, { color: theme.colors.textMuted }]}>{history ? `${history.pagination.total} 张` : ''}</Text></View>
         <View style={[styles.shelfRule, { backgroundColor: theme.colors.border }]} />
@@ -144,7 +149,8 @@ const styles = StyleSheet.create({
   heading: { flex: 1, alignItems: 'center' },
   title: { fontSize: 18, fontWeight: '800' },
   english: { marginTop: 2, fontSize: 8, letterSpacing: 1.1 },
-  searchToggle: { width: 54, alignItems: 'flex-end', justifyContent: 'center' },
+  topActions: { minWidth: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
+  searchToggle: { width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
   searchIcon: { fontSize: 28, lineHeight: 30 },
   stats: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#8A8176' },
   statPrimary: { fontSize: 14, fontWeight: '700' },

@@ -56,7 +56,7 @@ export default function AdminScreen() {
           <Pressable key={module.id} accessibilityRole="button" accessibilityLabel={module.id === 'easmusic-dog' ? 'EasMusic 管理' : module.label} accessibilityState={{ disabled: !module.available || module.id === 'easmusic-dog' }} disabled={!module.available || module.id === 'easmusic-dog'} onPress={() => openModule(module)} style={[styles.row, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface, opacity: module.available && module.id !== 'easmusic-dog' ? 1 : 0.6 }]}>
           <View style={styles.rowCopy}>
             <Text style={[styles.rowTitle, { color: theme.colors.text }]}>{module.id === 'easmusic-dog' ? 'EasMusic 管理' : module.label}</Text>
-            {!module.available || module.id === 'easmusic-dog' ? <Text style={[styles.rowSubtitle, { color: theme.colors.textMuted }]}>{module.id === 'easmusic-dog' ? '暂未开放' : '服务端管理能力暂未接入'}</Text> : null}
+            {!module.available || module.id === 'easmusic-dog' ? <Text style={[styles.rowSubtitle, { color: theme.colors.textMuted }]}>{module.id === 'easmusic-dog' ? '暂未开放' : '此功能暂不可用'}</Text> : null}
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>{module.available && module.id !== 'easmusic-dog' ? '›' : '—'}</Text>
           </Pressable>

@@ -90,7 +90,7 @@ function ServerLessonResultScreen() {
         <View style={[styles.metricDivider, { backgroundColor: theme.colors.border }]} />
         <Metric value={`${wrong}`} label="曾答错题目" />
       </View>
-      {progress?.source === 'LOCAL_ONLY' ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>本机保存 · LOCAL_ONLY{wrong ? ` · ${wrong} 道错题可继续复习` : ''}</Text> : wrong ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>{wrong} 道错题已保存在服务器，可继续复习。</Text> : <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>这课暂时没有错题记录。</Text>}
+      {progress?.source === 'LOCAL_ONLY' ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>已保存到此设备{wrong ? ` · ${wrong} 道错题可继续复习` : ''}</Text> : wrong ? <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>{wrong} 道错题已保存，可继续复习。</Text> : <Text style={[styles.reviewNote, { color: theme.colors.textMuted }]}>这课暂时没有错题记录。</Text>}
       <View style={styles.actions}>
         {nextLesson ? <ActionButton label="继续下一课" onPress={() => router.replace({ pathname: '/cantonese/server-lesson/[lessonId]', params: { lessonId: nextLesson.id } })} /> : null}
         {wrong ? <ActionButton label="复习错题" secondary onPress={() => router.push('/cantonese/review')} /> : null}
@@ -104,7 +104,7 @@ function resultErrorText(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 403) return '当前账号暂时不能读取课程结果。'
     if (error.status === 429) return '请求太频繁，请稍后重试。'
-    if (error.status >= 500) return '服务器暂时无法读取结果，请稍后重试。'
+    if (error.status >= 500) return '暂时无法加载结果，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，请联网后重试。'
   }
   return '课程结果暂时无法读取，请稍后重试。'

@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -26,7 +27,7 @@ export default function StickerPackDetailScreen() {
       const result = await stickersApi.detail(packId)
       setPack(result.pack)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '表情包详情暂时无法读取')
+      setError(getUserFacingErrorMessage(cause, '表情包详情暂时无法读取'))
     } finally { setLoading(false) }
   }, [packId])
   useEffect(() => { void load() }, [load])
@@ -39,7 +40,7 @@ export default function StickerPackDetailScreen() {
       else await stickersApi.add(pack.id)
       setPack((current) => current ? { ...current, added: !current.added } : current)
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '操作未能确认'
+      const message = getUserFacingErrorMessage(cause, '操作未能确认')
       Alert.alert('暂时无法确认', `${message}\n请刷新查看表情库状态，不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load(true) }])
     } finally { setBusy(false) }
   }

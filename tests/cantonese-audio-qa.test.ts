@@ -45,15 +45,14 @@ test('MP3 header check and player error classification are safe', () => {
   assert.equal(audioPlayerErrorType('SSL certificate failed for https://signed.example/?nonce=private'), 'TLS')
 })
 
-test('foundation audio diagnostics stay build-gated and click-only in the active lesson player', () => {
+test('audio diagnostics stay available internally without exposing diagnostic copy in the lesson UI', () => {
   const provider = readFileSync(join(process.cwd(), 'src/features/cantonese/audio/provider.ts'), 'utf8')
   const screen = readFileSync(join(process.cwd(), 'app/cantonese/lesson/[lessonId].tsx'), 'utf8')
   const legacyRoute = readFileSync(join(process.cwd(), 'app/cantonese/foundation.tsx'), 'utf8')
   assert.match(provider, /isQaDiagnosticBuildEnabled\(\) && audioId\.startsWith\('foundation\.'\)/)
   assert.match(provider, /if \(trace\) \{[\s\S]*downloadQaAudio/)
   assert.match(provider, /player\.replace\(source\)/)
-  assert.match(screen, /audioQaBuild && audio\.qaReport/)
-  assert.match(screen, /setStringAsync\(formatAudioQaReport/)
+  assert.doesNotMatch(screen, /audio\.qaReport|formatAudioQaReport|audioQaBuild/)
   assert.match(legacyRoute, /Redirect href=.*cantonese-foundation-tone-intro/)
   assert.doesNotMatch(screen, /audio\.preload\(FOUNDATION_TONES/)
 })

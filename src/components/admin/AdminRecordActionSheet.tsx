@@ -91,7 +91,7 @@ export function AdminRecordActionSheet(props: Props) {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           {entries.map(([key, value]) => <View key={key} style={[styles.detailRow, { borderBottomColor: theme.colors.border }]}><Text style={[styles.detailKey, { color: theme.colors.textMuted }]}>{key}</Text><Text selectable style={[styles.detailValue, { color: theme.colors.text }]}>{value}</Text></View>)}
           {moduleId === 'admins' ? <>
-            <Text style={[styles.helper, { color: theme.colors.textMuted }]}>保存将按所选项目替换目标管理员的权限；添加/编辑由 Server 检查等级，不能提升自己或越权修改。</Text>
+            <Text style={[styles.helper, { color: theme.colors.textMuted }]}>保存后将按所选项目更新权限；不能提升自己或修改无权管理的范围。</Text>
             <View style={styles.permissions}>{PERMISSIONS.map(([key, label]) => <Pressable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: permissions.includes(key) }} onPress={() => onTogglePermission(key)} style={[styles.permission, { borderColor: theme.colors.border, backgroundColor: permissions.includes(key) ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: permissions.includes(key) ? theme.colors.text : theme.colors.textMuted }}>{permissions.includes(key) ? '✓ ' : ''}{label}</Text></Pressable>)}</View>
           </> : null}
           {fields.map((field) => <View key={field.key} style={styles.fieldBlock}><Text style={[styles.label, { color: theme.colors.text }]}>{field.label}</Text><TextInput accessibilityLabel={field.label} value={draft[field.key] || ''} onChangeText={(value) => onChange(field.key, value)} placeholder={field.placeholder} placeholderTextColor={theme.colors.textMuted} keyboardType={field.keyboardType || 'default'} multiline={field.multiline} maxLength={field.key === 'text' ? 80 : 2000} style={[styles.input, field.multiline && styles.multiline, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.background }]} /></View>)}
@@ -104,7 +104,7 @@ export function AdminRecordActionSheet(props: Props) {
             <View style={styles.switchRow}><Text style={[styles.label, { color: theme.colors.text }]}>立即发布</Text><Switch value={draft.publishNow === 'true'} onValueChange={(value) => onChange('publishNow', String(value))} /></View>
             {id ? <View style={styles.permissions}>{[['DRAFT','草稿'],['PUBLISHED','已发布'],['UNPUBLISHED','已下架']].map(([value,label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: draft.status === value }} onPress={() => onChange('status', value)} style={[styles.permission,{borderColor:theme.colors.border,backgroundColor:draft.status===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:draft.status===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}</View> : null}
           </> : null}
-          {moduleId === 'badges' && detail ? <Text style={[styles.helper, { color: theme.colors.textMuted }]}>发放与撤销操作会再次确认，并保留 Server 审计记录。</Text> : null}
+          {moduleId === 'badges' && detail ? <Text style={[styles.helper, { color: theme.colors.textMuted }]}>发放与撤销操作会再次确认，并保留操作记录。</Text> : null}
         </ScrollView>
         <View style={[styles.actions, { borderTopColor: theme.colors.border }]}>
           {moduleId === 'users' ? <>

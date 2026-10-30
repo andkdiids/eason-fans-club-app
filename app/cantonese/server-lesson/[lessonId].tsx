@@ -272,7 +272,7 @@ export default function ServerLessonScreen() {
   }
 
   if (error) {
-    return <CantonesePage><PageHeader title="粤语课程" onBack={() => router.back()} /><View style={styles.center}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>上次服务器同步：已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线状态下不能继续新的课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View></CantonesePage>
+    return <CantonesePage><PageHeader title="粤语课程" onBack={() => router.back()} /><View style={styles.center}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线时暂不能开启新课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View></CantonesePage>
   }
 
   if (!lesson || (snapshot?.source !== 'LOCAL_BUNDLED_V2' && !snapshot?.approvedOnly) || access === 'NOT_RELEASED' || access === null) {
@@ -326,7 +326,7 @@ export default function ServerLessonScreen() {
         /> : null}
         {audioError || audio.error ? <StatusLine tone="danger">{audioError || '标准音频暂时无法播放，请重试。'}</StatusLine> : null}
         {progressError ? <StatusLine tone="danger">{progressError}</StatusLine> : null}
-        {progress?.source === 'LOCAL_ONLY' ? <StatusLine>本机保存的学习进度 · LOCAL_ONLY</StatusLine> : progress?.source === 'CACHE' ? <StatusLine>正在显示上次同步的进度；离线状态不会开放新的课程。</StatusLine> : null}
+        {progress?.source === 'LOCAL_ONLY' ? <StatusLine>学习进度已保存在此设备</StatusLine> : progress?.source === 'CACHE' ? <StatusLine>正在显示最近更新的进度；离线时暂不能开启新课程。</StatusLine> : null}
 
         <View style={styles.navigation}>
           <Pressable accessibilityRole="button" disabled={currentIndex === 0 || progressSaving} onPress={() => { setCurrentIndex((index) => Math.max(0, index - 1)); setProgressError(null); userPlaybackStop.current(); audio.stop() }} style={[styles.navButton, { borderColor: theme.colors.border, opacity: currentIndex === 0 || progressSaving ? 0.4 : 1 }]}>
@@ -361,7 +361,7 @@ function progressErrorText(error: unknown) {
     if (error.status === 403) return '当前账号暂时不能同步学习进度。'
     if (error.status === 404) return '本课暂时不可用，请刷新课程。'
     if (error.status === 429) return '同步请求太频繁，请稍后重试。'
-    if (error.status >= 500) return '服务器暂时无法同步进度，请稍后重试。'
+    if (error.status >= 500) return '暂时无法同步学习进度，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，请联网后重试。'
   }
   return '学习进度暂时无法保存，请稍后重试。'
@@ -373,7 +373,7 @@ function lessonLoadErrorText(error: unknown) {
     if (error.status === 403) return '当前账号暂时不能读取正式课程。'
     if (error.status === 404) return '本课已暂时下架，请刷新课程列表。'
     if (error.status === 429) return '请求太频繁，请稍后重试。'
-    if (error.status >= 500) return '服务器暂时无法读取课程，请稍后重试。'
+    if (error.status >= 500) return '暂时无法加载课程，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，请联网后重试。'
   }
   return '课程数据暂时无法读取，请稍后重试。'
@@ -386,7 +386,7 @@ function answerErrorText(error: unknown) {
     if (error.status === 404) return '这道题已暂时下架，请刷新课程。'
     if (error.status === 409) return '课程状态已变化，请刷新后继续。'
     if (error.status === 429) return '提交太频繁，请稍后重试。'
-    if (error.status >= 500) return '服务器暂时无法判分，请稍后重试。'
+    if (error.status >= 500) return '暂时无法提交答案，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，答案尚未提交；联网后可以重试。'
   }
   return '答案暂时无法保存，请稍后重试。'

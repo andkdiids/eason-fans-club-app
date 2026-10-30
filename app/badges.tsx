@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { BadgeCard } from '@/src/components/BadgeCard'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { ErrorView } from '@/src/components/ErrorView'
@@ -52,7 +52,7 @@ export default function BadgeCenterScreen() {
     try {
       setCollection(await badgesApi.collection())
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '勋章暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '勋章暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -74,7 +74,7 @@ export default function BadgeCenterScreen() {
     } catch (error) {
       // Always reload after a failed mutation so the UI returns to server state.
       await load(true)
-      setMutationError(error instanceof ApiError ? error.message : '勋章状态更新失败，请稍后重试')
+      setMutationError(getUserFacingErrorMessage(error, '勋章状态更新失败，请稍后重试'))
     } finally {
       mutationLock.current = false
       setPending(false)
@@ -104,7 +104,7 @@ export default function BadgeCenterScreen() {
       <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>我的勋章</Text><View style={styles.topSpacer} /></View>
       <View style={[styles.summary, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
         <Text style={[styles.title, { color: theme.colors.text }]}>我的勋章</Text>
-        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>服务端返回的公开收藏与获得状态</Text>
+        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>公开收藏与已获得的勋章</Text>
         <View style={styles.stats}><Text style={[styles.stat, { color: theme.colors.text }]}>{collection.obtainedCount} <Text style={{ color: theme.colors.textMuted }}>已获得</Text></Text><Text style={[styles.stat, { color: theme.colors.text }]}>{collection.visibleTotal} <Text style={{ color: theme.colors.textMuted }}>可见总数</Text></Text>{collection.completionPercentage !== undefined ? <Text style={[styles.stat, { color: theme.colors.text }]}>{collection.completionPercentage}% <Text style={{ color: theme.colors.textMuted }}>公开完成度</Text></Text> : null}</View>
       </View>
       <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>当前佩戴 · {collection.equippedBadges.length} 枚</Text><Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>不限数量</Text></View>

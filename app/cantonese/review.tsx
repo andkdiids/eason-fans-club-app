@@ -109,11 +109,11 @@ function ServerReviewScreen() {
     else setIndex((value) => value + 1)
   }
 
-  if (loading) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.center}><StatusLine>正在读取服务器复习队列…</StatusLine></View></CantonesePage>
+  if (loading) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.center}><StatusLine>正在加载复习内容…</StatusLine></View></CantonesePage>
 
   if (errorMessage && !items.length) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.empty}><StatusLine tone="danger">{errorMessage}</StatusLine><ActionButton label="重新读取" onPress={() => void load()} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
 
-  if (completed) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.finish}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>复习完成</Text><Text style={[styles.finishScore, { color: theme.colors.text }]}>{correctCount} / {correctCount + wrongCount}</Text><Text style={[styles.finishNote, { color: theme.colors.textMuted }]}>{progressSource === 'LOCAL_ONLY' ? '本机保存 · LOCAL_ONLY' : '本轮答题已由服务器保存。'}</Text><ActionButton label="返回学习首页" onPress={() => router.replace('/cantonese')} /><ActionButton label="再复习一次" secondary onPress={() => void load()} /></View></CantonesePage>
+  if (completed) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.finish}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>复习完成</Text><Text style={[styles.finishScore, { color: theme.colors.text }]}>{correctCount} / {correctCount + wrongCount}</Text><Text style={[styles.finishNote, { color: theme.colors.textMuted }]}>{progressSource === 'LOCAL_ONLY' ? '学习进度已保存在此设备。' : '本轮答题已保存。'}</Text><ActionButton label="返回学习首页" onPress={() => router.replace('/cantonese')} /><ActionButton label="再复习一次" secondary onPress={() => void load()} /></View></CantonesePage>
 
   if (!current) return <CantonesePage><PageHeader title="复习" onBack={() => router.back()} /><View style={styles.empty}><Text accessibilityRole="header" style={[styles.finishTitle, { color: theme.colors.text }]}>{questionId ? '这道错题暂不可用' : '目前没有待复习题'}</Text><StatusLine>答错且仍可复习的题目会从已审核课程中载入。</StatusLine><ActionButton label="查看错题集" onPress={() => router.push('/cantonese/mistakes')} /><ActionButton label="返回学习首页" secondary onPress={() => router.replace('/cantonese')} /></View></CantonesePage>
 
@@ -121,7 +121,7 @@ function ServerReviewScreen() {
     <PageHeader title="复习" onBack={() => router.back()} />
     <View style={styles.progressHeader}><ProgressTrack value={index + 1} total={items.length} /><Text style={[styles.progressText, { color: theme.colors.textMuted }]}>{index + 1} / {items.length}</Text></View>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.serverContent}>
-      {progressSource === 'LOCAL_ONLY' ? <StatusLine>本机复习 · LOCAL_ONLY</StatusLine> : null}
+      {progressSource === 'LOCAL_ONLY' ? <StatusLine>学习进度已保存在此设备</StatusLine> : null}
       <SectionLabel>{current.type === 'MULTI_SELECT' ? '选择所有正确选项' : current.type === 'LISTENING' ? '听音选择' : '选择答案'}</SectionLabel>
       <Text accessibilityRole="header" style={[styles.prompt, { color: theme.colors.text }]}>{current.prompt}</Text>
       {current.knowledge.map((item, itemIndex) => <View key={`${current.questionId}:${itemIndex}`} style={[styles.knowledge, { borderColor: theme.colors.border }]}>
@@ -150,7 +150,7 @@ function reviewErrorText(error: unknown) {
     if (error.status === 403) return '当前账号暂时不能读取个人复习记录。'
     if (error.status === 404) return '这道题已暂时下架。'
     if (error.status === 429) return '请求太频繁，请稍后重试。'
-    if (error.status >= 500) return '服务器暂时无法读取复习记录，请稍后重试。'
+    if (error.status >= 500) return '暂时无法加载复习记录，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，请联网后重试。'
   }
   return '复习记录暂时无法读取，请稍后重试。'

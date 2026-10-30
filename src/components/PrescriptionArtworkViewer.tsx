@@ -2,7 +2,7 @@
 import { useEffect, useMemo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
 import { useAppTheme } from '@/src/theme'
 import type { PrescriptionDraw } from '@/src/types/phase5'
@@ -15,10 +15,11 @@ type Props = Readonly<{
   uid?: number | null
   nickname?: string | null
   avatarUrl?: string | null
+  onOpen?: () => void
   onClose: () => void
 }>
 
-function ArtworkGestureView({ draw, width, height, title, uid, nickname, avatarUrl }: Omit<Props, 'onClose'>) {
+function ArtworkGestureView({ draw, width, height, title, uid, nickname, avatarUrl, onOpen }: Omit<Props, 'onClose'>) {
   const scale = useSharedValue(1)
   const startScale = useSharedValue(1)
   const translateX = useSharedValue(0)
@@ -64,8 +65,11 @@ function ArtworkGestureView({ draw, width, height, title, uid, nickname, avatarU
         scale.value = withSpring(2)
       }
     })
-    return Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan))
-  }, [height, scale, startScale, startX, startY, translateX, translateY, width])
+    const singleTap = Gesture.Tap().maxDuration(240).onEnd((_event, success) => {
+      if (success && onOpen) runOnJS(onOpen)()
+    })
+    return Gesture.Simultaneous(Gesture.Exclusive(doubleTap, singleTap), Gesture.Simultaneous(pinch, pan))
+  }, [height, onOpen, scale, startScale, startX, startY, translateX, translateY, width])
 
   const imageStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }, { translateY: translateY.value }, { scale: scale.value }],
