@@ -8,7 +8,6 @@ import {
   LayoutAnimation,
   Modal,
   Pressable,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -31,6 +30,7 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
 import { formatPublicUid } from '@/src/lib/user-identity'
+import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { logQaDiagnostic } from '@/src/lib/qa-diagnostics'
@@ -65,6 +65,7 @@ import { PrescriptionThumbnail } from '@/src/components/PrescriptionSleeve'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
 import { useAppTheme } from '@/src/theme'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 
 export type ProfileUiData = MobileProfile & {
   followerCount?: number
@@ -442,7 +443,7 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
   )
 }
 
-export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void }) {
+export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, onShare }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void; onShare?: () => Promise<void> }) {
   const theme = useAppTheme()
   const [failed, setFailed] = useState(false)
   const [opacity] = useState(() => new Animated.Value(0))
@@ -454,7 +455,8 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }:
   }, [opacity, uri])
 
   return (
-    <Pressable accessibilityLabel={onLongPress ? '打开帖子，长按可从合集移除' : '打开帖子'} accessibilityRole="button" hitSlop={3} onLongPress={onLongPress} delayLongPress={480} onPress={onPress} style={[styles.mediaTile, { aspectRatio, backgroundColor: theme.colors.surfaceMuted, borderRadius: 5 }]}>
+    <View style={[styles.mediaTile, { aspectRatio, backgroundColor: theme.colors.surfaceMuted, borderRadius: 5 }]}>
+      <Pressable accessibilityLabel={onLongPress ? '打开帖子，长按可从合集移除' : '打开作品'} accessibilityRole="button" hitSlop={3} onLongPress={onLongPress} delayLongPress={480} onPress={onPress} style={StyleSheet.absoluteFill}>
       {uri && !failed ? (
         <Animated.Image
           onError={() => setFailed(true)}
@@ -473,14 +475,16 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }:
       ) : null}
       {tile.isVideo ? <View style={[styles.videoMark, { backgroundColor: theme.colors.overlay }]}><SymbolView name={ICON.video} tintColor={theme.colors.surface} size={19} /></View> : null}
       {tile.isPinned || tile.isFeatured ? <View style={{ position: 'absolute', top: 5, left: 5, flexDirection: 'row', gap: 3 }}>{tile.isPinned ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>置顶</Text> : null}{tile.isFeatured ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>精华</Text> : null}</View> : null}
-    </Pressable>
+      </Pressable>
+      {onShare ? <GlobalShareButton onShare={onShare} accessibilityLabel="分享沙龙作品" style={[styles.tileShareButton, { backgroundColor: theme.colors.surface }]} /> : null}
+    </View>
   )
 }
 
-export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void }) {
+export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove, shareSalon = false }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void; shareSalon?: boolean }) {
   return (
     <View accessibilityLabel="帖子档案墙" style={styles.gridRow}>
-      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} /></View>)}
+      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} onShare={shareSalon ? () => shareGlobalTarget({ kind: 'salon', salonPostId: tile.postId, title: tile.title }) : undefined} /></View>)}
       {items.length < columns ? Array.from({ length: columns - items.length }, (_, index) => <View key={`empty-${index}`} style={styles.gridCell} />) : null}
     </View>
   )
@@ -1081,7 +1085,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
 
   const shareProfile = useCallback(() => {
     setMenuVisible(false)
-    void Share.share({ message: `${profile?.displayName || profile?.nickname || '院友'}的主页 https://ecfc.fans/user/${formatPublicUid(uid)}` })
+    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
   }, [profile, uid])
 
   const openPost = useCallback((postId: string) => {
@@ -1256,6 +1260,7 @@ export const styles = StyleSheet.create({
   gridRow: { width: '100%', flexDirection: 'row', gap: 4, marginBottom: 4 },
   gridCell: { flex: 1, minWidth: 0 },
   mediaTile: { width: '100%', overflow: 'hidden' },
+  tileShareButton: { position: 'absolute', top: 3, right: 3, width: 44, height: 44, borderRadius: 22 },
   multiImageMark: { position: 'absolute', top: 9, right: 9, width: 19, height: 19 },
   multiImageBack: { position: 'absolute', top: 0, right: 0, width: 14, height: 14, borderWidth: 1.5, borderRadius: 2, backgroundColor: 'rgba(0, 0, 0, 0.42)' },
   multiImageFront: { position: 'absolute', bottom: 0, left: 0, width: 14, height: 14, borderWidth: 1.5, borderRadius: 2, backgroundColor: 'rgba(0, 0, 0, 0.42)' },

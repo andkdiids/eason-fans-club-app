@@ -7,6 +7,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PostCard } from '@/src/components/PostCard'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { Screen } from '@/src/components/Screen'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
@@ -98,7 +99,7 @@ export default function TopicDetailScreen() {
       <View style={styles.topBar}>
         <Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
         <Text numberOfLines={1} style={[styles.topTitle, { color: theme.colors.text }]}>{topic ? `#${topic.name}` : '话题'}</Text>
-        <View style={styles.topSpacer} />
+        {topic ? <GlobalShareButton target={{ kind: 'topic', topicId: topic.id, title: topic.name }} accessibilityLabel="分享话题" /> : <View style={styles.topSpacer} />}
       </View>
       <View style={[styles.topicHeader, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
         <Text style={[styles.topicName, { color: theme.colors.text }]}>{topic ? `#${topic.name}` : '话题'}</Text>

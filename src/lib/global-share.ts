@@ -1,0 +1,156 @@
+import { formatPublicUid } from '@/src/lib/user-identity'
+
+export type GlobalShareTarget =
+  | { kind: 'post'; postId: string; title: string; summary?: string | null }
+  | { kind: 'profile'; uid: number; nickname?: string | null }
+  | { kind: 'badge'; name: string; rarityLabel?: string | null }
+  | { kind: 'activity'; activityId: string; title: string; description?: string | null; date?: string | null; location?: string | null }
+  | { kind: 'topicActivity'; activityId: string; title: string; description?: string | null; date?: string | null }
+  | { kind: 'topic'; topicId: string; title: string }
+  | { kind: 'salon'; salonPostId: string; title?: string | null }
+  | { kind: 'prescription'; dateKey: string; songTitle: string }
+
+export type GlobalSharePayload = Readonly<{
+  title: string
+  message: string
+  webUrl: string | null
+  deepLink: string | null
+}>
+
+export type GlobalShareAdapter = Readonly<{
+  shareText: (payload: { title: string; message: string }) => Promise<unknown>
+  isFileSharingAvailable: () => Promise<boolean>
+  shareFile: (uri: string, options: { mimeType: string; dialogTitle: string; UTI: string }) => Promise<unknown>
+}>
+
+const WEB_ORIGIN = 'https://ecfc.fans'
+
+function safePathSegment(value: string, field: string) {
+  const segment = value.trim()
+  if (!segment || segment.length > 240 || /[\u0000-\u001f\u007f/?#]/u.test(segment)) throw new Error(`Invalid share ${field}`)
+  return encodeURIComponent(segment)
+}
+
+/** Remove contact details and credentials before any user-facing text enters the sharesheet. */
+export function sanitizeShareText(value: string, maxLength = 220) {
+  return value
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/giu, '[已隐藏]')
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu, '[已隐藏]')
+    .replace(/(?<!\d)(?:\+?\d[\d ()-]{7,}\d)(?!\d)/gu, '[已隐藏]')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .slice(0, maxLength)
+}
+
+export function buildGlobalSharePayload(target: GlobalShareTarget): GlobalSharePayload {
+  let title: string
+  let label: string
+  let webPath: string | null = null
+  let appPath: string | null = null
+
+  switch (target.kind) {
+    case 'post': {
+      const id = safePathSegment(target.postId, 'post id')
+      title = sanitizeShareText(target.title) || '帖子'
+      const summary = sanitizeShareText(target.summary || '', 180)
+      label = [`《${title}》`, summary, '来自私家E院'].filter(Boolean).join('\n')
+      webPath = `/posts/${id}`
+      appPath = `/post/${id}`
+      break
+    }
+    case 'profile': {
+      const uid = formatPublicUid(target.uid)
+      const name = sanitizeShareText(target.nickname || '') || '院友'
+      title = '分享个人主页'
+      label = `来看看 ${name} 的私家E院主页`
+      webPath = `/user/${uid}`
+      appPath = `/user/${uid}`
+      break
+    }
+    case 'badge': {
+      const name = sanitizeShareText(target.name)
+      if (!name) throw new Error('Invalid share badge name')
+      const rarity = sanitizeShareText(target.rarityLabel || '', 30)
+      title = '勋章分享'
+      label = `勋章：${name}${rarity ? ` · ${rarity}` : ''}\n来自私家E院`
+      // Badge IDs are account-scoped in Mobile; no public detail URL is known.
+      break
+    }
+    case 'activity': {
+      const id = safePathSegment(target.activityId, 'activity id')
+      title = sanitizeShareText(target.title) || '活动'
+      label = [
+        title,
+        sanitizeShareText(target.description || '', 180),
+        sanitizeShareText(target.date || '', 90),
+        sanitizeShareText(target.location || '', 120),
+        '在私家E院查看活动详情',
+      ].filter(Boolean).join('\n')
+      webPath = `/activities/${id}`
+      appPath = `/event-center/${id}`
+      break
+    }
+    case 'topicActivity': {
+      const id = safePathSegment(target.activityId, 'topic activity id')
+      title = sanitizeShareText(target.title) || '话题活动'
+      label = [
+        `话题活动：${title}`,
+        sanitizeShareText(target.description || '', 180),
+        sanitizeShareText(target.date || '', 90),
+        '在私家E院查看活动详情',
+      ].filter(Boolean).join('\n')
+      webPath = `/activities/${id}`
+      appPath = `/activities/${id}`
+      break
+    }
+    case 'topic': {
+      const id = safePathSegment(target.topicId, 'topic id')
+      title = sanitizeShareText(target.title) || '话题'
+      label = `话题：${title}`
+      webPath = `/topics/${id}`
+      appPath = `/topic/${id}`
+      break
+    }
+    case 'salon': {
+      const id = safePathSegment(target.salonPostId, 'salon id')
+      title = sanitizeShareText(target.title || '') || '沙龙作品'
+      label = `沙龙作品：${title}`
+      webPath = `/salon/${id}`
+      // There is no Mobile Salon detail route in this release.
+      break
+    }
+    case 'prescription': {
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(target.dateKey)) throw new Error('Invalid prescription date')
+      const song = sanitizeShareText(target.songTitle)
+      if (!song) throw new Error('Invalid prescription title')
+      title = '每日处方图片'
+      label = `每日处方：${song} · ${target.dateKey.replaceAll('-', '.')}\n来自私家E院`
+      // The history/detail is account-scoped; share the rendered artwork without a private route.
+      break
+    }
+  }
+
+  const webUrl = webPath ? `${WEB_ORIGIN}${webPath}` : null
+  const deepLink = appPath ? `ecfc://${appPath.replace(/^\//u, '')}` : null
+  return { title, message: webUrl ? `${label}\n${webUrl}` : label, webUrl, deepLink }
+}
+
+export function isShareablePublishedPost(moderationStatus?: string | null) {
+  return moderationStatus === 'APPROVED'
+}
+
+/** Injectable boundary keeps the share builder verifiable without opening a native sharesheet in tests. */
+export function createGlobalShareDispatcher(adapter: GlobalShareAdapter) {
+  return async (target: GlobalShareTarget, imageUri?: string) => {
+    const payload = buildGlobalSharePayload(target)
+
+    if (imageUri) {
+      if (!(await adapter.isFileSharingAvailable())) throw new Error('当前设备暂不支持分享文件。')
+      await adapter.shareFile(imageUri, { mimeType: 'image/png', dialogTitle: payload.title, UTI: 'public.png' })
+      return
+    }
+
+    await adapter.shareText({ title: payload.title, message: payload.message })
+  }
+}

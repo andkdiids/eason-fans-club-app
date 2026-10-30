@@ -5,6 +5,7 @@ import { eventCenterApi, type EventActivityDetail, type EventRegistrationQuestio
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
 import { useAppTheme } from '@/src/theme'
@@ -109,7 +110,7 @@ export default function EventCenterDetailScreen() {
   const { activity, registration, questions } = detail
   const canRegister = detail.canRegister && !registration
   return <Screen edges={['top']}>
-    <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>活动详情</Text><View style={styles.back} /></View>
+    <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>活动详情</Text><GlobalShareButton target={{ kind: 'activity', activityId: activity.id, title: activity.title, description: activity.subtitle || activity.description, date: dateRange(activity.startsAt, activity.endsAt), location: activity.locationName || activity.locationAddress || activity.onlineUrl }} accessibilityLabel="分享活动" /></View>
     <ScrollView contentContainerStyle={styles.content}>
       <RemoteImage uri={activity.bannerUrl || activity.coverUrl} label={activity.title} style={styles.banner} />
       <Text style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text>

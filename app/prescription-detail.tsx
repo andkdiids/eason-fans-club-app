@@ -6,6 +6,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PrescriptionArtworkViewer } from '@/src/components/PrescriptionArtworkViewer'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
+import { PrescriptionShareAction } from '@/src/components/PrescriptionShareAction'
 import { parsePrescriptionDateParam, PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { Screen } from '@/src/components/Screen'
 import type { PrescriptionDraw } from '@/src/types/phase5'
@@ -89,6 +90,7 @@ export default function PrescriptionDetailScreen() {
           </View>
           {draw.prescriptionCode ? <Text style={[styles.code, { color: theme.colors.textMuted }]}>RX {draw.prescriptionCode}</Text> : null}
           <PrescriptionSaveAction draw={draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+          <PrescriptionShareAction draw={draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
         </View>
       </> : null}
     </ScrollView>

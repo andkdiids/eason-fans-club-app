@@ -8,6 +8,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { activityStatusLabel, topicErrorMessage } from '@/src/lib/topic-activity-v2'
 import type { TopicV2View } from '@/src/types/topic-activity-v2'
 import { TopicActivityFormSection } from '@/src/components/TopicActivityFormSection'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
@@ -61,7 +62,7 @@ function TopicActivityDetailContent() {
       <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
         <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={10}><Text style={{ color: theme.colors.accent, fontSize: 15 }}>‹ 返回</Text></Pressable>
         <Text style={[styles.headerTitle, { color: theme.colors.text }]}>话题活动</Text>
-        <View style={styles.headerSpacer} />
+        {activity ? <GlobalShareButton target={{ kind: 'topicActivity', activityId: activity.id, title: activity.title, description: activity.description, date: dates.join(' — ') }} accessibilityLabel="分享话题活动" /> : <View style={styles.headerSpacer} />}
       </View>
       {loading ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在加载活动…</Text></View> : error || !activity ? <ErrorView message={error || '活动不存在或不可查看'} onRetry={() => void load()} /> : (
         <ScrollView ref={scrollRef} contentContainerStyle={styles.body}>

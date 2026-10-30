@@ -12,6 +12,7 @@ import { repliesApi, type ReplySort, type TopicReviewFilter } from '@/src/api/re
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { DetailActionItem } from '@/src/components/DetailActionItem'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { DETAIL_ACTION_ICON_SIZE } from '@/src/lib/detail-action-layout'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { PostCollectionActions } from '@/src/components/PostCollectionActions'
@@ -27,6 +28,7 @@ import { profileRouteForUid } from '@/src/lib/user-identity'
 import { navigateToPostAuthorProfile } from '@/src/lib/post-author-navigation'
 import { publishPostDeleted, publishPostMutation, subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { canDeleteReplyAction, postActionVisibility } from '@/src/lib/post-action-policy'
+import { isShareablePublishedPost } from '@/src/lib/global-share'
 import { publicAuthorUidFromRoute } from '@/src/lib/post-detail-navigation'
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import { richTextImageSources } from '@/src/lib/rich-content-editor'
@@ -433,7 +435,7 @@ export default function PostDetailScreen() {
 
   return (
     <Screen edges={['top']}>
-      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text>{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : <View pointerEvents="none" style={styles.topSpacer} />}</View>
+      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topActions}>{post && isShareablePublishedPost(post.moderationStatus) ? <GlobalShareButton target={{ kind: 'post', postId: post.id, title: post.title, summary: post.contentPreview }} accessibilityLabel="分享帖子" /> : null}{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : null}</View></View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
           ref={repliesListRef}
@@ -520,7 +522,7 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
   back: { fontSize: 14, fontWeight: '600' },
   topTitle: { fontSize: 15, fontWeight: '600' },
-  topSpacer: { width: 48 },
+  topActions: { minWidth: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
   menuTrigger: { width: 48, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 2 },
   menuBackdrop: { flex: 1, justifyContent: 'flex-end', padding: 16, paddingBottom: 24, backgroundColor: '#0007' },
   menuSheet: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 14, gap: 2 },

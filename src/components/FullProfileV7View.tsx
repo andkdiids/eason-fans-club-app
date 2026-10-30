@@ -9,7 +9,6 @@ import {
   Image,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   View,
@@ -27,6 +26,7 @@ import { Screen } from '@/src/components/Screen'
 import { prescriptionApi } from '@/src/api/prescription'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { formatPublicUid } from '@/src/lib/user-identity'
+import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { settleCollectionList } from '@/src/lib/profile-collection-load'
@@ -789,7 +789,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   }, [])
   const shareProfile = useCallback(() => {
     setMenuVisible(false)
-    void Share.share({ message: `${profile?.displayName || profile?.nickname || '院友'}的主页 https://ecfc.fans/user/${formatPublicUid(uid)}` })
+    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
   }, [profile, uid])
   const openProfileSettings = useCallback(() => {
     setMenuVisible(false)
@@ -993,7 +993,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     if (item.key === 'post-row' && item.draft) {
       return <View style={sharedStyles.gridOuter}><View accessibilityLabel="作品档案墙，草稿在首位" style={sharedStyles.gridRow}><View style={sharedStyles.gridCell}><ProfileDraftGridTile draft={item.draft} aspectRatio={item.aspectRatio} onResume={() => router.push('/create-post')} /></View>{item.items.map((tile) => <View key={tile.postId} style={sharedStyles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={item.aspectRatio} onPress={() => openPost(tile.postId)} /></View>)}{item.items.length + 1 < columns ? Array.from({ length: columns - item.items.length - 1 }, (_, index) => <View key={`draft-empty-${index}`} style={sharedStyles.gridCell} />) : null}</View></View>
     }
-    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : () => Alert.alert('沙龙详情暂未开放', '此版本可查看真实沙龙封面，但移动端详情页尚未接入。')} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
+    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : () => Alert.alert('沙龙详情暂未开放', '此版本可查看真实沙龙封面，但移动端详情页尚未接入。')} shareSalon={workType === 'salon'} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
     if (item.key === 'empty') return <View style={sharedStyles.compactEmpty}><EmptyView message={item.message} /></View>
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}>{item.key === 'loading-more' ? <ActivityIndicator color={theme.colors.accent} size="small" /> : null}<Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void (item.groupId ? loadGroup(item.groupId, 1, false, item.groupOwnerUid ?? null) : loadContent(item.contentId))} /></View>

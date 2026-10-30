@@ -21,6 +21,7 @@ export type ProfileRelationPresentation = {
 
 export type ProfileWallTile = {
   postId: string
+  title?: string
   uri: string
   isMultiImage: boolean
   isVideo: boolean
@@ -195,6 +196,7 @@ export function profileTileFromSalonItem(itemValue: unknown): ProfileWallTile | 
   if (typeof uri !== 'string') return null
   return {
     postId: itemValue.id,
+    ...(typeof itemValue.title === 'string' && itemValue.title.trim() ? { title: itemValue.title.trim() } : {}),
     uri: uri.trim(),
     isMultiImage: media.length > 1,
     isVideo: false,
