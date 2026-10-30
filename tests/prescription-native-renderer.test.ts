@@ -76,9 +76,9 @@ test('a real renderer font failure stays a recoverable error and never becomes a
 
 test('the real recorder draws the current avatar inside the rotated paper coordinate space', () => {
   const { recorder, avatars, rotations } = loadRecorder()
-  const result = recorder({ dateKey: '2026-10-27', points: 22, lyric: { songTitle: '测试', text: '正文' } }, undefined, { uid: 8, nickname: '小熊' }, undefined, { width: () => 240, height: () => 180 })
+  const result = recorder({ dateKey: '2026-10-27', points: 22, lyric: { songTitle: '测试', text: '正文' } }, undefined, { uid: 8, nickname: 'Andkdiids' }, undefined, { width: () => 240, height: () => 180 })
   assert.ok(rotations.includes(result.spec.paperRotation))
-  assert.deepEqual(avatars, [{ x: 482, y: 79, width: 56, height: 56 }])
+  assert.deepEqual(avatars, [{ x: 558, y: 79, width: 56, height: 56 }])
 })
 
 test('long prescription body is fitted from all lines rather than accepted after maxLines truncation', () => {

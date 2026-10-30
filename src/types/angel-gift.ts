@@ -85,12 +85,24 @@ export type AngelGiftCampaign = {
   }
 }
 
+export type AngelGiftCampaignOption = {
+  id: string
+  title: string
+  status: string
+  drawCost: number
+  remainingDraws: number | null
+  availability: string
+}
+
+export type AngelGiftDrawCount = 1 | 5 | 10
+
 export type AngelGiftPageData = {
   moduleName: string
   moduleSubtitle: string
   isAuthenticated: boolean
   user: { balance: number; todayCount: number; totalCount: number } | null
   campaign: AngelGiftCampaign | null
+  campaignOptions: AngelGiftCampaignOption[]
   upcomingCampaign: {
     id: string
     title: string

@@ -218,7 +218,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
             <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>{angelGiftRevealHeading(draw.isNewBadge, draw.isDuplicate)}</Text>
             <Text style={[styles.name, { color: theme.colors.text }]} numberOfLines={2}>{draw.badge?.name || draw.prizeName}</Text>
             {draw.badge?.rarity ? <Text style={[styles.meta, { color: style.primary }]}>{style.label}{draw.isDuplicate ? ' · 已收入余药架' : draw.isNewBadge ? ' · 新收藏' : ''}</Text> : null}
-            {draw.rewardAmount ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>服务器记账 +{draw.rewardAmount} 挂号费</Text> : null}
+            {draw.rewardAmount ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>挂号费 +{draw.rewardAmount}</Text> : null}
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" onPress={onDismiss} style={[styles.actionButton, styles.primaryButton]}><Text style={styles.primaryText}>收下</Text></Pressable>
               <Pressable accessibilityRole="button" onPress={onViewCollection} style={[styles.actionButton, styles.secondaryButton, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}><Text style={[styles.secondaryText, { color: theme.colors.text }]}>查看收藏</Text></Pressable>

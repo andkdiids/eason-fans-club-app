@@ -8,17 +8,10 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
 import { badgeStatusLabel, canEquipBadge, formatBadgeProgress } from '@/src/lib/badges'
+import { getBadgeRarityLabel } from '@/src/lib/angel-gift-material'
 import { formatServerDate } from '@/src/lib/date'
 import type { Badge } from '@/src/types/badges'
 import { useAppTheme } from '@/src/theme'
-
-const rarityLabels: Record<Badge['rarity'], string> = {
-  COMMON: '普通',
-  RARE: '稀有',
-  EPIC: '史诗',
-  LEGENDARY: '传说',
-  LIMITED: '限定',
-}
 
 function DetailRow({ label, value }: { label: string; value?: string | null }) {
   const theme = useAppTheme()
@@ -97,7 +90,7 @@ export default function BadgeDetailScreen() {
         {errorMessage ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
         <View style={[styles.section, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章信息</Text>
-          <DetailRow label="稀有度" value={rarityLabels[badge.rarity]} />
+          <DetailRow label="稀有度" value={getBadgeRarityLabel(badge.rarity)} />
           <DetailRow label="可见性" value={badge.visibility === 'PUBLIC' ? '公开' : badge.visibility === 'HIDDEN' ? '隐藏' : '秘密'} />
           <DetailRow label="获取方式" value={badge.grantType === 'AUTO' ? '自动' : badge.grantType === 'MANUAL' ? '手动' : '活动'} />
           <DetailRow label="获得时间" value={badge.obtainedAt ? formatServerDate(badge.obtainedAt) : null} />

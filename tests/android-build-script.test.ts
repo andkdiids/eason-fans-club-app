@@ -75,7 +75,7 @@ test('missing release credentials fail without running Gradle or prompting', { s
     const missing = `ECFC.TEST.MISSING.${process.pid}.${Date.now()}`
     const run = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', scriptPath, '-Mode', 'CredentialCheck', '-AndroidProjectRoot', root, '-KeystorePath', fakeKeystore, '-StoreCredentialTarget', missing, '-KeyCredentialTarget', missing], { encoding: 'utf8', timeout: 30000 })
     assert.notEqual(run.status, 0)
-    assert.match(run.stdout + run.stderr, /credential is missing or unavailable/i)
+    assert.match(run.stdout + run.stderr, /credential\s+is missing or unavailable/i)
     assert.doesNotMatch(run.stdout + run.stderr, /MUST_NOT_RUN|Read-Host/i)
     assert.match(run.stdout, /SIGNING_ENV_CLEARED=YES/)
   } finally { removeFixture(root) }

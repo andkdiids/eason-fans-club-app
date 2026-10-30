@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { badgeStatusLabel, formatBadgeProgress, canEquipBadge } from '@/src/lib/badges'
+import { getBadgeRarityLabel } from '@/src/lib/angel-gift-material'
 import type { Badge } from '@/src/types/badges'
 import { useAppTheme } from '@/src/theme'
 
@@ -22,7 +23,7 @@ export function BadgeCard({ badge, onPress, onToggleEquip, actionPending = false
         <BadgeImage badge={badge} size={58} />
         <View style={styles.body}>
           <Text numberOfLines={1} style={[styles.name, { color: theme.colors.text }]}>{badge.name}</Text>
-          <Text style={[styles.meta, { color: badge.status === 'OBTAINED' ? theme.colors.success : theme.colors.textMuted }]}>{badgeStatusLabel(badge)}{badge.rarity ? ` · ${badge.rarity}` : ''}</Text>
+          <Text style={[styles.meta, { color: badge.status === 'OBTAINED' ? theme.colors.success : theme.colors.textMuted }]}>{badgeStatusLabel(badge)}{badge.rarity ? ` · ${getBadgeRarityLabel(badge.rarity)}` : ''}</Text>
           {badge.series ? <Text numberOfLines={1} style={[styles.meta, { color: theme.colors.textMuted }]}>系列：{badge.series.name}</Text> : null}
           {progress ? <Text style={[styles.progress, { color: theme.colors.accent }]}>进度 {progress}</Text> : null}
         </View>

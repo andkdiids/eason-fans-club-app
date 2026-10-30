@@ -13,7 +13,7 @@ export function angelGiftErrorPresentation(error: unknown, fallback: string): An
     const timeout = error.category === 'TIMEOUT' || error.code === 'TIMEOUT'
     return {
       title: timeout ? '请求超时' : '网络连接失败',
-      message: timeout ? '连接服务器超时，请检查网络后重试。' : '暂时无法连接网络，请检查网络后重试。',
+      message: timeout ? '连接超时，请检查网络后重试。' : '暂时无法连接网络，请检查网络后重试。',
       kind: 'NETWORK',
     }
   }
@@ -21,8 +21,8 @@ export function angelGiftErrorPresentation(error: unknown, fallback: string): An
   if (error.status === 401) {
     if (error.authRetryDiagnostic?.retryTokenPresent) {
       return {
-        title: '服务暂时不可用',
-        message: '已刷新登录状态，但服务器仍未接受当前请求。请稍后重试。',
+        title: '暂时无法完成请求',
+        message: '登录状态已刷新，但当前请求仍未成功，请稍后重试。',
         kind: 'SERVER',
       }
     }
@@ -43,24 +43,24 @@ export function angelGiftErrorPresentation(error: unknown, fallback: string): An
 
   if (error.status === 404 || error.status === 405) {
     return {
-      title: '服务暂未就绪',
-      message: '天使的礼物服务暂时不可用，请稍后重试。',
+      title: '暂时无法完成请求',
+      message: '天使的礼物暂时不可用，请稍后重试。',
       kind: 'SERVER',
     }
   }
 
   if (error.status >= 500 || error.category === 'SERVER_ERROR') {
     return {
-      title: '服务器暂时不可用',
-      message: '服务器暂时出了点问题，请稍后重试。',
+      title: '暂时无法完成请求',
+      message: '暂时出了点问题，请稍后重试。',
       kind: 'SERVER',
     }
   }
 
   if (error.code === 'API_CONTRACT_ERROR') {
     return {
-      title: '服务数据暂不可用',
-      message: '天使的礼物服务返回的数据暂不可用，请稍后重试。',
+      title: '内容暂不可用',
+      message: '天使的礼物暂时无法读取，请稍后重试。',
       kind: 'CONTRACT',
     }
   }

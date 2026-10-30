@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { parsePrescriptionDateParam, PRESCRIPTION_DESIGN_CANVAS, prescriptionPreviewFrame } from '../src/lib/prescription-design'
+import { parsePrescriptionDateParam, PRESCRIPTION_DESIGN_CANVAS, prescriptionIdentityLayout, prescriptionPreviewFrame } from '../src/lib/prescription-design'
 import { createPrescriptionSeed, PRESCRIPTION_LAYOUTS, PRESCRIPTION_PALETTE, resolvePrescriptionVisual, seededRandom } from '../src/lib/prescription-visual-spec'
 import { prescriptionArtworkUid } from '../src/lib/prescription-artwork-identity'
 import { prescriptionArtworkForeground } from '../src/lib/prescription-artwork-model'
@@ -278,15 +278,25 @@ test('prescription identity keeps the public UID format and names the real user'
 test('prescription poster identity uses paper-local coordinates and follows paper rotation', () => {
   const design = PRESCRIPTION_DESIGN_CANVAS
   const exportSource = source('src/lib/prescription-export.ts')
+  const identityLayout = prescriptionIdentityLayout(170, 162)
+  const longNicknameLayout = prescriptionIdentityLayout(320, 162)
   assert.ok(design.identity.x > 430, 'identity column stays to the right of the brand text')
   assert.ok(design.identity.x + design.identity.width < design.paper.width, 'identity remains inside the paper bounds')
   assert.ok(design.identity.nicknameY < design.title.y, 'identity does not overlap the title region')
-  assert.ok(design.identity.avatarX - design.identity.avatarRadius > 0)
-  assert.ok(design.identity.avatarX + design.identity.avatarRadius < design.identity.x)
-  assert.ok(design.identity.avatarY - design.identity.avatarRadius > 0)
-  assert.ok(design.identity.avatarY + design.identity.avatarRadius < design.title.y)
+  assert.equal(identityLayout.textMaxWidth, 170)
+  assert.equal(identityLayout.textLeft - (identityLayout.avatarX + design.identity.avatarRadius), design.identity.avatarGap)
+  assert.equal(identityLayout.nicknameX + 170, design.identity.x + design.identity.width)
+  assert.equal(identityLayout.uidX + 162, design.identity.x + design.identity.width)
+  assert.ok(identityLayout.avatarX - design.identity.avatarRadius >= design.identity.x)
+  assert.equal(longNicknameLayout.textWidth, identityLayout.textMaxWidth)
+  assert.equal(longNicknameLayout.avatarX - design.identity.avatarRadius, design.identity.x)
+  assert.ok(longNicknameLayout.nicknameX >= design.identity.x + design.identity.avatarRadius * 2 + design.identity.avatarGap)
+  assert.ok(identityLayout.avatarY - design.identity.avatarRadius > 0)
+  assert.ok(identityLayout.avatarY + design.identity.avatarRadius < design.title.y)
   assert.match(exportSource, /canvas\.translate\(paperX, paperY\)[\s\S]*canvas\.rotate\(spec\.paperRotation[\s\S]*nickname\.paint\(canvas/)
-  assert.match(exportSource, /canvas\.rotate\(spec\.paperRotation[\s\S]*if \(avatarImage\) drawAvatar\(canvas, avatarImage\)/)
+  assert.match(exportSource, /prescriptionIdentityLayout\([\s\S]*if \(avatarImage\) drawAvatar\(canvas, avatarImage, identityLayout\.avatarX, identityLayout\.avatarY\)/)
+  assert.match(exportSource, /canvas\.translate\(identityLayout\.nicknameX, identityBox\.nicknameY\)/)
+  assert.match(exportSource, /canvas\.translate\(identityLayout\.uidX, identityBox\.uidY\)/)
   assert.match(exportSource, /identity\.nickname \|\| ''/)
   assert.match(exportSource, /identity\.nicknameFontSizes|identityBox\.nicknameFontSizes/)
   assert.match(exportSource, /PRESCRIPTION_ARTWORK_VERSION/)
