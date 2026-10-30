@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -39,7 +40,7 @@ export default function EventCenterDetailScreen() {
     if (!activityId) { setError('活动不存在'); setLoading(false); return }
     setLoading(true); setError(null)
     try { setDetail(await eventCenterApi.detail(activityId)) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '活动详情暂时无法读取') }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '活动详情暂时无法读取')) }
     finally { setLoading(false) }
   }, [activityId])
   useEffect(() => { void load() }, [load])
@@ -51,30 +52,30 @@ export default function EventCenterDetailScreen() {
     setBusy(true)
     try {
       await eventCenterApi.register(detail.activity.id, answers)
-      Alert.alert('报名已提交', '服务端已确认报名。', [{ text: '查看状态', onPress: () => void load() }])
+      Alert.alert('报名已提交', '报名状态已更新。', [{ text: '查看状态', onPress: () => void load() }])
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '报名结果暂时无法确认'
-      Alert.alert('报名状态待确认', `${message}\n请刷新查看服务端状态，不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
+      const message = getUserFacingErrorMessage(cause, '报名结果暂时无法确认')
+      Alert.alert('报名状态待确认', `${message}\n请刷新查看最新状态，暂时不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
     } finally { setBusy(false) }
   }
 
   const confirmRegistration = () => {
     if (!detail) return
     const fee = detail.activity.registrationFee
-    const feeText = fee > 0 ? `服务端当前显示报名费为 ${fee} 挂号费。最终资格与扣费以服务端为准。` : '此活动当前显示免费报名。资格以服务端为准。'
+    const feeText = fee > 0 ? `当前报名费为 ${fee} 挂号费，资格与扣费按活动规则处理。` : '此活动当前可免费报名，具体资格按活动规则处理。'
     Alert.alert('确认报名', `${feeText}\n提交后会按活动规则保存报名资料。`, [{ text: '再看看', style: 'cancel' }, { text: '确认报名', onPress: () => void register() }])
   }
 
   const cancelRegistration = () => {
     if (!detail || busy) return
-    Alert.alert('取消报名', '服务端会按活动规则判断是否可以取消及退款。是否继续？', [{ text: '保留报名', style: 'cancel' }, { text: '确认取消', style: 'destructive', onPress: () => void (async () => {
+    Alert.alert('取消报名', '是否按活动规则取消报名并处理退款？', [{ text: '保留报名', style: 'cancel' }, { text: '确认取消', style: 'destructive', onPress: () => void (async () => {
       setBusy(true)
       try {
         await eventCenterApi.cancelRegistration(detail.activity.id)
-        Alert.alert('已提交取消', '服务端已确认取消状态。', [{ text: '查看状态', onPress: () => void load() }])
+        Alert.alert('已提交取消', '报名状态已更新。', [{ text: '查看状态', onPress: () => void load() }])
       } catch (cause) {
-        const message = cause instanceof Error ? cause.message : '取消结果暂时无法确认'
-        Alert.alert('状态待确认', `${message}\n请刷新查看服务端状态，不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
+        const message = getUserFacingErrorMessage(cause, '取消结果暂时无法确认')
+        Alert.alert('状态待确认', `${message}\n请刷新查看最新状态，暂时不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
       } finally { setBusy(false) }
     })() }])
   }
@@ -141,7 +142,7 @@ export default function EventCenterDetailScreen() {
         {questions.length ? questions.map(renderQuestion) : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>此活动无需填写额外资料。</Text>}
         <Pressable accessibilityRole="button" disabled={busy} onPress={confirmRegistration} style={[styles.action, { backgroundColor: theme.colors.accent, opacity: busy ? 0.65 : 1 }]}>{busy ? <ActivityIndicator color={theme.colors.surface} /> : <Text style={{ color: theme.colors.surface, fontWeight: '700' }}>确认报名</Text>}</Pressable>
       </View> : null}
-      {!registration && !detail.canRegister ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>当前活动暂不可报名，页面状态由服务端提供。</Text> : null}
+      {!registration && !detail.canRegister ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>当前活动暂不可报名。</Text> : null}
       <View style={{ height: 20 }} />
     </ScrollView>
   </Screen>

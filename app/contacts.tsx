@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import * as Crypto from 'expo-crypto'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { directMessagesApi } from '@/src/api/direct-messages'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -74,7 +74,7 @@ export default function ContactsScreen() {
     } catch (error) {
       if (serial === requestSerial.current) {
         if (append) setLoadMoreError(true)
-        else setErrorMessage(error instanceof ApiError ? error.message : '通讯录暂时无法加载')
+        else setErrorMessage(getUserFacingErrorMessage(error, '通讯录暂时无法加载'))
       }
     } finally {
       if (serial === requestSerial.current) {
@@ -119,7 +119,7 @@ export default function ContactsScreen() {
       } else if (error instanceof ApiError && error.status === 404) {
         Alert.alert('无法打开私信', '用户不存在或已不可用。')
       } else {
-        Alert.alert('私信暂不可用', error instanceof Error ? error.message : '请稍后重试。')
+        Alert.alert('私信暂不可用', getUserFacingErrorMessage(error, '请稍后重试。'))
       }
     } finally {
       openingMessageRef.current = false
@@ -140,7 +140,7 @@ export default function ContactsScreen() {
       await phase4Api.setFriendGroup(groupTarget.id, groupId)
       setGroupTarget(null)
       await load(true)
-    } catch (error) { setErrorMessage(error instanceof ApiError ? error.message : '好友分组更新失败') } finally { setGroupBusy(false) }
+    } catch (error) { setErrorMessage(getUserFacingErrorMessage(error, '好友分组更新失败')) } finally { setGroupBusy(false) }
   }
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后才能查看通讯录。" /></Screen>

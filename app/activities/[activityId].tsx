@@ -79,7 +79,7 @@ function TopicActivityDetailContent() {
           <View style={[styles.section, { borderColor: theme.colors.border }]}>
             <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>活动奖励</Text>
             <Text style={[styles.description, { color: theme.colors.text }]}>{v2?.program?.enabled ? '奖励按下方活动配置及审核结果发放' : rewards.join(' · ') || '本活动暂无额外奖励'}</Text>
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.rewardGrantMode === 'SCHEDULED' ? `统一发放：${activity.rewardGrantAt ? formatServerDate(activity.rewardGrantAt) : '待定'}` : '符合活动规则后由服务器发放'}</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.rewardGrantMode === 'SCHEDULED' ? `统一发放：${activity.rewardGrantAt ? formatServerDate(activity.rewardGrantAt) : '待定'}` : '符合活动条件后领取'}</Text>
           </View>
           {v2?.program?.enabled ? <TopicActivityV2Section key={user?.id || 'public'} initialView={v2} authenticated={status === 'authenticated'} /> : null}
           {status === 'authenticated' && activity.participationMode && activity.participationMode !== 'COMMENT' ? <TopicActivityFormSection activityId={activity.id} mode={activity.participationMode} allowImages={activity.allowImageAttachments === true} canManage={false} canSubmit={activity.displayStatus === 'ONGOING'} focusSubmissionId={focusSubmissionId} onFocusSectionLayout={(y) => { if (focusSubmissionId) scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true }) }} /> : null}

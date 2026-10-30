@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -47,7 +48,7 @@ export default function PrescriptionDetailScreen() {
       if (requestId.current !== currentRequest) return
       setDraw(nextDraw)
     } catch (nextError) {
-      if (requestId.current === currentRequest) setError(nextError instanceof Error ? nextError.message : '处方详情暂时无法加载。')
+      if (requestId.current === currentRequest) setError(getUserFacingErrorMessage(nextError, '处方详情暂时无法加载。'))
     } finally {
       if (requestId.current === currentRequest) setLoading(false)
     }

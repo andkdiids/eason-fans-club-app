@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Svg, { Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ApiError, apiClient } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage, apiClient } from '@/src/api/client'
 import { activitiesApi } from '@/src/api/activities'
 import { postsApi } from '@/src/api/posts'
 import { profileApi } from '@/src/api/profile'
@@ -147,7 +147,7 @@ export default function PostDetailScreen() {
       setReplyPage(response.page)
       setReplyHasMore(response.hasMore)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '评论暂时无法加载')
+      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '评论暂时无法加载'))
     } finally {
       setLoadingReplies(false)
     }
@@ -165,7 +165,7 @@ export default function PostDetailScreen() {
     } catch (error) {
       if (await handleAuthError(error)) return
       if (error instanceof ApiError && error.status === 404) setNotFound(true)
-      else setErrorMessage(error instanceof ApiError ? error.message : '帖子暂时无法加载')
+      else setErrorMessage(getUserFacingErrorMessage(error, '帖子暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -234,7 +234,7 @@ export default function PostDetailScreen() {
       if (pinned?.id === reply.id) setPinned((current) => current ? { ...current, liked: response.isLiked, likeCount: response.likeCount } : current)
     } catch (error) {
       setReplies((current) => updateReplyTree(current, reply.id, (item) => ({ ...item, liked: !nextLiked, likeCount: Math.max(0, item.likeCount + (nextLiked ? -1 : 1)) })))
-      setErrorMessage(error instanceof ApiError ? error.message : '点赞失败，请稍后重试')
+      setErrorMessage(getUserFacingErrorMessage(error, '点赞失败，请稍后重试'))
     }
   }
 
@@ -254,7 +254,7 @@ export default function PostDetailScreen() {
       publishPostMutation({ type: 'updated', postId: post.id, patch: { replyCount: post.replyCount + 1 } })
       await loadReplies(1, true)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '回复失败，请稍后重试')
+      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '回复失败，请稍后重试'))
     } finally {
       setSending(false)
     }
@@ -273,7 +273,7 @@ export default function PostDetailScreen() {
       const result = await postsApi.setFavorite(post.id, !Boolean(post.favoritedByMe))
       setPost((current) => current ? { ...current, favoritedByMe: result.isFavorited, favoriteCount: result.favoriteCount } : current)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '收藏操作暂时失败，请稍后重试')
+      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '收藏操作暂时失败，请稍后重试'))
     } finally {
       favoriteMutationLock.current = false
       setFavoriting(false)
@@ -298,7 +298,7 @@ export default function PostDetailScreen() {
           setReplies((current) => updateReplyTree(current, reply.id, update))
           setPinned((current) => current?.id === reply.id ? update(current) : current)
         }).catch(async (error) => {
-          if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '审核操作失败，请稍后重试')
+          if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '审核操作失败，请稍后重试'))
         }).finally(() => setReviewingSubmissionId(null))
       } },
     ])
@@ -315,7 +315,7 @@ export default function PostDetailScreen() {
         setPost((current) => current ? { ...current, replyCount: result.replyCount } : current)
         if (parentPostId) publishPostMutation({ type: 'updated', postId: parentPostId, patch: { replyCount: result.replyCount } })
       } catch (error) {
-        setErrorMessage(error instanceof ApiError ? error.message : '删除评论失败，请稍后重试')
+        setErrorMessage(getUserFacingErrorMessage(error, '删除评论失败，请稍后重试'))
       } finally {
         setDeletingReplyId(null)
       }
@@ -339,7 +339,7 @@ export default function PostDetailScreen() {
             publishPostDeleted(targetPostId)
             router.back()
           } catch (error) {
-            setErrorMessage(error instanceof ApiError ? error.message : '删除帖子失败，请稍后重试')
+            setErrorMessage(getUserFacingErrorMessage(error, '删除帖子失败，请稍后重试'))
           }
         })()
       } },
@@ -358,7 +358,7 @@ export default function PostDetailScreen() {
       setPost((current) => current ? { ...current, ...patch } : current)
       publishPostMutation({ type: 'updated', postId: targetPostId, patch })
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '帖子管理操作失败，请刷新后重试')
+      setErrorMessage(getUserFacingErrorMessage(error, '帖子管理操作失败，请刷新后重试'))
     } finally {
       setManagementBusy(false)
     }

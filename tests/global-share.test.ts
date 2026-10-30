@@ -237,10 +237,13 @@ test('RC4 in-app friend share uses existing contacts, server-authorized DM, and 
   assert.doesNotMatch(contacts, /shareGlobalImage|Share\.share/u)
 })
 
-test('RC4 prescription PNG export is deferred until the user chooses image sharing', () => {
+test('daily prescription shares the original exported PNG directly through the native sharesheet', () => {
   const action = source('src/components/PrescriptionShareAction.tsx')
-  const provider = source('src/components/GlobalShareCardProvider.tsx')
-  assert.match(action, /shareGlobalTarget\([\s\S]*?async \(\) => \(await exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)\)\.uri/u)
-  assert.doesNotMatch(action, /const artwork = await exportPrescriptionPng/u)
-  assert.match(provider, /const localImage = request\.imageUri \|\| await request\.prepareImage\?\.\(\)/u)
+  const checkin = source('app/checkin.tsx')
+  assert.match(action, /import \* as Sharing from 'expo-sharing'/u)
+  assert.match(action, /const image = await exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/u)
+  assert.match(action, /Sharing\.shareAsync\(image\.uri, \{ mimeType: 'image\/png'/u)
+  assert.doesNotMatch(action, /shareGlobalTarget|GlobalShareCardProvider|二维码|exportGlobalShare/u)
+  assert.match(checkin, /<PrescriptionSaveAction draw=\{prescription\.draw\} compact/u)
+  assert.match(checkin, /<PrescriptionShareAction draw=\{prescription\.draw\} compact/u)
 })

@@ -3,7 +3,7 @@ import { File } from 'expo-file-system'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { phase4Api } from '@/src/api/phase4'
 import { postsApi } from '@/src/api/posts'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -137,7 +137,7 @@ export default function CreatePostScreen() {
       }
       hydrated.current = true
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '发帖编辑器暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '发帖编辑器暂时无法加载'))
     } finally {
       setLoading(false)
     }
@@ -160,7 +160,7 @@ export default function CreatePostScreen() {
       setNotice('草稿已同步')
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setNotice('草稿已在其他设备更新，请重新打开草稿')
-      else setNotice(error instanceof ApiError ? error.message : '草稿同步失败，稍后可重试')
+      else setNotice(getUserFacingErrorMessage(error, '草稿同步失败，稍后可重试'))
     } finally {
       setSaving(false)
     }
@@ -232,7 +232,7 @@ export default function CreatePostScreen() {
       setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'uploaded', remoteUrl: response.url, uri: response.url } : row))
       return response.url
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : '图片上传失败，可点击重试'
+      const message = getUserFacingErrorMessage(error, '图片上传失败，可点击重试')
       setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'failed', error: message } : row))
       throw error
     }
@@ -267,7 +267,7 @@ export default function CreatePostScreen() {
       setErrorMessage(null)
       return response.url
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : '图片上传失败，请稍后重试'
+      const message = getUserFacingErrorMessage(error, '图片上传失败，请稍后重试')
       setAttachments((current) => current.map((item) => item.id === attachment.id ? { ...item, state: 'failed', error: message } : item))
       setErrorMessage(message)
       return null
@@ -333,7 +333,7 @@ export default function CreatePostScreen() {
       await phase4Api.deleteDraft().catch(() => undefined)
       router.replace(postDetailRoute(response.post.id, user?.uid))
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '发布失败，当前内容已保留')
+      setErrorMessage(getUserFacingErrorMessage(error, '发布失败，当前内容已保留'))
     } finally {
       setPublishing(false)
     }

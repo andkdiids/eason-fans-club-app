@@ -14,7 +14,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
 import { directMessagesApi } from '@/src/api/direct-messages'
@@ -794,7 +794,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       const renamedGroup = editor.group
       if (renamedGroup) setSelectedPostCollection((current) => current?.id === renamedGroup.id ? { ...renamedGroup, name: trimmed } : current)
     } catch (error) {
-      Alert.alert('无法保存', error instanceof ApiError ? error.message : '合集暂时无法保存，请重试。')
+      Alert.alert('无法保存', getUserFacingErrorMessage(error, '合集暂时无法保存，请重试。'))
     }
   }, [editor, loadGroups])
 
@@ -808,7 +808,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
             setSelectedPostCollection((current) => current?.id === group.id ? null : current)
             await loadGroups('OWN_POSTS', true)
           } catch (error) {
-            Alert.alert('无法删除', error instanceof ApiError ? error.message : '合集暂时无法删除，请重试。')
+            Alert.alert('无法删除', getUserFacingErrorMessage(error, '合集暂时无法删除，请重试。'))
           }
         })()
       } },

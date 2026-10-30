@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleS
 import { useFocusEffect, useRouter } from 'expo-router'
 import Svg, { Circle, Path } from 'react-native-svg'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { homeApi } from '@/src/api/home'
 import { pointsApi } from '@/src/api/points'
@@ -167,7 +167,7 @@ export default function HomeScreen() {
     if (homeResult.status === 'rejected' && checkinResult.status === 'rejected' && prescriptionResult.status === 'rejected') {
       const firstError = [homeResult, checkinResult, prescriptionResult].find((result) => result.status === 'rejected')
       const reason = firstError && firstError.status === 'rejected' ? firstError.reason : null
-      setErrorMessage(reason instanceof ApiError && reason.status === 401 ? '首页数据暂时无法读取，请稍后重试。' : reason instanceof ApiError ? reason.message : '首页数据暂时无法加载')
+      setErrorMessage(reason instanceof ApiError && reason.status === 401 ? '首页数据暂时无法读取，请稍后重试。' : getUserFacingErrorMessage(reason, '首页数据暂时无法加载'))
     }
     hasLoaded.current = true
     setLoading(false)
@@ -210,7 +210,7 @@ export default function HomeScreen() {
           if (recovered) syncPoints()
         } catch { recovered = false }
       }
-      if (!recovered) setCheckinError(error instanceof ApiError ? error.message : '挂号未完成，请稍后重试')
+      if (!recovered) setCheckinError(getUserFacingErrorMessage(error, '挂号未完成，请稍后重试'))
     } finally {
       checkinLock.current = false
       setCheckinPending(false)
@@ -239,7 +239,7 @@ export default function HomeScreen() {
           if (recovered) syncPoints()
         } catch { recovered = false }
       }
-      if (!recovered) setPrescriptionError(error instanceof ApiError ? error.message : '今日处方未完成，请稍后重试')
+      if (!recovered) setPrescriptionError(getUserFacingErrorMessage(error, '今日处方未完成，请稍后重试'))
     } finally {
       prescriptionLock.current = false
       setPrescriptionPending(false)

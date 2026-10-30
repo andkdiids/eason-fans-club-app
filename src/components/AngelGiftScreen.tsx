@@ -6,7 +6,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTimin
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
 import { canAffordAngelGiftDraw, canSwitchAngelGiftCampaign, isAngelGiftCampaignBound, isDefinitiveAngelGiftDrawRejection, visibleAngelGiftCampaigns, type PendingAngelGiftDraw } from '@/src/lib/angel-gift-batch'
 import { clearPendingAngelGiftDraw, readPendingAngelGiftDraw, savePendingAngelGiftDraw } from '@/src/lib/angel-gift-pending'
@@ -382,7 +382,7 @@ export function AngelGiftScreen() {
       skipRequested.current = false
       if (error instanceof ApiError && isDefinitiveAngelGiftDrawRejection(error.code)) {
         try { await clearPendingAngelGiftDraw(userId); setPendingDraw(null) } catch { setPendingError('无法清除上次抽取状态，请重新进入后核对。') }
-        setActionError(error.message)
+        setActionError(getUserFacingErrorMessage(error, '结果暂未确认，请稍后重试。'))
       } else {
         setActionError(error instanceof Error && error.message === 'DRAW_STORAGE_UNAVAILABLE' ? '本次抽取没有发送，请重新进入后再试。' : '结果暂未确认。请使用原请求重试，避免重复扣费。')
       }

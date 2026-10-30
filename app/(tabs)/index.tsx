@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError, apiClient } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage, apiClient } from '@/src/api/client'
 import { forumApi } from '@/src/api/forum'
 import { repliesApi } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -109,7 +109,7 @@ export default function SquareScreen() {
         await signOut()
         return
       }
-      setErrorMessage(error instanceof ApiError ? error.message : '广场暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '广场暂时无法加载'))
     } finally {
       if (kind === 'refresh') refreshInFlight.current = false
       if (kind === 'more') paginationInFlight.current = false

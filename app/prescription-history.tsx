@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { LoadingView } from '@/src/components/LoadingView'
@@ -14,7 +14,7 @@ import type { PrescriptionHistory, PrescriptionHistoryRecord } from '@/src/types
 import { useAppTheme } from '@/src/theme'
 
 function getErrorMessage(error: unknown) {
-  return error instanceof ApiError ? error.message : '历史处方暂时无法加载'
+  return getUserFacingErrorMessage(error, '历史处方暂时无法加载')
 }
 
 export default function PrescriptionHistoryScreen() {
@@ -125,7 +125,7 @@ export default function PrescriptionHistoryScreen() {
             <TextInput value={dateDraft} onChangeText={setDateDraft} onSubmitEditing={applySearch} returnKeyType="search" placeholder="日期 YYYY-MM-DD（可选）" placeholderTextColor={theme.colors.textMuted} autoCapitalize="none" style={[styles.dateInput, { color: theme.colors.text, backgroundColor: theme.colors.surfaceMuted }]} />
             <Pressable accessibilityRole="button" onPress={applySearch} style={[styles.searchButton, { backgroundColor: theme.colors.accent }]}><Text style={styles.searchButtonText}>查找</Text></Pressable>
           </View>
-          <Text style={[styles.searchHint, { color: theme.colors.textMuted }]}>结果仍来自处方历史服务端搜索。</Text>
+          <Text style={[styles.searchHint, { color: theme.colors.textMuted }]}>搜索处方历史记录。</Text>
         </View> : null}
         <View style={styles.shelfHeader}><Text style={[styles.shelfTitle, { color: theme.colors.text }]}>{appliedQuery || appliedDate ? '搜索结果' : '唱片架'}</Text><Text style={[styles.shelfCount, { color: theme.colors.textMuted }]}>{history ? `${history.pagination.total} 张` : ''}</Text></View>
         <View style={[styles.shelfRule, { backgroundColor: theme.colors.border }]} />

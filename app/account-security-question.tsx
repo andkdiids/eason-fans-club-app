@@ -86,7 +86,7 @@ export default function AccountSecurityQuestionScreen() {
             </View>
           ) : null}
           <Text style={[styles.description, { color: theme.colors.textMuted }]}>
-            {status?.securityQuestionsSet ? '修改时需要验证当前密码。答案会由服务器安全保存，不会返回给 App。' : '设置一个你容易记住、他人难以猜到的问题与答案。'}
+            {status?.securityQuestionsSet ? '修改时需要验证当前密码。答案会安全保存，只有你可以查看。' : '设置一个你容易记住、他人难以猜到的问题与答案。'}
           </Text>
           {status?.securityQuestionsSet ? (
             <>

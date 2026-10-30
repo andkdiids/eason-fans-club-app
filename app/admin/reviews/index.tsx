@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
 import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { adminReviewsApi } from '@/src/api/admin-reviews'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
 import { type AdminReviewItem, type AdminReviewPage, type ReviewSourceType, type ReviewStatus, reviewPageAfterDecision } from '@/src/lib/admin-review'
@@ -52,7 +52,7 @@ export default function AdminReviewsScreen() {
       setError(null)
     } catch (cause) {
       if (id !== requestId.current) return
-      setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有帖子审核权限' : cause instanceof Error ? cause.message : '审核列表加载失败')
+      setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有帖子审核权限' : getUserFacingErrorMessage(cause, '审核列表加载失败'))
     } finally {
       if (id === requestId.current) {
         busy.current = false

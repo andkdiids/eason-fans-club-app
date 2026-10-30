@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { ErrorView } from '@/src/components/ErrorView'
@@ -41,7 +41,7 @@ export default function BadgeDetailScreen() {
     try {
       setBadge((await badgesApi.detail(badgeId)).badge)
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '勋章详情暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '勋章详情暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -64,7 +64,7 @@ export default function BadgeDetailScreen() {
     } catch (error) {
       // Re-read after either outcome; the server remains the source of truth.
       await load(true)
-      setErrorMessage(error instanceof ApiError ? error.message : '佩戴状态更新失败，请稍后重试')
+      setErrorMessage(getUserFacingErrorMessage(error, '佩戴状态更新失败，请稍后重试'))
     } finally {
       mutationLock.current = false
       setPending(false)
@@ -102,7 +102,7 @@ export default function BadgeDetailScreen() {
         </View>
         {badge.description ? <View style={[styles.section, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>描述</Text><Text style={[styles.paragraph, { color: theme.colors.textMuted }]}>{badge.description}</Text></View> : null}
         {badge.acquisitionDescription ? <View style={[styles.section, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>获取条件</Text><Text style={[styles.paragraph, { color: theme.colors.textMuted }]}>{badge.acquisitionDescription}</Text></View> : null}
-        {badge.progress ? <View style={[styles.section, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>服务端进度</Text>{badge.progress.progressUnsupported ? <Text style={[styles.paragraph, { color: theme.colors.textMuted }]}>当前勋章暂不提供进度。</Text> : <><View style={styles.progressHeader}><Text style={[styles.progressValue, { color: theme.colors.accent }]}>{progress || '—'}</Text><Text style={[styles.progressPercentage, { color: theme.colors.textMuted }]}>{badge.progress.percentage}%</Text></View><View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceMuted }]}><View style={[styles.progressFill, { backgroundColor: theme.colors.accent, width: `${Math.max(0, Math.min(100, badge.progress.percentage))}%` }]} /></View></>}</View> : null}
+        {badge.progress ? <View style={[styles.section, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章进度</Text>{badge.progress.progressUnsupported ? <Text style={[styles.paragraph, { color: theme.colors.textMuted }]}>当前勋章暂不提供进度。</Text> : <><View style={styles.progressHeader}><Text style={[styles.progressValue, { color: theme.colors.accent }]}>{progress || '—'}</Text><Text style={[styles.progressPercentage, { color: theme.colors.textMuted }]}>{badge.progress.percentage}%</Text></View><View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceMuted }]}><View style={[styles.progressFill, { backgroundColor: theme.colors.accent, width: `${Math.max(0, Math.min(100, badge.progress.percentage))}%` }]} /></View></>}</View> : null}
         {series ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/badge-series/[seriesId]', params: { seriesId: series.id } })} style={[styles.section, styles.seriesLink, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><View style={styles.seriesCopy}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>所属系列</Text><Text style={[styles.paragraph, { color: theme.colors.textMuted }]}>{series.name}{series.description ? ` · ${series.description}` : ''}</Text></View><Text style={{ color: theme.colors.accent, fontSize: 24 }}>›</Text></Pressable> : null}
       </ScrollView>
       {refreshing ? <ActivityIndicator color={theme.colors.accent} style={styles.refreshIndicator} /> : null}

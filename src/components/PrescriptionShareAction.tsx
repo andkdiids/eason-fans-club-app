@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
+import * as Sharing from 'expo-sharing'
 import type { PrescriptionDraw } from '@/src/types/phase5'
 import { exportPrescriptionPng } from '@/src/lib/prescription-export'
-import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork-identity'
 import { useAppTheme } from '@/src/theme'
 
@@ -18,12 +18,13 @@ export function PrescriptionShareAction({ draw, uid, nickname, avatarUrl, compac
     if (pending || !draw.lyric?.text || !draw.lyric.songTitle) return
     setPending(true)
     try {
-      await shareGlobalTarget(
-        { kind: 'prescription', dateKey: draw.dateKey, songTitle: draw.lyric.songTitle },
-        undefined,
-        'app',
-        async () => (await exportPrescriptionPng(draw, undefined, { uid, nickname, avatarUrl })).uri,
-      )
+      const image = await exportPrescriptionPng(draw, undefined, { uid, nickname, avatarUrl })
+      const available = await Sharing.isAvailableAsync()
+      if (!available) {
+        Alert.alert('暂时无法分享', '当前设备暂不支持分享图片，请稍后重试。')
+        return
+      }
+      await Sharing.shareAsync(image.uri, { mimeType: 'image/png', dialogTitle: '分享每日处方', UTI: 'public.png' })
     } catch {
       Alert.alert('暂时无法分享', '请稍后重试。')
     } finally {

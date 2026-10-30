@@ -1211,7 +1211,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
         showsVerticalScrollIndicator={false}
         stickyHeaderIndices={[3]}
       />
-      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? () => { setMenuVisible(false); Alert.alert('编辑资料暂不可用', '当前版本没有可复用的个人资料更新接口。') } : undefined} onSettings={isSelf ? () => { setMenuVisible(false); router.push('/profile-settings') } : undefined} />
+      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? () => { setMenuVisible(false); Alert.alert('编辑资料暂不可用', '个人资料编辑暂不可用，请稍后再试。') } : undefined} onSettings={isSelf ? () => { setMenuVisible(false); router.push('/profile-settings') } : undefined} />
     </Screen>
   )
 }

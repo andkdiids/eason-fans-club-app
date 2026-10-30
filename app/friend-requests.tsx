@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
@@ -33,7 +33,7 @@ export default function FriendRequestsScreen() {
       setReceived(incoming.requests)
       setSent(outgoing.requests)
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '好友申请暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '好友申请暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -48,7 +48,7 @@ export default function FriendRequestsScreen() {
       else await phase4Api.rejectFriendRequest(requestId)
       await load(true)
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '好友申请操作失败')
+      setErrorMessage(getUserFacingErrorMessage(error, '好友申请操作失败'))
     } finally { setBusyId(null) }
   }
 
