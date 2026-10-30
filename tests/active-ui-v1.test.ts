@@ -162,8 +162,9 @@ test('1v1 shows only the server LISTEN_DUEL_BRANCH record and a real empty state
 })
 
 test('New Life task actions use known native routes and claims remain API-driven', () => {
-  assert.equal(getMobileTaskRoute('DAILY_CHECKIN'), '/checkin')
-  assert.equal(getMobileTaskRoute('FIRST_BADGE'), '/badges')
-  assert.equal(getMobileTaskRoute('UNMAPPED'), undefined)
+  assert.equal(getMobileTaskRoute({ code: 'DAILY_CHECKIN', actionHref: '/checkin' }), '/checkin')
+  assert.equal(getMobileTaskRoute({ code: 'FIRST_BADGE', actionHref: '/badges' }), '/badges')
+  assert.equal(getMobileTaskRoute({ code: 'UNMAPPED', actionHref: '/badges' }), undefined)
+  assert.equal(getMobileTaskRoute({ code: 'DAILY_CHECKIN' }), undefined)
   assert.match(read('src/components/ActiveSyndromeOverlay.tsx'), /dataSource\.claimNewLifeTask\(taskCode\)/)
 })

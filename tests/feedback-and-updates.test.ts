@@ -8,7 +8,7 @@ const root = process.cwd()
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8')
 const environment = {
   versionName: '1.0.0-beta.21',
-  versionCode: 25,
+  versionCode: 26,
   platform: 'android' as const,
   androidVersion: '16',
   deviceModel: 'Pixel test model',
@@ -18,7 +18,7 @@ test('feedback uses the existing supported categories and bounded environment de
   assert.deepEqual(MOBILE_FEEDBACK_TYPES.map((item) => item.value), ['SUGGESTION', 'BUG', 'CONTENT', 'OTHER'])
   const description = buildMobileFeedbackDescription('A useful feedback body', environment)
   assert.match(description, /App 版本：1\.0\.0-beta\.21/)
-  assert.match(description, /versionCode：25/)
+  assert.match(description, /versionCode：26/)
   assert.match(description, /Android：16/)
   assert.match(description, /设备型号：Pixel test model/)
   assert.ok(description.length <= 2000)
@@ -44,5 +44,7 @@ test('feedback and updates screen reuses the shared updater and exposes loading,
   assert.match(screen, /感谢你的反馈/)
   assert.match(screen, /提交失败，请稍后重试/)
   assert.match(read('app/profile-settings.tsx'), /router\.push\('\/feedback-and-updates'\)/)
+  assert.match(read('src/lib/phase6a.ts'), /featureKey: 'FEEDBACK',[^\n]*href: '\/feedback-and-updates'/)
+  assert.match(read('src/lib/phase6a.ts'), /FEEDBACK: '\/feedback-and-updates'/)
   assert.match(read('app/_layout.tsx'), /Stack\.Screen name="feedback-and-updates"/)
 })

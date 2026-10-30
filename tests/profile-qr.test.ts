@@ -19,6 +19,8 @@ test('my QR encodes the canonical public profile URL and scanner resolves it to 
 test('the profile secondary menu only exposes self QR after profile data is loaded and keeps the existing scanner', () => {
   const source = read('src/components/FullProfileV7View.tsx')
   assert.match(source, /QRCode value=\{profileUrl\}/)
+  assert.doesNotMatch(source, /function ProfileMyQrOverlay[\s\S]*?<Avatar[\s\S]*?私家E院 Logo/)
+  assert.match(source, /QRCode value=\{profileUrl\}[\s\S]*?logo=\{require\('\.\.\/\.\.\/assets\/images\/icon\.png'\)\}/)
   assert.match(source, /buildGlobalSharePayload\(\{ kind: 'profile', uid/)
   assert.match(source, /if \(!isSelf \|\| !profile\) return[\s\S]*setRootOverlay\(<ProfileMyQrOverlay profile=\{profile\} profileUrl=\{profileQrUrl \?\? undefined\}/)
   assert.match(source, /function ProfileQrActionsOverlay[\s\S]*isSelf \? <Pressable[\s\S]*我的二维码/)

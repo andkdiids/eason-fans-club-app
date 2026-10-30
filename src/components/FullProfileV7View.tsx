@@ -194,7 +194,6 @@ function ProfileMyQrOverlay({ profile, profileUrl, onClose }: { profile: Profile
     <Pressable accessibilityLabel="关闭我的二维码" onPress={onClose} style={[v7Styles.qrScrim, { backgroundColor: theme.colors.modalScrim }]} testID="profile-my-qr-overlay">
       <Pressable onPress={(event) => event.stopPropagation()} style={[v7Styles.myQrCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭我的二维码" onPress={onClose} style={v7Styles.myQrClose}><Text style={{ color: theme.colors.textMuted, fontSize: 24 }}>×</Text></Pressable>
-        <Image accessibilityLabel="私家E院 Logo" source={require('../../assets/images/icon.png')} resizeMode="contain" style={v7Styles.myQrLogo} />
         <Avatar uri={profile.avatarUrl ?? undefined} label={profile.displayName || profile.nickname} size={68} />
         <Text numberOfLines={1} style={[v7Styles.myQrName, { color: theme.colors.text }]}>{profile.displayName || profile.nickname}</Text>
         <Text style={[v7Styles.myQrUid, { color: theme.colors.textMuted }]}>UID {formatPublicUid(profile.uid)}</Text>
@@ -1173,7 +1172,6 @@ const v7Styles = {
   qrCancel: { minHeight: 50, alignItems: 'center' as const, justifyContent: 'center' as const, borderTopWidth: StyleSheet.hairlineWidth },
   myQrCard: { alignItems: 'center' as const, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, paddingHorizontal: 22, paddingTop: 30, paddingBottom: 26 },
   myQrClose: { position: 'absolute' as const, top: 8, right: 12, width: 44, height: 44, alignItems: 'center' as const, justifyContent: 'center' as const, zIndex: 1 },
-  myQrLogo: { width: 42, height: 42 },
   myQrName: { maxWidth: '100%' as const, fontSize: 18, fontWeight: '700' as const },
   myQrUid: { fontSize: 13, marginBottom: 8 },
   myQrCaption: { fontSize: 13, marginTop: 4 },

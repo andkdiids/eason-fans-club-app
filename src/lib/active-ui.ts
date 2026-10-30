@@ -30,10 +30,7 @@ export type ActiveQuickAccessKey = 'chat' | 'friends' | 'today' | 'new-life'
 export type ActiveTaskRoute =
   | '/checkin'
   | '/entertainment'
-  | '/entertainment/listen'
   | '/(tabs)/index'
-  | '/(tabs)/profile'
-  | '/(tabs)/notifications'
   | '/create-post'
   | '/profile-edit'
   | '/contacts'
@@ -42,9 +39,11 @@ export type ActiveTaskRoute =
   | '/badges'
 
 export const TASK_NAVIGATION_ROUTE_ALLOWLIST: readonly ActiveTaskRoute[] = [
-  '/checkin', '/entertainment', '/entertainment/listen', '/(tabs)/index', '/(tabs)/profile',
-  '/(tabs)/notifications', '/create-post', '/profile-edit', '/contacts', '/event-center', '/beethoven', '/badges',
+  '/checkin', '/entertainment', '/(tabs)/index', '/create-post', '/profile-edit',
+  '/contacts', '/event-center', '/beethoven', '/badges',
 ]
+
+const ECFC_WEB_ORIGIN = 'https://ecfc.fans'
 
 export const ACTIVE_TASK_CODES = [
   'DAILY_CHECKIN', 'DAILY_PRESCRIPTION', 'DAILY_GAME', 'DAILY_COMMENT', 'POST_LIKE_ACTIVE', 'CONTENT_SHARE_ACTIVE', 'PUBLISH_POST_ACTIVE',
@@ -54,56 +53,102 @@ export const ACTIVE_TASK_CODES = [
 
 export type ActiveTaskCode = typeof ACTIVE_TASK_CODES[number]
 export type ActiveTaskNavigation =
-  | Readonly<{ clickable: true; route: ActiveTaskRoute; fallback: null }>
-  | Readonly<{ clickable: false; route: null; fallback: string }>
+  | Readonly<{ type: 'internal'; href: ActiveTaskRoute }>
+  | Readonly<{ type: 'external'; url: string }>
+  | Readonly<{ type: 'none'; fallback: string }>
 
-const route = (value: ActiveTaskRoute): ActiveTaskNavigation => ({ clickable: true, route: value, fallback: null })
-const unavailable: ActiveTaskNavigation = { clickable: false, route: null, fallback: '此任务将在符合条件后自动完成' }
+type ActiveTaskDestination = Readonly<{
+  actionHref: string
+  navigation: Exclude<ActiveTaskNavigation, { type: 'none' }>
+}>
 
-/** Explicit map of every Server growth task. Server hrefs are never used to build client routes. */
-export const ACTIVE_TASK_NAVIGATION: Readonly<Record<ActiveTaskCode, ActiveTaskNavigation>> = {
-  DAILY_CHECKIN: route('/checkin'),
-  DAILY_PRESCRIPTION: route('/checkin'),
-  DAILY_GAME: route('/entertainment'),
-  DAILY_COMMENT: route('/(tabs)/index'),
-  POST_LIKE_ACTIVE: route('/(tabs)/index'),
-  CONTENT_SHARE_ACTIVE: route('/(tabs)/index'),
-  PUBLISH_POST_ACTIVE: route('/create-post'),
-  POST_LIKED: route('/(tabs)/notifications'),
-  POST_COLLECTED: route('/(tabs)/notifications'),
-  POST_COMMENT_RECEIVED: route('/(tabs)/notifications'),
-  COMMENT_LIKED: route('/(tabs)/notifications'),
-  SALON_APPROVED: route('/(tabs)/profile'),
-  SALON_LIKED: route('/(tabs)/profile'),
-  SONG_REVIEW_CREATED: unavailable,
-  SONG_REVIEW_LIKED: unavailable,
-  BEAD_PUBLISHED: route('/beethoven'),
-  BEAD_LIKED: route('/beethoven'),
-  LISTEN_DUEL_BRANCH: route('/entertainment/listen'),
-  PROFILE_COMPLETE: route('/profile-edit'),
-  FIRST_POST: route('/create-post'),
-  FIRST_COMMENT: route('/(tabs)/index'),
-  FIRST_RECEIVED_COMMENT: route('/(tabs)/notifications'),
-  FIRST_FRIEND: route('/contacts'),
-  FIRST_WALL_MESSAGE: unavailable,
-  FIRST_EASMUSIC_RATING: unavailable,
-  COMPLETE_TOP27: unavailable,
-  COMPLETE_TOP10_ALBUM: unavailable,
-  FIRST_SALON: unavailable,
-  FIRST_BEAD_PROJECT: route('/beethoven'),
-  FIRST_ACTIVITY_REGISTRATION: route('/event-center'),
-  FIRST_ACTIVITY_ATTENDANCE: route('/event-center'),
-  FIRST_BADGE: route('/badges'),
-  FIRST_BADGE_EQUIP: route('/badges'),
-  FIRST_CONCERT_SEEN: unavailable,
+const internal = (actionHref: string, href: ActiveTaskRoute): ActiveTaskDestination => ({
+  actionHref,
+  navigation: { type: 'internal', href },
+})
+
+const external = (actionHref: string, path: string): ActiveTaskDestination => ({
+  actionHref,
+  navigation: { type: 'external', url: `${ECFC_WEB_ORIGIN}${path}` },
+})
+
+/**
+ * Mobile targets are curated against the Server growth registry. The Server
+ * href must match exactly; arbitrary URLs and custom schemes are never passed
+ * to Expo Router. Destinations absent from Mobile use the canonical HTTPS site.
+ */
+export const ACTIVE_TASK_DESTINATIONS: Readonly<Record<ActiveTaskCode, ActiveTaskDestination | null>> = {
+  DAILY_CHECKIN: internal('/checkin', '/checkin'),
+  DAILY_PRESCRIPTION: internal('/games/daily-prescription', '/checkin'),
+  DAILY_GAME: internal('/games', '/entertainment'),
+  DAILY_COMMENT: internal('/forum', '/(tabs)/index'),
+  POST_LIKE_ACTIVE: internal('/forum', '/(tabs)/index'),
+  CONTENT_SHARE_ACTIVE: internal('/forum', '/(tabs)/index'),
+  PUBLISH_POST_ACTIVE: internal('/posts/new', '/create-post'),
+  POST_LIKED: null,
+  POST_COLLECTED: null,
+  POST_COMMENT_RECEIVED: null,
+  COMMENT_LIKED: null,
+  SALON_APPROVED: null,
+  SALON_LIKED: null,
+  SONG_REVIEW_CREATED: null,
+  SONG_REVIEW_LIKED: null,
+  BEAD_PUBLISHED: null,
+  BEAD_LIKED: null,
+  // No native 1v1 route exists in this Mobile build. Open the verified Server page.
+  LISTEN_DUEL_BRANCH: external('/games/guess-song/duel', '/games/guess-song/duel'),
+  PROFILE_COMPLETE: internal('/profile?edit=1', '/profile-edit'),
+  FIRST_POST: internal('/posts/new', '/create-post'),
+  FIRST_COMMENT: internal('/forum', '/(tabs)/index'),
+  FIRST_RECEIVED_COMMENT: null,
+  FIRST_FRIEND: internal('/friends', '/contacts'),
+  FIRST_WALL_MESSAGE: internal('/friends', '/contacts'),
+  FIRST_EASMUSIC_RATING: external('/ratings', '/ratings'),
+  COMPLETE_TOP27: external('/ratings?view=personal&type=songs', '/ratings?view=personal&type=songs'),
+  COMPLETE_TOP10_ALBUM: external('/ratings?view=personal&type=albums', '/ratings?view=personal&type=albums'),
+  FIRST_SALON: external('/salon/upload', '/salon/upload'),
+  FIRST_BEAD_PROJECT: internal('/studio/beads', '/beethoven'),
+  FIRST_ACTIVITY_REGISTRATION: internal('/activities', '/event-center'),
+  FIRST_ACTIVITY_ATTENDANCE: null,
+  FIRST_BADGE: internal('/badges', '/badges'),
+  FIRST_BADGE_EQUIP: internal('/badges', '/badges'),
+  FIRST_CONCERT_SEEN: external('/music/live/me', '/music/live/me'),
+}
+
+const NO_TASK_DESTINATION: ActiveTaskNavigation = { type: 'none', fallback: '该任务暂无可直达页面' }
+
+export function isAllowedInternalTaskRoute(href: unknown): href is ActiveTaskRoute {
+  return typeof href === 'string' && TASK_NAVIGATION_ROUTE_ALLOWLIST.includes(href as ActiveTaskRoute)
+}
+
+export function isAllowedExternalTaskUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'https:'
+      && parsed.origin === ECFC_WEB_ORIGIN
+      && parsed.username === ''
+      && parsed.password === ''
+      && parsed.pathname !== '/'
+  } catch {
+    return false
+  }
 }
 
 export const ACTIVE_TASK_TOTAL = ACTIVE_TASK_CODES.length
 export const PASSIVE_TASK_TOTAL = 11
-export const CLICKABLE_TASK_TOTAL = ACTIVE_TASK_CODES.filter((code) => ACTIVE_TASK_NAVIGATION[code].clickable).length
+export const CLICKABLE_TASK_TOTAL = ACTIVE_TASK_CODES.filter((code) => ACTIVE_TASK_DESTINATIONS[code] !== null).length
 export const INVALID_ROUTE_COUNT = ACTIVE_TASK_CODES.filter((code) => {
-  const navigation = ACTIVE_TASK_NAVIGATION[code]
-  return navigation.clickable && !TASK_NAVIGATION_ROUTE_ALLOWLIST.includes(navigation.route)
+  const destination = ACTIVE_TASK_DESTINATIONS[code]?.navigation
+  return destination?.type === 'internal' && !isAllowedInternalTaskRoute(destination.href)
+}).length
+export const EMPTY_SCHEME_ROUTE_COUNT = ACTIVE_TASK_CODES.filter((code) => {
+  const destination = ACTIVE_TASK_DESTINATIONS[code]?.navigation
+  return destination?.type === 'internal'
+    ? !destination.href || /^ecfc:\/\//iu.test(destination.href)
+    : destination?.type === 'external'
+      ? !isAllowedExternalTaskUrl(destination.url)
+      : false
 }).length
 
 export type ActiveQuickAccessItem = Readonly<{
@@ -137,15 +182,46 @@ export function getPendingNewLifeClaims(overview: ActiveSyndromeOverview | null)
   return overview?.newLife.items.filter((task) => task.completed && task.claimed === false) || []
 }
 
-export function resolveTaskNavigation(taskCode: string): ActiveTaskNavigation {
-  return Object.prototype.hasOwnProperty.call(ACTIVE_TASK_NAVIGATION, taskCode)
-    ? ACTIVE_TASK_NAVIGATION[taskCode as ActiveTaskCode]
-    : unavailable
+export function resolveTaskNavigation(task: Pick<ActiveSyndromeTask, 'code' | 'actionHref'> | null | undefined): ActiveTaskNavigation {
+  if (!task || typeof task.code !== 'string' || typeof task.actionHref !== 'string' || !task.actionHref.trim()) {
+    return NO_TASK_DESTINATION
+  }
+  const destination = Object.prototype.hasOwnProperty.call(ACTIVE_TASK_DESTINATIONS, task.code)
+    ? ACTIVE_TASK_DESTINATIONS[task.code as ActiveTaskCode]
+    : null
+  if (!destination || destination.actionHref !== task.actionHref) return NO_TASK_DESTINATION
+
+  const navigation = destination.navigation
+  if (navigation.type === 'internal' && isAllowedInternalTaskRoute(navigation.href)) return navigation
+  if (navigation.type === 'external' && isAllowedExternalTaskUrl(navigation.url)) return navigation
+  return NO_TASK_DESTINATION
 }
 
-export function getMobileTaskRoute(taskCode: string): ActiveTaskRoute | undefined {
-  const navigation = resolveTaskNavigation(taskCode)
-  return navigation.clickable ? navigation.route : undefined
+export function canNavigateTask(task: Pick<ActiveSyndromeTask, 'code' | 'actionHref'> | null | undefined) {
+  return resolveTaskNavigation(task).type !== 'none'
+}
+
+export function getMobileTaskRoute(task: Pick<ActiveSyndromeTask, 'code' | 'actionHref'> | null | undefined): ActiveTaskRoute | undefined {
+  const navigation = resolveTaskNavigation(task)
+  return navigation.type === 'internal' ? navigation.href : undefined
+}
+
+export function dispatchTaskNavigation(
+  task: Pick<ActiveSyndromeTask, 'code' | 'actionHref'> | null | undefined,
+  handlers: Readonly<{ push: (href: ActiveTaskRoute) => void; openExternal: (url: string) => void }>,
+): boolean {
+  const navigation = resolveTaskNavigation(task)
+  if (navigation.type === 'internal') {
+    if (!isAllowedInternalTaskRoute(navigation.href)) return false
+    handlers.push(navigation.href)
+    return true
+  }
+  if (navigation.type === 'external') {
+    if (!isAllowedExternalTaskUrl(navigation.url)) return false
+    handlers.openExternal(navigation.url)
+    return true
+  }
+  return false
 }
 
 export function getDailyDuelTask(overview: ActiveSyndromeOverview | null) {

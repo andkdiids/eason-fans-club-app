@@ -23,7 +23,7 @@ const serverOverview = {
     completed: 3,
     complete: false,
     items: [
-      { code: 'DAILY_CHECKIN', title: '每日挂号', completed: true, progress: 1, cap: 1, reward: 0 },
+      { code: 'DAILY_CHECKIN', title: '每日挂号', completed: true, progress: 1, cap: 1, reward: 0, actionHref: '/checkin' },
     ],
   },
   passive: {
@@ -61,6 +61,7 @@ test('active syndrome parser preserves server-owned progress, rewards, timezone 
   assert.equal(overview.points, 123)
   assert.equal(overview.week.milestones[0]?.reward, 27)
   assert.equal(overview.newLife.total, 16)
+  assert.equal(overview.today.items[0]?.actionHref, '/checkin')
 })
 
 test('active syndrome parser rejects missing progress contract instead of inventing defaults', () => {
