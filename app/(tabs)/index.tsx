@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { ApiError, getUserFacingErrorMessage, apiClient } from '@/src/api/client'
 import { forumApi } from '@/src/api/forum'
 import { repliesApi } from '@/src/api/replies'
@@ -20,6 +21,7 @@ import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { normalizePlazaPost } from '@/src/lib/plaza-card-layout'
+import { getPlazaSwipeTarget } from '@/src/lib/plaza-primary-swipe'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import type { DiscoveryMode, ForumBoard, TrendingTopic } from '@/src/types/forum'
 import type { PostSummary } from '@/src/types/post'
@@ -29,6 +31,16 @@ function normalizePost(post: PostSummary): PlazaDisplayPost {
   return normalizePlazaPost(post)
 }
 
+type PlazaFeedSnapshot = {
+  posts: PlazaDisplayPost[]
+  cursor: string | null
+  feedSeed: string | null
+  seenPostIds: string[]
+  seenAuthorIds: string[]
+  hasMore: boolean
+  scrollOffset: number
+}
+
 export default function SquareScreen() {
   const theme = useAppTheme()
   const router = useRouter()
@@ -36,11 +48,14 @@ export default function SquareScreen() {
   const { register } = useTabInteraction()
   const reduceMotion = useReduceMotion()
   const feedRef = useRef<PlazaMasonryFeedHandle>(null)
+  const feedSnapshots = useRef<Partial<Record<PlazaPrimaryMode, PlazaFeedSnapshot>>>({})
+  const scrollOffset = useRef(0)
   const [posts, setPosts] = useState<PlazaDisplayPost[]>([])
   const [boards, setBoards] = useState<ForumBoard[]>([])
   const [trendingTopics, setTrendingTopics] = useState<TrendingTopic[]>([])
   const [selectedBoard, setSelectedBoard] = useState('all')
   const [primaryMode, setPrimaryMode] = useState<PlazaPrimaryMode>('recommend')
+  const [restoreScrollOffset, setRestoreScrollOffset] = useState(0)
   const [cursor, setCursor] = useState<string | null>(null)
   const [feedSeed, setFeedSeed] = useState<string | null>(null)
   const [seenPostIds, setSeenPostIds] = useState<string[]>([])
@@ -124,6 +139,21 @@ export default function SquareScreen() {
   useEffect(() => {
     if (status !== 'authenticated') return
     requestSequence.current += 1
+    const cached = selectedBoard === 'all' ? feedSnapshots.current[primaryMode] : undefined
+    if (cached) {
+      setPosts(cached.posts)
+      setCursor(cached.cursor)
+      setFeedSeed(cached.feedSeed)
+      setSeenPostIds(cached.seenPostIds)
+      setSeenAuthorIds(cached.seenAuthorIds)
+      setHasMore(cached.hasMore)
+      setInitialLoading(false)
+      setRefreshing(false)
+      setLoadingMore(false)
+      setErrorMessage(null)
+      scrollOffset.current = cached.scrollOffset
+      return
+    }
     setPosts([])
     setCursor(null)
     setFeedSeed(null)
@@ -148,13 +178,66 @@ export default function SquareScreen() {
   const onRetry = useCallback(() => { void loadFeed('initial') }, [loadFeed])
   const selectBoard = useCallback((boardKey: string) => {
     setSelectedBoard(boardKey)
+    setRestoreScrollOffset(0)
     feedRef.current?.scrollToTop(!reduceMotion)
   }, [reduceMotion])
   const selectPrimaryMode = useCallback((nextMode: PlazaPrimaryMode) => {
+    if (nextMode === primaryMode) return
+    if (!initialLoading && selectedBoard === 'all') {
+      feedSnapshots.current[primaryMode] = {
+        posts,
+        cursor,
+        feedSeed,
+        seenPostIds,
+        seenAuthorIds,
+        hasMore,
+        scrollOffset: scrollOffset.current,
+      }
+    } else if (selectedBoard !== 'all') {
+      delete feedSnapshots.current[primaryMode]
+    }
     setSelectedBoard('all')
     setPrimaryMode(nextMode)
-    feedRef.current?.scrollToTop(!reduceMotion)
-  }, [reduceMotion])
+    const cached = feedSnapshots.current[nextMode]
+    if (cached) {
+      setPosts(cached.posts)
+      setCursor(cached.cursor)
+      setFeedSeed(cached.feedSeed)
+      setSeenPostIds(cached.seenPostIds)
+      setSeenAuthorIds(cached.seenAuthorIds)
+      setHasMore(cached.hasMore)
+      setInitialLoading(false)
+      scrollOffset.current = cached.scrollOffset
+      setRestoreScrollOffset(cached.scrollOffset)
+    } else {
+      setPosts([])
+      setCursor(null)
+      setFeedSeed(null)
+      setSeenPostIds([])
+      setSeenAuthorIds([])
+      setHasMore(false)
+      setInitialLoading(nextMode !== 'friends')
+      scrollOffset.current = 0
+      setRestoreScrollOffset(0)
+    }
+    if (!cached) feedRef.current?.scrollToTop(!reduceMotion)
+  }, [cursor, feedSeed, hasMore, initialLoading, posts, primaryMode, reduceMotion, seenAuthorIds, seenPostIds, selectedBoard])
+  const onFeedScrollPositionChange = useCallback((offset: number) => {
+    scrollOffset.current = offset
+  }, [])
+  const onSwipeMode = useCallback((translationX: number, velocityX: number) => {
+    const nextMode = getPlazaSwipeTarget(primaryMode, translationX, velocityX)
+    if (nextMode) selectPrimaryMode(nextMode)
+  }, [primaryMode, selectPrimaryMode])
+  const primarySwipe = useMemo(() => Gesture.Pan()
+    .activeOffsetX([-24, 24])
+    .failOffsetY([-12, 12])
+    .runOnJS(true)
+    // This is a JS-thread gesture event callback. It runs only after a completed pan, not while rendering.
+    // eslint-disable-next-line react-hooks/refs
+    .onEnd((event, success) => {
+      if (success) onSwipeMode(event.translationX, event.velocityX)
+    }), [onSwipeMode])
   const onLikePost = useCallback(async (post: PlazaDisplayPost) => {
     if (!likeMutationGuard.current.begin(post.id)) return
     const before = { likedByMe: Boolean(post.likedByMe), likeCount: post.likeCount }
@@ -234,27 +317,34 @@ export default function SquareScreen() {
     <View style={styles.page}>
       <PlazaPrimaryHeader mode={primaryMode} onModeChange={selectPrimaryMode} onScrollToTop={scrollToTop} />
       <Divider />
-      <PlazaMasonryFeed
-        ref={feedRef}
-        posts={posts}
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-        onLoadMore={onLoadMore}
-        hasMore={hasMore}
-        loadingMore={loadingMore}
-        feedKey={`${primaryMode}:${mode}:${selectedBoard}`}
-        onOpenPost={onOpenPost}
-        onLikePost={onLikePost}
-        likePendingIds={likePendingIds}
-        listHeaderComponent={listHeader}
-        listEmptyComponent={listEmpty}
-      />
+      <GestureDetector gesture={primarySwipe}>
+        <View style={styles.feedGestureArea} testID="plaza-horizontal-swipe-area">
+          <PlazaMasonryFeed
+            ref={feedRef}
+            posts={posts}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            onLoadMore={onLoadMore}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            feedKey={`${primaryMode}:${mode}:${selectedBoard}`}
+            restoreScrollOffset={restoreScrollOffset}
+            onScrollPositionChange={onFeedScrollPositionChange}
+            onOpenPost={onOpenPost}
+            onLikePost={onLikePost}
+            likePendingIds={likePendingIds}
+            listHeaderComponent={listHeader}
+            listEmptyComponent={listEmpty}
+          />
+        </View>
+      </GestureDetector>
     </View>
   </Screen>
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  feedGestureArea: { flex: 1, minHeight: 0 },
   trendingRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 12 },
   topicScroll: { flexGrow: 0, flexShrink: 1 },
   trendingLabel: { fontSize: 11, fontWeight: '600' },

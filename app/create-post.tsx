@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { forumApi } from '@/src/api/forum'
 import { phase4Api } from '@/src/api/phase4'
 import { postsApi } from '@/src/api/posts'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -15,6 +16,8 @@ import { PostRichTextEditor } from '@/src/components/PostRichTextEditor'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { getInitialNewPostBoardId, getNewPostBoards } from '@/src/lib/post-board-access'
+import { shouldPersistPostDraft } from '@/src/lib/post-draft'
 import { publishPostMutation } from '@/src/lib/post-mutation-events'
 import { DEFAULT_TEXT_CARD_TEMPLATE_ID } from '@/src/lib/text-card-templates'
 import { emptyRichContent, isRichTextContent, plainTextToRichContent, removeRichTextImage, richContentToPlainText } from '@/src/lib/rich-content-editor'
@@ -126,10 +129,14 @@ export default function CreatePostScreen() {
         })
       } else {
         const [boardResponse, draftResponse] = await Promise.all([phase4Api.boards(), phase4Api.draft()])
-        const availableBoards = boardResponse.boards.filter((item) => item.isActive !== false && !item.isAnnouncement)
+        const permissionResponse = await forumApi.discover({ mode: 'latest', limit: 1 }).catch((cause) => {
+          if (__DEV__) console.warn('[CreatePost] Unable to confirm announcement publishing capability', cause)
+          return null
+        })
+        const availableBoards = getNewPostBoards(boardResponse.boards, permissionResponse?.permissions?.canCreateAnnouncement === true)
         setBoards(availableBoards)
         const draft = draftResponse.draft
-        setBoardId(draft?.boardId || availableBoards[0]?.id || '')
+        setBoardId(getInitialNewPostBoardId(draft?.boardId, availableBoards))
         setTitle(draft?.title || '')
         setRichContent(isRichTextContent(draft?.richContent) ? draft.richContent : plainTextToRichContent(draft?.content || ''))
         setAttachments(draftAttachments(draft))
@@ -145,6 +152,9 @@ export default function CreatePostScreen() {
 
   const saveDraft = useCallback(async () => {
     if (!hydrated.current || !boardId || editPostId) return
+    const content = richContentToPlainText(richContent)
+    const imageUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
+    if (!shouldPersistPostDraft({ title, content, imageUrls })) return
     setSaving(true)
     setNotice(null)
     try {
@@ -152,9 +162,9 @@ export default function CreatePostScreen() {
         expectedVersion: draftVersion,
         boardId,
         title,
-        content: richContentToPlainText(richContent),
+        content,
         richContent,
-        imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
+        imageUrls,
       })
       setDraftVersion(response.draft.version)
       setNotice('草稿已同步')
@@ -181,6 +191,9 @@ export default function CreatePostScreen() {
   useEffect(() => {
     if (!hydrated.current || !boardId || editPostId) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
+    const content = richContentToPlainText(richContent)
+    const imageUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
+    if (!shouldPersistPostDraft({ title, content, imageUrls })) return
     saveTimer.current = setTimeout(() => { void saveRef.current() }, 1000)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
   }, [attachments, boardId, editPostId, richContent, title])
@@ -354,6 +367,12 @@ export default function CreatePostScreen() {
     onRetryUpload={retryTextCardUpload}
   />
 
+  const hasDraftContent = shouldPersistPostDraft({
+    title,
+    content: richContentToPlainText(richContent),
+    imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
+  })
+
   return (
     <Screen edges={['top']}>
       <View style={styles.topBar}>
@@ -389,7 +408,7 @@ export default function CreatePostScreen() {
           {notice ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{notice}{saving ? '…' : ''}</Text> : null}
           {errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
           <View style={styles.buttons}>
-            {editPostId ? null : <Pressable disabled={saving || publishing} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
+            {editPostId ? null : <Pressable disabled={saving || publishing || !hasDraftContent} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving || !hasDraftContent ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
             <Pressable disabled={publishing} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : '发布'}</Text>}</Pressable>
           </View>
         </ScrollView>

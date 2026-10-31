@@ -18,6 +18,7 @@ export type EventCenterActivity = {
   type: string
   status: string
   displayStatus: string
+  verificationMode?: 'NONE' | 'MANUAL' | 'QR'
   coverUrl?: string | null
   bannerUrl?: string | null
   locationName?: string | null
@@ -41,15 +42,58 @@ export type EventRegistration = {
   id: string
   status: 'ACTIVE' | 'CANCELLED'
   verificationToken?: string | null
+  verificationMethod?: 'MANUAL' | 'QR' | null
   registeredAt?: string | null
   paidRegistrationFee?: number
   checkedInAt?: string | null
+}
+
+export type ActivityLotteryPrize = {
+  id: string
+  tierName: string | null
+  name: string
+  imageUrl: string | null
+  description: string | null
+  quantity: number
+  prizeType: string
+  virtualPrizeType: string | null
+  badge: { id: string; name: string; imageUrl: string | null } | null
+  registrationFeeAmount: number | null
+}
+
+export type ActivityLotteryWinner = {
+  tierName: string
+  prizeName: string
+  prizeType: 'PHYSICAL' | 'VIRTUAL'
+  virtualPrizeType: string | null
+  badge: { id: string; name: string; imageUrl: string | null } | null
+  registrationFeeAmount: number | null
+  redemptionStatus: 'PENDING' | 'REDEEMED'
+  redemptionState: string | null
+  redeemable: boolean
+  fulfillmentStatus: string
+  fulfilledAt: string | null
+  redeemedAt: string | null
+}
+
+export type ActivityLottery = {
+  id: string
+  title: string
+  description: string | null
+  drawAt: string | null
+  status: 'SCHEDULED' | 'DRAWN'
+  eligibleCount: number | null
+  winnerCount: number | null
+  drawnAt: string | null
+  prizes: ActivityLotteryPrize[]
+  winner: ActivityLotteryWinner | null
 }
 
 export type EventActivityDetail = {
   activity: EventCenterActivity
   questions: EventRegistrationQuestion[]
   registration: EventRegistration | null
+  lotteries: ActivityLottery[]
   registrationCount: number
   isRegistered: boolean
   registrationStatus: string | null
@@ -71,6 +115,76 @@ function contractError() {
   return new ApiError(502, 'EVENT_CENTER_INVALID_RESPONSE', '活动信息暂时无法读取，请稍后重试')
 }
 
+function nullableString(value: unknown) {
+  return typeof value === 'string' ? value : null
+}
+
+function activityLotteryRecord(value: unknown): ActivityLottery | null {
+  const row = asRecord(value)
+  if (!row || typeof row.id !== 'string' || typeof row.title !== 'string' || (row.status !== 'SCHEDULED' && row.status !== 'DRAWN')) return null
+  const prizes = Array.isArray(row.prizes) ? row.prizes.flatMap((item) => {
+    const prize = asRecord(item)
+    if (!prize || typeof prize.id !== 'string' || typeof prize.name !== 'string') return []
+    const badgeRaw = asRecord(prize.badge)
+    const badge = badgeRaw && typeof badgeRaw.id === 'string' && typeof badgeRaw.name === 'string'
+      ? { id: badgeRaw.id, name: badgeRaw.name, imageUrl: nullableString(badgeRaw.imageUrl) }
+      : null
+    return [{
+      id: prize.id,
+      tierName: nullableString(prize.tierName),
+      name: prize.name,
+      imageUrl: nullableString(prize.imageUrl),
+      description: nullableString(prize.description),
+      quantity: typeof prize.quantity === 'number' ? prize.quantity : 0,
+      prizeType: typeof prize.prizeType === 'string' ? prize.prizeType : 'PHYSICAL',
+      virtualPrizeType: nullableString(prize.virtualPrizeType),
+      badge,
+      registrationFeeAmount: typeof prize.registrationFeeAmount === 'number' ? prize.registrationFeeAmount : null,
+    }]
+  }) : []
+  const winnerRaw = asRecord(row.winner)
+  const winnerBadgeRaw = asRecord(winnerRaw?.badge)
+  const winnerBadge = winnerBadgeRaw && typeof winnerBadgeRaw.id === 'string' && typeof winnerBadgeRaw.name === 'string'
+    ? { id: winnerBadgeRaw.id, name: winnerBadgeRaw.name, imageUrl: nullableString(winnerBadgeRaw.imageUrl) }
+    : null
+  const winner = winnerRaw
+    && typeof winnerRaw.tierName === 'string'
+    && typeof winnerRaw.prizeName === 'string'
+    && (winnerRaw.prizeType === 'PHYSICAL' || winnerRaw.prizeType === 'VIRTUAL')
+    && (winnerRaw.redemptionStatus === 'PENDING' || winnerRaw.redemptionStatus === 'REDEEMED')
+    ? {
+        tierName: winnerRaw.tierName,
+        prizeName: winnerRaw.prizeName,
+        prizeType: winnerRaw.prizeType as ActivityLotteryWinner['prizeType'],
+        virtualPrizeType: nullableString(winnerRaw.virtualPrizeType),
+        badge: winnerBadge,
+        registrationFeeAmount: typeof winnerRaw.registrationFeeAmount === 'number' ? winnerRaw.registrationFeeAmount : null,
+        redemptionStatus: winnerRaw.redemptionStatus as ActivityLotteryWinner['redemptionStatus'],
+        redemptionState: nullableString(winnerRaw.redemptionState),
+        redeemable: winnerRaw.redeemable === true,
+        fulfillmentStatus: typeof winnerRaw.fulfillmentStatus === 'string' ? winnerRaw.fulfillmentStatus : 'NOT_REQUIRED',
+        fulfilledAt: nullableString(winnerRaw.fulfilledAt),
+        redeemedAt: nullableString(winnerRaw.redeemedAt),
+      }
+    : null
+  return {
+    id: row.id,
+    title: row.title,
+    description: nullableString(row.description),
+    drawAt: nullableString(row.drawAt),
+    status: row.status,
+    eligibleCount: typeof row.eligibleCount === 'number' ? row.eligibleCount : null,
+    winnerCount: typeof row.winnerCount === 'number' ? row.winnerCount : null,
+    drawnAt: nullableString(row.drawnAt),
+    prizes,
+    winner,
+  }
+}
+
+export function activityCheckinUrl(token: string) {
+  return `https://ecfc.fans/activities/checkin/${encodeURIComponent(token)}`
+}
+
 function activityRecord(value: unknown): EventCenterActivity {
   const row = asRecord(value)
   if (!row || typeof row.id !== 'string' || typeof row.title !== 'string') throw contractError()
@@ -82,6 +196,7 @@ function activityRecord(value: unknown): EventCenterActivity {
     type: typeof row.type === 'string' ? row.type : 'OTHER',
     status: typeof row.status === 'string' ? row.status : 'PUBLISHED',
     displayStatus: typeof row.displayStatus === 'string' ? row.displayStatus : 'UPCOMING',
+    verificationMode: row.verificationMode === 'QR' || row.verificationMode === 'MANUAL' || row.verificationMode === 'NONE' ? row.verificationMode : undefined,
     coverUrl: typeof row.coverUrl === 'string' ? row.coverUrl : null,
     bannerUrl: typeof row.bannerUrl === 'string' ? row.bannerUrl : null,
     locationName: typeof row.locationName === 'string' ? row.locationName : null,
@@ -127,8 +242,8 @@ export const eventCenterApi = {
       const value = rootRecord(payload)
       if (!Array.isArray(value.questions)) throw contractError()
       const registrationRaw = asRecord(value.registration)
-      const registration = registrationRaw && typeof registrationRaw.id === 'string' && (registrationRaw.status === 'ACTIVE' || registrationRaw.status === 'CANCELLED')
-        ? { id: registrationRaw.id, status: registrationRaw.status as EventRegistration['status'], verificationToken: typeof registrationRaw.verificationToken === 'string' ? registrationRaw.verificationToken : null, registeredAt: typeof registrationRaw.registeredAt === 'string' ? registrationRaw.registeredAt : null, paidRegistrationFee: typeof registrationRaw.paidRegistrationFee === 'number' ? registrationRaw.paidRegistrationFee : undefined, checkedInAt: typeof registrationRaw.checkedInAt === 'string' ? registrationRaw.checkedInAt : null }
+      const registration: EventRegistration | null = registrationRaw && typeof registrationRaw.id === 'string' && (registrationRaw.status === 'ACTIVE' || registrationRaw.status === 'CANCELLED')
+        ? { id: registrationRaw.id, status: registrationRaw.status as EventRegistration['status'], verificationToken: typeof registrationRaw.verificationToken === 'string' ? registrationRaw.verificationToken : null, verificationMethod: (registrationRaw.verificationMethod === 'QR' || registrationRaw.verificationMethod === 'MANUAL' ? registrationRaw.verificationMethod : null) as EventRegistration['verificationMethod'], registeredAt: typeof registrationRaw.registeredAt === 'string' ? registrationRaw.registeredAt : null, paidRegistrationFee: typeof registrationRaw.paidRegistrationFee === 'number' ? registrationRaw.paidRegistrationFee : undefined, checkedInAt: typeof registrationRaw.checkedInAt === 'string' ? registrationRaw.checkedInAt : null }
         : null
       return {
         activity: activityRecord(value.activity),
@@ -138,6 +253,7 @@ export const eventCenterApi = {
           return [{ id: row.id, title: row.title, type: row.type as EventRegistrationQuestion['type'], required: row.required === true, placeholder: typeof row.placeholder === 'string' ? row.placeholder : null, options: Array.isArray(row.options) ? row.options.flatMap((option) => { const optionRow = asRecord(option); return optionRow && typeof optionRow.value === 'string' && typeof optionRow.label === 'string' ? [{ value: optionRow.value, label: optionRow.label }] : [] }) : [] }]
         }),
         registration,
+        lotteries: Array.isArray(value.lotteries) ? value.lotteries.flatMap((item) => { const lottery = activityLotteryRecord(item); return lottery ? [lottery] : [] }) : [],
         registrationCount: Number(value.registrationCount) || 0,
         isRegistered: value.isRegistered === true,
         registrationStatus: typeof value.registrationStatus === 'string' ? value.registrationStatus : null,
@@ -162,6 +278,7 @@ export const eventCenterApi = {
             id: registrationRaw.id,
             status: registrationRaw.status as EventRegistration['status'],
             verificationToken: typeof registrationRaw.verificationToken === 'string' ? registrationRaw.verificationToken : null,
+            verificationMethod: (registrationRaw.verificationMethod === 'QR' || registrationRaw.verificationMethod === 'MANUAL' ? registrationRaw.verificationMethod : null) as EventRegistration['verificationMethod'],
             registeredAt: typeof registrationRaw.registeredAt === 'string' ? registrationRaw.registeredAt : null,
             paidRegistrationFee: typeof registrationRaw.paidRegistrationFee === 'number' ? registrationRaw.paidRegistrationFee : undefined,
             checkedInAt: typeof registrationRaw.checkedInAt === 'string' ? registrationRaw.checkedInAt : null,

@@ -1,13 +1,15 @@
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { eventCenterApi, type EventActivityDetail, type EventRegistrationQuestion } from '@/src/api/event-center'
+import QRCode from 'react-native-qrcode-svg'
+import { activityCheckinUrl, eventCenterApi, type EventActivityDetail, type EventRegistrationQuestion } from '@/src/api/event-center'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { Screen } from '@/src/components/Screen'
+import { adminCenterApi } from '@/src/api/admin-center'
 import { formatServerDate } from '@/src/lib/date'
 import { useAppTheme } from '@/src/theme'
 
@@ -35,6 +37,8 @@ export default function EventCenterDetailScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [answers, setAnswers] = useState<Answers>({})
+  const [showCheckinCode, setShowCheckinCode] = useState(false)
+  const [canManageActivities, setCanManageActivities] = useState(false)
 
   const load = useCallback(async () => {
     if (!activityId) { setError('活动不存在'); setLoading(false); return }
@@ -44,6 +48,17 @@ export default function EventCenterDetailScreen() {
     finally { setLoading(false) }
   }, [activityId])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (status !== 'authenticated') { setCanManageActivities(false); return }
+    let active = true
+    void adminCenterApi.capabilities().then((modules) => {
+      if (active) setCanManageActivities(modules.some((module) => module.id === 'activities' && module.available && module.scopes.includes('activity_manage')))
+    }).catch((cause) => {
+      if (__DEV__) console.warn('[EventCenter] Unable to load activity management capability', cause)
+      if (active) setCanManageActivities(false)
+    })
+    return () => { active = false }
+  }, [status])
 
   const register = async () => {
     if (!detail || busy) return
@@ -132,10 +147,54 @@ export default function EventCenterDetailScreen() {
       {registration?.status === 'ACTIVE' ? <View style={[styles.registration, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>已报名</Text>
         <Text style={[styles.meta, { color: theme.colors.textMuted }]}>报名时间：{registration.registeredAt ? formatServerDate(registration.registeredAt) : '已确认'}</Text>
-        {registration.verificationToken ? <><Text style={[styles.meta, { color: theme.colors.textMuted }]}>参与凭证</Text><Text selectable style={[styles.token, { color: theme.colors.text }]}>{registration.verificationToken}</Text></> : null}
-        {registration.checkedInAt ? <Text style={[styles.meta, { color: theme.colors.success }]}>已核销 · {formatServerDate(registration.checkedInAt)}</Text> : null}
+        {activity.verificationMode === 'QR' && registration.verificationToken ? <>
+          <Pressable accessibilityRole="button" accessibilityLabel="查看我的核销码" onPress={() => setShowCheckinCode(true)} style={[styles.secondaryAction, { borderColor: theme.colors.border }]} testID="activity-my-checkin-code">
+            <Text style={{ color: theme.colors.accent, fontWeight: '700' }}>我的核销码</Text>
+          </Pressable>
+          <Modal visible={showCheckinCode} transparent animationType="fade" onRequestClose={() => setShowCheckinCode(false)}>
+            <View style={styles.modalBackdrop}>
+              <View style={[styles.qrCard, styles.qrModal, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                <Text style={[styles.qrTitle, { color: theme.colors.text }]}>{activity.title}</Text>
+                <Text style={[styles.checkedIn, { color: registration.checkedInAt ? theme.colors.success : theme.colors.accent }]}>{registration.checkedInAt ? '已核销' : '待核销'}</Text>
+                <View style={styles.qrFrame}>
+                  <QRCode value={activityCheckinUrl(registration.verificationToken)} size={216} ecl="M" quietZone={8} backgroundColor="#FFFFFF" color="#171717" />
+                </View>
+                <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{registration.checkedInAt ? `核销时间：${formatServerDate(registration.checkedInAt)}` : '到场时向工作人员展示此二维码。'}</Text>
+                <Pressable accessibilityRole="button" onPress={() => setShowCheckinCode(false)} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={{ color: theme.colors.surface, fontWeight: '700' }}>关闭</Text></Pressable>
+              </View>
+            </View>
+          </Modal>
+        </> : null}
+        {registration.checkedInAt && activity.verificationMode !== 'QR' ? <Text style={[styles.meta, { color: theme.colors.success }]}>已完成签到 · {formatServerDate(registration.checkedInAt)}</Text> : null}
         <Pressable accessibilityRole="button" disabled={busy} onPress={cancelRegistration} style={[styles.secondaryAction, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text }}>{busy ? '处理中…' : '申请取消报名'}</Text></Pressable>
       </View> : registration?.status === 'CANCELLED' ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>此活动的报名记录已取消。</Text> : null}
+
+      {canManageActivities ? <Pressable accessibilityRole="button" accessibilityLabel="扫码核销" onPress={() => router.push({ pathname: '/admin/activity-scanner', params: { activityId: activity.id } })} style={[styles.secondaryAction, { borderColor: theme.colors.border }]} testID="activity-admin-scan-entry"><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>扫码核销</Text></Pressable> : null}
+
+      {detail.lotteries.length > 0 ? <View style={[styles.lotterySection, { borderColor: theme.colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>活动抽奖</Text>
+        {detail.lotteries.map((lottery) => <View key={lottery.id} style={[styles.lotteryCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <Text style={[styles.lotteryTitle, { color: theme.colors.text }]}>{lottery.title}</Text>
+          <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{lottery.status === 'DRAWN' ? '已开奖' : '待开奖'}{lottery.drawAt ? ` · 开奖时间：${formatServerDate(lottery.drawAt)}` : ''}</Text>
+          {lottery.description ? <Text style={[styles.body, { color: theme.colors.text }]}>{lottery.description}</Text> : null}
+          {lottery.prizes.length ? <View style={styles.prizeList}>
+            {lottery.prizes.map((prize) => <View key={prize.id} style={styles.prizeRow}>
+              {prize.imageUrl ? <RemoteImage uri={prize.imageUrl} label={prize.name} style={styles.prizeImage} /> : prize.badge?.imageUrl ? <RemoteImage uri={prize.badge.imageUrl} label={prize.badge.name} style={styles.prizeImage} /> : null}
+              <View style={styles.prizeCopy}>
+                {prize.tierName ? <Text style={[styles.prizeTier, { color: theme.colors.accent }]}>{prize.tierName}</Text> : null}
+                <Text style={[styles.prizeName, { color: theme.colors.text }]}>{prize.name}</Text>
+                <Text style={[styles.meta, { color: theme.colors.textMuted }]}>数量：{prize.quantity}</Text>
+                {prize.description ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{prize.description}</Text> : null}
+              </View>
+            </View>)}
+          </View> : null}
+          {lottery.winner ? <View style={[styles.winnerNotice, { backgroundColor: theme.colors.surfaceMuted }]}>
+            <Text style={[styles.prizeName, { color: theme.colors.text }]}>我的抽奖结果</Text>
+            <Text style={[styles.body, { color: theme.colors.text }]}>{lottery.winner.tierName} · {lottery.winner.prizeName}</Text>
+            <Text style={[styles.meta, { color: theme.colors.success }]}>{lottery.winner.redemptionStatus === 'REDEEMED' ? '已领取' : lottery.winner.redeemable ? '可领取' : lottery.winner.fulfillmentStatus === 'FULFILLED' ? '已发放' : lottery.winner.fulfillmentStatus === 'PENDING' ? '处理中' : '请查看活动说明'}</Text>
+          </View> : null}
+        </View>)}
+      </View> : null}
 
       {canRegister ? <View style={styles.form}>
         <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>报名资料</Text>
@@ -167,6 +226,22 @@ const styles = StyleSheet.create({
   infoLabel: { width: 76, fontSize: 12 },
   infoValue: { flex: 1, fontSize: 13, lineHeight: 19 },
   registration: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 14, gap: 8 },
+  qrCard: { alignItems: 'center', gap: 10, padding: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, marginTop: 6 },
+  modalBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.45)' },
+  qrModal: { width: '100%', maxWidth: 360, alignItems: 'center' },
+  qrTitle: { fontSize: 15, fontWeight: '700' },
+  qrFrame: { padding: 8, backgroundColor: '#FFFFFF' },
+  checkedIn: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  lotterySection: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14, gap: 10 },
+  lotteryCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 14, gap: 8 },
+  lotteryTitle: { fontSize: 16, fontWeight: '700' },
+  prizeList: { gap: 10, marginTop: 4 },
+  prizeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  prizeImage: { width: 56, height: 56, borderRadius: 6 },
+  prizeCopy: { flex: 1, gap: 3 },
+  prizeTier: { fontSize: 12, fontWeight: '700' },
+  prizeName: { fontSize: 14, fontWeight: '700' },
+  winnerNotice: { padding: 12, borderRadius: 7, gap: 4, marginTop: 4 },
   form: { gap: 12 },
   sectionTitle: { fontSize: 17, fontWeight: '700' },
   question: { gap: 7 },
@@ -178,6 +253,5 @@ const styles = StyleSheet.create({
   secondaryAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderWidth: StyleSheet.hairlineWidth, borderRadius: 7, marginTop: 6 },
   notice: { padding: 12, fontSize: 13, lineHeight: 20 },
   meta: { fontSize: 12, lineHeight: 18 },
-  token: { fontSize: 13, fontWeight: '700', lineHeight: 20 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
 })

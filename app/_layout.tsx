@@ -82,6 +82,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
         <Stack.Screen name="profile-settings" />
         <Stack.Screen name="feedback-and-updates" />
         <Stack.Screen name="admin" />
+        <Stack.Screen name="admin/activity-scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="profile-privacy" />
         <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
       </Stack>

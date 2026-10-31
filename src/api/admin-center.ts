@@ -7,6 +7,7 @@ export type AdminMobileModuleId =
   | 'content'
   | 'materials'
   | 'entertainment'
+  | 'activities'
   | 'badges'
   | 'admins'
   | 'easmusic-dog'

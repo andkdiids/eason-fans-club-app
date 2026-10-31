@@ -11,7 +11,7 @@ import { useAppTheme } from '@/src/theme'
 
 type RecordItem = Record<string, unknown>
 
-const MODULES: Record<AdminMobileModuleId, { title: string; description: string }> = {
+const MODULES: Partial<Record<Exclude<AdminMobileModuleId, 'activities'>, { title: string; description: string }>> = {
   'content-safety': { title: '内容安全', description: '审核中心承接待审核帖子、评论与相关处理记录。' },
   users: { title: '用户管理', description: '按 UID、昵称或用户名搜索；不显示邮箱和电话。' },
   dashboard: { title: '数据面板', description: '查看平台运行情况与近期数据。' },
@@ -96,7 +96,7 @@ export default function AdminModuleScreen() {
   const theme = useAppTheme()
   const access = useNativeAdminAccess()
   const { module: rawModule } = useLocalSearchParams<{ module: string }>()
-  const moduleId = rawModule && rawModule in MODULES ? rawModule as AdminMobileModuleId : null
+  const moduleId = rawModule && rawModule in MODULES ? rawModule as Exclude<AdminMobileModuleId, 'activities'> : null
   const definition = moduleId ? MODULES[moduleId] : null
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')

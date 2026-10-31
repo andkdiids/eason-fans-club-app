@@ -61,6 +61,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
 export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   CHECKIN: '/checkin',
   DAILY_PRESCRIPTION: '/checkin',
+  MATERIAL_REDEMPTIONS: '/material-redemptions',
   ANGEL_GIFT: '/angel-gift',
   CANTONESE: '/cantonese',
   BEETHOVEN: '/beethoven',

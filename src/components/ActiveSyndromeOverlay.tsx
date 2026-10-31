@@ -2,7 +2,6 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   ActivityIndicator,
-  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,7 +9,8 @@ import {
   Text,
   View,
 } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useNavigation, useRouter } from 'expo-router'
+import * as WebBrowser from 'expo-web-browser'
 import { SymbolView } from 'expo-symbols'
 import { apiClient } from '@/src/api/client'
 import { growthApi } from '@/src/api/growth'
@@ -27,7 +27,7 @@ import {
   getActiveQuickAccessItems,
   getActiveLoadErrorCopy,
   getDailyDuelTask,
-  canNavigateTask,
+  createTaskPressHandler,
   dispatchTaskNavigation,
   resolveTaskNavigation,
   getNextWeeklyMilestone,
@@ -44,10 +44,10 @@ type ActiveSyndromeScreenProps = {
   onTaskPress?: (task: ActiveSyndromeTask) => void
 }
 
-function SectionHeading({ title, trailing }: { title: string; trailing?: string }) {
+function SectionHeading({ title, trailing, testID }: { title: string; trailing?: string; testID?: string }) {
   const { colors } = useAppTheme()
   return <View style={styles.sectionHeading}>
-    <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+    <Text testID={testID} style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
     {trailing ? <Text style={[styles.sectionTrailing, { color: colors.textMuted }]}>{trailing}</Text> : null}
   </View>
 }
@@ -64,7 +64,7 @@ function TaskCell({ task, completed = false, onPress }: { task: ActiveSyndromeTa
   </>
   const cellStyle = [styles.taskCell, { borderBottomColor: colors.border }]
   return onPress
-    ? <ActiveTaskPressTarget PressableComponent={Pressable} accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={cellStyle}>{content}</ActiveTaskPressTarget>
+    ? <ActiveTaskPressTarget PressableComponent={Pressable} accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={cellStyle} testID={`active-task-${task.code}`}>{content}</ActiveTaskPressTarget>
     : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}${canNavigate ? '' : `，${navigation.type === 'none' ? navigation.fallback : ''}`}`} style={cellStyle}>{content}</View>
 }
 
@@ -77,9 +77,9 @@ function TaskGrid({ tasks, onTaskPress, completed = false }: {
   for (let index = 0; index < tasks.length; index += 2) rows.push([tasks[index], tasks[index + 1]])
   return <View style={styles.taskGrid}>
     {rows.map(([first, second]) => <View key={first.code} style={styles.taskGridRow}>
-      <TaskCell task={first} completed={completed} onPress={onTaskPress && canNavigateTask(first) ? () => onTaskPress(first) : undefined} />
+      <TaskCell task={first} completed={completed} onPress={onTaskPress ? createTaskPressHandler(first, onTaskPress) : undefined} />
       {second
-        ? <TaskCell task={second} completed={completed} onPress={onTaskPress && canNavigateTask(second) ? () => onTaskPress(second) : undefined} />
+        ? <TaskCell task={second} completed={completed} onPress={onTaskPress ? createTaskPressHandler(second, onTaskPress) : undefined} />
         : <View style={styles.taskCell} />}
     </View>)}
   </View>
@@ -110,7 +110,7 @@ function CompactTaskRow({ task, onPress, onClaim, claiming = false }: {
   </>
   const style = [styles.compactTaskRow, { borderBottomColor: colors.border }]
   return onPress
-    ? <ActiveTaskPressTarget PressableComponent={Pressable} accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={style}>{row}</ActiveTaskPressTarget>
+    ? <ActiveTaskPressTarget PressableComponent={Pressable} accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}`} onPress={onPress} style={style} testID={`active-task-${task.code}`}>{row}</ActiveTaskPressTarget>
     : <View accessibilityLabel={`${task.title}，${activeTaskStatusLabel(task)}${canNavigate ? '' : `，${navigation.type === 'none' ? navigation.fallback : ''}`}`} style={style}>{row}</View>
 }
 
@@ -118,6 +118,10 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const { colors } = useAppTheme()
   const { status: authStatus } = useAuth()
   const router = useRouter()
+  // Resolve the Tabs layout explicitly. The implicit navigation object can be
+  // the enclosing stack in nested Expo Router contexts; navigating to `index`
+  // on that object can fall through to the app's not-found route on Android.
+  const tabsNavigation = useNavigation('/(tabs)') as { jumpTo: (name: string) => void }
   const [overview, setOverview] = useState<ActiveSyndromeOverview | null>(null)
   const [unreadCount, setUnreadCount] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -188,15 +192,22 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
     }
     const dispatched = dispatchTaskNavigation(task, {
       push: (href) => router.push(href as never),
+      // Use the Tabs navigator's tab-selection action directly. A route push
+      // for a grouped screen can resolve to +not-found on Android even though
+      // the tab itself is registered.
+      selectTab: (name) => tabsNavigation.jumpTo(name),
       openExternal: (url) => {
-        void Linking.openURL(url).catch(() => Alert.alert('暂时无法打开', '请稍后重试'))
+        void WebBrowser.openBrowserAsync(url).catch((error) => {
+          if (__DEV__) console.warn('[ActiveSyndrome] Unable to open task destination in browser', error)
+          Alert.alert('暂时无法打开', '请稍后重试')
+        })
       },
     })
     if (!dispatched) {
       if (__DEV__) console.warn('[ActiveSyndrome] Rejected unsafe task destination', task.code, task.actionHref)
       Alert.alert('暂时无法打开', '该任务暂无可直达页面')
     }
-  }, [onTaskPress, router])
+  }, [onTaskPress, router, tabsNavigation])
 
   const handleQuickAccess = useCallback((key: ActiveQuickAccessKey) => {
     if (key === 'chat') {
@@ -218,14 +229,14 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const renderTaskRows = (tasks: readonly ActiveSyndromeTask[]) => tasks.map((task) => <CompactTaskRow
     key={task.code}
     task={task}
-    onPress={!task.completed && canNavigateTask(task) ? () => goToTask(task) : undefined}
+    onPress={createTaskPressHandler(task, goToTask)}
     onClaim={task.completed && task.claimed === false && dataSource.claimNewLifeTask ? () => void claimNewLifeTask(task.code) : undefined}
     claiming={claimingTaskCode !== null}
   />)
 
   const renderToday = () => {
     if (!overview || !todayTasks) return <View onLayout={(event) => { todayY.current = event.nativeEvent.layout.y }} style={styles.section} testID="active-today-section">
-      <SectionHeading title="今天" />
+      <SectionHeading title="今天只做一件事" />
       {loading || !error
         ? <ActivityIndicator size="small" color={colors.accent} style={styles.loading} />
         : <>
@@ -239,7 +250,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
     </View>
     const { unfinished, completed } = todayTasks
     return <View onLayout={(event) => { todayY.current = event.nativeEvent.layout.y }} style={styles.section} testID="active-today-section">
-      <SectionHeading title="今天" trailing={`${overview.today.completed} / ${overview.today.total}`} />
+      <SectionHeading testID="active-today-heading" title="今天只做一件事" trailing={`${overview.today.completed} / ${overview.today.total}`} />
       <Text style={[styles.sectionHint, { color: colors.textMuted }]}>{overview.today.complete ? '今天完成了' : overview.today.total === 0 ? '今天暂无任务' : `还差 ${Math.max(0, overview.today.total - overview.today.completed)} 项`}</Text>
       {overview.today.items.length === 0
         ? <Text style={[styles.emptyText, { color: colors.textMuted }]}>{overview.today.total === 0 ? '今天暂无任务' : '今日任务明细暂不可用'}</Text>
@@ -386,10 +397,10 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 28 },
   section: { paddingTop: 10, paddingBottom: 9 },
-  sectionHeading: { minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  sectionHeading: { width: '100%', minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   sectionHeadingRight: { flexDirection: 'row', alignItems: 'center' },
-  sectionTitle: { fontSize: 16, lineHeight: 22, fontWeight: '800' },
-  sectionTrailing: { fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
+  sectionTitle: { flexShrink: 0, fontSize: 16, lineHeight: 22, fontWeight: '800' },
+  sectionTrailing: { flexShrink: 0, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
   sectionHint: { fontSize: 11, lineHeight: 16, marginTop: 2, marginBottom: 4 },
   emptyText: { fontSize: 12, lineHeight: 18, paddingVertical: 7 },
   taskGrid: { marginTop: 1 },

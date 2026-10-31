@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import type { ApiClient } from '@/src/api/client'
-import { eventCenterApi } from '@/src/api/event-center'
+import { activityCheckinUrl, eventCenterApi } from '@/src/api/event-center'
 import { stickersApi } from '@/src/api/stickers'
 import { ECENTER_NATIVE_ROUTES } from '@/src/lib/phase6a'
 
@@ -31,7 +31,7 @@ function mockClient(payloads: unknown[]) {
 }
 
 const pack = { id: 'pack-0001', name: '真实合集', description: '服务端介绍', coverUrl: 'https://cdn.example/cover.png', iconUrl: null, type: 'STATIC', category: '音乐', isOfficial: true, creator: null, stickerCount: 2, downloadCount: 10, addedByCount: 4, added: false, createdAt: '2026-10-01T00:00:00.000Z' }
-const activity = { id: 'activity-0001', title: '真实活动', description: '服务端活动介绍', type: 'OFFLINE', status: 'PUBLISHED', displayStatus: 'UPCOMING', registrationFee: 12, signupCount: 3, startsAt: '2026-11-01T00:00:00.000Z' }
+const activity = { id: 'activity-0001', title: '真实活动', description: '服务端活动介绍', type: 'OFFLINE', status: 'PUBLISHED', displayStatus: 'UPCOMING', verificationMode: 'QR', registrationFee: 12, signupCount: 3, startsAt: '2026-11-01T00:00:00.000Z' }
 
 test('sticker store maps real server catalogue, details, personal library, and add/remove responses', async () => {
   const { client, calls } = mockClient([
@@ -56,17 +56,28 @@ test('sticker store maps real server catalogue, details, personal library, and a
 })
 
 test('event center reads public activity data and authenticated detail/registration state', async () => {
-  const registration = { id: 'registration-0001', status: 'ACTIVE', registeredAt: '2026-10-20T00:00:00.000Z', verificationToken: 'private-own-token', paidRegistrationFee: 12 }
+  const registration = { id: 'registration-0001', status: 'ACTIVE', registeredAt: '2026-10-20T00:00:00.000Z', verificationToken: 'private-own-token', verificationMethod: 'QR', paidRegistrationFee: 12 }
+  const lottery = {
+    id: 'lottery-0001', title: '活动抽奖', description: '活动结束后开奖', drawAt: '2026-11-02T10:00:00.000Z', status: 'DRAWN', eligibleCount: 10, winnerCount: 2, drawnAt: '2026-11-02T10:01:00.000Z',
+    prizes: [{ id: 'prize-01', tierName: '一等奖', name: '纪念徽章', imageUrl: 'https://cdn.example/prize.png', description: null, quantity: 2, prizeType: 'VIRTUAL', virtualPrizeType: 'BADGE', badge: { id: 'badge-01', name: '纪念徽章', imageUrl: 'https://cdn.example/badge.png' }, registrationFeeAmount: null }],
+    winner: { tierName: '一等奖', prizeName: '纪念徽章', prizeType: 'VIRTUAL', virtualPrizeType: 'BADGE', badge: { id: 'badge-01', name: '纪念徽章', imageUrl: 'https://cdn.example/badge.png' }, registrationFeeAmount: null, redemptionStatus: 'PENDING', redemptionState: null, redeemable: false, fulfillmentStatus: 'FULFILLED', fulfilledAt: '2026-11-02T10:02:00.000Z', redeemedAt: null },
+  }
   const { client, calls } = mockClient([
     { activities: [activity], total: 1, page: 1, pageSize: 20, pageCount: 1 },
-    { activity, questions: [{ id: 'question-01', title: '姓名', type: 'TEXT', required: true, options: [] }], registration, isRegistered: true, registrationCount: 3, registrationStatus: 'ACTIVE', registrationState: 'AVAILABLE', canRegister: false },
+    { activity, questions: [{ id: 'question-01', title: '姓名', type: 'TEXT', required: true, options: [] }], registration, lotteries: [lottery], isRegistered: true, registrationCount: 3, registrationStatus: 'ACTIVE', registrationState: 'AVAILABLE', canRegister: false },
     { registrations: [{ activity, registration }], page: 1, pageSize: 20, total: 1, hasMore: false },
     { ok: true },
     { ok: true },
   ])
   assert.equal((await eventCenterApi.list({}, client)).activities[0]?.title, '真实活动')
   assert.equal((calls[0]!.options as { authenticated?: boolean }).authenticated, undefined)
-  assert.equal((await eventCenterApi.detail(activity.id, client)).registration?.verificationToken, 'private-own-token')
+  const detail = await eventCenterApi.detail(activity.id, client)
+  assert.equal(detail.activity.verificationMode, 'QR')
+  assert.equal(detail.registration?.verificationToken, 'private-own-token')
+  assert.equal(detail.registration?.verificationMethod, 'QR')
+  assert.equal(detail.lotteries[0]?.prizes[0]?.name, '纪念徽章')
+  assert.equal(detail.lotteries[0]?.winner?.prizeName, '纪念徽章')
+  assert.equal(activityCheckinUrl('private token/01'), 'https://ecfc.fans/activities/checkin/private%20token%2F01')
   assert.equal((calls[1]!.options as { authenticated?: boolean }).authenticated, true)
   assert.equal((await eventCenterApi.mine({}, client)).registrations[0]?.registration.status, 'ACTIVE')
   assert.equal(calls[2]!.path, '/api/activities/me/registrations?page=1&pageSize=20')
@@ -76,15 +87,24 @@ test('event center reads public activity data and authenticated detail/registrat
   assert.match(calls[4]!.path, /\/register\/cancel$/)
 })
 
+test('activity detail keeps older responses compatible when lottery data is absent', async () => {
+  const { client } = mockClient([{ activity, questions: [], registration: null, isRegistered: false, registrationCount: 0, registrationState: 'AVAILABLE', canRegister: false }])
+  assert.deepEqual((await eventCenterApi.detail(activity.id, client)).lotteries, [])
+})
+
 test('dedicated event center route leaves the topic activity route intact', () => {
   assert.equal(ECENTER_NATIVE_ROUTES.ACTIVITY_CENTER, '/event-center')
   assert.equal(ECENTER_NATIVE_ROUTES.STICKERS, '/stickers')
   const topicRoute = readFileSync(join(process.cwd(), 'app/activities/index.tsx'), 'utf8')
   const eventRoute = readFileSync(join(process.cwd(), 'app/event-center/index.tsx'), 'utf8')
+  const eventDetail = readFileSync(join(process.cwd(), 'app/event-center/[activityId].tsx'), 'utf8')
   const stickerRoute = readFileSync(join(process.cwd(), 'app/stickers/index.tsx'), 'utf8')
   assert.match(topicRoute, /话题活动/)
   assert.match(eventRoute, /eventCenterApi\.list/)
   assert.match(eventRoute, /eventCenterApi\.mine/)
+  assert.match(eventDetail, /activity\.verificationMode === 'QR' && registration\.verificationToken/)
+  assert.match(eventDetail, /QRCode value=\{activityCheckinUrl\(registration\.verificationToken\)\}/)
+  assert.match(eventDetail, /detail\.lotteries\.map/)
   assert.match(stickerRoute, /stickersApi\.list/)
   assert.match(stickerRoute, /stickersApi\.add/)
   assert.doesNotMatch(stickerRoute, /购买成功|支付成功|price\s*:/)

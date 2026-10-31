@@ -24,6 +24,8 @@ type Props = {
   hasMore: boolean
   loadingMore: boolean
   feedKey: string
+  restoreScrollOffset?: number
+  onScrollPositionChange?: (offset: number) => void
   onOpenPost: (post: PlazaDisplayPost) => void
   onLikePost: (post: PlazaDisplayPost) => void
   likePendingIds: Set<string>
@@ -90,6 +92,8 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
   hasMore,
   loadingMore,
   feedKey,
+  restoreScrollOffset = 0,
+  onScrollPositionChange,
   onOpenPost,
   onLikePost,
   likePendingIds,
@@ -127,6 +131,14 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
     BAND_HEIGHT,
     CARD_GAP,
   ), [columns, columnWidth, measuredHeights])
+
+  useEffect(() => {
+    if (!bands.length) return
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToOffset({ offset: restoreScrollOffset, animated: false })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [bands.length, feedKey, restoreScrollOffset])
 
   const onMeasured = useCallback((postId: string, height: number) => {
     setMeasuredHeights((current) => Math.abs((current[postId] || 0) - height) < 1 ? current : { ...current, [postId]: height })
@@ -205,6 +217,8 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.accent} colors={[theme.colors.accent]} />}
       onEndReached={() => { if (hasMore) onLoadMore() }}
       onEndReachedThreshold={0.65}
+      onScrollEndDrag={(event) => onScrollPositionChange?.(event.nativeEvent.contentOffset.y)}
+      onMomentumScrollEnd={(event) => onScrollPositionChange?.(event.nativeEvent.contentOffset.y)}
       onScroll={onScroll}
       scrollEventThrottle={16}
       initialNumToRender={2}

@@ -28,9 +28,9 @@ export function getActiveLoadErrorCopy(error: unknown, authStatus: string, acces
 
 export type ActiveQuickAccessKey = 'chat' | 'friends' | 'today' | 'new-life'
 export type ActiveTaskRoute =
+  | '/'
   | '/checkin'
   | '/entertainment'
-  | '/(tabs)/index'
   | '/create-post'
   | '/profile-edit'
   | '/contacts'
@@ -38,8 +38,10 @@ export type ActiveTaskRoute =
   | '/beethoven'
   | '/badges'
 
+export type ActiveTaskTab = 'index'
+
 export const TASK_NAVIGATION_ROUTE_ALLOWLIST: readonly ActiveTaskRoute[] = [
-  '/checkin', '/entertainment', '/(tabs)/index', '/create-post', '/profile-edit',
+  '/', '/checkin', '/entertainment', '/create-post', '/profile-edit',
   '/contacts', '/event-center', '/beethoven', '/badges',
 ]
 
@@ -54,6 +56,7 @@ export const ACTIVE_TASK_CODES = [
 export type ActiveTaskCode = typeof ACTIVE_TASK_CODES[number]
 export type ActiveTaskNavigation =
   | Readonly<{ type: 'internal'; href: ActiveTaskRoute }>
+  | Readonly<{ type: 'tab'; name: ActiveTaskTab }>
   | Readonly<{ type: 'external'; url: string }>
   | Readonly<{ type: 'none'; fallback: string }>
 
@@ -65,6 +68,11 @@ type ActiveTaskDestination = Readonly<{
 const internal = (actionHref: string, href: ActiveTaskRoute): ActiveTaskDestination => ({
   actionHref,
   navigation: { type: 'internal', href },
+})
+
+const tab = (actionHref: string, name: ActiveTaskTab): ActiveTaskDestination => ({
+  actionHref,
+  navigation: { type: 'tab', name },
 })
 
 const external = (actionHref: string, path: string): ActiveTaskDestination => ({
@@ -81,9 +89,12 @@ export const ACTIVE_TASK_DESTINATIONS: Readonly<Record<ActiveTaskCode, ActiveTas
   DAILY_CHECKIN: internal('/checkin', '/checkin'),
   DAILY_PRESCRIPTION: internal('/games/daily-prescription', '/checkin'),
   DAILY_GAME: internal('/games', '/entertainment'),
-  DAILY_COMMENT: internal('/forum', '/(tabs)/index'),
-  POST_LIKE_ACTIVE: internal('/forum', '/(tabs)/index'),
-  CONTENT_SHARE_ACTIVE: internal('/forum', '/(tabs)/index'),
+  // `/forum` is the Server task destination. On Mobile, select the existing
+  // plaza tab directly; pushing `/` or `/(tabs)/index` from this nested tab
+  // screen resolved to +not-found on affected Android builds.
+  DAILY_COMMENT: tab('/forum', 'index'),
+  POST_LIKE_ACTIVE: tab('/forum', 'index'),
+  CONTENT_SHARE_ACTIVE: tab('/forum', 'index'),
   PUBLISH_POST_ACTIVE: internal('/posts/new', '/create-post'),
   POST_LIKED: null,
   POST_COLLECTED: null,
@@ -99,7 +110,7 @@ export const ACTIVE_TASK_DESTINATIONS: Readonly<Record<ActiveTaskCode, ActiveTas
   LISTEN_DUEL_BRANCH: external('/games/guess-song/duel', '/games/guess-song/duel'),
   PROFILE_COMPLETE: internal('/profile?edit=1', '/profile-edit'),
   FIRST_POST: internal('/posts/new', '/create-post'),
-  FIRST_COMMENT: internal('/forum', '/(tabs)/index'),
+  FIRST_COMMENT: tab('/forum', 'index'),
   FIRST_RECEIVED_COMMENT: null,
   FIRST_FRIEND: internal('/friends', '/contacts'),
   FIRST_WALL_MESSAGE: internal('/friends', '/contacts'),
@@ -121,6 +132,10 @@ export function isAllowedInternalTaskRoute(href: unknown): href is ActiveTaskRou
   return typeof href === 'string' && TASK_NAVIGATION_ROUTE_ALLOWLIST.includes(href as ActiveTaskRoute)
 }
 
+export function isAllowedTaskTab(name: unknown): name is ActiveTaskTab {
+  return name === 'index'
+}
+
 export function isAllowedExternalTaskUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false
   try {
@@ -140,12 +155,16 @@ export const PASSIVE_TASK_TOTAL = 11
 export const CLICKABLE_TASK_TOTAL = ACTIVE_TASK_CODES.filter((code) => ACTIVE_TASK_DESTINATIONS[code] !== null).length
 export const INVALID_ROUTE_COUNT = ACTIVE_TASK_CODES.filter((code) => {
   const destination = ACTIVE_TASK_DESTINATIONS[code]?.navigation
-  return destination?.type === 'internal' && !isAllowedInternalTaskRoute(destination.href)
+  return destination?.type === 'internal'
+    ? !isAllowedInternalTaskRoute(destination.href)
+    : destination?.type === 'tab' && !isAllowedTaskTab(destination.name)
 }).length
 export const EMPTY_SCHEME_ROUTE_COUNT = ACTIVE_TASK_CODES.filter((code) => {
   const destination = ACTIVE_TASK_DESTINATIONS[code]?.navigation
   return destination?.type === 'internal'
     ? !destination.href || /^ecfc:\/\//iu.test(destination.href)
+    : destination?.type === 'tab'
+      ? !isAllowedTaskTab(destination.name)
     : destination?.type === 'external'
       ? !isAllowedExternalTaskUrl(destination.url)
       : false
@@ -193,12 +212,22 @@ export function resolveTaskNavigation(task: Pick<ActiveSyndromeTask, 'code' | 'a
 
   const navigation = destination.navigation
   if (navigation.type === 'internal' && isAllowedInternalTaskRoute(navigation.href)) return navigation
+  if (navigation.type === 'tab' && isAllowedTaskTab(navigation.name)) return navigation
   if (navigation.type === 'external' && isAllowedExternalTaskUrl(navigation.url)) return navigation
   return NO_TASK_DESTINATION
 }
 
 export function canNavigateTask(task: Pick<ActiveSyndromeTask, 'code' | 'actionHref'> | null | undefined) {
   return resolveTaskNavigation(task).type !== 'none'
+}
+
+/** Shared by rendered task rows so the tappable UI and destination guard stay in sync. */
+export function createTaskPressHandler<T extends Pick<ActiveSyndromeTask, 'code' | 'actionHref' | 'completed'>>(
+  task: T,
+  onTaskPress: (task: T) => void,
+): (() => void) | undefined {
+  if (task.completed || !canNavigateTask(task)) return undefined
+  return () => onTaskPress(task)
 }
 
 export function getMobileTaskRoute(task: Pick<ActiveSyndromeTask, 'code' | 'actionHref'> | null | undefined): ActiveTaskRoute | undefined {
@@ -208,12 +237,21 @@ export function getMobileTaskRoute(task: Pick<ActiveSyndromeTask, 'code' | 'acti
 
 export function dispatchTaskNavigation(
   task: Pick<ActiveSyndromeTask, 'code' | 'actionHref'> | null | undefined,
-  handlers: Readonly<{ push: (href: ActiveTaskRoute) => void; openExternal: (url: string) => void }>,
+  handlers: Readonly<{
+    push: (href: ActiveTaskRoute) => void
+    selectTab: (name: ActiveTaskTab) => void
+    openExternal: (url: string) => void
+  }>,
 ): boolean {
   const navigation = resolveTaskNavigation(task)
   if (navigation.type === 'internal') {
     if (!isAllowedInternalTaskRoute(navigation.href)) return false
     handlers.push(navigation.href)
+    return true
+  }
+  if (navigation.type === 'tab') {
+    if (!isAllowedTaskTab(navigation.name)) return false
+    handlers.selectTab(navigation.name)
     return true
   }
   if (navigation.type === 'external') {
