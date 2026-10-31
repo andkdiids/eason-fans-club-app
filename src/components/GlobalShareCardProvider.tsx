@@ -27,6 +27,7 @@ function copyFor(target: GlobalShareTarget): CardCopy {
     case 'topic': return { summary: sanitizeShareText(target.description || '打开私家E院，查看话题内容。', 140) }
     case 'salon': return { summary: sanitizeShareText(target.summary || '打开私家E院，欣赏这件沙龙作品。', 140) }
     case 'prescription': return { summary: '保存这一页，分享每日处方。' }
+    case 'musicAlbum': case 'musicSong': case 'musicReview': case 'musicTour': case 'musicConcert': return { summary: sanitizeShareText(target.summary || '打开 EasMusic 查看详情。', 140) }
   }
 }
 
@@ -37,6 +38,7 @@ function titleFor(target: GlobalShareTarget) {
     case 'badge': return sanitizeShareText(target.name, 60)
     case 'salon': return sanitizeShareText(target.title || '', 70) || '沙龙作品'
     case 'prescription': return sanitizeShareText(target.songTitle, 70)
+    case 'musicAlbum': case 'musicSong': case 'musicReview': case 'musicTour': case 'musicConcert': return sanitizeShareText(target.title, 70) || 'EasMusic'
   }
 }
 

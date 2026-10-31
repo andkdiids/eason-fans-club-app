@@ -18,6 +18,7 @@ import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
 import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
 import { UpdateProvider } from '@/src/features/app-update/UpdateProvider'
 import { GlobalShareCardProvider } from '@/src/components/GlobalShareCardProvider'
+import { EasMusicPlayerProvider } from '@/src/features/easmusic/EasMusicPlayer'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -101,7 +102,9 @@ function BetaAwareRoot({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
   if (status !== 'valid' && status !== 'bypassed') return <BetaGateScreen />
   return (
     <AuthProvider>
-      <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+      <EasMusicPlayerProvider>
+        <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+      </EasMusicPlayerProvider>
     </AuthProvider>
   )
 }

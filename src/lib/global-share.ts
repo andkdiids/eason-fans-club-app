@@ -11,6 +11,11 @@ export type GlobalShareTarget =
   | { kind: 'topic'; topicId: string; title: string; description?: string | null; imageUrl?: string | null }
   | { kind: 'salon'; salonPostId: string; title?: string | null; summary?: string | null; imageUrl?: string | null }
   | { kind: 'prescription'; dateKey: string; songTitle: string }
+  | { kind: 'musicAlbum'; albumId: string; title: string; summary?: string | null; imageUrl?: string | null }
+  | { kind: 'musicSong'; songId: string; title: string; artist?: string | null; summary?: string | null; imageUrl?: string | null }
+  | { kind: 'musicReview'; reviewId: string; title: string; summary?: string | null; imageUrl?: string | null }
+  | { kind: 'musicTour'; tourId: string; title: string; summary?: string | null; imageUrl?: string | null }
+  | { kind: 'musicConcert'; concertId: string; title: string; summary?: string | null; imageUrl?: string | null }
 
 export type GlobalSharePayload = Readonly<{
   title: string
@@ -157,6 +162,46 @@ export function buildGlobalSharePayload(target: GlobalShareTarget, source: Share
       // Prescription history is authenticated and user-scoped, so it is not a public share destination.
       break
     }
+    case 'musicAlbum': {
+      const id = safePathSegment(target.albumId, 'music album id')
+      title = sanitizeShareText(target.title) || '专辑'
+      label = [title, sanitizeShareText(target.summary || '', 160), '来自 EasMusic'].filter(Boolean).join('\n')
+      webPath = `/music/album/${id}`
+      appPath = `/easmusic/album/${id}`
+      break
+    }
+    case 'musicSong': {
+      const id = safePathSegment(target.songId, 'music song id')
+      title = sanitizeShareText(target.title) || '歌曲'
+      label = [title, target.artist ? `演唱：${sanitizeShareText(target.artist, 60)}` : '', sanitizeShareText(target.summary || '', 140), '来自 EasMusic'].filter(Boolean).join('\n')
+      webPath = `/music/song/${id}`
+      appPath = `/easmusic/song/${id}`
+      break
+    }
+    case 'musicReview': {
+      const id = safePathSegment(target.reviewId, 'music review id')
+      title = sanitizeShareText(target.title) || '专辑鉴赏'
+      label = [title, sanitizeShareText(target.summary || '', 160), '来自 EasMusic'].filter(Boolean).join('\n')
+      webPath = `/music/reviews/${id}`
+      appPath = `/easmusic/review/${id}`
+      break
+    }
+    case 'musicTour': {
+      const id = safePathSegment(target.tourId, 'music tour id')
+      title = sanitizeShareText(target.title) || '巡演'
+      label = [title, sanitizeShareText(target.summary || '', 160), '来自 EasMusic'].filter(Boolean).join('\n')
+      webPath = `/music/live/tours/${id}`
+      appPath = `/easmusic/tour/${id}`
+      break
+    }
+    case 'musicConcert': {
+      const id = safePathSegment(target.concertId, 'music concert id')
+      title = sanitizeShareText(target.title) || '演唱会'
+      label = [title, sanitizeShareText(target.summary || '', 160), '来自 EasMusic'].filter(Boolean).join('\n')
+      webPath = `/music/live/concerts/${id}`
+      appPath = `/easmusic/concert/${id}`
+      break
+    }
   }
 
   const canonicalUrl = webPath ? `${WEB_ORIGIN}${webPath}` : null
@@ -193,6 +238,9 @@ export function buildGlobalShareLinkPayload(target: GlobalShareTarget): GlobalSh
       break
     case 'prescription':
       return null
+    case 'musicAlbum': case 'musicSong': case 'musicReview': case 'musicTour': case 'musicConcert':
+      message = [payload.title, '来自 EasMusic', payload.canonicalUrl].join('\n')
+      break
   }
 
   return { title: payload.title, message, canonicalUrl: payload.canonicalUrl }
