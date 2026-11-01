@@ -1,14 +1,20 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { accountSecurityApi, type AccountSecurityStatus } from '@/src/api/account-security'
 import { accountSecurityErrorMessage } from '@/src/lib/account-security-errors'
+import { useAuth } from '@/src/auth/AuthProvider'
 import { Screen } from '@/src/components/Screen'
 import { useAppTheme } from '@/src/theme'
 
 export default function AccountSecurityQuestionScreen() {
   const theme = useAppTheme()
   const router = useRouter()
+  const { authReady, status: authStatus, sessionGeneration } = useAuth()
+  const canLoadAccountData = authReady && authStatus === 'authenticated'
+  const sessionGenerationRef = useRef(sessionGeneration)
+  useLayoutEffect(() => { sessionGenerationRef.current = sessionGeneration }, [sessionGeneration])
+  const requestSequence = useRef(0)
   const [status, setStatus] = useState<AccountSecurityStatus | null>(null)
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
@@ -24,23 +30,49 @@ export default function AccountSecurityQuestionScreen() {
   }, [])
 
   const load = useCallback(async () => {
+    const requestId = ++requestSequence.current
+    const requestedGeneration = sessionGeneration
+    if (!canLoadAccountData) {
+      setStatus(null)
+      setError(authReady ? '登录后可查看账号安全信息。' : null)
+      setLoading(!authReady)
+      return
+    }
     setLoading(true)
     setError(null)
     try {
-      setStatus(await accountSecurityApi.getStatus())
+      const nextStatus = await accountSecurityApi.getStatus()
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setStatus(nextStatus)
     } catch (caught) {
-      setError(accountSecurityErrorMessage(caught, '账号安全信息暂时无法读取'))
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setError(accountSecurityErrorMessage(caught, '账号安全信息暂时无法读取'))
     } finally {
-      setLoading(false)
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setLoading(false)
     }
-  }, [])
+  }, [authReady, canLoadAccountData, sessionGeneration])
+
+  useEffect(() => {
+    requestSequence.current += 1
+    setStatus(null)
+    setError(null)
+    setLoading(!authReady)
+    clearSensitive()
+  }, [authReady, clearSensitive, sessionGeneration])
 
   useFocusEffect(useCallback(() => {
+    if (!canLoadAccountData) {
+      requestSequence.current += 1
+      setStatus(null)
+      setError(authReady ? '登录后可查看账号安全信息。' : null)
+      setLoading(!authReady)
+      clearSensitive()
+      return () => { requestSequence.current += 1 }
+    }
     void load()
-    return clearSensitive
-  }, [clearSensitive, load]))
+    return () => { requestSequence.current += 1; clearSensitive() }
+  }, [authReady, canLoadAccountData, clearSensitive, load]))
 
   const submit = async () => {
+    if (!canLoadAccountData) return setError('登录后可管理账号安全信息。')
     if (!status) return
     if (!question.trim()) return setError('请输入密保问题')
     if (!answer.trim()) return setError('请输入密保答案')
@@ -78,6 +110,7 @@ export default function AccountSecurityQuestionScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {loading ? <ActivityIndicator accessibilityLabel="正在读取密保状态" color={theme.colors.accent} style={styles.loader} /> : null}
+          {authReady && authStatus !== 'authenticated' ? <Text style={[styles.description, { color: theme.colors.textMuted }]}>登录后可管理账号安全信息。</Text> : null}
           {status?.securityQuestionsSet ? (
             <View style={[styles.currentQuestion, { borderLeftColor: theme.colors.accent }]}>
               <Text style={[styles.currentLabel, { color: theme.colors.textMuted }]}>当前密保问题</Text>
@@ -100,7 +133,7 @@ export default function AccountSecurityQuestionScreen() {
           <TextInput accessibilityLabel="密保答案" autoCapitalize="none" autoCorrect={false} maxLength={200} onChangeText={setAnswer} placeholder="输入新答案" placeholderTextColor={theme.colors.textMuted} secureTextEntry style={[styles.input, { borderColor: theme.colors.border, color: theme.colors.text }]} value={answer} />
           {error ? <Text accessibilityLiveRegion="polite" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
           {notice ? <Text accessibilityLiveRegion="polite" style={[styles.notice, { color: theme.colors.success }]}>{notice}</Text> : null}
-          <Pressable accessibilityRole="button" disabled={busy || loading || !status} onPress={() => void submit()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: busy || loading || !status ? 0.6 : 1 }]}>
+          <Pressable accessibilityRole="button" disabled={busy || loading || !status || !canLoadAccountData} onPress={() => void submit()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: busy || loading || !status || !canLoadAccountData ? 0.6 : 1 }]}>
             {busy ? <ActivityIndicator color={theme.colors.surface} /> : <Text style={styles.primaryText}>{status?.securityQuestionsSet ? '更新密保问题' : '保存密保问题'}</Text>}
           </Pressable>
         </ScrollView>

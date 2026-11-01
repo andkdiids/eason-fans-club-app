@@ -107,11 +107,15 @@ test('activity registration exposes the server-created linked material redemptio
   assert.equal(result.registration?.linkedMaterialRedemption?.redeemCode, 'server-issued-code')
   const screen = readFileSync(join(process.cwd(), 'app/event-center/[activityId].tsx'), 'utf8')
   assert.match(screen, /活动物料.*已加入我的兑换/)
+  assert.match(screen, /RemoteImage[^\n]*linkedMaterial\.coverImageUrl/)
   assert.match(screen, /router\.push\('\/material-redemptions\/me'\)/)
 })
 
 test('My Redemptions discards stale account responses and clears the previous account view on switch', () => {
   const screen = readFileSync(join(process.cwd(), 'app/material-redemptions/me.tsx'), 'utf8')
+  assert.match(screen, /authReady && authStatus === 'authenticated'/)
+  assert.match(screen, /if \(!canLoadAccountData\)/)
+  assert.match(screen, /登录后可查看兑换记录/)
   assert.match(screen, /requestedGeneration === sessionGenerationRef\.current/)
   assert.match(screen, /requestId === requestSequence\.current/)
   assert.match(screen, /setOrders\(\[\]\)/)

@@ -14,7 +14,8 @@ import { useAuth } from '@/src/auth/AuthProvider'
 export default function MyMaterialRedemptionsScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { sessionGeneration } = useAuth()
+  const { authReady, status: authStatus, sessionGeneration } = useAuth()
+  const canLoadAccountData = authReady && authStatus === 'authenticated'
   const sessionGenerationRef = useRef(sessionGeneration)
   useLayoutEffect(() => { sessionGenerationRef.current = sessionGeneration }, [sessionGeneration])
   const requestSequence = useRef(0)
@@ -26,6 +27,13 @@ export default function MyMaterialRedemptionsScreen() {
   const load = useCallback(async (refresh = false) => {
     const requestId = ++requestSequence.current
     const requestedGeneration = sessionGeneration
+    if (!canLoadAccountData) {
+      setOrders([])
+      setError(authReady ? '登录后可查看兑换记录。' : null)
+      setLoading(!authReady)
+      setRefreshing(false)
+      return
+    }
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setError(null)
@@ -37,20 +45,28 @@ export default function MyMaterialRedemptionsScreen() {
     } finally {
       if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) { setLoading(false); setRefreshing(false) }
     }
-  }, [sessionGeneration])
+  }, [authReady, canLoadAccountData, sessionGeneration])
 
   useEffect(() => {
     requestSequence.current += 1
     setOrders([])
     setError(null)
-    setLoading(true)
+    setLoading(!authReady)
     setRefreshing(false)
-  }, [sessionGeneration])
+  }, [authReady, sessionGeneration])
 
   useFocusEffect(useCallback(() => {
+    if (!canLoadAccountData) {
+      requestSequence.current += 1
+      setOrders([])
+      setError(authReady ? '登录后可查看兑换记录。' : null)
+      setLoading(!authReady)
+      setRefreshing(false)
+      return () => { requestSequence.current += 1 }
+    }
     void load()
     return () => { requestSequence.current += 1 }
-  }, [load]))
+  }, [authReady, canLoadAccountData, load]))
 
   const header = <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.headerSide}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable>
@@ -59,6 +75,7 @@ export default function MyMaterialRedemptionsScreen() {
   </View>
 
   if (loading && !orders.length) return <Screen edges={['top']}><>{header}<View style={styles.state}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取兑换记录…</Text></View></></Screen>
+  if (authReady && authStatus !== 'authenticated') return <Screen edges={['top']}><>{header}<View style={styles.state}><Text style={{ color: theme.colors.textMuted }}>登录后可查看兑换记录。</Text><Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')}><Text style={{ color: theme.colors.accent, padding: 10 }}>登录</Text></Pressable></View></></Screen>
   if (error && !orders.length) return <Screen edges={['top']}><>{header}<ErrorView message={error} onRetry={() => void load(true)} /></></Screen>
 
   return <Screen edges={['top']}>

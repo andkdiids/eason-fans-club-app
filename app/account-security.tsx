@@ -15,7 +15,8 @@ function contactStatus(bound: boolean, verified: boolean) {
 export default function AccountSecurityScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { sessionGeneration } = useAuth()
+  const { authReady, status: authStatus, sessionGeneration } = useAuth()
+  const canLoadAccountData = authReady && authStatus === 'authenticated'
   const sessionGenerationRef = useRef(sessionGeneration)
   useLayoutEffect(() => { sessionGenerationRef.current = sessionGeneration }, [sessionGeneration])
   const requestSequence = useRef(0)
@@ -26,6 +27,12 @@ export default function AccountSecurityScreen() {
   const load = useCallback(async () => {
     const requestId = ++requestSequence.current
     const requestedGeneration = sessionGeneration
+    if (!canLoadAccountData) {
+      setStatus(null)
+      setError(authReady ? '登录后可查看账号安全信息。' : null)
+      setLoading(!authReady)
+      return
+    }
     setLoading(true)
     setError(null)
     try {
@@ -36,19 +43,26 @@ export default function AccountSecurityScreen() {
     } finally {
       if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setLoading(false)
     }
-  }, [sessionGeneration])
+  }, [authReady, canLoadAccountData, sessionGeneration])
 
   useEffect(() => {
     requestSequence.current += 1
     setStatus(null)
     setError(null)
-    setLoading(true)
-  }, [sessionGeneration])
+    setLoading(!authReady)
+  }, [authReady, sessionGeneration])
 
   useFocusEffect(useCallback(() => {
+    if (!canLoadAccountData) {
+      requestSequence.current += 1
+      setStatus(null)
+      setError(authReady ? '登录后可查看账号安全信息。' : null)
+      setLoading(!authReady)
+      return () => { requestSequence.current += 1 }
+    }
     void load()
     return () => { requestSequence.current += 1 }
-  }, [load]))
+  }, [authReady, canLoadAccountData, load]))
 
   return (
     <Screen>
@@ -63,6 +77,7 @@ export default function AccountSecurityScreen() {
         <ScrollView contentContainerStyle={styles.content}>
           <Text style={[styles.intro, { color: theme.colors.textMuted }]}>管理登录密码与账号验证状态。</Text>
           {loading ? <ActivityIndicator accessibilityLabel="正在读取账号安全信息" color={theme.colors.accent} style={styles.loader} /> : null}
+          {authReady && authStatus !== 'authenticated' ? <Text style={[styles.error, { color: theme.colors.textMuted }]}>登录后可查看账号安全信息。</Text> : null}
           {error ? (
             <View style={styles.loadError}>
               <Text accessibilityLiveRegion="polite" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text>

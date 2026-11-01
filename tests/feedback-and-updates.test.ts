@@ -80,10 +80,12 @@ test('feedback image errors distinguish unreadable, network, upload, permission 
   assert.equal(getMobileFeedbackImageErrorMessage(new ApiError(403, 'FORBIDDEN', 'denied')), '当前账号暂不能上传图片')
   assert.equal(getMobileFeedbackImageErrorMessage(new ApiError(400, 'UNSUPPORTED_IMAGE', '不支持的图片格式')), '不支持的图片格式')
   assert.equal(getMobileFeedbackImageErrorMessage(new ApiError(401, 'UNAUTHENTICATED', 'expired')), '登录状态已失效，请重新登录')
+  assert.equal(getMobileFeedbackImageErrorMessage(new ApiError(401, 'HTTP_401', '操作未完成，请稍后重试')), '图片上传失败，请稍后重试')
 })
 
 test('feedback submit only reports expired login after confirmed 401; ordinary server errors stay submission errors', () => {
   assert.equal(getMobileFeedbackSubmitErrorMessage(new ApiError(401, 'UNAUTHENTICATED', 'expired')), '登录状态已失效，请重新登录')
+  assert.equal(getMobileFeedbackSubmitErrorMessage(new ApiError(401, 'HTTP_401', '操作未完成，请稍后重试')), '提交失败，请稍后重试')
   assert.equal(getMobileFeedbackSubmitErrorMessage(new ApiError(500, 'SERVER_ERROR', 'database error')), '提交失败，请稍后重试')
   assert.equal(getMobileFeedbackSubmitErrorMessage(new ApiError(0, 'NETWORK_ERROR', 'fetch failed')), '网络连接异常，请检查网络后重试')
   assert.equal(getMobileFeedbackSubmitErrorMessage(new ApiError(400, 'VALIDATION', '请填写反馈标题')), '请填写反馈标题')

@@ -163,7 +163,17 @@ export default function EventCenterDetailScreen() {
         <Info label="活动地点" value={[activity.locationName, activity.locationAddress, activity.onlineUrl].filter(Boolean).join(' · ') || '待公布'} color={theme.colors.text} muted={theme.colors.textMuted} />
         <Info label="报名人数" value={`${detail.registrationCount}${activity.signupLimit ? ` / ${activity.signupLimit}` : ''}`} color={theme.colors.text} muted={theme.colors.textMuted} />
         <Info label="报名费用" value={activity.registrationFee > 0 ? `${activity.registrationFee} 挂号费${activity.feeDescription ? ` · ${activity.feeDescription}` : ''}` : '免费'} color={theme.colors.text} muted={theme.colors.textMuted} />
-        {activity.linkedMaterial ? <Info label="报名赠送物料" value={`${activity.linkedMaterial.title}${activity.linkedMaterial.stockRemaining > 0 ? ' · 报名后加入我的兑换' : ' · 暂无库存'}`} color={theme.colors.text} muted={theme.colors.textMuted} /> : null}
+        {activity.linkedMaterial ? <View style={styles.linkedMaterialBlock} testID="activity-linked-material">
+          <Text style={[styles.infoLabel, { color: theme.colors.textMuted }]}>报名赠送物料</Text>
+          <View style={styles.prizeRow}>
+            <RemoteImage uri={activity.linkedMaterial.coverImageUrl} label={activity.linkedMaterial.title} style={styles.prizeImage} />
+            <View style={styles.prizeCopy}>
+              <Text style={[styles.prizeName, { color: theme.colors.text }]}>{activity.linkedMaterial.title}</Text>
+              <Text style={[styles.meta, { color: theme.colors.textMuted }]}>数量 ×1</Text>
+              <Text style={[styles.meta, { color: activity.linkedMaterial.stockRemaining > 0 ? theme.colors.textMuted : theme.colors.danger }]}>{activity.linkedMaterial.stockRemaining > 0 ? '报名后自动加入我的兑换' : '当前暂无库存'}</Text>
+            </View>
+          </View>
+        </View> : null}
         {activity.organizer ? <Info label="主办方" value={activity.organizer} color={theme.colors.text} muted={theme.colors.textMuted} /> : null}
         {activity.contactInfo ? <Info label="联系信息" value={activity.contactInfo} color={theme.colors.text} muted={theme.colors.textMuted} /> : null}
         {activity.pointsReward !== null && activity.pointsReward !== undefined ? <Info label="积分奖励" value={`${activity.pointsReward}`} color={theme.colors.text} muted={theme.colors.textMuted} /> : null}
@@ -256,6 +266,7 @@ const styles = StyleSheet.create({
   infoRow: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 5 },
   infoLabel: { width: 76, fontSize: 12 },
   infoValue: { flex: 1, fontSize: 13, lineHeight: 19 },
+  linkedMaterialBlock: { gap: 8, paddingVertical: 8 },
   registration: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 14, gap: 8 },
   linkedMaterialNotice: { gap: 8, paddingTop: 6 },
   qrCard: { alignItems: 'center', gap: 10, padding: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, marginTop: 6 },

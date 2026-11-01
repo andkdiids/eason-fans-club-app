@@ -51,6 +51,23 @@ const MOBILE_CLIENT = 'android'
 const MOBILE_APP_VERSION = '1.0.0-beta.6'
 const BETA_FAILURE_CODES = new Set(['BETA_REQUIRED', 'BETA_REVOKED', 'BETA_EXPIRED', 'BETA_CREDENTIAL_INVALID'])
 const BETA_ACCESS_ENDPOINTS = new Set(['/api/mobile/config', '/api/mobile/beta/activate', '/api/mobile/beta/verify'])
+const SESSION_AUTH_FAILURE_CODES = new Set([
+  'UNAUTHENTICATED',
+  'AUTH_REQUIRED',
+  'INVALID_REFRESH_TOKEN',
+  'ACCESS_TOKEN_INVALID',
+  'ACCESS_TOKEN_EXPIRED',
+  'SESSION_EXPIRED',
+  'AUTH_SESSION_EXPIRED',
+])
+
+export function isSessionAuthenticationFailure(status: number, code: string) {
+  return status === 401 && SESSION_AUTH_FAILURE_CODES.has(code.toUpperCase())
+}
+
+export function isSessionAuthenticationError(error: unknown): boolean {
+  return error instanceof ApiError && isSessionAuthenticationFailure(error.status, error.code)
+}
 
 function isFormDataBody(value: unknown): value is FormData {
   return typeof FormData !== 'undefined' && value instanceof FormData
@@ -100,7 +117,7 @@ const technicalUserMessagePattern = /(?:\b(?:api|http(?:\s|_)\d{3}|server|client
 
 function safeApiErrorMessage(status: number, code: string, rawMessage: string) {
   const message = rawMessage.trim()
-  if (status === 401) return '登录状态已失效，请重新登录'
+  if (isSessionAuthenticationFailure(status, code)) return '登录状态已失效，请重新登录'
   if (status === 0 || ['NETWORK_ERROR', 'DNS_ERROR', 'TLS_ERROR', 'TIMEOUT'].includes(code)) {
     return '网络连接异常，请检查网络后重试'
   }
@@ -217,9 +234,9 @@ function ecenterHttpCategory(status: number) {
 
 export function normalizeApiErrorPayload(status: number, payload: unknown, requestId?: string) {
   const data = isRecord(payload) ? payload as ApiErrorPayload : {}
-  const nestedFormError = data.errors && typeof data.errors.form === 'string' ? data.errors.form : undefined
-  const message = data.message || nestedFormError || (status === 401 ? '登录状态已失效，请重新登录' : '操作未完成，请稍后重试')
   const code = data.code || (status === 429 ? 'RATE_LIMITED' : `HTTP_${status}`)
+  const nestedFormError = data.errors && typeof data.errors.form === 'string' ? data.errors.form : undefined
+  const message = data.message || nestedFormError || (isSessionAuthenticationFailure(status, code) ? '登录状态已失效，请重新登录' : '操作未完成，请稍后重试')
   return new ApiError(status, code, message, requestId || data.requestId)
 }
 
@@ -286,7 +303,7 @@ export class ApiClient {
       if (belongsToActiveSession && authGeneration !== this.authGeneration) {
         throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
       }
-      if (!(error instanceof ApiError) || error.status !== 401 || !requiresAuth || options.skipRefresh) throw error
+      if (!(error instanceof ApiError) || !isSessionAuthenticationFailure(error.status, error.code) || !requiresAuth || options.skipRefresh) throw error
       const likeEndpoint = isPostLikeEndpoint(path)
       if (likeEndpoint && isQaDiagnosticsEnabled()) {
         logQaDiagnostic('POST LIKE AUTH REFRESH START', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: error.status, responseCode: error.code, responseMessage: safeResponseText(error.message), requestId: error.requestId })

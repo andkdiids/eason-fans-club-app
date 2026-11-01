@@ -239,3 +239,33 @@ test('API client retries at most once after an unauthorized response', async () 
     globalThis.fetch = originalFetch
   }
 })
+
+test('generic HTTP 401 does not clear or refresh a valid active session', async () => {
+  const client = new ApiClient('https://api.example.test')
+  let refreshCalls = 0
+  let requestCount = 0
+  client.configureAuthSession({
+    getRefreshToken: async () => 'refresh-token',
+    saveRefreshToken: async () => undefined,
+    clearRefreshToken: async () => undefined,
+    refresh: async () => { refreshCalls += 1; return tokenPair() },
+  })
+  client.setAccessToken('active-access-token')
+
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => {
+    requestCount += 1
+    return new Response(JSON.stringify({ code: 'HTTP_401', message: '操作未完成，请稍后重试' }), { status: 401 })
+  }
+  try {
+    await assert.rejects(
+      () => client.get('/protected', { authenticated: true }),
+      (error: unknown) => error instanceof ApiError && error.code === 'HTTP_401' && error.message === '操作未完成，请稍后重试',
+    )
+    assert.equal(requestCount, 1)
+    assert.equal(refreshCalls, 0)
+    assert.equal(client.getAccessToken(), 'active-access-token')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

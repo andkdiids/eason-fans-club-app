@@ -1,4 +1,4 @@
-import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage, isSessionAuthenticationError } from '@/src/api/client'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { canSubmitMobileFeedback, MOBILE_FEEDBACK_MIN_TEXT_LENGTH } from '@/src/lib/mobile-feedback-validation'
 
@@ -120,7 +120,7 @@ export function getMobileFeedbackImageErrorMessage(error: unknown) {
     return error.feedbackImageStage === 'read' ? '无法读取该图片，请重新选择' : '图片处理失败，请重新选择'
   }
   if (error instanceof ApiError) {
-    if (error.status === 401) return '登录状态已失效，请重新登录'
+    if (isSessionAuthenticationError(error)) return '登录状态已失效，请重新登录'
     if (['NETWORK_ERROR', 'DNS_ERROR', 'TLS_ERROR', 'TIMEOUT'].includes(error.category)) return '网络连接异常，请检查网络后重试'
     if (error.status === 403) return '当前账号暂不能上传图片'
     if (error.status === 400 || error.status === 413) return error.message || '图片上传失败，请稍后重试'
@@ -131,10 +131,11 @@ export function getMobileFeedbackImageErrorMessage(error: unknown) {
 export function getMobileFeedbackSubmitErrorMessage(error: unknown) {
   getUserFacingErrorMessage(error, '提交失败，请稍后重试')
   if (error instanceof ApiError) {
-    if (error.status === 401) return '登录状态已失效，请重新登录'
+    if (isSessionAuthenticationError(error)) return '登录状态已失效，请重新登录'
     if (['NETWORK_ERROR', 'DNS_ERROR', 'TLS_ERROR', 'TIMEOUT'].includes(error.category)) return '网络连接异常，请检查网络后重试'
     if (error.status === 403) return '当前账号暂不能提交反馈'
     if (error.status >= 500) return '提交失败，请稍后重试'
+    if (error.status === 401) return '提交失败，请稍后重试'
     return error.message || '提交失败，请稍后重试'
   }
   return '提交失败，请稍后重试'

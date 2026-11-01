@@ -60,6 +60,8 @@ test('server error categories get safe recovery copy', () => {
   assert.equal(accountSecurityErrorMessage(new ApiError(500, 'DATABASE_SECRET', 'internal detail'), 'fallback'), '服务暂时不可用，请稍后重试')
   assert.equal(accountSecurityErrorMessage(new ApiError(400, 'RESET_TOKEN_INVALID', 'server detail'), 'fallback'), '验证已过期或无效，请重新开始找回流程')
   assert.equal(accountSecurityErrorMessage(new ApiError(400, 'CURRENT_PASSWORD_INVALID', '当前密码不正确'), 'fallback'), '当前密码不正确')
+  assert.equal(accountSecurityErrorMessage(new ApiError(401, 'HTTP_401', '操作未完成，请稍后重试'), 'fallback'), '操作未完成，请稍后重试')
+  assert.equal(accountSecurityErrorMessage(new ApiError(401, 'UNAUTHENTICATED', 'expired'), 'fallback'), '登录状态已失效，请重新登录')
 })
 
 test('login and settings provide the two feature entry points', () => {
@@ -92,6 +94,10 @@ test('settings owns logout and the security center only handles security feature
   assert.doesNotMatch(center, /退出登录|signOut/)
   assert.match(question, /currentPassword/)
   assert.match(question, /clearSensitive/)
+  assert.match(question, /authReady && authStatus === 'authenticated'/)
+  assert.match(question, /if \(!canLoadAccountData\)/)
+  assert.match(password, /authReady && authStatus === 'authenticated'/)
+  assert.match(password, /if \(!canChangePassword\)/)
   assert.match(password, /signOut\(\)/)
   for (const screen of [center, question, password]) {
     assert.doesNotMatch(screen, /SecureStore|AsyncStorage|console\.(?:log|error)/)
@@ -102,6 +108,10 @@ test('settings owns logout and the security center only handles security feature
 
 test('account security results are discarded when the active account changes or the screen blurs', () => {
   const center = source('app/account-security.tsx')
+  assert.match(center, /const \{ authReady, status: authStatus, sessionGeneration \} = useAuth\(\)/)
+  assert.match(center, /authReady && authStatus === 'authenticated'/)
+  assert.match(center, /if \(!canLoadAccountData\)/)
+  assert.match(center, /登录后可查看账号安全信息/)
   assert.match(center, /sessionGenerationRef\.current = sessionGeneration/)
   assert.match(center, /requestedGeneration === sessionGenerationRef\.current/)
   assert.match(center, /requestId === requestSequence\.current/)
