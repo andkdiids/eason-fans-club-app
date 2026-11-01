@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
 import { directMessagesApi } from '@/src/api/direct-messages'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
@@ -14,7 +14,7 @@ import { useAppTheme } from '@/src/theme'
 
 function errorCopy(error: unknown) {
   if (error instanceof ApiError && error.status === 401) return '登录状态已失效，请重新登录。'
-  return error instanceof Error ? error.message : '私信暂时无法加载'
+  return getUserFacingErrorMessage(error, '私信暂时无法加载')
 }
 
 export default function MessagesScreen() {

@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, Sc
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { profileApi } from '@/src/api/profile'
 import { Screen } from '@/src/components/Screen'
 import { resolveMediaUrl } from '@/src/lib/media-url'
@@ -77,7 +77,7 @@ export default function ProfileEditScreen() {
       setProfile((current) => ({ ...current, [kind === 'avatar' ? 'avatarUrl' : 'backgroundUrl']: response.url }))
       setSaved(true)
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '图片上传失败，请重试。')
+      setError(getUserFacingErrorMessage(cause, '图片上传失败，请重试。'))
     } finally {
       setUploading(null)
     }
@@ -93,7 +93,7 @@ export default function ProfileEditScreen() {
       setSaved(true)
       router.back()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '资料暂时无法保存，请重试。')
+      setError(getUserFacingErrorMessage(cause, '资料暂时无法保存，请重试。'))
     } finally {
       setSaving(false)
     }

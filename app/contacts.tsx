@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { useLocalSearchParams, useRouter } from 'expo-router'
+import * as Crypto from 'expo-crypto'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { directMessagesApi } from '@/src/api/direct-messages'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -19,7 +20,10 @@ const UNGROUPED_FRIEND_GROUP_ID = '__ungrouped__'
 export default function ContactsScreen() {
   const theme = useAppTheme()
   const router = useRouter()
+  const params = useLocalSearchParams<{ shareText?: string | string[]; shareTitle?: string | string[] }>()
   const { status } = useAuth()
+  const shareText = typeof params.shareText === 'string' && params.shareText.trim().length > 0 && params.shareText.length <= 1000 ? params.shareText : null
+  const shareTitle = typeof params.shareTitle === 'string' && params.shareTitle.trim() ? params.shareTitle.slice(0, 80) : '分享内容'
   const [friends, setFriends] = useState<Friend[]>([])
   const [groups, setGroups] = useState<{ id: string; name: string; count?: number }[]>([])
   const [ungroupedCount, setUngroupedCount] = useState(0)
@@ -39,6 +43,7 @@ export default function ContactsScreen() {
   const requestSerial = useRef(0)
   const pageRef = useRef(1)
   const openingMessageRef = useRef(false)
+  const shareMessageIds = useRef(new Map<string, string>())
 
   useEffect(() => {
     const timer = setTimeout(() => setSearchQuery(searchInput.trim()), 300)
@@ -69,7 +74,7 @@ export default function ContactsScreen() {
     } catch (error) {
       if (serial === requestSerial.current) {
         if (append) setLoadMoreError(true)
-        else setErrorMessage(error instanceof ApiError ? error.message : '通讯录暂时无法加载')
+        else setErrorMessage(getUserFacingErrorMessage(error, '通讯录暂时无法加载'))
       }
     } finally {
       if (serial === requestSerial.current) {
@@ -93,6 +98,15 @@ export default function ContactsScreen() {
       // This server operation is also the authoritative relationship check;
       // no conversation is created unless the mutual-follow rule passes.
       const conversationId = await directMessagesApi.openForUid(friend.uid)
+      if (shareText) {
+        // Keep the same id after an uncertain network failure so retries are idempotent server-side.
+        let clientMessageId = shareMessageIds.current.get(conversationId)
+        if (!clientMessageId) {
+          clientMessageId = Crypto.randomUUID()
+          shareMessageIds.current.set(conversationId, clientMessageId)
+        }
+        await directMessagesApi.sendText(conversationId, shareText, clientMessageId)
+      }
       router.push({ pathname: '/messages/[conversationId]', params: {
         conversationId,
         peerName: friend.displayName || friend.nickname,
@@ -105,13 +119,13 @@ export default function ContactsScreen() {
       } else if (error instanceof ApiError && error.status === 404) {
         Alert.alert('无法打开私信', '用户不存在或已不可用。')
       } else {
-        Alert.alert('私信暂不可用', error instanceof Error ? error.message : '请稍后重试。')
+        Alert.alert('私信暂不可用', getUserFacingErrorMessage(error, '请稍后重试。'))
       }
     } finally {
       openingMessageRef.current = false
       setOpeningMessageFor(null)
     }
-  }, [router])
+  }, [router, shareText])
 
   const visibleFriends = useMemo(
     () => sortContactFriends(filterContactFriends(friends, searchQuery), sortMode),
@@ -126,12 +140,13 @@ export default function ContactsScreen() {
       await phase4Api.setFriendGroup(groupTarget.id, groupId)
       setGroupTarget(null)
       await load(true)
-    } catch (error) { setErrorMessage(error instanceof ApiError ? error.message : '好友分组更新失败') } finally { setGroupBusy(false) }
+    } catch (error) { setErrorMessage(getUserFacingErrorMessage(error, '好友分组更新失败')) } finally { setGroupBusy(false) }
   }
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后才能查看通讯录。" /></Screen>
   return <Screen edges={['top']}>
-    <View style={styles.topBar}><Pressable onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.title, { color: theme.colors.text }]}>通讯录</Text><View style={styles.headerActions}><Pressable onPress={() => router.push('/messages')}><Text style={{ color: theme.colors.accent }}>私信</Text></Pressable><Pressable onPress={() => router.push('/friend-requests')}><Text style={{ color: theme.colors.accent }}>新的朋友</Text></Pressable></View></View>
+    <View style={styles.topBar}><Pressable onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.title, { color: theme.colors.text }]}>{shareText ? '选择好友' : '通讯录'}</Text><View style={styles.headerActions}>{shareText ? null : <><Pressable onPress={() => router.push('/messages')}><Text style={{ color: theme.colors.accent }}>私信</Text></Pressable><Pressable onPress={() => router.push('/friend-requests')}><Text style={{ color: theme.colors.accent }}>新的朋友</Text></Pressable></>}</View></View>
+    {shareText ? <Text numberOfLines={1} style={[styles.shareContext, { color: theme.colors.textMuted }]}>{`分享「${shareTitle}」给一位好友`}</Text> : null}
     <View style={[styles.searchRow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><TextInput autoCapitalize="none" autoCorrect={false} onChangeText={setSearchInput} placeholder="搜索好友" placeholderTextColor={theme.colors.textMuted} returnKeyType="search" style={[styles.searchInput, { color: theme.colors.text }]} value={searchInput} />{searchPending ? <ActivityIndicator color={theme.colors.accent} size="small" /> : searchInput ? <Pressable onPress={() => setSearchInput('')}><Text style={{ color: theme.colors.accent }}>清除</Text></Pressable> : null}</View>
     <View style={styles.groupRow}><Pressable onPress={() => setSelectedGroup(null)} style={[styles.groupChip, { borderColor: selectedGroup === null ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: selectedGroup === null ? theme.colors.accent : theme.colors.textMuted }}>全部</Text></Pressable><Pressable onPress={() => setSelectedGroup(UNGROUPED_FRIEND_GROUP_ID)} style={[styles.groupChip, { borderColor: selectedGroup === UNGROUPED_FRIEND_GROUP_ID ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: selectedGroup === UNGROUPED_FRIEND_GROUP_ID ? theme.colors.accent : theme.colors.textMuted }}>未分组 {ungroupedCount}</Text></Pressable>{groups.map((group) => <Pressable key={group.id} onPress={() => setSelectedGroup(group.id)} style={[styles.groupChip, { borderColor: selectedGroup === group.id ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: selectedGroup === group.id ? theme.colors.accent : theme.colors.textMuted }}>{group.name} {group.count || 0}</Text></Pressable>)}</View>
     <View style={styles.controls}><Pressable onPress={() => setSortMode('server')} style={[styles.control, { borderColor: sortMode === 'server' ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: sortMode === 'server' ? theme.colors.accent : theme.colors.textMuted }}>最近联系</Text></Pressable><Pressable onPress={() => setSortMode('az')} style={[styles.control, { borderColor: sortMode === 'az' ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: sortMode === 'az' ? theme.colors.accent : theme.colors.textMuted }}>A–Z</Text></Pressable></View>
@@ -145,7 +160,7 @@ export default function ContactsScreen() {
       onEndReachedThreshold={0.4}
       onRefresh={() => void load(true)}
       refreshing={refreshing}
-      renderItem={({ item }) => <View style={[styles.friendRow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Pressable style={styles.friendMain} onPress={() => { const route = profileRouteForUid(item.uid); if (route) router.push(route) }}><Avatar label={item.nickname} uri={item.avatarUrl || item.profile?.avatarUrl} /><View style={styles.friendText}><Text style={[styles.name, { color: theme.colors.text }]}>{item.displayName || item.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>UID {item.uid}{item.equippedBadge?.name ? ` · ${item.equippedBadge.name}` : ''}</Text></View></Pressable><View style={styles.friendActions}><Pressable disabled={openingMessageFor !== null} onPress={() => void openPrivateMessage(item)}><Text style={{ color: theme.colors.accent, fontSize: 13 }}>{openingMessageFor === item.id ? '打开中' : '私信'}</Text></Pressable><Pressable onPress={() => setGroupTarget(item)}><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{groups.find((group) => group.id === item.groupId)?.name || '分组'}</Text></Pressable></View></View>}
+      renderItem={({ item }) => <View style={[styles.friendRow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Pressable style={styles.friendMain} onPress={() => { const route = profileRouteForUid(item.uid); if (route) router.push(route) }}><Avatar label={item.nickname} uri={item.avatarUrl || item.profile?.avatarUrl} /><View style={styles.friendText}><Text style={[styles.name, { color: theme.colors.text }]}>{item.displayName || item.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>UID {item.uid}{item.equippedBadge?.name ? ` · ${item.equippedBadge.name}` : ''}</Text></View></Pressable><View style={styles.friendActions}><Pressable disabled={openingMessageFor !== null} onPress={() => void openPrivateMessage(item)}><Text style={{ color: theme.colors.accent, fontSize: 13 }}>{openingMessageFor === item.id ? (shareText ? '发送中' : '打开中') : (shareText ? '发送分享' : '私信')}</Text></Pressable>{shareText ? null : <Pressable onPress={() => setGroupTarget(item)}><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{groups.find((group) => group.id === item.groupId)?.name || '分组'}</Text></Pressable>}</View></View>}
     />
     <Modal transparent animationType="fade" visible={Boolean(groupTarget)} onRequestClose={() => setGroupTarget(null)}><View style={styles.modalBackdrop}><View style={[styles.modal, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.modalTitle, { color: theme.colors.text }]}>选择好友分组</Text><Pressable disabled={groupBusy} onPress={() => void moveToGroup(null)} style={styles.modalOption}><Text style={{ color: theme.colors.textMuted }}>未分组</Text></Pressable>{groups.map((group) => <Pressable key={group.id} disabled={groupBusy} onPress={() => void moveToGroup(group.id)} style={styles.modalOption}><Text style={{ color: theme.colors.text }}>{group.name}</Text></Pressable>)}<Pressable onPress={() => setGroupTarget(null)} style={styles.modalOption}><Text style={{ color: theme.colors.accent }}>取消</Text></Pressable></View></View></Modal>
   </Screen>
@@ -155,6 +170,7 @@ const styles = StyleSheet.create({
   topBar: { minHeight: 52, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   back: { fontSize: 15, fontWeight: '600' },
   title: { fontSize: 17, fontWeight: '800' },
+  shareContext: { marginHorizontal: 16, marginBottom: 10, fontSize: 13 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   searchRow: { minHeight: 44, marginHorizontal: 16, marginBottom: 12, paddingHorizontal: 12, borderWidth: 1, borderRadius: 2, flexDirection: 'row', alignItems: 'center', gap: 8 },
   searchInput: { flex: 1, minHeight: 42, paddingVertical: 8, fontSize: 15 },

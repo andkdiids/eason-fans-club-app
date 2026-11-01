@@ -30,7 +30,7 @@ export function BetaGateScreen() {
           <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             <Text style={[styles.heading, { color: theme.colors.text }]}>内测验证</Text>
             <Text style={[styles.description, { color: theme.colors.textMuted }]}>欢迎参加私家E院 Android 内测。{`\n`}当前版本仅向受邀用户开放，请输入你的内测码继续。</Text>
-            {requestBlocked ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage || '暂时无法连接服务器，请稍后重试'}</Text> : <>
+            {requestBlocked ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage || '网络连接异常，请检查网络后重试'}</Text> : <>
               <TextInput
                 autoCapitalize="characters"
                 autoCorrect={false}

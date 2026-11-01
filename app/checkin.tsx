@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { pointsApi } from '@/src/api/points'
 import { prescriptionApi } from '@/src/api/prescription'
@@ -11,6 +11,7 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
+import { PrescriptionShareAction } from '@/src/components/PrescriptionShareAction'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { Screen } from '@/src/components/Screen'
 import { CHECKIN_MOOD_OPTIONS, CHECKIN_QUICK_MOOD_EMOJIS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, truncateCustomMoodText, validateCustomMoodInput } from '@/src/lib/checkin-mood'
@@ -20,7 +21,7 @@ import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types
 import { useAppTheme } from '@/src/theme'
 
 function errorMessage(error: unknown, fallback: string) {
-  return error instanceof ApiError ? error.message : fallback
+  return getUserFacingErrorMessage(error, fallback)
 }
 
 export default function CheckinScreen() {
@@ -229,18 +230,15 @@ export default function CheckinScreen() {
           <Text style={[styles.title, { color: theme.colors.text }]}>每日处方</Text>
           <View style={styles.topSpacer} />
         </View>
-        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>挂号与处方是两个独立操作，状态均以服务端为准。</Text>
-
         {loadError ? <ErrorView message={loadError} onRetry={() => void load()} /> : null}
 
         <View style={[styles.balanceCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>当前医保余额</Text>
           {currentBalance === null ? <ActivityIndicator color={theme.colors.accent} /> : <Text style={[styles.balance, { color: theme.colors.text }]}>{currentBalance}</Text>}
-          <Text style={[styles.caption, { color: theme.colors.textMuted }]}>服务端 User.points · 不在客户端累加流水</Text>
         </View>
 
         <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日挂号</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{checkin?.todayValue || '服务端日期'}</Text></View>
+          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日挂号</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{checkin?.todayValue || '今天'}</Text></View>
           {checkin ? <>
             <Text style={[styles.status, { color: checkin.checkedToday ? theme.colors.success : theme.colors.text }]}>{checkin.checkedToday ? '今日已挂号' : '今日未挂号'}</Text>
             {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{checkin.todayCheckIn.points}</Text> : null}
@@ -328,14 +326,17 @@ export default function CheckinScreen() {
         </View>
 
         <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日处方</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{prescription?.todayDateKey || '服务端日期'}</Text></View>
+          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日处方</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{prescription?.todayDateKey || '今天'}</Text></View>
           {prescription ? <>
             <Text style={[styles.status, { color: prescription.hasDrawn ? theme.colors.success : theme.colors.text }]}>{prescription.hasDrawn ? '今日处方已领取' : '今日未领取处方'}</Text>
             {prescription.draw?.lyric ? <>
               <View style={{ width: prescriptionArtworkWidth, height: prescriptionArtworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 2, marginTop: 12 }}>
                 <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkHeight} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
               </View>
-              <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+                <PrescriptionShareAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+              </View>
             </> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
             {prescription.hasDrawn && prescription.draw ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{prescription.draw.points} · 累计：{prescription.draw.totalPoints}</Text> : null}
             {prescriptionError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}

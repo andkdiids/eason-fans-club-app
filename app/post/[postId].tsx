@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Svg, { Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ApiError, apiClient } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage, apiClient } from '@/src/api/client'
 import { activitiesApi } from '@/src/api/activities'
 import { postsApi } from '@/src/api/posts'
 import { profileApi } from '@/src/api/profile'
@@ -12,6 +12,7 @@ import { repliesApi, type ReplySort, type TopicReviewFilter } from '@/src/api/re
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { DetailActionItem } from '@/src/components/DetailActionItem'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { DETAIL_ACTION_ICON_SIZE } from '@/src/lib/detail-action-layout'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { PostCollectionActions } from '@/src/components/PostCollectionActions'
@@ -27,6 +28,7 @@ import { profileRouteForUid } from '@/src/lib/user-identity'
 import { navigateToPostAuthorProfile } from '@/src/lib/post-author-navigation'
 import { publishPostDeleted, publishPostMutation, subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { canDeleteReplyAction, postActionVisibility } from '@/src/lib/post-action-policy'
+import { firstPostImageCandidates, isShareablePublishedPost } from '@/src/lib/global-share'
 import { publicAuthorUidFromRoute } from '@/src/lib/post-detail-navigation'
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import { richTextImageSources } from '@/src/lib/rich-content-editor'
@@ -145,7 +147,7 @@ export default function PostDetailScreen() {
       setReplyPage(response.page)
       setReplyHasMore(response.hasMore)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '评论暂时无法加载')
+      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '评论暂时无法加载'))
     } finally {
       setLoadingReplies(false)
     }
@@ -163,7 +165,7 @@ export default function PostDetailScreen() {
     } catch (error) {
       if (await handleAuthError(error)) return
       if (error instanceof ApiError && error.status === 404) setNotFound(true)
-      else setErrorMessage(error instanceof ApiError ? error.message : '帖子暂时无法加载')
+      else setErrorMessage(getUserFacingErrorMessage(error, '帖子暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -232,7 +234,7 @@ export default function PostDetailScreen() {
       if (pinned?.id === reply.id) setPinned((current) => current ? { ...current, liked: response.isLiked, likeCount: response.likeCount } : current)
     } catch (error) {
       setReplies((current) => updateReplyTree(current, reply.id, (item) => ({ ...item, liked: !nextLiked, likeCount: Math.max(0, item.likeCount + (nextLiked ? -1 : 1)) })))
-      setErrorMessage(error instanceof ApiError ? error.message : '点赞失败，请稍后重试')
+      setErrorMessage(getUserFacingErrorMessage(error, '点赞失败，请稍后重试'))
     }
   }
 
@@ -252,7 +254,7 @@ export default function PostDetailScreen() {
       publishPostMutation({ type: 'updated', postId: post.id, patch: { replyCount: post.replyCount + 1 } })
       await loadReplies(1, true)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '回复失败，请稍后重试')
+      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '回复失败，请稍后重试'))
     } finally {
       setSending(false)
     }
@@ -271,7 +273,7 @@ export default function PostDetailScreen() {
       const result = await postsApi.setFavorite(post.id, !Boolean(post.favoritedByMe))
       setPost((current) => current ? { ...current, favoritedByMe: result.isFavorited, favoriteCount: result.favoriteCount } : current)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '收藏操作暂时失败，请稍后重试')
+      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '收藏操作暂时失败，请稍后重试'))
     } finally {
       favoriteMutationLock.current = false
       setFavoriting(false)
@@ -296,7 +298,7 @@ export default function PostDetailScreen() {
           setReplies((current) => updateReplyTree(current, reply.id, update))
           setPinned((current) => current?.id === reply.id ? update(current) : current)
         }).catch(async (error) => {
-          if (!(await handleAuthError(error))) setErrorMessage(error instanceof ApiError ? error.message : '审核操作失败，请稍后重试')
+          if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '审核操作失败，请稍后重试'))
         }).finally(() => setReviewingSubmissionId(null))
       } },
     ])
@@ -313,7 +315,7 @@ export default function PostDetailScreen() {
         setPost((current) => current ? { ...current, replyCount: result.replyCount } : current)
         if (parentPostId) publishPostMutation({ type: 'updated', postId: parentPostId, patch: { replyCount: result.replyCount } })
       } catch (error) {
-        setErrorMessage(error instanceof ApiError ? error.message : '删除评论失败，请稍后重试')
+        setErrorMessage(getUserFacingErrorMessage(error, '删除评论失败，请稍后重试'))
       } finally {
         setDeletingReplyId(null)
       }
@@ -337,7 +339,7 @@ export default function PostDetailScreen() {
             publishPostDeleted(targetPostId)
             router.back()
           } catch (error) {
-            setErrorMessage(error instanceof ApiError ? error.message : '删除帖子失败，请稍后重试')
+            setErrorMessage(getUserFacingErrorMessage(error, '删除帖子失败，请稍后重试'))
           }
         })()
       } },
@@ -356,7 +358,7 @@ export default function PostDetailScreen() {
       setPost((current) => current ? { ...current, ...patch } : current)
       publishPostMutation({ type: 'updated', postId: targetPostId, patch })
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '帖子管理操作失败，请刷新后重试')
+      setErrorMessage(getUserFacingErrorMessage(error, '帖子管理操作失败，请刷新后重试'))
     } finally {
       setManagementBusy(false)
     }
@@ -433,7 +435,7 @@ export default function PostDetailScreen() {
 
   return (
     <Screen edges={['top']}>
-      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text>{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : <View pointerEvents="none" style={styles.topSpacer} />}</View>
+      <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topActions}>{post && isShareablePublishedPost(post.moderationStatus) ? <GlobalShareButton target={{ kind: 'post', postId: post.id, title: post.title, summary: post.contentPreview || post.content, authorName: post.author.displayName || post.author.nickname, authorAvatarUrl: authorAvatar(post), publishedAt: post.publishedAt || post.createdAt, imageUrl: firstPostImageCandidates(post.media)[0] || null, imageFallbackUrl: firstPostImageCandidates(post.media)[1] || null }} accessibilityLabel="分享帖子" /> : null}{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : null}</View></View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
           ref={repliesListRef}
@@ -520,7 +522,7 @@ const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
   back: { fontSize: 14, fontWeight: '600' },
   topTitle: { fontSize: 15, fontWeight: '600' },
-  topSpacer: { width: 48 },
+  topActions: { minWidth: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
   menuTrigger: { width: 48, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center', paddingRight: 2 },
   menuBackdrop: { flex: 1, justifyContent: 'flex-end', padding: 16, paddingBottom: 24, backgroundColor: '#0007' },
   menuSheet: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 14, gap: 2 },

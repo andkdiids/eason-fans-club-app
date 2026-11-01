@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
@@ -27,7 +27,7 @@ export default function DraftsScreen() {
       const response = await phase4Api.draft()
       setDraft(response.draft)
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '草稿暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '草稿暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -39,7 +39,7 @@ export default function DraftsScreen() {
   const remove = () => {
     Alert.alert('删除草稿', '删除后无法恢复，确定继续吗？', [
       { text: '取消', style: 'cancel' },
-      { text: '删除', style: 'destructive', onPress: () => void (async () => { try { await phase4Api.deleteDraft(); setDraft(null) } catch (error) { setErrorMessage(error instanceof ApiError ? error.message : '删除失败') } })() },
+      { text: '删除', style: 'destructive', onPress: () => void (async () => { try { await phase4Api.deleteDraft(); setDraft(null) } catch (error) { setErrorMessage(getUserFacingErrorMessage(error, '删除失败')) } })() },
     ])
   }
 

@@ -39,7 +39,7 @@ test('Profile menu is an anchored transparent popover with a short scale/fade an
   assert.doesNotMatch(popover, /backgroundColor: theme\.isDark|modalScrim|theme\.colors\.overlay|translateY:.*sheet/)
   assert.doesNotMatch(profile, /ProfileBottomSheet|sheetDock|animationType="slide"|profile-sheet-backdrop/)
   assert.doesNotMatch(profile, /外观 \/ 主题|外观"|ICON\.appearance|AppearancePreference/)
-  assert.equal((profile.match(/<ProfilePopoverAction/g) || []).length, 3)
+  assert.equal((profile.match(/<ProfilePopoverAction/g) || []).length, 4)
   assert.match(profile, /ProfilePopoverAction icon=\{ICON\.edit\} label="编辑资料"/)
   assert.match(profile, /ProfilePopoverAction icon=\{ICON\.settings\} label="设置"/)
   assert.match(profile, /ProfilePopoverAction icon=\{ICON\.share\} label="分享主页"/)

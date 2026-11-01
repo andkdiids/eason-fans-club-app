@@ -8,6 +8,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { activityStatusLabel, topicErrorMessage } from '@/src/lib/topic-activity-v2'
 import type { TopicV2View } from '@/src/types/topic-activity-v2'
 import { TopicActivityFormSection } from '@/src/components/TopicActivityFormSection'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
@@ -61,7 +62,7 @@ function TopicActivityDetailContent() {
       <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
         <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={10}><Text style={{ color: theme.colors.accent, fontSize: 15 }}>‹ 返回</Text></Pressable>
         <Text style={[styles.headerTitle, { color: theme.colors.text }]}>话题活动</Text>
-        <View style={styles.headerSpacer} />
+        {activity ? <GlobalShareButton target={{ kind: 'topicActivity', activityId: activity.id, title: activity.title, description: activity.description, date: dates.join(' — '), imageUrl: activity.bannerUrl || activity.coverUrl, statusLabel: activityStatusLabel(activity.displayStatus) }} accessibilityLabel="分享话题活动" /> : <View style={styles.headerSpacer} />}
       </View>
       {loading ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在加载活动…</Text></View> : error || !activity ? <ErrorView message={error || '活动不存在或不可查看'} onRetry={() => void load()} /> : (
         <ScrollView ref={scrollRef} contentContainerStyle={styles.body}>
@@ -78,7 +79,7 @@ function TopicActivityDetailContent() {
           <View style={[styles.section, { borderColor: theme.colors.border }]}>
             <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>活动奖励</Text>
             <Text style={[styles.description, { color: theme.colors.text }]}>{v2?.program?.enabled ? '奖励按下方活动配置及审核结果发放' : rewards.join(' · ') || '本活动暂无额外奖励'}</Text>
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.rewardGrantMode === 'SCHEDULED' ? `统一发放：${activity.rewardGrantAt ? formatServerDate(activity.rewardGrantAt) : '待定'}` : '符合活动规则后由服务器发放'}</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.rewardGrantMode === 'SCHEDULED' ? `统一发放：${activity.rewardGrantAt ? formatServerDate(activity.rewardGrantAt) : '待定'}` : '符合活动条件后领取'}</Text>
           </View>
           {v2?.program?.enabled ? <TopicActivityV2Section key={user?.id || 'public'} initialView={v2} authenticated={status === 'authenticated'} /> : null}
           {status === 'authenticated' && activity.participationMode && activity.participationMode !== 'COMMENT' ? <TopicActivityFormSection activityId={activity.id} mode={activity.participationMode} allowImages={activity.allowImageAttachments === true} canManage={false} canSubmit={activity.displayStatus === 'ONGOING'} focusSubmissionId={focusSubmissionId} onFocusSectionLayout={(y) => { if (focusSubmissionId) scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true }) }} /> : null}

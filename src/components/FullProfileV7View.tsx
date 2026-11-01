@@ -9,13 +9,12 @@ import {
   Image,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
 import { directMessagesApi } from '@/src/api/direct-messages'
@@ -27,6 +26,8 @@ import { Screen } from '@/src/components/Screen'
 import { prescriptionApi } from '@/src/api/prescription'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { formatPublicUid } from '@/src/lib/user-identity'
+import { shareGlobalTarget } from '@/src/lib/global-share-native'
+import { buildGlobalSharePayload } from '@/src/lib/global-share'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { settleCollectionList } from '@/src/lib/profile-collection-load'
@@ -57,6 +58,9 @@ import {
 import type { CloudDraft, MobileProfile } from '@/src/types/phase4'
 import type { PrescriptionHistoryRecord } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
+import { Avatar } from '@/src/components/Avatar'
+import { AccountSwitcherSheet } from '@/src/components/AccountSwitcherSheet'
+import QRCode from 'react-native-qrcode-svg'
 import { ProfileHistoryContent } from '@/app/profile-history'
 import { useRootOverlayPortal } from '@/src/components/RootOverlayPortal'
 import {
@@ -155,6 +159,52 @@ function initialContent(): Record<ProfileContentId, ContentState> {
   }
 }
 
+function useProfileOverlayBackHandler(onClose: () => void) {
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose()
+      return true
+    })
+    return () => subscription.remove()
+  }, [onClose])
+}
+
+function ProfileQrActionsOverlay({ isSelf, onMyQr, onScan, onClose }: { isSelf: boolean; onMyQr: () => void; onScan: () => void; onClose: () => void }) {
+  const theme = useAppTheme()
+  useProfileOverlayBackHandler(onClose)
+  return (
+    <Pressable accessibilityLabel="关闭二维码菜单" onPress={onClose} style={[v7Styles.qrScrim, { backgroundColor: theme.colors.modalScrim }]} testID="profile-qr-actions-overlay">
+      <Pressable onPress={(event) => event.stopPropagation()} style={[v7Styles.qrActionSheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        <Text accessibilityRole="header" style={[v7Styles.qrSheetTitle, { color: theme.colors.text }]}>二维码</Text>
+        {isSelf ? <Pressable accessibilityRole="button" accessibilityLabel="我的二维码" onPress={onMyQr} style={[v7Styles.qrAction, { borderTopColor: theme.colors.border }]}>
+          <Text style={[v7Styles.qrActionTitle, { color: theme.colors.text }]}>我的二维码</Text><Text style={[v7Styles.qrActionDescription, { color: theme.colors.textMuted }]}>让其他用户扫码找到我</Text>
+        </Pressable> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel="扫一扫" onPress={onScan} style={[v7Styles.qrAction, { borderTopColor: theme.colors.border }]}>
+          <Text style={[v7Styles.qrActionTitle, { color: theme.colors.text }]}>扫一扫</Text><Text style={[v7Styles.qrActionDescription, { color: theme.colors.textMuted }]}>扫描其他用户的二维码</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onClose} style={[v7Styles.qrCancel, { borderTopColor: theme.colors.border }]}><Text style={{ color: theme.colors.accent, fontWeight: '600' }}>取消</Text></Pressable>
+      </Pressable>
+    </Pressable>
+  )
+}
+
+function ProfileMyQrOverlay({ profile, profileUrl, onClose }: { profile: ProfileUiData; profileUrl: string | undefined; onClose: () => void }) {
+  const theme = useAppTheme()
+  useProfileOverlayBackHandler(onClose)
+  return (
+    <Pressable accessibilityLabel="关闭我的二维码" onPress={onClose} style={[v7Styles.qrScrim, { backgroundColor: theme.colors.modalScrim }]} testID="profile-my-qr-overlay">
+      <Pressable onPress={(event) => event.stopPropagation()} style={[v7Styles.myQrCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭我的二维码" onPress={onClose} style={v7Styles.myQrClose}><Text style={{ color: theme.colors.textMuted, fontSize: 24 }}>×</Text></Pressable>
+        <Avatar uri={profile.avatarUrl ?? undefined} label={profile.displayName || profile.nickname} size={68} />
+        <Text numberOfLines={1} style={[v7Styles.myQrName, { color: theme.colors.text }]}>{profile.displayName || profile.nickname}</Text>
+        <Text style={[v7Styles.myQrUid, { color: theme.colors.textMuted }]}>UID {formatPublicUid(profile.uid)}</Text>
+        {profileUrl ? <QRCode value={profileUrl} size={224} ecl="M" logo={require('../../assets/images/icon.png')} logoSize={36} logoBackgroundColor="#FFFFFF" backgroundColor="#FFFFFF" color="#111827" /> : null}
+        <Text style={[v7Styles.myQrCaption, { color: theme.colors.textMuted }]}>扫一扫，在私家E院找到我</Text>
+      </Pressable>
+    </Pressable>
+  )
+}
+
 async function hydratePostIds(postIds: string[]): Promise<ProfileWallTile[]> {
   const uniqueIds = [...new Set(postIds.filter((id) => typeof id === 'string' && id.trim()))]
   const result: (ProfileWallTile | null)[] = Array.from({ length: uniqueIds.length }, () => null)
@@ -211,6 +261,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const [groupContent, setGroupContent] = useState<Record<string, ContentState>>({})
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [menuVisible, setMenuVisible] = useState(false)
+  const [accountSwitcherVisible, setAccountSwitcherVisible] = useState(false)
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [groupLoadingMore, setGroupLoadingMore] = useState(false)
@@ -745,7 +796,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       const renamedGroup = editor.group
       if (renamedGroup) setSelectedPostCollection((current) => current?.id === renamedGroup.id ? { ...renamedGroup, name: trimmed } : current)
     } catch (error) {
-      Alert.alert('无法保存', error instanceof ApiError ? error.message : '合集暂时无法保存，请重试。')
+      Alert.alert('无法保存', getUserFacingErrorMessage(error, '合集暂时无法保存，请重试。'))
     }
   }, [editor, loadGroups])
 
@@ -759,7 +810,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
             setSelectedPostCollection((current) => current?.id === group.id ? null : current)
             await loadGroups('OWN_POSTS', true)
           } catch (error) {
-            Alert.alert('无法删除', error instanceof ApiError ? error.message : '合集暂时无法删除，请重试。')
+            Alert.alert('无法删除', getUserFacingErrorMessage(error, '合集暂时无法删除，请重试。'))
           }
         })()
       } },
@@ -787,9 +838,22 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setMenuAnchor(anchor)
     setMenuVisible(true)
   }, [])
+  const profileQrUrl = useMemo(() => buildGlobalSharePayload({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname, avatarUrl: profile?.avatarUrl, bio: profile?.bio }, 'web').canonicalUrl, [profile, uid])
+  const closeQrOverlay = useCallback(() => setRootOverlay(null), [setRootOverlay])
+  const openScanner = useCallback(() => {
+    setRootOverlay(null)
+    router.push('/scanner')
+  }, [router, setRootOverlay])
+  const openMyQr = useCallback(() => {
+    if (!isSelf || !profile) return
+    setRootOverlay(<ProfileMyQrOverlay profile={profile} profileUrl={profileQrUrl ?? undefined} onClose={closeQrOverlay} />)
+  }, [closeQrOverlay, isSelf, profile, profileQrUrl, setRootOverlay])
+  const openScanActions = useCallback(() => {
+    setRootOverlay(<ProfileQrActionsOverlay isSelf={isSelf} onMyQr={openMyQr} onScan={openScanner} onClose={closeQrOverlay} />)
+  }, [closeQrOverlay, isSelf, openMyQr, openScanner, setRootOverlay])
   const shareProfile = useCallback(() => {
     setMenuVisible(false)
-    void Share.share({ message: `${profile?.displayName || profile?.nickname || '院友'}的主页 https://ecfc.fans/user/${formatPublicUid(uid)}` })
+    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname, avatarUrl: profile?.avatarUrl, bio: profile?.bio }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
   }, [profile, uid])
   const openProfileSettings = useCallback(() => {
     setMenuVisible(false)
@@ -799,6 +863,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setMenuVisible(false)
     router.push('/profile-edit')
   }, [router])
+  const openAccountSwitcher = useCallback(() => {
+    setMenuVisible(false)
+    setAccountSwitcherVisible(true)
+  }, [])
 
   const openMessage = useCallback(async () => {
     if (!profile?.canMessage) return
@@ -993,7 +1061,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     if (item.key === 'post-row' && item.draft) {
       return <View style={sharedStyles.gridOuter}><View accessibilityLabel="作品档案墙，草稿在首位" style={sharedStyles.gridRow}><View style={sharedStyles.gridCell}><ProfileDraftGridTile draft={item.draft} aspectRatio={item.aspectRatio} onResume={() => router.push('/create-post')} /></View>{item.items.map((tile) => <View key={tile.postId} style={sharedStyles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={item.aspectRatio} onPress={() => openPost(tile.postId)} /></View>)}{item.items.length + 1 < columns ? Array.from({ length: columns - item.items.length - 1 }, (_, index) => <View key={`draft-empty-${index}`} style={sharedStyles.gridCell} />) : null}</View></View>
     }
-    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : () => Alert.alert('沙龙详情暂未开放', '此版本可查看真实沙龙封面，但移动端详情页尚未接入。')} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
+    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : () => Alert.alert('沙龙详情暂未开放', '此版本可查看真实沙龙封面，但移动端详情页尚未接入。')} shareSalon={workType === 'salon'} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
     if (item.key === 'empty') return <View style={sharedStyles.compactEmpty}><EmptyView message={item.message} /></View>
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}>{item.key === 'loading-more' ? <ActivityIndicator color={theme.colors.accent} size="small" /> : null}<Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void (item.groupId ? loadGroup(item.groupId, 1, false, item.groupOwnerUid ?? null) : loadContent(item.contentId))} /></View>
@@ -1024,7 +1092,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   return (
     <Screen edges={showBack ? ['top', 'bottom'] : ['top']}>
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onScan={() => router.push('/scanner')} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
+        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
         <View>
           <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} />
           {relationshipError ? <View style={sharedStyles.relationshipError}><Text style={[sharedStyles.relationshipErrorText, { color: theme.colors.textMuted }]}>{relationshipError}</Text><Pressable accessibilityRole="button" accessibilityLabel="重试加载关系" hitSlop={6} onPress={() => void loadSocial(profile)}><Text style={[sharedStyles.relationshipRetry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
@@ -1081,7 +1149,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           </View>
         </Animated.ScrollView>
       </View>
-      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? openProfileEdit : undefined} onSettings={isSelf ? openProfileSettings : undefined} />
+      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? openProfileEdit : undefined} onSettings={isSelf ? openProfileSettings : undefined} onSwitchAccount={isSelf ? openAccountSwitcher : undefined} />
+      {isSelf ? <AccountSwitcherSheet visible={accountSwitcherVisible} onClose={() => setAccountSwitcherVisible(false)} /> : null}
       <ProfilePostCollectionEditor editor={editor} onClose={() => setEditor(null)} onSave={(name) => void saveCollection(name)} />
     </Screen>
   )
@@ -1101,6 +1170,18 @@ const sharedStyles = {
 }
 
 const v7Styles = {
+  qrScrim: { flex: 1, justifyContent: 'center' as const, paddingHorizontal: 24, paddingVertical: 24 },
+  qrActionSheet: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingHorizontal: 18, paddingTop: 18, overflow: 'hidden' as const },
+  qrSheetTitle: { textAlign: 'center' as const, fontSize: 17, fontWeight: '700' as const, paddingBottom: 16 },
+  qrAction: { minHeight: 64, justifyContent: 'center' as const, gap: 4, borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 12 },
+  qrActionTitle: { fontSize: 15, fontWeight: '600' as const },
+  qrActionDescription: { fontSize: 12 },
+  qrCancel: { minHeight: 50, alignItems: 'center' as const, justifyContent: 'center' as const, borderTopWidth: StyleSheet.hairlineWidth },
+  myQrCard: { alignItems: 'center' as const, gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 20, paddingHorizontal: 22, paddingTop: 30, paddingBottom: 26 },
+  myQrClose: { position: 'absolute' as const, top: 8, right: 12, width: 44, height: 44, alignItems: 'center' as const, justifyContent: 'center' as const, zIndex: 1 },
+  myQrName: { maxWidth: '100%' as const, fontSize: 18, fontWeight: '700' as const },
+  myQrUid: { fontSize: 13, marginBottom: 8 },
+  myQrCaption: { fontSize: 13, marginTop: 4 },
   favoritePrivacy: { minHeight: 40, paddingHorizontal: 14, flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: 'transparent' },
   groupDetailHeader: { minHeight: 54, flexDirection: 'row' as const, alignItems: 'center' as const, gap: 6, paddingHorizontal: 12 },
   groupDetailName: { fontSize: 14, lineHeight: 19, fontWeight: '700' as const },

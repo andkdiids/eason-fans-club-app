@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { notificationsApi } from '@/src/api/notifications'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
@@ -49,7 +49,7 @@ export default function NotificationsScreen() {
         await signOut()
         return
       }
-      setErrorMessage(error instanceof ApiError ? error.message : '通知暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '通知暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)

@@ -8,7 +8,6 @@ import {
   LayoutAnimation,
   Modal,
   Pressable,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -31,6 +30,7 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
 import { formatPublicUid } from '@/src/lib/user-identity'
+import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { logQaDiagnostic } from '@/src/lib/qa-diagnostics'
@@ -65,6 +65,8 @@ import { PrescriptionThumbnail } from '@/src/components/PrescriptionSleeve'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
 import { useAppTheme } from '@/src/theme'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
+import type { GlobalShareTarget } from '@/src/lib/global-share'
 
 export type ProfileUiData = MobileProfile & {
   followerCount?: number
@@ -275,7 +277,7 @@ export function ProfileHero({
         ) : <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.heroIconSpacer} />}
         <View style={{ flex: 1 }} />
         <View style={styles.heroActions}>
-          <Pressable accessibilityLabel="扫一扫" accessibilityRole="button" hitSlop={0} onPress={onScan} style={styles.heroActionHitbox} testID="profile-scan-button">
+          <Pressable accessibilityLabel="二维码与扫一扫" accessibilityRole="button" hitSlop={0} onPress={onScan} style={styles.heroActionHitbox} testID="profile-scan-button">
             <Svg accessibilityElementsHidden width={24} height={24} viewBox="0 0 24 24">
               <Path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M8 8h3v3H8zM13 8h3M13 11h3M8 13h3v3H8zM13 14v2" fill="none" stroke={nameColor} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} />
             </Svg>
@@ -442,7 +444,7 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
   )
 }
 
-export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void }) {
+export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, shareTarget }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void; shareTarget?: GlobalShareTarget }) {
   const theme = useAppTheme()
   const [failed, setFailed] = useState(false)
   const [opacity] = useState(() => new Animated.Value(0))
@@ -454,7 +456,8 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }:
   }, [opacity, uri])
 
   return (
-    <Pressable accessibilityLabel={onLongPress ? '打开帖子，长按可从合集移除' : '打开帖子'} accessibilityRole="button" hitSlop={3} onLongPress={onLongPress} delayLongPress={480} onPress={onPress} style={[styles.mediaTile, { aspectRatio, backgroundColor: theme.colors.surfaceMuted, borderRadius: 5 }]}>
+    <View style={[styles.mediaTile, { aspectRatio, backgroundColor: theme.colors.surfaceMuted, borderRadius: 5 }]}>
+      <Pressable accessibilityLabel={onLongPress ? '打开帖子，长按可从合集移除' : '打开作品'} accessibilityRole="button" hitSlop={3} onLongPress={onLongPress} delayLongPress={480} onPress={onPress} style={StyleSheet.absoluteFill}>
       {uri && !failed ? (
         <Animated.Image
           onError={() => setFailed(true)}
@@ -473,14 +476,16 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }:
       ) : null}
       {tile.isVideo ? <View style={[styles.videoMark, { backgroundColor: theme.colors.overlay }]}><SymbolView name={ICON.video} tintColor={theme.colors.surface} size={19} /></View> : null}
       {tile.isPinned || tile.isFeatured ? <View style={{ position: 'absolute', top: 5, left: 5, flexDirection: 'row', gap: 3 }}>{tile.isPinned ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>置顶</Text> : null}{tile.isFeatured ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>精华</Text> : null}</View> : null}
-    </Pressable>
+      </Pressable>
+      {shareTarget ? <GlobalShareButton target={shareTarget} accessibilityLabel="分享沙龙作品" style={[styles.tileShareButton, { backgroundColor: theme.colors.surface }]} /> : null}
+    </View>
   )
 }
 
-export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void }) {
+export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove, shareSalon = false }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void; shareSalon?: boolean }) {
   return (
     <View accessibilityLabel="帖子档案墙" style={styles.gridRow}>
-      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} /></View>)}
+      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} shareTarget={shareSalon ? { kind: 'salon', salonPostId: tile.postId, title: tile.title, imageUrl: tile.uri } : undefined} /></View>)}
       {items.length < columns ? Array.from({ length: columns - items.length }, (_, index) => <View key={`empty-${index}`} style={styles.gridCell} />) : null}
     </View>
   )
@@ -722,7 +727,7 @@ export function CollectionMuseum({
   )
 }
 
-export function ProfilePopover({ visible, anchor, onClose, onShare, onSettings, onEditProfile }: { visible: boolean; anchor: ProfileMenuAnchor | null; onClose: () => void; onShare: () => void; onSettings?: () => void; onEditProfile?: () => void }) {
+export function ProfilePopover({ visible, anchor, onClose, onShare, onSettings, onEditProfile, onSwitchAccount }: { visible: boolean; anchor: ProfileMenuAnchor | null; onClose: () => void; onShare: () => void; onSettings?: () => void; onEditProfile?: () => void; onSwitchAccount?: () => void }) {
   const theme = useAppTheme()
   const insets = useSafeAreaInsets()
   const { width: windowWidth } = useWindowDimensions()
@@ -777,6 +782,7 @@ export function ProfilePopover({ visible, anchor, onClose, onShare, onSettings, 
         <Animated.View style={[styles.popoverPanel, { left, top, width: menuWidth, backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, animatedStyle]} testID="profile-popover-panel">
           {onEditProfile ? <ProfilePopoverAction icon={ICON.edit} label="编辑资料" onPress={onEditProfile} /> : null}
           {onSettings ? <ProfilePopoverAction icon={ICON.settings} label="设置" onPress={onSettings} /> : null}
+          {onSwitchAccount ? <ProfilePopoverAction icon={ICON.settings} label="切换账号" onPress={onSwitchAccount} /> : null}
           <ProfilePopoverAction icon={ICON.share} label="分享主页" onPress={onShare} />
         </Animated.View>
       </View>
@@ -1081,7 +1087,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
 
   const shareProfile = useCallback(() => {
     setMenuVisible(false)
-    void Share.share({ message: `${profile?.displayName || profile?.nickname || '院友'}的主页 https://ecfc.fans/user/${formatPublicUid(uid)}` })
+    void shareGlobalTarget({ kind: 'profile', uid, nickname: profile?.displayName || profile?.nickname, avatarUrl: profile?.avatarUrl, bio: profile?.bio }).catch(() => Alert.alert('暂时无法分享', '请稍后重试。'))
   }, [profile, uid])
 
   const openPost = useCallback((postId: string) => {
@@ -1206,7 +1212,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
         showsVerticalScrollIndicator={false}
         stickyHeaderIndices={[3]}
       />
-      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? () => { setMenuVisible(false); Alert.alert('编辑资料暂不可用', '当前版本没有可复用的个人资料更新接口。') } : undefined} onSettings={isSelf ? () => { setMenuVisible(false); router.push('/profile-settings') } : undefined} />
+      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? () => { setMenuVisible(false); Alert.alert('编辑资料暂不可用', '个人资料编辑暂不可用，请稍后再试。') } : undefined} onSettings={isSelf ? () => { setMenuVisible(false); router.push('/profile-settings') } : undefined} />
     </Screen>
   )
 }
@@ -1256,6 +1262,7 @@ export const styles = StyleSheet.create({
   gridRow: { width: '100%', flexDirection: 'row', gap: 4, marginBottom: 4 },
   gridCell: { flex: 1, minWidth: 0 },
   mediaTile: { width: '100%', overflow: 'hidden' },
+  tileShareButton: { position: 'absolute', top: 3, right: 3, width: 44, height: 44, borderRadius: 22 },
   multiImageMark: { position: 'absolute', top: 9, right: 9, width: 19, height: 19 },
   multiImageBack: { position: 'absolute', top: 0, right: 0, width: 14, height: 14, borderWidth: 1.5, borderRadius: 2, backgroundColor: 'rgba(0, 0, 0, 0.42)' },
   multiImageFront: { position: 'absolute', bottom: 0, left: 0, width: 14, height: 14, borderWidth: 1.5, borderRadius: 2, backgroundColor: 'rgba(0, 0, 0, 0.42)' },

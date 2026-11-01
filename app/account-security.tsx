@@ -1,11 +1,11 @@
-import { useCallback, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { accountSecurityApi, type AccountSecurityStatus } from '@/src/api/account-security'
 import { accountSecurityErrorMessage } from '@/src/lib/account-security-errors'
 import { Screen } from '@/src/components/Screen'
-import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
+import { useAuth } from '@/src/auth/AuthProvider'
 
 function contactStatus(bound: boolean, verified: boolean) {
   if (!bound) return '未绑定'
@@ -15,29 +15,54 @@ function contactStatus(bound: boolean, verified: boolean) {
 export default function AccountSecurityScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { signOut } = useAuth()
+  const { authReady, status: authStatus, sessionGeneration } = useAuth()
+  const canLoadAccountData = authReady && authStatus === 'authenticated'
+  const sessionGenerationRef = useRef(sessionGeneration)
+  useLayoutEffect(() => { sessionGenerationRef.current = sessionGeneration }, [sessionGeneration])
+  const requestSequence = useRef(0)
   const [status, setStatus] = useState<AccountSecurityStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
+    const requestId = ++requestSequence.current
+    const requestedGeneration = sessionGeneration
+    if (!canLoadAccountData) {
+      setStatus(null)
+      setError(authReady ? '登录后可查看账号安全信息。' : null)
+      setLoading(!authReady)
+      return
+    }
     setLoading(true)
     setError(null)
     try {
-      setStatus(await accountSecurityApi.getStatus())
+      const nextStatus = await accountSecurityApi.getStatus()
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setStatus(nextStatus)
     } catch (caught) {
-      setError(accountSecurityErrorMessage(caught, '账号安全信息暂时无法读取'))
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setError(accountSecurityErrorMessage(caught, '账号安全信息暂时无法读取'))
     } finally {
-      setLoading(false)
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setLoading(false)
     }
-  }, [])
+  }, [authReady, canLoadAccountData, sessionGeneration])
 
-  useFocusEffect(useCallback(() => { void load() }, [load]))
+  useEffect(() => {
+    requestSequence.current += 1
+    setStatus(null)
+    setError(null)
+    setLoading(!authReady)
+  }, [authReady, sessionGeneration])
 
-  const logout = () => Alert.alert('退出登录', '退出后需要重新登录才能访问账号安全信息。', [
-    { text: '取消', style: 'cancel' },
-    { text: '退出登录', style: 'destructive', onPress: () => { void signOut().then(() => router.replace('/(auth)/login')) } },
-  ])
+  useFocusEffect(useCallback(() => {
+    if (!canLoadAccountData) {
+      requestSequence.current += 1
+      setStatus(null)
+      setError(authReady ? '登录后可查看账号安全信息。' : null)
+      setLoading(!authReady)
+      return () => { requestSequence.current += 1 }
+    }
+    void load()
+    return () => { requestSequence.current += 1 }
+  }, [authReady, canLoadAccountData, load]))
 
   return (
     <Screen>
@@ -52,6 +77,7 @@ export default function AccountSecurityScreen() {
         <ScrollView contentContainerStyle={styles.content}>
           <Text style={[styles.intro, { color: theme.colors.textMuted }]}>管理登录密码与账号验证状态。</Text>
           {loading ? <ActivityIndicator accessibilityLabel="正在读取账号安全信息" color={theme.colors.accent} style={styles.loader} /> : null}
+          {authReady && authStatus !== 'authenticated' ? <Text style={[styles.error, { color: theme.colors.textMuted }]}>登录后可查看账号安全信息。</Text> : null}
           {error ? (
             <View style={styles.loadError}>
               <Text accessibilityLiveRegion="polite" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text>
@@ -99,9 +125,6 @@ export default function AccountSecurityScreen() {
             </>
           ) : null}
 
-          <Pressable accessibilityRole="button" accessibilityLabel="退出登录" onPress={logout} style={[styles.logoutRow, { borderTopColor: theme.colors.border }]}>
-            <Text style={[styles.logoutText, { color: theme.colors.danger }]}>退出登录</Text>
-          </Pressable>
         </ScrollView>
       </View>
     </Screen>
@@ -132,6 +155,4 @@ const styles = StyleSheet.create({
   statusRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth },
   statusValue: { fontSize: 13 },
   note: { marginTop: 10, fontSize: 12, lineHeight: 18 },
-  logoutRow: { minHeight: 54, justifyContent: 'center', marginTop: 26, borderTopWidth: StyleSheet.hairlineWidth },
-  logoutText: { fontSize: 15, fontWeight: '600' },
 })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { pointsApi } from '@/src/api/points'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
@@ -19,7 +19,7 @@ const FILTERS: { value: PointsHistoryRange; label: string }[] = [
 ]
 
 function getErrorMessage(error: unknown) {
-  return error instanceof ApiError ? error.message : '余额流水暂时无法加载'
+  return getUserFacingErrorMessage(error, '余额流水暂时无法加载')
 }
 
 export default function PointsHistoryScreen() {

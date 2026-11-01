@@ -1,4 +1,4 @@
-const REFRESH_TOKEN_KEY = 'ecfc.refresh_token'
+import { createAccountStorage } from '@/src/auth/account-storage'
 
 export type SecureStoreAdapter = {
   getItemAsync: (key: string) => Promise<string | null>
@@ -7,10 +7,12 @@ export type SecureStoreAdapter = {
 }
 
 export function createAuthStorage(store: SecureStoreAdapter) {
+  const accounts = createAccountStorage(store)
   return {
-    getRefreshToken: () => store.getItemAsync(REFRESH_TOKEN_KEY),
-    setRefreshToken: (value: string) => store.setItemAsync(REFRESH_TOKEN_KEY, value),
-    deleteRefreshToken: () => store.deleteItemAsync(REFRESH_TOKEN_KEY),
-    clear: () => store.deleteItemAsync(REFRESH_TOKEN_KEY),
+    ...accounts,
+    getRefreshToken: accounts.getRefreshToken,
+    setRefreshToken: accounts.setRefreshToken,
+    deleteRefreshToken: accounts.deleteRefreshToken,
+    clear: () => store.deleteItemAsync('ecfc.refresh_token'),
   }
 }

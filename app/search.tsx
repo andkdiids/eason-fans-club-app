@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { phase4Api, normalizeSearchPost } from '@/src/api/phase4'
 import { topicsApi } from '@/src/api/topics'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -95,7 +95,7 @@ export default function SearchScreen() {
       setHasMore(Boolean(response.pagination?.hasMore))
     }).catch((error: unknown) => {
       if (serial !== requestSerial.current) return
-      setErrorMessage(error instanceof ApiError ? error.message : '搜索暂时无法完成')
+      setErrorMessage(getUserFacingErrorMessage(error, '搜索暂时无法完成'))
     }).finally(() => {
       if (serial === requestSerial.current) setLoading(false)
     })
@@ -192,7 +192,7 @@ export default function SearchScreen() {
         const nextPosts = (response.posts || []).map((post) => normalizeSearchPost(post) as SearchPost).filter((post) => post.id)
         setPosts((current) => [...current, ...nextPosts.filter((post) => !current.some((item) => item.id === post.id))])
         setData(response); setPage(response.pagination?.page || nextPage); setHasMore(Boolean(response.pagination?.hasMore))
-      }).catch((error: unknown) => setErrorMessage(error instanceof ApiError ? error.message : '搜索暂时无法完成')).finally(() => setLoading(false))
+      }).catch((error: unknown) => setErrorMessage(getUserFacingErrorMessage(error, '搜索暂时无法完成'))).finally(() => setLoading(false))
     }}
     onEndReachedThreshold={0.45}
     renderItem={({ item }) => <SearchPostRow post={item} onPress={() => router.push(postDetailRoute(item.id, item.author.uid))} />}

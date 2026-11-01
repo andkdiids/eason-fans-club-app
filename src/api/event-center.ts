@@ -18,6 +18,7 @@ export type EventCenterActivity = {
   type: string
   status: string
   displayStatus: string
+  verificationMode?: 'NONE' | 'MANUAL' | 'QR'
   coverUrl?: string | null
   bannerUrl?: string | null
   locationName?: string | null
@@ -34,22 +35,83 @@ export type EventCenterActivity = {
   organizer?: string | null
   contactInfo?: string | null
   pointsReward?: number | null
-  linkedMaterial?: { title: string; stockRemaining: number; status: string } | null
+  linkedMaterial?: { id: string; title: string; coverImageUrl: string | null; stockRemaining: number; status: string } | null
+}
+
+export type EventLinkedMaterialRedemption = {
+  id: string
+  title: string
+  coverImageUrl: string | null
+  status: string
+  redeemCode: string
+  redeemedAt: string | null
 }
 
 export type EventRegistration = {
   id: string
   status: 'ACTIVE' | 'CANCELLED'
   verificationToken?: string | null
+  verificationMethod?: 'MANUAL' | 'QR' | null
   registeredAt?: string | null
   paidRegistrationFee?: number
   checkedInAt?: string | null
+  linkedMaterialRedemption?: EventLinkedMaterialRedemption | null
+}
+
+export type EventRegistrationResult = {
+  alreadyRegistered: boolean
+  isRegistered: boolean
+  registration: EventRegistration | null
+  registrationCount: number | null
+  registrationState: string | null
+}
+
+export type ActivityLotteryPrize = {
+  id: string
+  tierName: string | null
+  name: string
+  imageUrl: string | null
+  description: string | null
+  quantity: number
+  prizeType: string
+  virtualPrizeType: string | null
+  badge: { id: string; name: string; imageUrl: string | null } | null
+  registrationFeeAmount: number | null
+}
+
+export type ActivityLotteryWinner = {
+  tierName: string
+  prizeName: string
+  prizeType: 'PHYSICAL' | 'VIRTUAL'
+  virtualPrizeType: string | null
+  badge: { id: string; name: string; imageUrl: string | null } | null
+  registrationFeeAmount: number | null
+  redemptionStatus: 'PENDING' | 'REDEEMED'
+  redemptionState: string | null
+  redeemable: boolean
+  fulfillmentStatus: string
+  fulfilledAt: string | null
+  redeemedAt: string | null
+}
+
+export type ActivityLottery = {
+  id: string
+  title: string
+  description: string | null
+  drawAt: string | null
+  status: 'SCHEDULED' | 'DRAWN'
+  eligibleCount: number | null
+  winnerCount: number | null
+  drawnAt: string | null
+  prizes: ActivityLotteryPrize[]
+  winner: ActivityLotteryWinner | null
 }
 
 export type EventActivityDetail = {
   activity: EventCenterActivity
   questions: EventRegistrationQuestion[]
   registration: EventRegistration | null
+  lotteries: ActivityLottery[]
   registrationCount: number
   isRegistered: boolean
   registrationStatus: string | null
@@ -71,6 +133,115 @@ function contractError() {
   return new ApiError(502, 'EVENT_CENTER_INVALID_RESPONSE', '活动信息暂时无法读取，请稍后重试')
 }
 
+function nullableString(value: unknown) {
+  return typeof value === 'string' ? value : null
+}
+
+function linkedMaterialRedemptionRecord(value: unknown): EventLinkedMaterialRedemption | null {
+  const row = asRecord(value)
+  if (!row || typeof row.id !== 'string' || typeof row.title !== 'string') return null
+  return {
+    id: row.id,
+    title: row.title,
+    coverImageUrl: nullableString(row.coverImageUrl),
+    status: typeof row.status === 'string' ? row.status : 'PENDING',
+    redeemCode: typeof row.redeemCode === 'string' ? row.redeemCode : '',
+    redeemedAt: nullableString(row.redeemedAt),
+  }
+}
+
+function registrationRecord(value: unknown): EventRegistration | null {
+  const row = asRecord(value)
+  if (!row || typeof row.id !== 'string' || (row.status !== 'ACTIVE' && row.status !== 'CANCELLED')) return null
+  return {
+    id: row.id,
+    status: row.status,
+    verificationToken: nullableString(row.verificationToken),
+    verificationMethod: row.verificationMethod === 'QR' || row.verificationMethod === 'MANUAL' ? row.verificationMethod : null,
+    registeredAt: nullableString(row.registeredAt),
+    paidRegistrationFee: typeof row.paidRegistrationFee === 'number' ? row.paidRegistrationFee : undefined,
+    checkedInAt: nullableString(row.checkedInAt),
+    linkedMaterialRedemption: linkedMaterialRedemptionRecord(row.linkedMaterialRedemption),
+  }
+}
+
+function registrationResult(payload: unknown): EventRegistrationResult {
+  const row = rootRecord(payload)
+  return {
+    alreadyRegistered: row.alreadyRegistered === true,
+    isRegistered: row.isRegistered === true,
+    registration: registrationRecord(row.registration),
+    registrationCount: typeof row.registrationCount === 'number' ? row.registrationCount : null,
+    registrationState: nullableString(row.registrationState),
+  }
+}
+
+function activityLotteryRecord(value: unknown): ActivityLottery | null {
+  const row = asRecord(value)
+  if (!row || typeof row.id !== 'string' || typeof row.title !== 'string' || (row.status !== 'SCHEDULED' && row.status !== 'DRAWN')) return null
+  const prizes = Array.isArray(row.prizes) ? row.prizes.flatMap((item) => {
+    const prize = asRecord(item)
+    if (!prize || typeof prize.id !== 'string' || typeof prize.name !== 'string') return []
+    const badgeRaw = asRecord(prize.badge)
+    const badge = badgeRaw && typeof badgeRaw.id === 'string' && typeof badgeRaw.name === 'string'
+      ? { id: badgeRaw.id, name: badgeRaw.name, imageUrl: nullableString(badgeRaw.imageUrl) }
+      : null
+    return [{
+      id: prize.id,
+      tierName: nullableString(prize.tierName),
+      name: prize.name,
+      imageUrl: nullableString(prize.imageUrl),
+      description: nullableString(prize.description),
+      quantity: typeof prize.quantity === 'number' ? prize.quantity : 0,
+      prizeType: typeof prize.prizeType === 'string' ? prize.prizeType : 'PHYSICAL',
+      virtualPrizeType: nullableString(prize.virtualPrizeType),
+      badge,
+      registrationFeeAmount: typeof prize.registrationFeeAmount === 'number' ? prize.registrationFeeAmount : null,
+    }]
+  }) : []
+  const winnerRaw = asRecord(row.winner)
+  const winnerBadgeRaw = asRecord(winnerRaw?.badge)
+  const winnerBadge = winnerBadgeRaw && typeof winnerBadgeRaw.id === 'string' && typeof winnerBadgeRaw.name === 'string'
+    ? { id: winnerBadgeRaw.id, name: winnerBadgeRaw.name, imageUrl: nullableString(winnerBadgeRaw.imageUrl) }
+    : null
+  const winner = winnerRaw
+    && typeof winnerRaw.tierName === 'string'
+    && typeof winnerRaw.prizeName === 'string'
+    && (winnerRaw.prizeType === 'PHYSICAL' || winnerRaw.prizeType === 'VIRTUAL')
+    && (winnerRaw.redemptionStatus === 'PENDING' || winnerRaw.redemptionStatus === 'REDEEMED')
+    ? {
+        tierName: winnerRaw.tierName,
+        prizeName: winnerRaw.prizeName,
+        prizeType: winnerRaw.prizeType as ActivityLotteryWinner['prizeType'],
+        virtualPrizeType: nullableString(winnerRaw.virtualPrizeType),
+        badge: winnerBadge,
+        registrationFeeAmount: typeof winnerRaw.registrationFeeAmount === 'number' ? winnerRaw.registrationFeeAmount : null,
+        redemptionStatus: winnerRaw.redemptionStatus as ActivityLotteryWinner['redemptionStatus'],
+        redemptionState: nullableString(winnerRaw.redemptionState),
+        redeemable: winnerRaw.redeemable === true,
+        fulfillmentStatus: typeof winnerRaw.fulfillmentStatus === 'string' ? winnerRaw.fulfillmentStatus : 'NOT_REQUIRED',
+        fulfilledAt: nullableString(winnerRaw.fulfilledAt),
+        redeemedAt: nullableString(winnerRaw.redeemedAt),
+      }
+    : null
+  return {
+    id: row.id,
+    title: row.title,
+    description: nullableString(row.description),
+    drawAt: nullableString(row.drawAt),
+    status: row.status,
+    eligibleCount: typeof row.eligibleCount === 'number' ? row.eligibleCount : null,
+    winnerCount: typeof row.winnerCount === 'number' ? row.winnerCount : null,
+    drawnAt: nullableString(row.drawnAt),
+    prizes,
+    winner,
+  }
+}
+
+export function activityCheckinUrl(token: string) {
+  return `https://ecfc.fans/activities/checkin/${encodeURIComponent(token)}`
+}
+
 function activityRecord(value: unknown): EventCenterActivity {
   const row = asRecord(value)
   if (!row || typeof row.id !== 'string' || typeof row.title !== 'string') throw contractError()
@@ -82,6 +253,7 @@ function activityRecord(value: unknown): EventCenterActivity {
     type: typeof row.type === 'string' ? row.type : 'OTHER',
     status: typeof row.status === 'string' ? row.status : 'PUBLISHED',
     displayStatus: typeof row.displayStatus === 'string' ? row.displayStatus : 'UPCOMING',
+    verificationMode: row.verificationMode === 'QR' || row.verificationMode === 'MANUAL' || row.verificationMode === 'NONE' ? row.verificationMode : undefined,
     coverUrl: typeof row.coverUrl === 'string' ? row.coverUrl : null,
     bannerUrl: typeof row.bannerUrl === 'string' ? row.bannerUrl : null,
     locationName: typeof row.locationName === 'string' ? row.locationName : null,
@@ -99,7 +271,7 @@ function activityRecord(value: unknown): EventCenterActivity {
     contactInfo: typeof row.contactInfo === 'string' ? row.contactInfo : null,
     pointsReward: typeof row.pointsReward === 'number' ? row.pointsReward : null,
     linkedMaterial: asRecord(row.linkedMaterial) && typeof asRecord(row.linkedMaterial)?.title === 'string'
-      ? { title: String(asRecord(row.linkedMaterial)?.title), stockRemaining: Number(asRecord(row.linkedMaterial)?.stockRemaining) || 0, status: String(asRecord(row.linkedMaterial)?.status || '') }
+      ? { id: String(asRecord(row.linkedMaterial)?.id || ''), title: String(asRecord(row.linkedMaterial)?.title), coverImageUrl: nullableString(asRecord(row.linkedMaterial)?.coverImageUrl), stockRemaining: Number(asRecord(row.linkedMaterial)?.stockRemaining) || 0, status: String(asRecord(row.linkedMaterial)?.status || '') }
       : null,
   }
 }
@@ -126,10 +298,7 @@ export const eventCenterApi = {
     (payload) => {
       const value = rootRecord(payload)
       if (!Array.isArray(value.questions)) throw contractError()
-      const registrationRaw = asRecord(value.registration)
-      const registration = registrationRaw && typeof registrationRaw.id === 'string' && (registrationRaw.status === 'ACTIVE' || registrationRaw.status === 'CANCELLED')
-        ? { id: registrationRaw.id, status: registrationRaw.status as EventRegistration['status'], verificationToken: typeof registrationRaw.verificationToken === 'string' ? registrationRaw.verificationToken : null, registeredAt: typeof registrationRaw.registeredAt === 'string' ? registrationRaw.registeredAt : null, paidRegistrationFee: typeof registrationRaw.paidRegistrationFee === 'number' ? registrationRaw.paidRegistrationFee : undefined, checkedInAt: typeof registrationRaw.checkedInAt === 'string' ? registrationRaw.checkedInAt : null }
-        : null
+      const registration = registrationRecord(value.registration)
       return {
         activity: activityRecord(value.activity),
         questions: value.questions.flatMap((item) => {
@@ -138,6 +307,7 @@ export const eventCenterApi = {
           return [{ id: row.id, title: row.title, type: row.type as EventRegistrationQuestion['type'], required: row.required === true, placeholder: typeof row.placeholder === 'string' ? row.placeholder : null, options: Array.isArray(row.options) ? row.options.flatMap((option) => { const optionRow = asRecord(option); return optionRow && typeof optionRow.value === 'string' && typeof optionRow.label === 'string' ? [{ value: optionRow.value, label: optionRow.label }] : [] }) : [] }]
         }),
         registration,
+        lotteries: Array.isArray(value.lotteries) ? value.lotteries.flatMap((item) => { const lottery = activityLotteryRecord(item); return lottery ? [lottery] : [] }) : [],
         registrationCount: Number(value.registrationCount) || 0,
         isRegistered: value.isRegistered === true,
         registrationStatus: typeof value.registrationStatus === 'string' ? value.registrationStatus : null,
@@ -159,12 +329,7 @@ export const eventCenterApi = {
         return [{
           activity: activityRecord(row.activity),
           registration: {
-            id: registrationRaw.id,
-            status: registrationRaw.status as EventRegistration['status'],
-            verificationToken: typeof registrationRaw.verificationToken === 'string' ? registrationRaw.verificationToken : null,
-            registeredAt: typeof registrationRaw.registeredAt === 'string' ? registrationRaw.registeredAt : null,
-            paidRegistrationFee: typeof registrationRaw.paidRegistrationFee === 'number' ? registrationRaw.paidRegistrationFee : undefined,
-            checkedInAt: typeof registrationRaw.checkedInAt === 'string' ? registrationRaw.checkedInAt : null,
+            ...registrationRecord(registrationRaw)!,
           },
         }]
       })
@@ -174,10 +339,11 @@ export const eventCenterApi = {
       return { registrations, page, pageSize, total, hasMore: value.hasMore === true }
     },
   ),
-  register: async (activityId: string, answers: Record<string, string | string[]>, client: ApiClient = apiClient) => client.post<RecordValue>(
+  register: async (activityId: string, answers: Record<string, string | string[]>, client: ApiClient = apiClient) => client.post<EventRegistrationResult>(
     `/api/activities/${encodeURIComponent(activityId)}/register`,
     { confirm: true, answers },
     { authenticated: true },
+    registrationResult,
   ),
   cancelRegistration: async (activityId: string, client: ApiClient = apiClient) => client.request<RecordValue>(
     `/api/activities/${encodeURIComponent(activityId)}/register/cancel`,

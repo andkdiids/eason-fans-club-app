@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { topicActivityV2Api as api } from '@/src/api/topic-activity-v2'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import type { TopicActivityUploadedAsset } from '@/src/api/activities'
 import { prepareTopicActivityImage, selectTopicActivityImages } from '@/src/lib/topic-activity-image-upload'
 import { entryAction, entryProgress, topicActionMessage, topicErrorMessage, topicReviewLabel, topicRewardLabel, validateTaskProof } from '@/src/lib/topic-activity-v2'
@@ -61,7 +62,7 @@ export function TopicActivityV2Section({ initialView, authenticated }: { initial
         // Keep successful uploads if a later image fails; retry does not re-upload them.
         setAssets((current) => [...current, result.asset])
       }
-    } catch (cause) { setError(cause instanceof Error && !(cause instanceof TypeError) ? topicErrorMessage(cause, cause.message) : '图片上传失败，请重试') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, topicErrorMessage(cause, '图片上传失败，请重试'))) }
     finally { lock.current = false; setBusy(false); setUploadProgress('') }
   }
 
@@ -137,7 +138,7 @@ export function TopicActivityV2Section({ initialView, authenticated }: { initial
           <View style={styles.images}>{assets.map((asset) => <View key={asset.assetId}><Image accessibilityLabel="待提交截图" source={{ uri: asset.thumbnailUrl }} style={styles.image} />{<TopicActionButton label={'移除'} onPress={() => setAssets((items) => items.filter((item) => item.assetId !== asset.assetId))} disabled={busy} />}</View>)}</View>
           {entry.maxImages > 0 ? <TopicActionButton label={`选择截图 · ${assets.length}/${entry.maxImages}`} onPress={() => void upload(entry)} disabled={busy || assets.length >= entry.maxImages} /> : null}
           {uploadProgress ? <Text accessibilityLiveRegion="polite" style={[styles.meta, muted]}>{uploadProgress}</Text> : null}
-          {<TopicActionButton label={progress?.status === 'REJECTED' ? '重新提交审核' : '提交审核'} onPress={() => Alert.alert('确认提交？', '提交后将生成参与记录，并按服务器规则审核。', [{ text: '取消', style: 'cancel' }, { text: '确认提交', onPress: () => void submit(entry) }])} disabled={busy || assets.length < entry.minImages} />}
+          {<TopicActionButton label={progress?.status === 'REJECTED' ? '重新提交审核' : '提交审核'} onPress={() => Alert.alert('确认提交？', '提交后将生成参与记录，并按活动要求审核。', [{ text: '取消', style: 'cancel' }, { text: '确认提交', onPress: () => void submit(entry) }])} disabled={busy || assets.length < entry.minImages} />}
         </> : <Text style={[styles.body, muted]}>{topicActionMessage(action)}</Text>}
       </View> : null}
     </View> : null}

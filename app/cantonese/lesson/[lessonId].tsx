@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { CANTONESE_BEGINNER_COURSE, CANTONESE_LOCAL_COURSES } from '@/src/features/cantonese/content'
 import { findLesson, isLessonUnlocked, makeLessonResult, playableExercises, scoredExerciseCorrect } from '@/src/features/cantonese/engine'
 import { useLearningAudioProvider } from '@/src/features/cantonese/audio/provider'
-import { formatAudioQaReport } from '@/src/features/cantonese/audio/qa-diagnostic'
-import { isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { createLearningProgressRepository } from '@/src/features/cantonese/repository'
 import { LessonCompletionGate } from '@/src/features/cantonese/lesson-completion-gate'
 import { ToneContourChart } from '@/src/features/cantonese/components/ToneContourChart'
@@ -17,7 +15,6 @@ import { ActionButton, CantonesePage, PageHeader, ProgressTrack, StatusLine } fr
 import { useAppTheme } from '@/src/theme'
 
 type Phase = 'loading' | 'locked' | 'resume' | 'active' | 'saving' | 'complete' | 'error'
-const audioQaBuild = isQaDiagnosticBuildEnabled()
 
 export default function LessonScreen() {
   return <LocalLessonFixtureScreen />
@@ -46,8 +43,6 @@ function LocalLessonFixtureScreen() {
   const [savedIds, setSavedIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [qaPanelOpen, setQaPanelOpen] = useState(false)
-  const [qaCopied, setQaCopied] = useState(false)
   const answerLock = useRef(false)
   const finishLock = useRef(false)
   const screenFocused = useRef(false)
@@ -312,22 +307,6 @@ function LocalLessonFixtureScreen() {
           />
         </View>
         {errorMessage ? <View style={styles.error}><StatusLine tone="danger">{errorMessage}</StatusLine></View> : null}
-        {audioQaBuild && audio.qaReport ? <View style={styles.qaPanel}>
-          <Pressable accessibilityRole="button" onPress={() => setQaPanelOpen((value) => !value)} style={styles.qaAction}>
-            <Text style={{ color: theme.colors.accent, fontSize: 13 }}>{qaPanelOpen ? '收起音频诊断' : '查看音频诊断'}</Text>
-          </Pressable>
-          {qaPanelOpen ? <>
-            <Text selectable style={{ color: theme.colors.textMuted, fontSize: 11, lineHeight: 17 }}>{formatAudioQaReport(audio.qaReport)}</Text>
-            <Pressable accessibilityRole="button" onPress={() => {
-              const report = audio.qaReport
-              if (!report) return
-              void import('expo-clipboard').then(({ setStringAsync }) => setStringAsync(formatAudioQaReport(report)))
-                .then(() => setQaCopied(true)).catch(() => setQaCopied(false))
-            }} style={styles.qaAction}>
-              <Text style={{ color: theme.colors.accent, fontSize: 13 }}>{qaCopied ? '已复制脱敏报告' : '复制脱敏报告'}</Text>
-            </Pressable>
-          </> : null}
-        </View> : null}
       </ScrollView>
       <FeedbackSheet feedback={feedback} onContinue={onFeedbackContinue} />
     </CantonesePage>
@@ -345,6 +324,4 @@ const styles = StyleSheet.create({
   prompt: { fontSize: 19, lineHeight: 28, marginTop: 15 },
   renderer: { flex: 1 },
   error: { marginTop: 20 },
-  qaPanel: { marginTop: 18, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#8A9099', gap: 8 },
-  qaAction: { minHeight: 44, justifyContent: 'center' },
 })

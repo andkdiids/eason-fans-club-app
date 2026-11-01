@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { topicsApi } from '@/src/api/topics'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
@@ -31,7 +31,7 @@ export default function TopicListScreen() {
         await signOut()
         return
       }
-      setErrorMessage(error instanceof ApiError ? error.message : '话题暂时无法加载')
+      setErrorMessage(getUserFacingErrorMessage(error, '话题暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)

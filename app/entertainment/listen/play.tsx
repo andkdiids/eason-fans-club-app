@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { entertainmentApi } from '@/src/api/entertainment'
 import { Screen } from '@/src/components/Screen'
 import { ErrorView } from '@/src/components/ErrorView'
@@ -39,7 +39,7 @@ export default function ListenPlayScreen() {
       const next = await entertainmentApi.session(sessionId)
       if (isScreenActive()) { setSession(next); setError(null) }
     } catch (caught) {
-      if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '无法读取听听场次')
+      if (isScreenActive()) setError(getUserFacingErrorMessage(caught, '无法读取听听场次'))
     } finally {
       if (isScreenActive()) setLoading(false)
     }
@@ -67,14 +67,14 @@ export default function ListenPlayScreen() {
     try {
       const playback = await entertainmentApi.play(session)
       if (!isCurrentPlayRequest(requestSerial)) return
-      if (playback.cheatDetected) { await reload(); if (isCurrentPlayRequest(requestSerial)) setError('本场状态异常，已从服务端刷新'); return }
+      if (playback.cheatDetected) { await reload(); if (isCurrentPlayRequest(requestSerial)) setError('本场状态已更新'); return }
       if (!playback.audioUrl) { await reload(); if (isCurrentPlayRequest(requestSerial)) setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
       if (!isCurrentPlayRequest(requestSerial)) return
       setSession((current) => current?.question ? { ...current, expiresAt: playback.expiresAt, totalPlayCount: current.totalPlayCount + 1, question: { ...current.question, playCount: playback.playCount, remainingPlayCount: playback.remainingPlayCount, answerDeadlineAt: playback.answerDeadlineAt, answerAvailableAt: playback.answerAvailableAt } } : current)
       const audioSource = entertainmentApi.audioSource(playback.audioUrl)
       if (!replaceAudioSource(player, audioSource)) { if (isCurrentPlayRequest(requestSerial)) setAudioError('本题暂时没有可播放音频，请稍后重试'); return }
       player.play()
-    } catch (caught) { if (isCurrentPlayRequest(requestSerial)) setAudioError(caught instanceof ApiError ? caught.message : '音频播放请求失败') }
+    } catch (caught) { if (isCurrentPlayRequest(requestSerial)) setAudioError(getUserFacingErrorMessage(caught, '音频播放请求失败')) }
     finally { if (isCurrentPlayRequest(requestSerial)) setBusy(false) }
   }
 
@@ -88,15 +88,15 @@ export default function ListenPlayScreen() {
     }
     catch (caught) {
       if (isScreenActive()) {
-        setError(caught instanceof ApiError ? caught.message : '答案提交结果未知，已重新同步场次')
+        setError(getUserFacingErrorMessage(caught, '答案提交结果未知，已重新同步场次'))
         try { const snapshot = await entertainmentApi.session(session.id); if (isScreenActive()) setSession(snapshot) } catch { /* Keep the original error and let the user retry snapshot. */ }
       }
     } finally { answerLock.current = false; if (isScreenActive()) setBusy(false) }
   }
 
-  const pauseSession = async () => { if (!session || busy) return; playRequestSerial.current += 1; setBusy(true); pauseAudio(player); try { const next = await entertainmentApi.pause(session.id); if (isScreenActive()) setSession(next.session) } catch (caught) { if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '暂停失败') } finally { if (isScreenActive()) setBusy(false) } }
-  const resumeSession = async () => { if (!session || busy) return; playRequestSerial.current += 1; setBusy(true); try { const next = await entertainmentApi.resume(session.id); if (isScreenActive()) setSession(next.session) } catch (caught) { if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '恢复失败') } finally { if (isScreenActive()) setBusy(false) } }
-  const abandon = () => { if (!session || busy) return; const currentSessionId = session.id; Alert.alert('退出本场？', '退出后本场会由服务端标记为放弃。', [{ text: '继续游戏', style: 'cancel' }, { text: '退出', style: 'destructive', onPress: () => { if (!isScreenActive()) return; playRequestSerial.current += 1; setBusy(true); stopAudio(); void (async () => { try { await entertainmentApi.abandon(currentSessionId); if (isScreenActive()) router.replace('/entertainment/listen') } catch (caught) { if (isScreenActive()) setError(caught instanceof ApiError ? caught.message : '退出失败') } finally { if (isScreenActive()) setBusy(false) } })() } }]) }
+  const pauseSession = async () => { if (!session || busy) return; playRequestSerial.current += 1; setBusy(true); pauseAudio(player); try { const next = await entertainmentApi.pause(session.id); if (isScreenActive()) setSession(next.session) } catch (caught) { if (isScreenActive()) setError(getUserFacingErrorMessage(caught, '暂停失败')) } finally { if (isScreenActive()) setBusy(false) } }
+  const resumeSession = async () => { if (!session || busy) return; playRequestSerial.current += 1; setBusy(true); try { const next = await entertainmentApi.resume(session.id); if (isScreenActive()) setSession(next.session) } catch (caught) { if (isScreenActive()) setError(getUserFacingErrorMessage(caught, '恢复失败')) } finally { if (isScreenActive()) setBusy(false) } }
+  const abandon = () => { if (!session || busy) return; const currentSessionId = session.id; Alert.alert('退出本场？', '退出后将结束本场游戏。', [{ text: '继续游戏', style: 'cancel' }, { text: '退出', style: 'destructive', onPress: () => { if (!isScreenActive()) return; playRequestSerial.current += 1; setBusy(true); stopAudio(); void (async () => { try { await entertainmentApi.abandon(currentSessionId); if (isScreenActive()) router.replace('/entertainment/listen') } catch (caught) { if (isScreenActive()) setError(getUserFacingErrorMessage(caught, '退出失败')) } finally { if (isScreenActive()) setBusy(false) } })() } }]) }
 
   if (loading) return <Screen edges={['bottom']}><ActivityIndicator color={theme.colors.accent} style={styles.loader} /></Screen>
   if (!session) return <Screen edges={['bottom']}><ErrorView message={error || '听听场次不存在'} onRetry={() => void reload()} /></Screen>

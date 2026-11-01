@@ -34,11 +34,11 @@ const requiredMobileEcenterFeatures: readonly MobileEcenterFeature[] = [
   { featureKey: 'RATINGS', label: '歌·颂', href: '/ratings', icon: 'chart', sortOrder: 8, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'ACTIVITY_CENTER', label: '活动中心', href: '/event-center', icon: 'calendar', sortOrder: 10, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'STICKERS', label: '表情包商店', href: '/stickers', icon: 'sticker', sortOrder: 19, editable: false, hideable: false, isEnabled: true, showInCenter: true },
-  { featureKey: 'FEEDBACK', label: '反馈与更新', href: '/feedback', icon: 'feedback', sortOrder: 21, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'FEEDBACK', label: '反馈与更新', href: '/feedback-and-updates', icon: 'feedback', sortOrder: 21, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'TODAY', label: '今日', href: '/today', icon: 'archive', sortOrder: 4, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'STUDIO', label: '贝多芬与我', href: '/studio', icon: 'palette', sortOrder: 11, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'ANGEL_GIFT', label: '天使的礼物', href: '/angel-gift', icon: 'gift', sortOrder: 18, editable: false, hideable: false, isEnabled: true, showInCenter: true },
-  { featureKey: 'CANTONESE', label: '番茄牛腩面不吃辣', href: '/cantonese', icon: 'music', sortOrder: 23, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'CANTONESE', label: '番茄酱牛腩面不吃辣', href: '/cantonese', icon: 'music', sortOrder: 23, editable: false, hideable: false, isEnabled: true, showInCenter: true },
 ]
 
 export function includeRequiredMobileEcenterFeatures(features: readonly MobileEcenterFeature[]) {
@@ -50,7 +50,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
     if (featureKeys.has(canonicalKey)) continue
     featureKeys.add(canonicalKey)
     normalized.push(feature.featureKey === 'CANTONESE'
-      ? { ...feature, label: '番茄牛腩面不吃辣', href: '/cantonese' }
+      ? { ...feature, label: '番茄酱牛腩面不吃辣', href: '/cantonese' }
       : feature)
   }
   return [...normalized, ...requiredMobileEcenterFeatures
@@ -61,6 +61,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
 export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   CHECKIN: '/checkin',
   DAILY_PRESCRIPTION: '/checkin',
+  MATERIAL_REDEMPTIONS: '/material-redemptions',
   ANGEL_GIFT: '/angel-gift',
   CANTONESE: '/cantonese',
   BEETHOVEN: '/beethoven',
@@ -71,6 +72,7 @@ export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   NOTIFICATIONS: '/(tabs)/notifications',
   ACTIVITY_CENTER: '/event-center',
   STICKERS: '/stickers',
+  FEEDBACK: '/feedback-and-updates',
 }
 
 export type EcenterEntryKind = 'native' | 'route-correction' | 'deferred' | 'admin-only'

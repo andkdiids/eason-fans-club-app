@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -91,7 +92,7 @@ export default function AdminAngelGiftScreen() {
       if (!campaign) throw new Error('Server 未返回主题详情')
       selectedIdRef.current = id
       setCreating(false); setSelected(campaign); setForm(formFromCampaign(campaign)); setDraws([]); setDrawPage(1); setDrawHasMore(false)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '读取主题详情失败') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, '读取主题详情失败')) }
     finally { setLoading(false) }
   }, [])
 
@@ -103,7 +104,7 @@ export default function AdminAngelGiftScreen() {
       setCampaigns(next)
       const currentId = keepSelection ? selectedIdRef.current : ''
       if (currentId && next.some((item) => item.id === currentId)) await openCampaign(currentId)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '读取活动失败') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, '读取活动失败')) }
     finally { setLoading(false) }
   }, [openCampaign])
 
@@ -113,7 +114,7 @@ export default function AdminAngelGiftScreen() {
     if (busyRef.current) return
     busyRef.current = true; setBusy(true); setError(null); setNotice(null)
     try { await operation(); if (after) await after(); else if (selected?.id) await openCampaign(String(selected.id)); else await loadCampaigns(false); setNotice(label) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败，请重试') }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '操作失败，请重试')) }
     finally { busyRef.current = false; setBusy(false) }
   }
 
@@ -139,14 +140,14 @@ export default function AdminAngelGiftScreen() {
       const payload = record(await adminWorkbenchApi.angelGiftDraws(String(selected.id), page)) || {}
       const data = record(payload.data) || {}
       setDraws(rows(data.draws)); setDrawPage(typeof data.page === 'number' ? data.page : page); setDrawHasMore(data.hasMore === true)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '读取开奖记录失败') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, '读取开奖记录失败')) }
     finally { setLoading(false) }
   }
 
   const searchBadges = async () => {
     setLoading(true); setError(null)
     try { const payload = record(await adminWorkbenchApi.angelGiftBadges(badgeQuery)) || {}; setBadgeOptions(rows(payload.badges)) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '搜索勋章失败') }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '搜索勋章失败')) }
     finally { setLoading(false) }
   }
 
@@ -177,7 +178,7 @@ export default function AdminAngelGiftScreen() {
     if (!selected?.id || !form.collectionRewardBadgeId) { setError('该主题未设置全收集奖励勋章'); return }
     setLoading(true); setError(null); setNotice(null)
     try { const result = record(await adminWorkbenchApi.previewAngelGiftCollectionReward(String(selected.id))) || {}; setPreview(record(result.data)); setNotice('已生成历史全收集奖励预览；尚未发放') }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '生成预览失败') }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '生成预览失败')) }
     finally { setLoading(false) }
   }
 

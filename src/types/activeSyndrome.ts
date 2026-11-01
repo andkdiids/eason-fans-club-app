@@ -1,5 +1,7 @@
 export type ActiveSyndromeTask = Readonly<{
   code: string
+  /** Server-owned destination from the growth task registry. */
+  actionHref?: string
   title: string
   description?: string
   completed: boolean

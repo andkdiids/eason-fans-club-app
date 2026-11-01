@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError, apiClient } from '@/src/api/client'
+import { getUserFacingErrorMessage,  ApiError, apiClient  } from '@/src/api/client'
 import { adminDirectorySearchPath, type AdminMobileModuleId } from '@/src/api/admin-center'
 import { adminWorkbenchApi } from '@/src/api/admin-workbench'
 import { AdminRecordActionSheet, type AdminActionKind } from '@/src/components/admin/AdminRecordActionSheet'
@@ -11,17 +11,17 @@ import { useAppTheme } from '@/src/theme'
 
 type RecordItem = Record<string, unknown>
 
-const MODULES: Record<AdminMobileModuleId, { title: string; description: string }> = {
+const MODULES: Partial<Record<Exclude<AdminMobileModuleId, 'activities'>, { title: string; description: string }>> = {
   'content-safety': { title: '内容安全', description: '审核中心承接待审核帖子、评论与相关处理记录。' },
   users: { title: '用户管理', description: '按 UID、昵称或用户名搜索；不显示邮箱和电话。' },
-  dashboard: { title: '数据面板', description: '读取后台统计接口返回的真实数据。' },
+  dashboard: { title: '数据面板', description: '查看平台运行情况与近期数据。' },
   content: { title: '内容管理', description: '查看板块并进入现有审核中心处理内容。' },
   materials: { title: '物料兑换', description: '搜索分页查看兑换订单；列表不展示收件地址和电话。' },
   entertainment: { title: '娱乐天空管理', description: '搜索现有歌词处方库记录。' },
   badges: { title: '成就管理', description: '搜索分页查看勋章目录与真实持有统计。' },
   admins: { title: '管理员管理', description: '输入 UID、昵称或用户名后才会查询；不会默认列出管理员。' },
-  'easmusic-dog': { title: 'EasMusic 管理', description: '暂未开放。当前版本没有对应的管理页面或服务端能力。' },
-  'updates-feedback': { title: '更新与反馈', description: '搜索分页查看真实用户反馈。移动端强制更新配置接口尚未提供。' },
+  'easmusic-dog': { title: 'EasMusic 管理', description: '暂未开放，后续开放后可在此管理。' },
+  'updates-feedback': { title: '更新与反馈', description: '搜索并查看用户反馈与版本更新记录。' },
 }
 
 function isRecord(value: unknown): value is RecordItem {
@@ -96,7 +96,7 @@ export default function AdminModuleScreen() {
   const theme = useAppTheme()
   const access = useNativeAdminAccess()
   const { module: rawModule } = useLocalSearchParams<{ module: string }>()
-  const moduleId = rawModule && rawModule in MODULES ? rawModule as AdminMobileModuleId : null
+  const moduleId = rawModule && rawModule in MODULES ? rawModule as Exclude<AdminMobileModuleId, 'activities'> : null
   const definition = moduleId ? MODULES[moduleId] : null
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
@@ -183,7 +183,7 @@ export default function AdminModuleScreen() {
       setPage(nextPage)
       setSearchApplied(true)
     } catch (cause) {
-      if (requestId === requestSequence.current) setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有此模块权限' : cause instanceof Error ? cause.message : '管理数据暂时无法读取')
+      if (requestId === requestSequence.current) setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有此模块权限' : getUserFacingErrorMessage(cause, '管理数据暂时无法读取'))
     } finally {
       if (requestId === requestSequence.current) {
         setLoading(false)
@@ -254,7 +254,7 @@ export default function AdminModuleScreen() {
       const next = isRecord(root.preview) ? root.preview : isRecord(root.feedback) ? root.feedback : isRecord(root.user) ? root.user : root
       setSelectedDetail(next)
       if (moduleId === 'updates-feedback' && typeof next.status === 'string') setDraftValue('status', next.status)
-    }).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : '详情读取失败'))
+    }).catch((cause: unknown) => setActionError(getUserFacingErrorMessage(cause, '详情读取失败')))
   }
 
   const openCreate = () => {
@@ -379,7 +379,7 @@ export default function AdminModuleScreen() {
       if (action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
       await load(page, true)
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : '操作失败，请重试')
+      setActionError(getUserFacingErrorMessage(cause, '操作失败，请重试'))
     } finally {
       actionBusyRef.current = false
       setActionBusy(false)
@@ -389,22 +389,22 @@ export default function AdminModuleScreen() {
   const onAdminAction = (action: AdminActionKind) => {
     const confirmations: Partial<Record<AdminActionKind, [string, string]>> = {
       reward: ['确认发放奖励', '将按填写金额发放挂号费/经验值，并记录操作原因。'],
-      'user-ban': ['确认封禁账号', '该用户将暂时无法登录，Server 会记录管理员和操作原因。'],
+      'user-ban': ['确认封禁账号', '该用户将暂时无法登录，系统会记录操作人和原因。'],
       'user-unban': ['确认解除封禁', '该账号会恢复为正常状态，并记录本次操作。'],
-      'admin-save': ['确认保存管理员权限', '这会按当前勾选项覆盖该管理员权限；Server 会再次检查操作人等级。'],
-      'admin-remove': ['确认移除管理员', '该用户将失去管理员身份，操作会写入 Server 审计记录。'],
-      refund: ['确认退款', '退款会按 Server 订单规则执行并写入操作记录。'],
+      'admin-save': ['确认保存管理员权限', '这会按当前勾选项更新该管理员权限，并检查操作人权限。'],
+      'admin-remove': ['确认移除管理员', '该用户将失去管理员身份，操作会被记录。'],
+      refund: ['确认退款', '退款会按订单规则处理并记录操作。'],
       'verify-redeem': ['确认核销订单', '请确认已核对上方核销预览，提交后订单状态将变更。'],
-      'lyric-delete': ['确认删除歌词', '存在抽取历史的内容会由 Server 拒绝删除。'],
+      'lyric-delete': ['确认删除歌词', '已有抽取记录的内容暂不能删除。'],
       'badge-toggle': ['确认切换勋章状态', '此操作会影响勋章是否可用。'],
-      'badge-grant': ['确认发放勋章', '请确认目标 UID 和原因；Server 将记录操作人及授予原因。'],
+      'badge-grant': ['确认发放勋章', '请确认目标 UID 和原因；系统会记录操作人及授予原因。'],
       'badge-revoke': ['确认撤销勋章', '此操作将撤销所选 UID 的勋章，并记录操作原因。'],
       'feedback-status': ['确认更新反馈状态', '更新后用户侧反馈状态也会同步。'],
       'feedback-reply': ['确认发送回复', '回复会发送给用户并生成通知。'],
       'changelog-save': ['确认保存更新日志', '请确认标题与内容；创建时会按 Web 后台规则生成版本号。'],
       'changelog-publish': ['确认更新发布状态', '已发布内容会展示给用户。'],
-      'changelog-delete': ['确认删除草稿', '只允许删除草稿，发布内容由 Server 拒绝删除。'],
-      'topic-save': ['确认保存话题', '话题会写入现有 Server 内容配置并刷新相关页面。'],
+      'changelog-delete': ['确认删除草稿', '只能删除草稿，已发布内容不能删除。'],
+      'topic-save': ['确认保存话题', '保存后相关页面将显示最新话题信息。'],
     }
     const confirmation = confirmations[action]
     if (!confirmation) { void executeAdminAction(action); return }
@@ -436,7 +436,7 @@ export default function AdminModuleScreen() {
           {moduleId === 'badges' ? <Pressable accessibilityRole="button" onPress={() => router.push('/admin/angel-gift')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>天使的礼物管理</Text><Text style={{ color: theme.colors.textMuted }}>主题、奖池和抽取记录 ›</Text></Pressable> : null}
           {moduleId === 'updates-feedback' ? <View style={styles.statusRow}>{[['feedback','用户反馈'],['changelog','更新日志']].map(([value,label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: updatesView === value }} onPress={() => { setUpdatesView(value as 'feedback'|'changelog'); setPayload(null); setError(null); setPage(1); setSearchApplied(false) }} style={[styles.statusChip,{borderColor:theme.colors.border,backgroundColor:updatesView===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:updatesView===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}{updatesView === 'changelog' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.statusChip,{borderColor:theme.colors.accent}]}><Text style={{color:theme.colors.accent}}>＋ 新建更新</Text></Pressable> : null}</View> : null}
           {moduleId === 'materials' ? <Text style={[styles.inlineNotice,{color:theme.colors.textMuted}]}>Web 当前提供订单查询、核销与退款；未发现待审核/发货状态流程。本页不会虚构发货操作。收件资料只在打开订单详情后显示。</Text> : null}
-          {moduleId === 'easmusic-dog' ? <View style={[styles.notice, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.itemTitle, { color: theme.colors.text }]}>SERVER_CAPABILITY_MISSING</Text><Text style={[styles.description, { color: theme.colors.textMuted }]}>当前 Server 源码中没有找到对应的管理页面/API/模型。本栏目不提供虚构数据或操作。</Text></View> : null}
+          {moduleId === 'easmusic-dog' ? <View style={[styles.notice, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}><Text style={[styles.itemTitle, { color: theme.colors.text }]}>暂未开放</Text><Text style={[styles.description, { color: theme.colors.textMuted }]}>此功能暂不可用，开放后将在这里提供管理入口。</Text></View> : null}
           {queryRequiredNow && !(moduleId === 'updates-feedback' && updatesView === 'changelog') ? <>
             <View style={styles.searchBlock}>
               <TextInput accessibilityLabel={`搜索${title}`} value={query} onChangeText={setQuery} onSubmitEditing={() => { setPage(1); void load(1, false, query, status) }} returnKeyType="search" maxLength={80} placeholder={moduleId === 'users' || moduleId === 'admins' ? 'UID、昵称或用户名' : '搜索关键词'} placeholderTextColor={theme.colors.textMuted} style={[styles.searchInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} />
@@ -447,7 +447,7 @@ export default function AdminModuleScreen() {
               : [['', '全部'], ['OPEN', '待处理'], ['PROCESSING', '处理中'], ['REPLIED', '已回复'], ['RESOLVED', '已解决']]
             ).map(([value, label]) => <Pressable key={value || 'all'} accessibilityRole="button" accessibilityState={{ selected: status === value }} onPress={() => setStatus(value)} style={[styles.statusChip, { borderColor: theme.colors.border, backgroundColor: status === value ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: status === value ? theme.colors.text : theme.colors.textMuted }}>{label}</Text></Pressable>)}</View> : null}
           </> : null}
-          {moduleId === 'updates-feedback' && updatesView === 'changelog' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>已接入 Web 更新日志的草稿、发布与下架；未发现独立的 App 最低版本/强制更新配置 API。</Text> : null}
+          {moduleId === 'updates-feedback' && updatesView === 'changelog' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>可在此管理更新日志草稿、发布与下架。版本更新设置暂不可用。</Text> : null}
           {moduleId === 'entertainment' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>歌词处方库支持创建、编辑、停用与安全删除。猜歌、卧底和想听配置仍未接入原生操作。</Text> : null}
           {loading ? <View style={styles.centerInline}><ActivityIndicator color={theme.colors.accent} /></View> : null}
           {error ? <Text accessibilityRole="alert" style={[styles.error, { color: '#B23B3B' }]}>{error}</Text> : null}
@@ -459,7 +459,7 @@ export default function AdminModuleScreen() {
           })}
           {!loading && !error && !metrics.length && !items.length && moduleId !== 'easmusic-dog' ? <View style={styles.empty}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{emptyMessage}</Text></View> : null}
           {queryRequiredNow && searchApplied ? <View style={styles.pagination}><Pressable accessibilityRole="button" disabled={page <= 1 || loading} onPress={() => void load(page - 1)} style={[styles.pageButton, { borderColor: theme.colors.border, opacity: page <= 1 ? 0.4 : 1 }]}><Text style={{ color: theme.colors.text }}>上一页</Text></Pressable><Text style={[styles.itemDetail, { color: theme.colors.textMuted }]}>第 {pagination.page || page} 页</Text><Pressable accessibilityRole="button" disabled={!pagination.hasMore || loading} onPress={() => void load(page + 1)} style={[styles.pageButton, { borderColor: theme.colors.border, opacity: !pagination.hasMore ? 0.4 : 1 }]}><Text style={{ color: theme.colors.text }}>下一页</Text></Pressable></View> : null}
-          {moduleId === 'dashboard' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>热帖、板块和活跃用户摘要暂不在移动端展示；以上数字来自 /api/admin/dashboard。</Text> : null}
+          {moduleId === 'dashboard' ? <Text style={[styles.inlineNotice, { color: theme.colors.textMuted }]}>热帖、板块和活跃用户摘要暂不在此展示。</Text> : null}
         </ScrollView>
       </> : null}
       {access === 'allowed' && !definition ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>后台模块不存在</Text></View> : null}

@@ -105,7 +105,7 @@ function ServerMistakesScreen() {
     </View>
     <ScrollView contentContainerStyle={styles.content}>
       <SectionLabel>{title}</SectionLabel>
-      {progressSource === 'LOCAL_ONLY' ? <StatusLine>本机错题记录 · LOCAL_ONLY</StatusLine> : null}
+      {progressSource === 'LOCAL_ONLY' ? <StatusLine>离线错题记录</StatusLine> : null}
       {loading ? <StatusLine>正在读取错题…</StatusLine> : loadError && !items.length ? <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.empty}><StatusLine tone="danger">{loadError}　点击重试</StatusLine></Pressable> : items.length ? items.map((item, index) => <View key={item.questionId}>
         <View style={styles.serverRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={'复习错题：' + (item.knowledge[0]?.text || item.prompt)} onPress={() => router.push({ pathname: '/cantonese/review', params: { questionId: item.questionId } })} style={({ pressed }) => [styles.rowText, { opacity: pressed ? 0.65 : 1 }]}>
@@ -142,7 +142,7 @@ function mistakeErrorText(error: unknown) {
     if (error.status === 401) return '登录状态已失效，请重新登录后查看。'
     if (error.status === 403) return '当前账号暂时不能读取个人错题。'
     if (error.status === 429) return '请求太频繁，请稍后重试。'
-    if (error.status >= 500) return '服务器暂时无法读取错题，请稍后重试。'
+    if (error.status >= 500) return '暂时无法加载错题，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，请联网后重试。'
   }
   return '错题记录暂时无法读取，请重试。'

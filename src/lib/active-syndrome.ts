@@ -56,6 +56,9 @@ function parseTask(value: unknown): ActiveSyndromeTask {
   const frequency = record.frequency
   return {
     code: requiredString(record, 'code', 'task'),
+    // Navigation is optional and is validated against the local task registry
+    // before use. Ignore malformed values rather than failing the whole feed.
+    actionHref: typeof record.actionHref === 'string' ? record.actionHref : undefined,
     title: requiredString(record, 'title', 'task'),
     description: optionalString(record, 'description', 'task'),
     completed: requiredBoolean(record, 'completed', 'task'),

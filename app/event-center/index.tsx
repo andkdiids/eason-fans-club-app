@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -72,7 +73,7 @@ export default function EventCenterScreen() {
         setPage(response.page)
       }
     } catch (cause) {
-      if (requestId === sequence.current) setError(cause instanceof Error ? cause.message : '活动信息暂时无法读取')
+      if (requestId === sequence.current) setError(getUserFacingErrorMessage(cause, '活动信息暂时无法读取'))
     } finally {
       if (requestId === sequence.current) { setLoading(false); setRefreshing(false); setLoadingMore(false) }
     }

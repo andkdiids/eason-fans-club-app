@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Animated, Modal, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
-import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import Reanimated, { interpolateColor, useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 import { useAppTheme } from '@/src/theme'
 
 export type PlazaPrimaryMode = 'friends' | 'recommend' | 'latest'
@@ -13,25 +13,40 @@ const primaryModes: { key: PlazaPrimaryMode; label: string }[] = [
   { key: 'latest', label: '最新' },
 ]
 
-export function PlazaPrimaryHeader({ mode, onModeChange, onScrollToTop }: {
+const AnimatedText = Reanimated.createAnimatedComponent(Text)
+
+function AnimatedModeLabel({ label, index, pagerProgress, activeColor, inactiveColor, fontWeight }: {
+  label: string
+  index: number
+  pagerProgress: SharedValue<number>
+  activeColor: string
+  inactiveColor: string
+  fontWeight: '400' | '600'
+}) {
+  const style = useAnimatedStyle(() => {
+    const distance = Math.min(1, Math.abs(pagerProgress.value - index))
+    return {
+      color: interpolateColor(distance, [0, 1], [activeColor, inactiveColor]),
+      opacity: 1 - distance * 0.22,
+    }
+  }, [activeColor, inactiveColor, index])
+
+  return <AnimatedText style={[styles.modeLabel, { fontWeight }, style]}>{label}</AnimatedText>
+}
+
+export function PlazaPrimaryHeader({ mode, onModeChange, onScrollToTop, pagerProgress }: {
   mode: PlazaPrimaryMode
   onModeChange: (mode: PlazaPrimaryMode) => void
   onScrollToTop: () => void
+  pagerProgress: SharedValue<number>
 }) {
   const theme = useAppTheme()
   const router = useRouter()
   const { width: screenWidth } = useWindowDimensions()
   const [centerWidth, setCenterWidth] = useState(0)
   const [drawerVisible, setDrawerVisible] = useState(false)
-  const indicatorX = useSharedValue(0)
   const drawerWidth = Math.min(320, screenWidth * 0.82)
   const [drawerX] = useState(() => new Animated.Value(-drawerWidth))
-  const activeIndex = primaryModes.findIndex((item) => item.key === mode)
-
-  useEffect(() => {
-    if (centerWidth <= 0) return
-    indicatorX.value = withTiming((centerWidth / primaryModes.length) * activeIndex + (centerWidth / primaryModes.length - 20) / 2, { duration: 210 })
-  }, [activeIndex, centerWidth, indicatorX])
 
   useEffect(() => {
     if (!drawerVisible) return
@@ -55,7 +70,11 @@ export function PlazaPrimaryHeader({ mode, onModeChange, onScrollToTop }: {
     onPanResponderTerminate: () => Animated.spring(drawerX, { toValue: 0, useNativeDriver: true, damping: 24, stiffness: 240, mass: 0.85 }).start(),
   }), [closeDrawer, drawerWidth, drawerX])
 
-  const indicatorStyle = useAnimatedStyle(() => ({ transform: [{ translateX: indicatorX.value }] }))
+  const indicatorStyle = useAnimatedStyle(() => {
+    const progress = Math.max(0, Math.min(primaryModes.length - 1, pagerProgress.value))
+    const tabWidth = centerWidth / primaryModes.length
+    return { transform: [{ translateX: tabWidth * progress + (tabWidth - 20) / 2 }] }
+  }, [centerWidth])
 
   return <>
     <Pressable
@@ -86,7 +105,14 @@ export function PlazaPrimaryHeader({ mode, onModeChange, onScrollToTop }: {
             style={styles.modeTab}
             testID={`plaza-primary-${item.key}`}
           >
-            <Text style={[styles.modeLabel, { color: active ? theme.colors.text : theme.colors.textMuted, fontWeight: active ? '600' : '400' }]}>{item.label}</Text>
+            <AnimatedModeLabel
+              label={item.label}
+              index={primaryModes.findIndex((mode) => mode.key === item.key)}
+              pagerProgress={pagerProgress}
+              activeColor={theme.colors.text}
+              inactiveColor={theme.colors.textMuted}
+              fontWeight={active ? '600' : '400'}
+            />
           </Pressable>
         })}
         <Reanimated.View pointerEvents="none" style={[styles.indicator, { backgroundColor: theme.colors.accent }, indicatorStyle]} />

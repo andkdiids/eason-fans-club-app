@@ -51,11 +51,13 @@ test('light theme uses clean neutral white surfaces and retains explicit dark mo
 
 test('plaza keeps its existing API, refresh/pagination behavior, and navigation targets', () => {
   const plaza = readFileSync(resolve('app', '(tabs)', 'index.tsx'), 'utf8')
+  const feedPage = readFileSync(resolve('src', 'components', 'PlazaPrimaryFeedPage.tsx'), 'utf8')
   const plazaHeader = readFileSync(resolve('src', 'components', 'PlazaPrimaryHeader.tsx'), 'utf8')
   const feed = readFileSync(resolve('src', 'components', 'PlazaMasonryFeed.tsx'), 'utf8')
   const card = readFileSync(resolve('src', 'components', 'PlazaMasonryCard.tsx'), 'utf8')
-  assert.match(plaza, /forumApi\.discover\(/)
-  assert.match(plaza, /limit:\s*12/)
+  assert.match(feedPage, /forumApi\.discover\(/)
+  assert.match(feedPage, /limit:\s*12/)
+  assert.match(plaza, /horizontal\s+pagingEnabled/)
   assert.match(feed, /refreshControl=/)
   assert.match(feed, /onEndReached=/)
   assert.match(feed, /keyExtractor=\{keyExtractor\}/)

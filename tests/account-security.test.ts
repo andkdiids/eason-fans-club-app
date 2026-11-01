@@ -60,6 +60,8 @@ test('server error categories get safe recovery copy', () => {
   assert.equal(accountSecurityErrorMessage(new ApiError(500, 'DATABASE_SECRET', 'internal detail'), 'fallback'), '服务暂时不可用，请稍后重试')
   assert.equal(accountSecurityErrorMessage(new ApiError(400, 'RESET_TOKEN_INVALID', 'server detail'), 'fallback'), '验证已过期或无效，请重新开始找回流程')
   assert.equal(accountSecurityErrorMessage(new ApiError(400, 'CURRENT_PASSWORD_INVALID', '当前密码不正确'), 'fallback'), '当前密码不正确')
+  assert.equal(accountSecurityErrorMessage(new ApiError(401, 'HTTP_401', '操作未完成，请稍后重试'), 'fallback'), '操作未完成，请稍后重试')
+  assert.equal(accountSecurityErrorMessage(new ApiError(401, 'UNAUTHENTICATED', 'expired'), 'fallback'), '登录状态已失效，请重新登录')
 })
 
 test('login and settings provide the two feature entry points', () => {
@@ -77,23 +79,65 @@ test('recovery uses only the configured security-question method and keeps crede
   assert.doesNotMatch(screen, /发送验证码|短信验证码/)
 })
 
-test('security center provides password, question, contact status, and logout without exposing contacts or answers', () => {
+test('settings owns logout and the security center only handles security features', () => {
   const center = source('app/account-security.tsx')
+  const settings = source('app/profile-settings.tsx')
   const question = source('app/account-security-question.tsx')
   const password = source('app/change-password.tsx')
+  assert.match(settings, /退出登录/)
+  assert.match(settings, /确定要退出当前账号吗？/)
+  assert.match(settings, /signOut\(\)/)
   assert.match(center, /修改密码/)
   assert.match(center, /设置密保问题/)
   assert.match(center, /手机号/)
   assert.match(center, /邮箱/)
-  assert.match(center, /退出登录/)
+  assert.doesNotMatch(center, /退出登录|signOut/)
   assert.match(question, /currentPassword/)
   assert.match(question, /clearSensitive/)
+  assert.match(question, /authReady && authStatus === 'authenticated'/)
+  assert.match(question, /if \(!canLoadAccountData\)/)
+  assert.match(password, /authReady && authStatus === 'authenticated'/)
+  assert.match(password, /if \(!canChangePassword\)/)
   assert.match(password, /signOut\(\)/)
   for (const screen of [center, question, password]) {
     assert.doesNotMatch(screen, /SecureStore|AsyncStorage|console\.(?:log|error)/)
   }
   assert.doesNotMatch(center, /status\.email\b|status\.phone\b/)
   assert.doesNotMatch(question, /answerHash|securityAnswer/)
+})
+
+test('account security results are discarded when the active account changes or the screen blurs', () => {
+  const center = source('app/account-security.tsx')
+  assert.match(center, /const \{ authReady, status: authStatus, sessionGeneration \} = useAuth\(\)/)
+  assert.match(center, /authReady && authStatus === 'authenticated'/)
+  assert.match(center, /if \(!canLoadAccountData\)/)
+  assert.match(center, /登录后可查看账号安全信息/)
+  assert.match(center, /sessionGenerationRef\.current = sessionGeneration/)
+  assert.match(center, /requestedGeneration === sessionGenerationRef\.current/)
+  assert.match(center, /requestId === requestSequence\.current/)
+  assert.match(center, /return \(\) => \{ requestSequence\.current \+= 1 \}/)
+  assert.match(center, /setStatus\(null\)/)
+})
+
+test('profile more menu opens a secure three-account switcher with relogin and local removal actions', () => {
+  const profile = source('src/components/FullProfileV7View.tsx')
+  const menu = source('src/components/FullProfileView.tsx')
+  const sheet = source('src/components/AccountSwitcherSheet.tsx')
+  const auth = source('src/auth/AuthProvider.tsx')
+  const storage = source('src/auth/account-storage.ts')
+  const adapter = source('src/auth/storage.ts')
+  assert.match(profile, /onSwitchAccount=\{isSelf \? openAccountSwitcher : undefined\}/)
+  assert.match(menu, /label="切换账号"/)
+  assert.match(sheet, /savedAccounts\.slice\(0, 3\)/)
+  assert.match(sheet, /UID \$\{formatPublicUid\(account\.uid\)\}/)
+  assert.match(sheet, /beginAddAccount\(\)/)
+  assert.match(sheet, /beginReloginAccount\(accountId\)/)
+  assert.match(sheet, /只移除此设备保存的登录状态，不会删除私家E院账号或账号数据。/)
+  assert.match(storage, /MAX_SAVED_ACCOUNTS = 3/)
+  assert.match(adapter, /expo-secure-store/)
+  assert.doesNotMatch(storage, /password|AsyncStorage/)
+  assert.match(auth, /setSessionGeneration\(\(value\) => value \+ 1\)/)
+  assert.match(auth, /activateMostRecentSavedAccount\(currentUserId \|\| undefined\)/)
 })
 
 test('feature screens use existing ECFC theme tokens and accessible touch controls', () => {

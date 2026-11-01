@@ -12,35 +12,37 @@ import { isAuthRestoring, shouldRedirectToLogin } from '@/src/auth/lifecycle'
 import { BrandedLaunchScreen } from '@/src/components/BrandedLaunchScreen'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
-import { Screen } from '@/src/components/Screen'
 import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
+import { Screen } from '@/src/components/Screen'
 import { ThemePreferenceProvider, useAppTheme } from '@/src/theme'
 import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
 import { UpdateProvider } from '@/src/features/app-update/UpdateProvider'
+import { GlobalShareCardProvider } from '@/src/components/GlobalShareCardProvider'
+import { EasMusicPlayerProvider } from '@/src/features/easmusic/EasMusicPlayer'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
 function NavigationGuard() {
   const router = useRouter()
   const segments = useSegments()
-  const { status, authReady } = useAuth()
+  const { status, authReady, isAddingAccount } = useAuth()
   const inAuthGroup = segments[0] === '(auth)'
 
   useEffect(() => {
-    if (!authReady || isAuthRestoring(status) || status === 'network-error') return
+    if (!authReady || isAuthRestoring(status) || status === 'network-error' || isAddingAccount) return
     if (status === 'authenticated' && inAuthGroup) {
       router.replace('/(tabs)')
       return
     }
     if (shouldRedirectToLogin(status) && !inAuthGroup) router.replace('/(auth)/login')
-  }, [authReady, inAuthGroup, router, status])
+  }, [authReady, inAuthGroup, isAddingAccount, router, status])
 
   return null
 }
 
 function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
   const theme = useAppTheme()
-  const { status, authReady, errorMessage, retryRestore } = useAuth()
+  const { status, authReady, errorMessage, retryRestore, sessionGeneration } = useAuth()
 
   useEffect(() => {
     if (authReady && !isAuthRestoring(status) && homeHeroCacheReady) onBootstrapReady()
@@ -56,7 +58,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
     <>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <NavigationGuard />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.background } }}>
+      <Stack key={sessionGeneration} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.background } }}>
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="post/[postId]" />
@@ -79,11 +81,26 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
         <Stack.Screen name="badge-series/[seriesId]" />
         <Stack.Screen name="profile-history" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />
         <Stack.Screen name="profile-settings" />
+        <Stack.Screen name="feedback-and-updates" />
         <Stack.Screen name="admin" />
+        <Stack.Screen name="admin/activity-scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="profile-privacy" />
         <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
       </Stack>
     </>
+  )
+}
+
+function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
+  const { sessionGeneration } = useAuth()
+  return (
+    <GlobalShareCardProvider key={`share-${sessionGeneration}`}>
+      <EasMusicPlayerProvider key={`music-${sessionGeneration}`}>
+        <RootOverlayPortalProvider key={`overlay-${sessionGeneration}`}>
+          <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+        </RootOverlayPortalProvider>
+      </EasMusicPlayerProvider>
+    </GlobalShareCardProvider>
   )
 }
 
@@ -98,7 +115,7 @@ function BetaAwareRoot({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
   if (status !== 'valid' && status !== 'bypassed') return <BetaGateScreen />
   return (
     <AuthProvider>
-      <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+      <AccountScopedApp onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
     </AuthProvider>
   )
 }
@@ -138,16 +155,14 @@ export default function RootLayout() {
     <GestureHandlerRootView style={styles.root}>
       <ThemePreferenceProvider>
         <SafeAreaProvider>
-          <UpdateProvider>
+            <UpdateProvider>
             <BetaAccessProvider>
-              <RootOverlayPortalProvider>
-                <View style={styles.root}>
-                  <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
-                  {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
-                </View>
-              </RootOverlayPortalProvider>
+              <View style={styles.root}>
+                <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+                {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
+              </View>
             </BetaAccessProvider>
-          </UpdateProvider>
+            </UpdateProvider>
         </SafeAreaProvider>
       </ThemePreferenceProvider>
     </GestureHandlerRootView>

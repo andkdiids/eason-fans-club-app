@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import * as ImagePicker from 'expo-image-picker'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useState } from 'react'
@@ -113,7 +114,7 @@ export default function BeethovenHomeScreen() {
       setSession({ id: response.project.id, title: response.project.title || '未命名作品', data, dirty: false, updatedAt: response.project.updatedAt })
       router.push('/beethoven/editor')
     } catch (error) {
-      Alert.alert('项目暂时无法打开', error instanceof Error ? error.message : '请检查网络后重试。')
+      Alert.alert('项目暂时无法打开', getUserFacingErrorMessage(error, '请检查网络后重试。'))
     }
   }
 

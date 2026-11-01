@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -41,7 +42,7 @@ export default function StickerStoreScreen() {
       setPage(response.page)
       setTotal(response.total)
     } catch (cause) {
-      if (version === requestVersion.current) setError(cause instanceof Error ? cause.message : '表情包商店暂时无法读取')
+      if (version === requestVersion.current) setError(getUserFacingErrorMessage(cause, '表情包商店暂时无法读取'))
     } finally {
       if (version === requestVersion.current) { setLoading(false); setRefreshing(false); setLoadingMore(false) }
     }
@@ -57,7 +58,7 @@ export default function StickerStoreScreen() {
       await stickersApi.add(pack.id)
       setPacks((current) => current.map((item) => item.id === pack.id ? { ...item, added: true } : item))
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '添加失败，请稍后重试')
+      setError(getUserFacingErrorMessage(cause, '添加失败，请稍后重试'))
     } finally { setBusyPack(null) }
   }
 

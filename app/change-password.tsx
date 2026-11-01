@@ -10,7 +10,8 @@ import { useAppTheme } from '@/src/theme'
 export default function ChangePasswordScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { signOut } = useAuth()
+  const { authReady, status: authStatus, signOut } = useAuth()
+  const canChangePassword = authReady && authStatus === 'authenticated'
   const [currentPassword, setCurrentPassword] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -25,6 +26,7 @@ export default function ChangePasswordScreen() {
   useFocusEffect(useCallback(() => () => clearSensitive(), [clearSensitive]))
 
   const submit = async () => {
+    if (!canChangePassword) return setError('登录后可修改密码。')
     if (!currentPassword) return setError('请输入当前密码')
     if (password.length < 8) return setError('新密码至少需要 8 位')
     if (password.length > 128) return setError('新密码不能超过 128 位')
@@ -64,7 +66,7 @@ export default function ChangePasswordScreen() {
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>确认新密码</Text>
           <TextInput accessibilityLabel="确认新密码" autoCapitalize="none" autoCorrect={false} maxLength={128} onChangeText={setConfirmPassword} placeholder="再次输入新密码" placeholderTextColor={theme.colors.textMuted} secureTextEntry style={[styles.input, { borderColor: theme.colors.border, color: theme.colors.text }]} value={confirmPassword} />
           {error ? <Text accessibilityLiveRegion="polite" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: busy ? 0.6 : 1 }]}>
+          <Pressable accessibilityRole="button" disabled={busy || !canChangePassword} onPress={() => void submit()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: busy || !canChangePassword ? 0.6 : 1 }]}>
             {busy ? <ActivityIndicator color={theme.colors.surface} /> : <Text style={styles.primaryText}>保存新密码</Text>}
           </Pressable>
         </ScrollView>

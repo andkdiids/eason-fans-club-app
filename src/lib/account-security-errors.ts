@@ -1,4 +1,4 @@
-import { ApiError } from '@/src/api/client'
+import { ApiError, isSessionAuthenticationError } from '@/src/api/client'
 
 export function accountSecurityErrorMessage(error: unknown, fallback: string) {
   if (!(error instanceof ApiError)) return fallback
@@ -10,6 +10,7 @@ export function accountSecurityErrorMessage(error: unknown, fallback: string) {
   if (error.code === 'RESET_CHALLENGE_INVALID' || error.code === 'RESET_TOKEN_INVALID' || error.code === 'RESET_TOKEN_USED') {
     return '验证已过期或无效，请重新开始找回流程'
   }
-  if (error.status === 401) return '登录状态已失效，请重新登录'
+  if (isSessionAuthenticationError(error)) return '登录状态已失效，请重新登录'
+  if (error.status === 401) return '操作未完成，请稍后重试'
   return error.message || fallback
 }
