@@ -23,7 +23,7 @@ export type EasMusicReview = {
 }
 
 export type EasMusicTour = { id: string; name: string; subtitle?: string | null; description?: string | null; posterUrl: string | null; startDate?: string; endDate?: string; category?: string; concertCount?: number; cityCount?: number }
-export type EasMusicConcert = { id: string; title: string; concertDate: string; city: string; venue?: string | null; posterUrl?: string | null; resolvedPosterUrl?: string | null; tour: { id: string; name: string; posterUrl?: string | null }; songCount?: number }
+export type EasMusicConcert = { id: string; title: string; concertDate: string; city: string; venue?: string | null; posterUrl?: string | null; resolvedPosterUrl?: string | null; tour?: { id: string; name: string; posterUrl?: string | null } | null; songCount?: number }
 export type EasMusicSearchResult = { albums: EasMusicAlbum[]; songs: EasMusicSong[]; tours: EasMusicTour[]; concerts: (EasMusicConcert & { tour: { id: string; name: string } })[] }
 export type EasMusicRatingItem = { id: string; target: 'song' | 'album'; title: string; artist?: string | null; albumId?: string | null; albumName?: string | null; releaseYear: number; languageLabel: string; coverUrl: string | null; fallbackCoverUrl: string | null; averageScore: number; ratingCount: number; reviewCount: number }
 export type EasMusicRatingReview = { id: string; content: string; score: number; likeCount: number; liked: boolean; isOwn: boolean; createdAt: string; user: { id: string; uid: number; name: string; avatarUrl: string | null; level: number } }

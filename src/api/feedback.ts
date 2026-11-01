@@ -1,5 +1,6 @@
-import { apiClient } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
+import { canSubmitMobileFeedback, MOBILE_FEEDBACK_MIN_TEXT_LENGTH } from '@/src/lib/mobile-feedback-validation'
 
 export const MOBILE_FEEDBACK_TYPES = [
   { value: 'SUGGESTION', label: '功能建议' },
@@ -18,6 +19,7 @@ export type FeedbackEnvironment = Readonly<{
 }>
 
 const DESCRIPTION_MAX_LENGTH = 2000
+export { MOBILE_FEEDBACK_MIN_TEXT_LENGTH }
 export const MOBILE_FEEDBACK_MAX_ATTACHMENTS = 9
 
 export type MobileFeedbackAttachment = { url: string; mimeType: string }
@@ -52,7 +54,7 @@ export function submitMobileFeedback(input: {
   const content = input.content.trim()
   const attachments = input.attachments || []
   if (attachments.length > MOBILE_FEEDBACK_MAX_ATTACHMENTS) throw new Error(`最多添加 ${MOBILE_FEEDBACK_MAX_ATTACHMENTS} 张图片`)
-  if (content.length < 10 && attachments.length === 0) throw new Error('内容至少需要 10 个字，或添加图片')
+  if (!canSubmitMobileFeedback(content, attachments.length)) throw new Error(`内容至少需要 ${MOBILE_FEEDBACK_MIN_TEXT_LENGTH} 个字，或添加图片`)
   if (!input.idempotencyKey || input.idempotencyKey.length < 16 || input.idempotencyKey.length > 128) throw new Error('提交标识无效，请稍后重试')
 
   return apiClient.post<{ feedback: { id: string }; message?: string }>('/api/feedback', {
@@ -69,10 +71,71 @@ export function submitMobileFeedback(input: {
 export async function uploadMobileFeedbackImage(uri: string, filename: string, mimeType: string) {
   // Keep Expo's native image modules off the API module's import path. This
   // allows non-native callers (tests, web fallback) to load feedback helpers.
-  const { prepareTopicActivityImage } = await import('@/src/lib/topic-activity-image-upload')
+  const { File } = await import('expo-file-system')
+  let sourceFile: InstanceType<typeof File>
+  try {
+    sourceFile = new File(uri)
+    if (!sourceFile.exists || !Number.isFinite(sourceFile.size) || sourceFile.size <= 0) throw new Error('empty-image')
+  } catch (error) {
+    throw imagePreparationError('read', error)
+  }
   const normalizedMime = resolveImageMimeType(mimeType, uri)
-  const prepared = await prepareTopicActivityImage(uri, resolveImageFilename(filename, uri, normalizedMime), normalizedMime)
+  const { prepareTopicActivityImage } = await import('@/src/lib/topic-activity-image-upload')
+  let prepared: Awaited<ReturnType<typeof prepareTopicActivityImage>>
+  try {
+    prepared = await prepareTopicActivityImage(uri, resolveImageFilename(filename, uri, normalizedMime), normalizedMime)
+  } catch (error) {
+    throw imagePreparationError('prepare', error)
+  }
+  let preparedFile: InstanceType<typeof File>
+  try {
+    preparedFile = new File(prepared.uri)
+    if (!preparedFile.exists || !Number.isFinite(preparedFile.size) || preparedFile.size <= 0) throw new Error('empty-image')
+  } catch (error) {
+    throw imagePreparationError('read', error)
+  }
   const body = new FormData()
-  body.append('file', { uri: prepared.uri, name: prepared.name, type: prepared.mimeType } as unknown as Blob)
+  // Use the same native File multipart path as the already-working post image
+  // upload. Expo File supports Android content:// picker URIs.
+  body.append('file', preparedFile as unknown as Blob, prepared.name)
   return apiClient.post<{ url: string; mimeType: string }>('/api/uploads/feedback-image', body, { authenticated: true })
+}
+
+type FeedbackImagePreparationStage = 'read' | 'prepare'
+type FeedbackImagePreparationError = Error & { feedbackImageStage: FeedbackImagePreparationStage }
+
+function imagePreparationError(stage: FeedbackImagePreparationStage, cause: unknown): FeedbackImagePreparationError {
+  const error = new Error(stage === 'read' ? '无法读取该图片' : '图片处理失败') as FeedbackImagePreparationError
+  error.name = 'FeedbackImagePreparationError'
+  error.feedbackImageStage = stage
+  if (__DEV__) console.warn('[FeedbackImage] Local image preparation failed', { stage, errorName: cause instanceof Error ? cause.name : 'UnknownError' })
+  return error
+}
+
+export function getMobileFeedbackImageErrorMessage(error: unknown) {
+  // Keep development diagnostics while showing users only a message that
+  // describes the actual failure class.
+  getUserFacingErrorMessage(error, '图片上传失败，请稍后重试')
+  if (error instanceof Error && 'feedbackImageStage' in error) {
+    return error.feedbackImageStage === 'read' ? '无法读取该图片，请重新选择' : '图片处理失败，请重新选择'
+  }
+  if (error instanceof ApiError) {
+    if (error.status === 401) return '登录状态已失效，请重新登录'
+    if (['NETWORK_ERROR', 'DNS_ERROR', 'TLS_ERROR', 'TIMEOUT'].includes(error.category)) return '网络连接异常，请检查网络后重试'
+    if (error.status === 403) return '当前账号暂不能上传图片'
+    if (error.status === 400 || error.status === 413) return error.message || '图片上传失败，请稍后重试'
+  }
+  return '图片上传失败，请稍后重试'
+}
+
+export function getMobileFeedbackSubmitErrorMessage(error: unknown) {
+  getUserFacingErrorMessage(error, '提交失败，请稍后重试')
+  if (error instanceof ApiError) {
+    if (error.status === 401) return '登录状态已失效，请重新登录'
+    if (['NETWORK_ERROR', 'DNS_ERROR', 'TLS_ERROR', 'TIMEOUT'].includes(error.category)) return '网络连接异常，请检查网络后重试'
+    if (error.status === 403) return '当前账号暂不能提交反馈'
+    if (error.status >= 500) return '提交失败，请稍后重试'
+    return error.message || '提交失败，请稍后重试'
+  }
+  return '提交失败，请稍后重试'
 }

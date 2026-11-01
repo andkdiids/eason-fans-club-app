@@ -53,7 +53,10 @@ test('mobile redemption routes expose catalogue, details and the account-owned o
     'app/material-redemptions/[orderId].tsx',
   ]) assert.equal(existsSync(path.join(root, route)), true, route)
   const detail = readFileSync(path.join(root, 'app/material-redemptions/[materialId].tsx'), 'utf8')
-  assert.match(detail, /materialRedemptionsApi\.exchange\(id, \{ quantity: 1, idempotencyKey: idempotencyKey\.current \}\)/)
+  assert.match(detail, /materialRedemptionsApi\.exchange\(id, \{ quantity: 1, idempotencyKey: operationKey \}\)/)
+  assert.match(detail, /sessionGenerationRef\.current !== operationSessionGeneration/)
+  assert.match(detail, /exchangeGeneration\.current !== operationGeneration/)
+  assert.match(detail, /exchangeGeneration\.current \+= 1[\s\S]*idempotencyKey\.current = null[\s\S]*setOrder\(null\)/)
   assert.match(detail, /eligibility\?\.canExchange === true/)
   assert.match(detail, /查看我的兑换/)
   const orderScreen = readFileSync(path.join(root, 'app/material-redemptions/[orderId].tsx'), 'utf8')

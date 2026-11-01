@@ -3,10 +3,13 @@ import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
+import { env } from '@/src/config/env'
 import { replaceAudioSource, pauseAudio } from '@/src/lib/audio-player'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { useAppTheme } from '@/src/theme'
+import { useAuth } from '@/src/auth/AuthProvider'
 import type { EasMusicSong } from '@/src/api/easmusic'
+import { resolveEasMusicAudioSource } from '@/src/features/easmusic/playback-source'
 
 type MusicPlayerState = {
   current: EasMusicSong | null
@@ -29,6 +32,7 @@ const PlayerContext = createContext<MusicPlayerState | null>(null)
 export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   const player = useAudioPlayer(null, { updateInterval: 250 })
   const status = useAudioPlayerStatus(player)
+  const { status: authStatus } = useAuth()
   const [current, setCurrent] = useState<EasMusicSong | null>(null)
   const [queue, setQueue] = useState<EasMusicSong[]>([])
   const [index, setIndex] = useState(0)
@@ -36,10 +40,6 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   const requestId = useRef(0)
 
   const play = useCallback(async (song: EasMusicSong, nextQueue?: EasMusicSong[]) => {
-    if (!song.hasPreview) {
-      setError('这首歌曲暂时没有试听片段。')
-      return
-    }
     const items = nextQueue?.length ? nextQueue : [song]
     const nextIndex = Math.max(0, items.findIndex((item) => item.id === song.id))
     const currentRequest = ++requestId.current
@@ -49,24 +49,33 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
     setIndex(nextIndex)
     try {
       const result = await apiClient.get<{ ok: true; url: string; isFullPlayback: boolean }>(
-        `/api/music/songs/${encodeURIComponent(song.id)}/playback?preview=1`,
+        `/api/music/songs/${encodeURIComponent(song.id)}/playback`,
+        { authenticated: authStatus === 'authenticated' },
       )
       if (currentRequest !== requestId.current) return
-      if (!result.ok || result.isFullPlayback || !/^https:\/\//iu.test(result.url)) {
-        setError('暂时无法播放试听片段，请稍后重试。')
+      const source = resolveEasMusicAudioSource({
+        response: result,
+        apiBaseUrl: env.apiBaseUrl,
+        accessToken: apiClient.getAccessToken(),
+        songId: song.id,
+      })
+      if (!source) {
+        setError(result.isFullPlayback && !apiClient.getAccessToken()
+          ? '登录状态已失效，请重新登录后重试。'
+          : '暂时无法播放这首歌曲，请稍后重试。')
         return
       }
       await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false })
-      if (!replaceAudioSource(player, { uri: result.url })) {
-        setError('暂时无法播放试听片段，请稍后重试。')
+      if (!replaceAudioSource(player, source)) {
+        setError('暂时无法播放这首歌曲，请稍后重试。')
         return
       }
       player.play()
     } catch (cause) {
       if (currentRequest !== requestId.current) return
-      setError(getUserFacingErrorMessage(cause, '暂时无法播放试听片段，请稍后重试。'))
+      setError(getUserFacingErrorMessage(cause, '暂时无法播放这首歌曲，请稍后重试。'))
     }
-  }, [player])
+  }, [authStatus, player])
 
   const move = useCallback(async (step: number) => {
     if (queue.length < 2) return

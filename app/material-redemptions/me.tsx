@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage } from '@/src/api/client'
@@ -9,25 +9,48 @@ import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
+import { useAuth } from '@/src/auth/AuthProvider'
 
 export default function MyMaterialRedemptionsScreen() {
   const theme = useAppTheme()
   const router = useRouter()
+  const { sessionGeneration } = useAuth()
+  const sessionGenerationRef = useRef(sessionGeneration)
+  useLayoutEffect(() => { sessionGenerationRef.current = sessionGeneration }, [sessionGeneration])
+  const requestSequence = useRef(0)
   const [orders, setOrders] = useState<MaterialOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async (refresh = false) => {
+    const requestId = ++requestSequence.current
+    const requestedGeneration = sessionGeneration
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setError(null)
-    try { setOrders(await materialRedemptionsApi.mine()) }
-    catch (cause) { setError(getUserFacingErrorMessage(cause, '兑换记录暂时无法读取，请稍后重试。')) }
-    finally { setLoading(false); setRefreshing(false) }
-  }, [])
+    try {
+      const nextOrders = await materialRedemptionsApi.mine()
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setOrders(nextOrders)
+    } catch (cause) {
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) setError(getUserFacingErrorMessage(cause, '兑换记录暂时无法读取，请稍后重试。'))
+    } finally {
+      if (requestId === requestSequence.current && requestedGeneration === sessionGenerationRef.current) { setLoading(false); setRefreshing(false) }
+    }
+  }, [sessionGeneration])
 
-  useFocusEffect(useCallback(() => { void load(); return undefined }, [load]))
+  useEffect(() => {
+    requestSequence.current += 1
+    setOrders([])
+    setError(null)
+    setLoading(true)
+    setRefreshing(false)
+  }, [sessionGeneration])
+
+  useFocusEffect(useCallback(() => {
+    void load()
+    return () => { requestSequence.current += 1 }
+  }, [load]))
 
   const header = <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.headerSide}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable>

@@ -92,6 +92,32 @@ test('activity detail keeps older responses compatible when lottery data is abse
   assert.deepEqual((await eventCenterApi.detail(activity.id, client)).lotteries, [])
 })
 
+test('activity registration exposes the server-created linked material redemption and routes users to My Redemptions', async () => {
+  const linkedMaterial = { id: 'gift-01', title: '活动纪念礼', coverImageUrl: 'https://cdn.example/gift.png', status: 'PUBLISHED', stockRemaining: 8 }
+  const redemption = { id: 'order-activity-01', title: '活动纪念礼', coverImageUrl: 'https://cdn.example/gift.png', status: 'PENDING', redeemCode: 'server-issued-code', redeemedAt: null }
+  const registration = { id: 'registration-material-01', status: 'ACTIVE', registeredAt: '2026-11-01T00:00:00.000Z', linkedMaterialRedemption: redemption }
+  const { client } = mockClient([
+    { activity: { ...activity, linkedMaterial }, questions: [], registration: null, isRegistered: false, registrationCount: 3, registrationState: 'AVAILABLE', canRegister: true },
+    { ok: true, alreadyRegistered: false, isRegistered: true, registrationCount: 4, registrationState: 'AVAILABLE', registration },
+  ])
+  const detail = await eventCenterApi.detail(activity.id, client)
+  assert.deepEqual(detail.activity.linkedMaterial, linkedMaterial)
+  const result = await eventCenterApi.register(activity.id, {}, client)
+  assert.equal(result.registration?.linkedMaterialRedemption?.id, redemption.id)
+  assert.equal(result.registration?.linkedMaterialRedemption?.redeemCode, 'server-issued-code')
+  const screen = readFileSync(join(process.cwd(), 'app/event-center/[activityId].tsx'), 'utf8')
+  assert.match(screen, /活动物料.*已加入我的兑换/)
+  assert.match(screen, /router\.push\('\/material-redemptions\/me'\)/)
+})
+
+test('My Redemptions discards stale account responses and clears the previous account view on switch', () => {
+  const screen = readFileSync(join(process.cwd(), 'app/material-redemptions/me.tsx'), 'utf8')
+  assert.match(screen, /requestedGeneration === sessionGenerationRef\.current/)
+  assert.match(screen, /requestId === requestSequence\.current/)
+  assert.match(screen, /setOrders\(\[\]\)/)
+  assert.match(screen, /return \(\) => \{ requestSequence\.current \+= 1 \}/)
+})
+
 test('dedicated event center route leaves the topic activity route intact', () => {
   assert.equal(ECENTER_NATIVE_ROUTES.ACTIVITY_CENTER, '/event-center')
   assert.equal(ECENTER_NATIVE_ROUTES.STICKERS, '/stickers')

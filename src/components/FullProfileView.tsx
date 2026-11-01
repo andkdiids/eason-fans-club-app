@@ -727,7 +727,7 @@ export function CollectionMuseum({
   )
 }
 
-export function ProfilePopover({ visible, anchor, onClose, onShare, onSettings, onEditProfile }: { visible: boolean; anchor: ProfileMenuAnchor | null; onClose: () => void; onShare: () => void; onSettings?: () => void; onEditProfile?: () => void }) {
+export function ProfilePopover({ visible, anchor, onClose, onShare, onSettings, onEditProfile, onSwitchAccount }: { visible: boolean; anchor: ProfileMenuAnchor | null; onClose: () => void; onShare: () => void; onSettings?: () => void; onEditProfile?: () => void; onSwitchAccount?: () => void }) {
   const theme = useAppTheme()
   const insets = useSafeAreaInsets()
   const { width: windowWidth } = useWindowDimensions()
@@ -782,6 +782,7 @@ export function ProfilePopover({ visible, anchor, onClose, onShare, onSettings, 
         <Animated.View style={[styles.popoverPanel, { left, top, width: menuWidth, backgroundColor: theme.colors.surface, borderColor: theme.colors.border }, animatedStyle]} testID="profile-popover-panel">
           {onEditProfile ? <ProfilePopoverAction icon={ICON.edit} label="编辑资料" onPress={onEditProfile} /> : null}
           {onSettings ? <ProfilePopoverAction icon={ICON.settings} label="设置" onPress={onSettings} /> : null}
+          {onSwitchAccount ? <ProfilePopoverAction icon={ICON.settings} label="切换账号" onPress={onSwitchAccount} /> : null}
           <ProfilePopoverAction icon={ICON.share} label="分享主页" onPress={onShare} />
         </Animated.View>
       </View>

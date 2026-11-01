@@ -1,5 +1,5 @@
 import * as Crypto from 'expo-crypto'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage } from '@/src/api/client'
@@ -17,7 +17,7 @@ export default function MaterialRedemptionDetailScreen() {
   const id = Array.isArray(materialId) ? materialId[0] : materialId
   const theme = useAppTheme()
   const router = useRouter()
-  const { status } = useAuth()
+  const { status, sessionGeneration } = useAuth()
   const [detail, setDetail] = useState<MaterialDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -26,16 +26,41 @@ export default function MaterialRedemptionDetailScreen() {
   const [actionError, setActionError] = useState<string | null>(null)
   const requestLock = useRef(false)
   const idempotencyKey = useRef<string | null>(null)
+  const loadGeneration = useRef(0)
+  const exchangeGeneration = useRef(0)
+  const sessionGenerationRef = useRef(sessionGeneration)
+
+  useLayoutEffect(() => {
+    sessionGenerationRef.current = sessionGeneration
+  }, [sessionGeneration])
+
+  useEffect(() => {
+    exchangeGeneration.current += 1
+    idempotencyKey.current = null
+    setDetail(null)
+    setOrder(null)
+    setActionError(null)
+  }, [sessionGeneration])
 
   const load = useCallback(async () => {
+    const requestGeneration = ++loadGeneration.current
+    if (status === 'booting' || status === 'restoring') { setLoading(true); return }
     if (!id) { setError('暂时无法打开该项目，请返回后重试。'); setLoading(false); return }
     setLoading(true)
     setError(null)
-    try { setDetail(await materialRedemptionsApi.detail(id)) }
-    catch (cause) { setError(getUserFacingErrorMessage(cause, '兑换项目暂时无法读取，请稍后重试。')) }
-    finally { setLoading(false) }
-  }, [id])
-  useFocusEffect(useCallback(() => { void load(); return undefined }, [load]))
+    try {
+      const nextDetail = await materialRedemptionsApi.detail(id)
+      if (loadGeneration.current === requestGeneration) setDetail(nextDetail)
+    } catch (cause) {
+      if (loadGeneration.current === requestGeneration) setError(getUserFacingErrorMessage(cause, '兑换项目暂时无法读取，请稍后重试。'))
+    } finally {
+      if (loadGeneration.current === requestGeneration) setLoading(false)
+    }
+  }, [id, status])
+  useFocusEffect(useCallback(() => {
+    void load()
+    return () => { loadGeneration.current += 1 }
+  }, [load, sessionGeneration]))
 
   const exchange = async () => {
     if (!id || !detail?.eligibility?.canExchange || requestLock.current || order) return
@@ -43,14 +68,23 @@ export default function MaterialRedemptionDetailScreen() {
     setBusy(true)
     setActionError(null)
     idempotencyKey.current ||= Crypto.randomUUID()
+    const operationKey = idempotencyKey.current
+    const operationGeneration = ++exchangeGeneration.current
+    const operationSessionGeneration = sessionGenerationRef.current
     try {
-      const result = await materialRedemptionsApi.exchange(id, { quantity: 1, idempotencyKey: idempotencyKey.current })
+      const result = await materialRedemptionsApi.exchange(id, { quantity: 1, idempotencyKey: operationKey })
+      if (sessionGenerationRef.current !== operationSessionGeneration || exchangeGeneration.current !== operationGeneration) return
       setOrder(result)
-      idempotencyKey.current = null
+      if (idempotencyKey.current === operationKey) idempotencyKey.current = null
       await load()
     } catch (cause) {
-      setActionError(getUserFacingErrorMessage(cause, '兑换暂未完成。请先查看“我的兑换”；如需重试，将继续使用同一笔请求。'))
-    } finally { requestLock.current = false; setBusy(false) }
+      if (sessionGenerationRef.current === operationSessionGeneration && exchangeGeneration.current === operationGeneration) {
+        setActionError(getUserFacingErrorMessage(cause, '兑换暂未完成。请先查看“我的兑换”；如需重试，将继续使用同一笔请求。'))
+      }
+    } finally {
+      requestLock.current = false
+      setBusy(false)
+    }
   }
 
   const header = <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>

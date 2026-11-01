@@ -32,8 +32,10 @@ export function refresh(refreshToken: string) {
   return apiClient.post<RefreshAuthResponse>('/api/mobile/auth/refresh', { refreshToken }, { skipRefresh: true })
 }
 
-export function getCurrentUser() {
-  return apiClient.get<AuthMeResponse>('/api/mobile/auth/me', { authenticated: true })
+export function getCurrentUser(accessToken?: string) {
+  return apiClient.get<AuthMeResponse>('/api/mobile/auth/me', accessToken
+    ? { accessToken, skipRefresh: true }
+    : { authenticated: true })
 }
 
 export function logout(refreshToken: string | null, accessToken: string | null) {

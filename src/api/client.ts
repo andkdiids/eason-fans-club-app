@@ -1,5 +1,5 @@
 import { env } from '@/src/config/env'
-import { AuthSessionManager, type AuthSessionBridge } from '@/src/api/session'
+import { AuthSessionManager, StaleAuthSessionError, type AuthSessionBridge } from '@/src/api/session'
 import { isQaDiagnosticsEnabled, logQaDiagnostic } from '@/src/lib/qa-diagnostics'
 import type { ApiErrorPayload } from '@/src/types/api'
 
@@ -238,6 +238,8 @@ function buildUrl(path: string, baseUrl: string | null) {
 export class ApiClient {
   private sessionManager: AuthSessionManager | null = null
   private betaAccessBridge: BetaAccessBridge | null = null
+  private authGeneration = 0
+  private readonly activeSessionControllers = new Set<AbortController>()
 
   constructor(private readonly baseUrl: string | null = env.apiBaseUrl) {}
 
@@ -250,11 +252,19 @@ export class ApiClient {
   }
 
   setAccessToken(accessToken: string | null) {
+    if (this.sessionManager?.getAccessToken() !== accessToken) this.invalidateActiveSessionRequests()
     this.sessionManager?.setAccessToken(accessToken)
   }
 
   clearAccessToken() {
+    if (this.sessionManager?.getAccessToken()) this.invalidateActiveSessionRequests()
     this.sessionManager?.clearAccessToken()
+  }
+
+  private invalidateActiveSessionRequests() {
+    this.authGeneration += 1
+    for (const controller of this.activeSessionControllers) controller.abort()
+    this.activeSessionControllers.clear()
   }
 
   getAccessToken() {
@@ -262,15 +272,20 @@ export class ApiClient {
   }
 
   async request<T>(path: string, options: ApiRequestOptions = {}, parseResponse?: ApiResponseParser<T>) {
+    const authGeneration = this.authGeneration
     const accessToken = options.accessToken !== undefined
       ? options.accessToken
       : this.sessionManager?.getAccessToken() || null
     const requiresAuth = options.authenticated === true || (options.accessToken !== undefined && options.accessToken !== null)
+    const belongsToActiveSession = options.accessToken === undefined && accessToken !== null
 
     try {
       return await this.requestOnce<T>(path, options, accessToken, parseResponse)
     } catch (error) {
       if (error instanceof ApiError) error.requestTokenPresent = Boolean(accessToken)
+      if (belongsToActiveSession && authGeneration !== this.authGeneration) {
+        throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
+      }
       if (!(error instanceof ApiError) || error.status !== 401 || !requiresAuth || options.skipRefresh) throw error
       const likeEndpoint = isPostLikeEndpoint(path)
       if (likeEndpoint && isQaDiagnosticsEnabled()) {
@@ -280,6 +295,9 @@ export class ApiClient {
       try {
         refreshedAccessToken = await this.sessionManager?.refreshIfNeeded(accessToken)
       } catch (refreshError) {
+        if (belongsToActiveSession && authGeneration !== this.authGeneration || refreshError instanceof StaleAuthSessionError) {
+          throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
+        }
         if (refreshError instanceof ApiError) {
           refreshError.requestTokenPresent = Boolean(accessToken)
           refreshError.authRetryDiagnostic = {
@@ -292,6 +310,9 @@ export class ApiClient {
           logQaDiagnostic('POST LIKE AUTH REFRESH FAILED', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: refreshError instanceof ApiError ? refreshError.status : undefined, responseCode: refreshError instanceof ApiError ? refreshError.code : undefined, responseMessage: safeResponseText(refreshError instanceof Error ? refreshError.message : undefined), requestId: refreshError instanceof ApiError ? refreshError.requestId : undefined })
         }
         throw refreshError
+      }
+      if (belongsToActiveSession && authGeneration !== this.authGeneration) {
+        throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
       }
       if (!refreshedAccessToken) {
         error.authRetryDiagnostic = {
@@ -328,6 +349,9 @@ export class ApiClient {
     const url = buildUrl(path, this.baseUrl)
     const betaEndpoint = betaAccessEndpoint(path)
     const controller = new AbortController()
+    const belongsToActiveSession = options.accessToken === undefined && accessToken !== null
+    const requestAuthGeneration = this.authGeneration
+    if (belongsToActiveSession) this.activeSessionControllers.add(controller)
     const timeoutMs = options.timeoutMs ?? 12_000
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
     const headers: Record<string, string> = {
@@ -479,6 +503,9 @@ export class ApiClient {
       if (betaEndpoint) logBetaAccessDiagnostic(betaEndpoint, method, response.status, 'NONE', responseContentType)
       return parsed
     } catch (error) {
+      if (belongsToActiveSession && requestAuthGeneration !== this.authGeneration) {
+        throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
+      }
       if (error instanceof ApiError) throw error
       const durationMs = Date.now() - startedAt
       if (isEcenterPreferencesRequest(path)) {
@@ -526,6 +553,7 @@ export class ApiClient {
       throw new ApiError(0, category, '网络连接失败，请检查网络后重试', undefined, category)
     } finally {
       clearTimeout(timeoutId)
+      this.activeSessionControllers.delete(controller)
     }
   }
 

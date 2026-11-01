@@ -6,16 +6,19 @@ export type RefreshAuthResponse = {
 }
 
 export type AuthSessionBridge = {
+  /** Identifies the account that owns the refresh token. */
+  getSessionId?: () => Promise<string | null>
   getRefreshToken: () => Promise<string | null>
-  saveRefreshToken: (refreshToken: string) => Promise<void>
-  clearRefreshToken: () => Promise<void>
+  saveRefreshToken: (refreshToken: string, expectedSessionId?: string | null) => Promise<void | boolean>
+  clearRefreshToken: (expectedSessionId?: string | null) => Promise<void | boolean>
   refresh: (refreshToken: string) => Promise<RefreshAuthResponse>
   onSessionExpired?: () => Promise<void> | void
 }
 
 export class AuthSessionManager {
   private accessToken: string | null = null
-  private refreshPromise: Promise<string | null> | null = null
+  private sessionEpoch = 0
+  private refreshPromise: { epoch: number; promise: Promise<string | null> } | null = null
 
   constructor(private readonly bridge: AuthSessionBridge) {}
 
@@ -24,10 +27,12 @@ export class AuthSessionManager {
   }
 
   setAccessToken(accessToken: string | null) {
+    if (this.accessToken !== accessToken) this.sessionEpoch += 1
     this.accessToken = accessToken
   }
 
   clearAccessToken() {
+    if (this.accessToken !== null) this.sessionEpoch += 1
     this.accessToken = null
   }
 
@@ -38,32 +43,63 @@ export class AuthSessionManager {
    */
   async refreshIfNeeded(failedAccessToken?: string | null) {
     if (this.accessToken && failedAccessToken && this.accessToken !== failedAccessToken) return this.accessToken
-    if (this.refreshPromise) return this.refreshPromise
+    const epoch = this.sessionEpoch
+    if (this.refreshPromise?.epoch === epoch) return this.refreshPromise.promise
 
-    this.refreshPromise = this.performRefresh().finally(() => {
-      this.refreshPromise = null
+    const promise = this.performRefresh(epoch).finally(() => {
+      if (this.refreshPromise?.promise === promise) this.refreshPromise = null
     })
-    return this.refreshPromise
+    this.refreshPromise = { epoch, promise }
+    return promise
   }
 
-  private async performRefresh() {
+  private async performRefresh(epoch: number) {
+    const sessionId = await this.bridge.getSessionId?.()
+    await this.assertCurrentSession(epoch, sessionId)
     const refreshToken = await this.bridge.getRefreshToken()
+    await this.assertCurrentSession(epoch, sessionId)
     if (!refreshToken) return null
 
     try {
       const response = await this.bridge.refresh(refreshToken)
       if (!isRefreshAuthResponse(response)) throw new SessionProtocolError()
-      await this.bridge.saveRefreshToken(response.refreshToken)
+      await this.assertCurrentSession(epoch, sessionId)
+      const saved = await this.bridge.saveRefreshToken(response.refreshToken, sessionId)
+      if (saved === false) throw new StaleAuthSessionError()
+      await this.assertCurrentSession(epoch, sessionId)
       this.accessToken = response.accessToken
       return response.accessToken
     } catch (error) {
-      if (statusOf(error) === 401) {
+      if (error instanceof StaleAuthSessionError) throw error
+      if (statusOf(error) === 401 && await this.isCurrentSession(epoch, sessionId)) {
         this.accessToken = null
-        await this.bridge.clearRefreshToken().catch(() => undefined)
+        const cleared = await this.bridge.clearRefreshToken(sessionId).catch(() => false)
+        if (cleared === false || !await this.isCurrentSession(epoch, sessionId)) throw new StaleAuthSessionError()
         await this.bridge.onSessionExpired?.()
+      } else if (!await this.isCurrentSession(epoch, sessionId)) {
+        throw new StaleAuthSessionError()
       }
       throw error
     }
+  }
+
+  private async isCurrentSession(epoch: number, sessionId: string | null | undefined) {
+    if (this.sessionEpoch !== epoch) return false
+    if (sessionId === undefined || !this.bridge.getSessionId) return true
+    return (await this.bridge.getSessionId()) === sessionId
+  }
+
+  private async assertCurrentSession(epoch: number, sessionId: string | null | undefined) {
+    if (!await this.isCurrentSession(epoch, sessionId)) throw new StaleAuthSessionError()
+  }
+}
+
+export class StaleAuthSessionError extends Error {
+  readonly code = 'STALE_AUTH_SESSION'
+
+  constructor() {
+    super('账号已切换，请重新加载页面')
+    this.name = 'StaleAuthSessionError'
   }
 }
 

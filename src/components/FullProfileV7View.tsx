@@ -59,6 +59,7 @@ import type { CloudDraft, MobileProfile } from '@/src/types/phase4'
 import type { PrescriptionHistoryRecord } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
 import { Avatar } from '@/src/components/Avatar'
+import { AccountSwitcherSheet } from '@/src/components/AccountSwitcherSheet'
 import QRCode from 'react-native-qrcode-svg'
 import { ProfileHistoryContent } from '@/app/profile-history'
 import { useRootOverlayPortal } from '@/src/components/RootOverlayPortal'
@@ -260,6 +261,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const [groupContent, setGroupContent] = useState<Record<string, ContentState>>({})
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [menuVisible, setMenuVisible] = useState(false)
+  const [accountSwitcherVisible, setAccountSwitcherVisible] = useState(false)
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [groupLoadingMore, setGroupLoadingMore] = useState(false)
@@ -861,6 +863,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setMenuVisible(false)
     router.push('/profile-edit')
   }, [router])
+  const openAccountSwitcher = useCallback(() => {
+    setMenuVisible(false)
+    setAccountSwitcherVisible(true)
+  }, [])
 
   const openMessage = useCallback(async () => {
     if (!profile?.canMessage) return
@@ -1143,7 +1149,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           </View>
         </Animated.ScrollView>
       </View>
-      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? openProfileEdit : undefined} onSettings={isSelf ? openProfileSettings : undefined} />
+      <ProfilePopover visible={menuVisible} anchor={menuAnchor} onClose={() => setMenuVisible(false)} onShare={shareProfile} onEditProfile={isSelf ? openProfileEdit : undefined} onSettings={isSelf ? openProfileSettings : undefined} onSwitchAccount={isSelf ? openAccountSwitcher : undefined} />
+      {isSelf ? <AccountSwitcherSheet visible={accountSwitcherVisible} onClose={() => setAccountSwitcherVisible(false)} /> : null}
       <ProfilePostCollectionEditor editor={editor} onClose={() => setEditor(null)} onSave={(name) => void saveCollection(name)} />
     </Screen>
   )

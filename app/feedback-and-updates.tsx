@@ -8,7 +8,8 @@ import { ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, Style
 import { useRouter } from 'expo-router'
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { MOBILE_FEEDBACK_MAX_ATTACHMENTS, MOBILE_FEEDBACK_TYPES, submitMobileFeedback, uploadMobileFeedbackImage, type MobileFeedbackType } from '@/src/api/feedback'
+import { getMobileFeedbackImageErrorMessage, getMobileFeedbackSubmitErrorMessage, MOBILE_FEEDBACK_MAX_ATTACHMENTS, MOBILE_FEEDBACK_TYPES, submitMobileFeedback, uploadMobileFeedbackImage, type MobileFeedbackType } from '@/src/api/feedback'
+import { canSubmitMobileFeedback, mobileFeedbackLengthHint, mobileFeedbackTextLength } from '@/src/lib/mobile-feedback-validation'
 import { useAppUpdate } from '@/src/features/app-update/UpdateProvider'
 import { useAppTheme } from '@/src/theme'
 
@@ -29,6 +30,11 @@ function feedbackImageName(asset: ImagePicker.ImagePickerAsset) {
 }
 
 export default function FeedbackAndUpdatesScreen() {
+  const { activeAccountId } = useAuth()
+  return <FeedbackAndUpdatesContent key={activeAccountId ?? 'signed-out'} />
+}
+
+function FeedbackAndUpdatesContent() {
   const router = useRouter()
   const theme = useAppTheme()
   const { status: authStatus } = useAuth()
@@ -53,7 +59,7 @@ export default function FeedbackAndUpdatesScreen() {
       const uploaded = await uploadMobileFeedbackImage(item.uri, item.name, item.mimeType)
       setAttachments((current) => current.map((image) => image.id === item.id ? { ...image, state: 'ready', url: uploaded.url, uploadedMimeType: uploaded.mimeType } : image))
     } catch (error) {
-      setAttachments((current) => current.map((image) => image.id === item.id ? { ...image, state: 'failed', error: getUserFacingErrorMessage(error, '图片上传失败，请重试。') } : image))
+      setAttachments((current) => current.map((image) => image.id === item.id ? { ...image, state: 'failed', error: getMobileFeedbackImageErrorMessage(error) } : image))
     }
   }
 
@@ -82,7 +88,16 @@ export default function FeedbackAndUpdatesScreen() {
   const readyAttachments = attachments.flatMap((image) => image.state === 'ready' && image.url ? [{ url: image.url, mimeType: image.uploadedMimeType || image.mimeType }] : [])
   const attachmentsBusy = attachments.some((image) => image.state === 'uploading')
   const attachmentsFailed = attachments.some((image) => image.state === 'failed')
-  const canSubmitFeedback = content.trim().length >= 10 || readyAttachments.length > 0
+  const contentLength = mobileFeedbackTextLength(content)
+  const canSubmitFeedback = canSubmitMobileFeedback(content, readyAttachments.length)
+  const lengthHint = mobileFeedbackLengthHint(content, attachments.length)
+  const submitDisabledReason = authStatus !== 'authenticated'
+    ? '请登录后提交反馈。'
+    : attachmentsBusy
+      ? '图片上传中…'
+      : attachmentsFailed
+        ? '图片上传失败，请重试或移除图片。'
+        : lengthHint
 
   const submit = async () => {
     if (submittingRef.current) return
@@ -110,7 +125,7 @@ export default function FeedbackAndUpdatesScreen() {
       setAttachments([])
       idempotencyKey.current = randomUUID()
     } catch (error) {
-      setMessage(getUserFacingErrorMessage(error, '提交失败，请稍后重试。'))
+      setMessage(getMobileFeedbackSubmitErrorMessage(error))
     } finally {
       submittingRef.current = false
       setSubmitting(false)
@@ -143,7 +158,10 @@ export default function FeedbackAndUpdatesScreen() {
             textAlignVertical="top"
             value={content}
           />
-          <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{content.trim().length} / 2000</Text>
+          <View style={styles.counterRow}>
+            {lengthHint ? <Text accessibilityLiveRegion="polite" style={[styles.lengthHint, { color: theme.colors.textMuted }]}>{lengthHint}</Text> : <View style={styles.lengthHint} />}
+            <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{contentLength} / 2000</Text>
+          </View>
           <View style={styles.attachmentsSection}>
             <View style={styles.attachmentsHeader}>
               <Text style={[styles.hint, { color: theme.colors.textMuted }]}>添加图片 {attachments.length}/{MOBILE_FEEDBACK_MAX_ATTACHMENTS}</Text>
@@ -165,9 +183,9 @@ export default function FeedbackAndUpdatesScreen() {
             </View> : null}
           </View>
           <Text style={[styles.environmentHint, { color: theme.colors.textMuted }]}>提交时会附带 App 版本、Android 版本和设备型号，不会收集设备唯一标识。</Text>
-          {authStatus !== 'authenticated' ? <Text style={[styles.hint, { color: theme.colors.textMuted }]}>请登录后提交反馈。</Text> : null}
+          {submitDisabledReason ? <Text accessibilityLiveRegion="polite" style={[styles.hint, { color: theme.colors.textMuted }]}>{submitDisabledReason}</Text> : null}
           {message ? <Text accessibilityRole={success ? 'summary' : undefined} style={[styles.message, { color: success ? theme.colors.success : theme.colors.danger }]}>{message}</Text> : null}
-          <Pressable accessibilityRole="button" disabled={submitting || attachmentsBusy || attachmentsFailed || authStatus !== 'authenticated' || !canSubmitFeedback} onPress={() => void submit()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: submitting || attachmentsBusy || attachmentsFailed || authStatus !== 'authenticated' || !canSubmitFeedback ? 0.55 : 1 }]}>
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: submitting || attachmentsBusy || attachmentsFailed || authStatus !== 'authenticated' || !canSubmitFeedback }} disabled={submitting || attachmentsBusy || attachmentsFailed || authStatus !== 'authenticated' || !canSubmitFeedback} onPress={() => void submit()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: submitting || attachmentsBusy || attachmentsFailed || authStatus !== 'authenticated' || !canSubmitFeedback ? 0.55 : 1 }]}>
             {submitting ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryLabel}>提交反馈</Text>}
           </Pressable>
         </View>
@@ -197,6 +215,8 @@ const styles = StyleSheet.create({
   category: { minHeight: 36, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center' },
   input: { minHeight: 144, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, lineHeight: 21 },
   counter: { alignSelf: 'flex-end', fontSize: 11, marginTop: -6 },
+  counterRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: -6 },
+  lengthHint: { flex: 1, fontSize: 11, lineHeight: 16 },
   environmentHint: { fontSize: 11, lineHeight: 17 },
   attachmentsSection: { gap: 8 },
   attachmentsHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },

@@ -9,6 +9,7 @@ import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { useAppTheme } from '@/src/theme'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { getUserFacingErrorMessage } from '@/src/api/client'
+import { getConcertRowTourName } from '@/src/lib/easmusic-concert-row'
 import { easMusicApi, type EasMusicAlbum, type EasMusicCassetteSong, type EasMusicConcert, type EasMusicRatingItem, type EasMusicReview, type EasMusicSong, type EasMusicTour } from '@/src/api/easmusic'
 import { useEasMusicPlayer } from './EasMusicPlayer'
 import { EasMusicRatingPanel } from './EasMusicRatingPanel'
@@ -90,7 +91,7 @@ function SongRow({ song, onPress, queue }: { song: EasMusicSong; onPress: () => 
       <RemoteImage uri={song.coverUrl} label={song.title} style={styles.songCover} />
       <View style={styles.flex}><Text numberOfLines={1} style={[styles.rowTitle, { color: theme.colors.text }]}>{song.title}</Text><Text numberOfLines={1} style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{song.artist}{song.album?.name ? ` · ${song.album.name}` : ''}</Text></View>
     </Pressable>
-    {song.hasPreview ? <Pressable accessibilityRole="button" accessibilityLabel={`试听${song.title}`} onPress={() => void player.play(song, queue)} style={styles.play}><Text style={{ color: theme.colors.accent }}>▶</Text></Pressable> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel={`${song.hasPreview ? '试听' : '播放'}${song.title}`} onPress={() => void player.play(song, queue)} style={styles.play}><Text style={{ color: theme.colors.accent }}>▶</Text></Pressable>
   </View>
 }
 
@@ -102,11 +103,12 @@ function ReviewRow({ review, onPress }: { review: EasMusicReview; onPress: () =>
   </Pressable>
 }
 
-function ConcertRow({ concert, onPress }: { concert: EasMusicConcert; onPress: () => void }) {
+function ConcertRow({ concert, tourName, onPress }: { concert: EasMusicConcert; tourName?: string; onPress: () => void }) {
   const theme = useAppTheme()
+  const displayTourName = getConcertRowTourName(concert.tour, tourName)
   return <Pressable accessibilityRole="button" onPress={onPress} style={[styles.concertRow, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
     {concert.resolvedPosterUrl || concert.posterUrl ? <RemoteImage uri={concert.resolvedPosterUrl || concert.posterUrl} label={concert.title} style={styles.concertCover} /> : null}
-    <View style={styles.flex}><Text numberOfLines={2} style={[styles.rowTitle, { color: theme.colors.text }]}>{concert.title}</Text><Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{concert.city} · {new Date(concert.concertDate).toLocaleDateString()}</Text><Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{concert.tour.name}{concert.venue ? ` · ${concert.venue}` : ''}</Text></View>
+    <View style={styles.flex}><Text numberOfLines={2} style={[styles.rowTitle, { color: theme.colors.text }]}>{concert.title}</Text><Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{concert.city} · {new Date(concert.concertDate).toLocaleDateString()}</Text>{displayTourName || concert.venue ? <Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{displayTourName}{displayTourName && concert.venue ? ' · ' : ''}{concert.venue || ''}</Text> : null}</View>
   </Pressable>
 }
 
@@ -188,7 +190,7 @@ export function EasMusicSongScreen() {
   const share = song ? { kind: 'musicSong' as const, songId: song.id, title: song.title, artist: song.artist, summary: song.description, imageUrl: song.coverUrl } : null
   return <Page title="歌曲详情" subtitle={song?.artist} actions={share ? <GlobalShareButton target={share} /> : null}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{({ song: item }) => <>
     <RemoteImage uri={item.coverUrl || item.album?.coverUrl} label={item.title} style={styles.heroCover} /><Text style={[styles.heroTitle, { color: theme.colors.text }]}>{item.title}</Text><Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{item.artist}{item.album?.name ? ` · ${item.album.name}` : ''}{item.releaseYear ? ` · ${item.releaseYear}` : ''}</Text>
-    <View style={styles.actionGrid}><LinkButton label={item.hasPreview ? '播放试听' : '暂无试听'} onPress={() => item.hasPreview ? void player.play(item) : undefined} muted={!item.hasPreview} /><Pressable accessibilityRole="button" disabled={busy} onPress={() => void toggleLike()} style={styles.inlineAction}><Text style={styles.link}>{liked ? '♥ 已收藏' : '♡ 收藏歌曲'} · {item.likeCount || 0}</Text></Pressable></View>
+    <View style={styles.actionGrid}><LinkButton label={item.hasPreview ? '播放试听' : '播放歌曲'} onPress={() => void player.play(item)} /><Pressable accessibilityRole="button" disabled={busy} onPress={() => void toggleLike()} style={styles.inlineAction}><Text style={styles.link}>{liked ? '♥ 已收藏' : '♡ 收藏歌曲'} · {item.likeCount || 0}</Text></Pressable></View>
     {player.error ? <Text style={styles.inlineError}>{player.error}</Text> : null}
     <Section title="歌曲信息">{[["专辑", item.album?.name], ["作曲", item.composer], ["作词", item.lyricist], ["编曲", item.arranger], ["制作", item.producer], ["语言", item.language], ["风格", item.tags?.join('、')]].filter(([, value]) => Boolean(value)).map(([label, value]) => <Text key={label} style={[styles.body, { color: theme.colors.text }]}>{label}：{value}</Text>)}{item.story || item.description ? <Text style={[styles.body, { color: theme.colors.text }]}>{item.story || item.description}</Text> : null}</Section>
     {item.lyrics ? <Section title="歌词"><Text selectable style={[styles.lyrics, { color: theme.colors.text }]}>{item.lyrics}</Text></Section> : null}
@@ -217,7 +219,7 @@ export function EasMusicTourScreen() {
   return <Page title="巡演详情" subtitle={resource.data?.tour.name} actions={resource.data ? <GlobalShareButton target={{ kind: 'musicTour', tourId: id, title: resource.data.tour.name, summary: resource.data.tour.subtitle || resource.data.tour.description, imageUrl: resource.data.tour.posterUrl }} /> : null}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{(data) => <>
     {data.tour.posterUrl ? <RemoteImage uri={data.tour.posterUrl} label={data.tour.name} style={styles.heroCover} /> : null}<Text style={styles.heroTitle}>{data.tour.name}</Text>{data.tour.description ? <Text style={styles.body}>{data.tour.description}</Text> : null}
     <Section title="按城市查看"><LinkButton label={city ? `当前：${city} · 查看全部城市` : '查看巡演城市'} muted onPress={() => router.push(`/easmusic/tour/${encodeURIComponent(id)}/cities` as never)} /></Section>
-    <Section title={city ? `${city} 场次` : '全部场次'}>{data.concerts.length ? data.concerts.map((concert) => <ConcertRow key={concert.id} concert={concert} onPress={() => router.push(`/easmusic/concert/${encodeURIComponent(concert.id)}` as never)} />) : <EmptyView message="该城市暂时没有公开场次" />}</Section>
+    <Section title={city ? `${city} 场次` : '全部场次'}>{data.concerts.length ? data.concerts.map((concert) => <ConcertRow key={concert.id} concert={concert} tourName={data.tour.name} onPress={() => router.push(`/easmusic/concert/${encodeURIComponent(concert.id)}` as never)} />) : <EmptyView message="该城市暂时没有公开场次" />}</Section>
   </>}</ResultState></ScrollView></Page>
 }
 
@@ -233,7 +235,7 @@ export function EasMusicConcertScreen() {
   const save = async () => { if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可记录这场演出。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } setSaving(true); setAttendanceError(null); try { const saved = await easMusicApi.saveAttendance(id, { seatInfo, mood, note, isPublic }, attendance?.updatedAt); setAttendance(saved.attendance); Alert.alert('已保存', attendance ? '现场记录已更新。' : '演出已加入我的现场。') } catch (cause) { setAttendanceError(getUserFacingErrorMessage(cause, '现场记录未能保存，请稍后重试。')) } finally { setSaving(false) } }
   const remove = () => Alert.alert('删除现场记录？', '此操作会移除你的这条观演记录。', [{ text: '取消' }, { text: '删除', style: 'destructive', onPress: async () => { try { await easMusicApi.removeAttendance(id); setAttendance(null); setSeatInfo(''); setMood(''); setNote('') } catch (cause) { setAttendanceError(getUserFacingErrorMessage(cause, '暂时无法删除，请稍后重试。')) } } }])
   return <Page title="演出详情" subtitle={concert?.city} actions={concert ? <GlobalShareButton target={{ kind: 'musicConcert', concertId: id, title: concert.title, summary: `${concert.city} · ${new Date(concert.concertDate).toLocaleDateString()}`, imageUrl: concert.resolvedPosterUrl || concert.posterUrl }} /> : null}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{({ concert: item }) => <>
-    {item.resolvedPosterUrl || item.posterUrl ? <RemoteImage uri={item.resolvedPosterUrl || item.posterUrl} label={item.title} style={styles.heroCover} /> : null}<Text style={styles.heroTitle}>{item.title}</Text><Text style={styles.body}>{item.city}{item.venue ? ` · ${item.venue}` : ''} · {new Date(item.concertDate).toLocaleString()}</Text><Text style={styles.rowMeta}>{item.tour.name}</Text>{item.description ? <Text style={styles.body}>{item.description}</Text> : null}
+    {item.resolvedPosterUrl || item.posterUrl ? <RemoteImage uri={item.resolvedPosterUrl || item.posterUrl} label={item.title} style={styles.heroCover} /> : null}<Text style={styles.heroTitle}>{item.title}</Text><Text style={styles.body}>{item.city}{item.venue ? ` · ${item.venue}` : ''} · {new Date(item.concertDate).toLocaleString()}</Text>{getConcertRowTourName(item.tour) ? <Text style={styles.rowMeta}>{getConcertRowTourName(item.tour)}</Text> : null}{item.description ? <Text style={styles.body}>{item.description}</Text> : null}
     <Section title="演出曲目">{item.setlist.length ? item.setlist.map((entry) => <Text key={entry.id} style={styles.body}>{entry.position}. {entry.displayName}{entry.note ? ` · ${entry.note}` : ''}</Text>) : <EmptyView message="暂时没有曲目单" />}</Section>
     {item.highlights.length ? <Section title="现场亮点">{item.highlights.map((highlight) => <View key={highlight.id} style={styles.comment}><Text style={styles.rowTitle}>{highlight.title}</Text><Text style={styles.body}>{highlight.content}</Text></View>)}</Section> : null}
     <Section title={attendance ? '我的观演记录' : '加入我的现场'}>{attendanceError ? <Text style={styles.inlineError}>{attendanceError}</Text> : null}<Field label="座位信息" value={seatInfo} onChangeText={setSeatInfo} placeholder="可选" /><Field label="当时心情" value={mood} onChangeText={setMood} placeholder="可选" /><Field label="现场记录" value={note} onChangeText={setNote} placeholder="写下你的现场回忆" multiline /><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: isPublic }} onPress={() => setIsPublic((value) => !value)} style={styles.inlineAction}><Text style={styles.link}>{isPublic ? '☑ 公开这条记录' : '□ 仅自己可见'}</Text></Pressable><LinkButton label={saving ? '保存中…' : attendance ? '保存修改' : '加入我的现场'} onPress={() => void save()} />{attendance ? <Pressable accessibilityRole="button" onPress={remove} style={styles.dangerButton}><Text style={styles.dangerText}>删除现场记录</Text></Pressable> : null}</Section>

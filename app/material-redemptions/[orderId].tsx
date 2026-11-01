@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage } from '@/src/api/client'
@@ -8,6 +8,7 @@ import { RemoteImage } from '@/src/components/RemoteImage'
 import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 
 export default function MaterialRedemptionOrderScreen() {
@@ -15,18 +16,33 @@ export default function MaterialRedemptionOrderScreen() {
   const id = Array.isArray(orderId) ? orderId[0] : orderId
   const theme = useAppTheme()
   const router = useRouter()
+  const { status, sessionGeneration } = useAuth()
   const [order, setOrder] = useState<MaterialOrder | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const loadGeneration = useRef(0)
+
+  useEffect(() => { setOrder(null) }, [sessionGeneration])
 
   const load = useCallback(async () => {
+    const requestGeneration = ++loadGeneration.current
+    if (status === 'booting' || status === 'restoring') { setLoading(true); return }
+    if (status !== 'authenticated') { setOrder(null); setError('登录后即可查看这条兑换记录。'); setLoading(false); return }
     if (!id) { setError('暂时无法打开这条记录，请返回后重试。'); setLoading(false); return }
     setLoading(true); setError(null)
-    try { setOrder(await materialRedemptionsApi.order(id)) }
-    catch (cause) { setError(getUserFacingErrorMessage(cause, '兑换记录暂时无法读取，请稍后重试。')) }
-    finally { setLoading(false) }
-  }, [id])
-  useFocusEffect(useCallback(() => { void load(); return undefined }, [load]))
+    try {
+      const nextOrder = await materialRedemptionsApi.order(id)
+      if (loadGeneration.current === requestGeneration) setOrder(nextOrder)
+    } catch (cause) {
+      if (loadGeneration.current === requestGeneration) setError(getUserFacingErrorMessage(cause, '兑换记录暂时无法读取，请稍后重试。'))
+    } finally {
+      if (loadGeneration.current === requestGeneration) setLoading(false)
+    }
+  }, [id, status])
+  useFocusEffect(useCallback(() => {
+    void load()
+    return () => { loadGeneration.current += 1 }
+  }, [load, sessionGeneration]))
 
   const header = <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
     <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.headerSide}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable>
@@ -35,7 +51,7 @@ export default function MaterialRedemptionOrderScreen() {
   </View>
 
   if (loading && !order) return <Screen edges={['top']}><>{header}<View style={styles.state}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取兑换记录…</Text></View></></Screen>
-  if (error && !order) return <Screen edges={['top']}><>{header}<ErrorView message={error} onRetry={() => void load()} /></></Screen>
+  if (error && !order) return <Screen edges={['top']}><>{header}<ErrorView message={error} onRetry={() => status === 'authenticated' ? void load() : router.push('/(auth)/login' as never)} /></></Screen>
   if (!order) return <Screen edges={['top']}><>{header}<ErrorView message="暂时无法打开这条记录，请返回后重试。" onRetry={() => void load()} /></></Screen>
 
   return <Screen edges={['top']}>
