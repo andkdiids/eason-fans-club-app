@@ -18,6 +18,7 @@ import {
 import { ApiError } from '@/src/api/client'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
+import { profileMatchesTarget } from '@/src/lib/profile-target'
 import { directMessagesApi } from '@/src/api/direct-messages'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -222,6 +223,9 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const [pagerWidth, setPagerWidth] = useState(windowWidth)
   const currentPageRef = useRef(0)
   const profileRequestRef = useRef(0)
+  const profileTargetKey = isSelf ? `self:${user?.id || ''}:${uid}` : `public:${uid}`
+  const loadedProfileTargetKeyRef = useRef(profileTargetKey)
+  const profileMatchesCurrentTarget = profileMatchesTarget(profile, uid, isSelf, user?.id)
   const socialRequestRef = useRef(0)
   const groupRequestRef = useRef<Record<ProfilePostCollectionKind, number>>({ OWN_POSTS: 0 })
   const publicLibrariesRequestRef = useRef(0)
@@ -565,6 +569,13 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
 
 
   useEffect(() => {
+    if (loadedProfileTargetKeyRef.current !== profileTargetKey) {
+      loadedProfileTargetKeyRef.current = profileTargetKey
+      setProfile(null)
+      setProfileError(null)
+      setNotFound(false)
+      setProfileLoading(true)
+    }
     void loadProfile()
     const groupRequestCounters = groupRequestRef.current
     return () => {
@@ -572,7 +583,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       socialRequestRef.current += 1
       groupRequestCounters.OWN_POSTS += 1
     }
-  }, [loadProfile])
+  }, [loadProfile, profileTargetKey])
 
   const didFocusProfile = useRef(false)
   useFocusEffect(useCallback(() => {
@@ -1017,9 +1028,9 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     }
   }, [pagerWidth, windowWidth])
 
-  if (profileLoading && !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ProfileSkeleton coverHeight={coverHeight} /></Screen>
-  if (profileError && !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="加载失败" message={profileError} onRetry={() => void loadProfile()} /></Screen>
-  if (notFound || !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="用户不存在" message="这个用户可能已注销或不再公开。" /></Screen>
+  if (!profileMatchesCurrentTarget && (profileLoading || (!profileError && !notFound))) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ProfileSkeleton coverHeight={coverHeight} /></Screen>
+  if (!profileMatchesCurrentTarget && profileError) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="加载失败" message={profileError} onRetry={() => void loadProfile()} /></Screen>
+  if (notFound || !profileMatchesCurrentTarget || !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="用户不存在" message="这个用户可能已注销或不再公开。" /></Screen>
 
   return (
     <Screen edges={showBack ? ['top', 'bottom'] : ['top']}>

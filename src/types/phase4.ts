@@ -30,6 +30,7 @@ type PublicBadgeSummary = {
 type PublicProfilePreview = {
   displayName?: string | null
   avatarUrl?: string | null
+  backgroundUrl?: string | null
   bio?: string | null
 }
 
