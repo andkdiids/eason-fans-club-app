@@ -75,8 +75,11 @@ test('custom profile background remains display-only and falls back through the 
 test('the three bundled Mobile changes are versioned as code32 without changing the Beta21 version name', () => {
   const app = JSON.parse(source('app.json')) as { expo: { version: string; android: { package: string; versionCode: number } } }
   const packageMetadata = JSON.parse(source('package.json')) as { version: string }
+  const lockMetadata = JSON.parse(source('package-lock.json')) as { version: string; packages: { '': { version: string } } }
   assert.equal(app.expo.version, '1.0.0-beta.21')
   assert.equal(app.expo.android.versionCode, 32)
   assert.equal(app.expo.android.package, 'fans.ecfc.app')
   assert.equal(packageMetadata.version, app.expo.version)
+  assert.equal(lockMetadata.version, app.expo.version)
+  assert.equal(lockMetadata.packages[''].version, app.expo.version)
 })
