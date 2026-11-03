@@ -20,6 +20,7 @@ import { confirmPostLikeSnapshot, PostLikeMutationGuard, publishPostLikeSnapshot
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { normalizePlazaPost } from '@/src/lib/plaza-card-layout'
+import { mergeRefreshedPlazaPosts } from '@/src/lib/plaza-refresh'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import type { DiscoveryMode, ForumBoard, TrendingTopic } from '@/src/types/forum'
 import type { PostSummary } from '@/src/types/post'
@@ -95,12 +96,21 @@ export default function SquareScreen() {
       })
       if (sequence !== requestSequence.current) return
       const nextPosts = response.posts.map(normalizePost)
+      if (kind === 'refresh' && posts.length > 0) feedRef.current?.preserveVisiblePosition()
       setBoards(response.boards)
       setTrendingTopics(response.trendingTopics || [])
-      setPosts((current) => reset ? nextPosts : [...current, ...nextPosts.filter((post) => !current.some((item) => item.id === post.id))])
-      setCursor(response.nextCursor)
-      setFeedSeed(response.feedSeed)
-      setHasMore(response.hasMore)
+      setPosts((current) => kind === 'initial'
+        ? nextPosts
+        : kind === 'refresh'
+          ? mergeRefreshedPlazaPosts(current, nextPosts)
+          : [...current, ...nextPosts.filter((post) => !current.some((item) => item.id === post.id))])
+      // Existing rows are tied to their current cursor/feed seed. A refresh
+      // discovers new first-page rows but must not discard the loaded pages.
+      if (kind !== 'refresh' || posts.length === 0) {
+        setCursor(response.nextCursor)
+        setFeedSeed(response.feedSeed)
+        setHasMore(response.hasMore)
+      }
       setSeenPostIds((current) => [...new Set([...current, ...nextPosts.map((post) => post.id)])].slice(-500))
       setSeenAuthorIds((current) => [...new Set([...current, ...nextPosts.map((post) => post.author.id)])].slice(-500))
     } catch (error) {
@@ -119,7 +129,7 @@ export default function SquareScreen() {
         if (kind === 'more') setLoadingMore(false)
       }
     }
-  }, [cursor, feedSeed, hasMore, mode, primaryMode, selectedBoard, seenAuthorIds, seenPostIds, signOut])
+  }, [cursor, feedSeed, hasMore, mode, posts.length, primaryMode, selectedBoard, seenAuthorIds, seenPostIds, signOut])
 
   useEffect(() => {
     if (status !== 'authenticated') return
