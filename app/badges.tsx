@@ -1,15 +1,16 @@
 import { useCallback, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useReducedMotion, useSharedValue } from 'react-native-reanimated'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
 import { ApiError } from '@/src/api/client'
-import { BadgeCard } from '@/src/components/BadgeCard'
 import { BadgeImage } from '@/src/components/BadgeImage'
+import { BadgeGalleryCard } from '@/src/components/angel-gift/BadgeMaterial'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
-import { canEquipBadge, filterBadges, swapBadgeIds, type BadgeFilter } from '@/src/lib/badges'
-import type { Badge, BadgeCollection, EquippedBadge } from '@/src/types/badges'
+import { badgeGalleryDisplay, filterBadges, swapBadgeIds, type BadgeFilter } from '@/src/lib/badges'
+import type { BadgeCollection, EquippedBadge } from '@/src/types/badges'
 import { useAppTheme } from '@/src/theme'
 
 const filters: { key: BadgeFilter; label: string }[] = [
@@ -36,6 +37,9 @@ function EquipmentRow({ badge, index, total, pending, onMove, onUnequip }: { bad
 export default function BadgeCenterScreen() {
   const theme = useAppTheme()
   const router = useRouter()
+  const { width: windowWidth } = useWindowDimensions()
+  const reducedMotion = useReducedMotion()
+  const badgeMotionClock = useSharedValue(0)
   const [collection, setCollection] = useState<BadgeCollection | null>(null)
   const [filter, setFilter] = useState<BadgeFilter>('ALL')
   const [loading, setLoading] = useState(true)
@@ -81,11 +85,6 @@ export default function BadgeCenterScreen() {
     }
   }, [load])
 
-  const toggleEquip = (badge: Badge) => {
-    if (badge.isEquipped && !pending) void runMutation(() => badgesApi.unequip(badge.id))
-    else if (!badge.isEquipped && canEquipBadge(badge) && !pending) void runMutation(() => badgesApi.equip(badge.id))
-  }
-
   const moveEquipped = (from: number, to: number) => {
     if (!collection || pending) return
     const ids = collection.equippedBadges.map((badge) => badge.id)
@@ -99,6 +98,7 @@ export default function BadgeCenterScreen() {
   if (!collection) return <Screen><ErrorView message="勋章暂时无法加载" onRetry={() => void load()} /></Screen>
 
   const items = filterBadges(collection.items, filter)
+  const badgeCardWidth = Math.max(1, (windowWidth - 32 - 10) / 2)
   const header = (
     <View>
       <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>我的勋章</Text><View style={styles.topSpacer} /></View>
@@ -122,13 +122,29 @@ export default function BadgeCenterScreen() {
       <FlatList
         contentContainerStyle={styles.list}
         data={items}
+        numColumns={2}
+        columnWrapperStyle={styles.badgeRow}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={header}
         ListEmptyComponent={loading ? <ActivityIndicator color={theme.colors.accent} style={styles.emptyList} /> : <Text style={[styles.noItems, { color: theme.colors.textMuted }]}>当前筛选下没有勋章</Text>}
         ListFooterComponent={pending ? <ActivityIndicator color={theme.colors.accent} style={styles.footer} /> : null}
         onRefresh={() => void load(true)}
         refreshing={refreshing}
-        renderItem={({ item }) => <BadgeCard badge={item} actionPending={pending} onPress={() => router.push({ pathname: '/badges/[badgeId]', params: { badgeId: item.id } })} onToggleEquip={() => toggleEquip(item)} />}
+        renderItem={({ item }) => {
+          const display = badgeGalleryDisplay(item)
+          return <BadgeGalleryCard
+            badge={display.badge}
+            width={badgeCardWidth}
+            active={false}
+            quality={2}
+            clock={badgeMotionClock}
+            reduced={Boolean(reducedMotion)}
+            allowUnownedPress={!display.badge.isOwned && display.canOpenDetails}
+            statusLabel={display.statusLabel}
+            description={display.description}
+            onPress={() => router.push({ pathname: '/badges/[badgeId]', params: { badgeId: item.id } })}
+          />
+        }}
         ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
       />
     </Screen>
@@ -137,6 +153,7 @@ export default function BadgeCenterScreen() {
 
 const styles = StyleSheet.create({
   list: { paddingHorizontal: 16, paddingBottom: 28 },
+  badgeRow: { gap: 10 },
   topBar: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   back: { fontSize: 15, fontWeight: '600' },
   topTitle: { fontSize: 17, fontWeight: '800' },
