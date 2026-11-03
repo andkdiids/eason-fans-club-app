@@ -161,19 +161,22 @@ export function BadgeArtwork(props: ArtworkProps) {
   return props.mode === 'gallery' && props.owned !== false ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} active={props.owned === false ? false : props.active} />
 }
 
-export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; onPress: (badge: AngelGiftVisibleBadge) => void }) {
+export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, allowUnownedPress = false, statusLabel, description, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; allowUnownedPress?: boolean; statusLabel?: string; description?: string | null; onPress: (badge: AngelGiftVisibleBadge) => void }) {
   const theme = useAppTheme()
   const height = width * 1.24
   const artworkSize = width * 0.78
   const hiddenUnowned = badge.isHidden && !badge.isOwned
+  const canPress = badge.isOwned || (allowUnownedPress && !hiddenUnowned)
   const label = hiddenUnowned ? '未揭晓收藏款' : badge.name
   const rarityLabel = getBadgeRarityLabel(badge.rarity)
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !badge.isOwned }} accessibilityLabel={`${badge.isOwned ? '已拥有' : '尚未收集'} ${label}，${rarityLabel}`} disabled={!badge.isOwned} onPress={() => onPress(badge)} style={{ width, height }}>
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canPress }} accessibilityLabel={`${badge.isOwned ? '已拥有' : '尚未收集'} ${label}，${rarityLabel}`} disabled={!canPress} onPress={() => onPress(badge)} style={({ pressed }) => [{ width, height }, pressed && styles.galleryPressed]}>
     <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned={badge.isOwned} variant="compact" width={width} height={height} active={badge.isOwned && active && quality < 2} reduced={reduced} clock={clock}>
       <View style={styles.galleryContent}>
         <BadgeArtwork id={badge.id} imageUrl={hiddenUnowned ? null : badge.imageUrl} rarity={badge.rarity} size={artworkSize} owned={badge.isOwned} mode="gallery" clock={clock} active={active && quality < 2} reduced={reduced} />
         <Text style={[styles.cardName, { color: badge.isOwned ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={1}>{label}</Text>
         <Text style={[styles.cardRarity, { color: theme.colors.textMuted }]}>{rarityLabel}</Text>
+        {statusLabel && !hiddenUnowned ? <Text style={[styles.cardStatus, { color: badge.isOwned ? theme.colors.success : theme.colors.textMuted }]} numberOfLines={1}>{statusLabel}</Text> : null}
+        {description && !hiddenUnowned ? <Text style={[styles.cardDescription, { color: theme.colors.textMuted }]} numberOfLines={1}>{description}</Text> : null}
       </View>
     </CollectorCardSurface>
   </Pressable>
@@ -377,6 +380,9 @@ const styles = StyleSheet.create({
   galleryContent: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 6 },
   cardName: { fontSize: 13, fontWeight: '600', marginTop: 2, paddingHorizontal: 9, textAlign: 'center' },
   cardRarity: { fontSize: 10, letterSpacing: 0.7, marginTop: 2 },
+  cardStatus: { fontSize: 10, marginTop: 1 },
+  cardDescription: { fontSize: 9, lineHeight: 12, marginTop: 1, paddingHorizontal: 8, textAlign: 'center' },
+  galleryPressed: { opacity: 0.82, transform: [{ scale: 0.985 }] },
   backdrop: { flex: 1, backgroundColor: 'rgba(245, 242, 235, 0.94)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   cardTransformRoot: { position: 'relative', borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.015, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 0.5 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 32, paddingBottom: 24, paddingHorizontal: 18 },
