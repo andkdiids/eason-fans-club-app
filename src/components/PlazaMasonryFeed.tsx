@@ -132,6 +132,16 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
     CARD_GAP,
   ), [columns, columnWidth, measuredHeights])
 
+  const restoreVisiblePosition = useCallback((_contentWidth: number, _contentHeight: number) => {
+    const anchor = pendingAnchorRef.current
+    if (!anchor) return
+    const offset = resolveMasonryScrollAnchorOffset(bands, anchor, (post) => post.id)
+    pendingAnchorRef.current = null
+    if (offset === null) return
+    scrollOffset.value = offset
+    listRef.current?.scrollToOffset({ offset, animated: false })
+  }, [bands, scrollOffset])
+
   useImperativeHandle(ref, () => ({
     scrollToTop: (animated = true) => {
       pendingAnchorRef.current = null
@@ -151,19 +161,6 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
     })
     return () => cancelAnimationFrame(frame)
   }, [bands.length, feedKey, restoreScrollOffset])
-
-  useEffect(() => {
-    const anchor = pendingAnchorRef.current
-    if (!anchor) return
-    const offset = resolveMasonryScrollAnchorOffset(bands, anchor, (post) => post.id)
-    pendingAnchorRef.current = null
-    if (offset === null) return
-    const frame = requestAnimationFrame(() => {
-      scrollOffset.value = offset
-      listRef.current?.scrollToOffset({ offset, animated: false })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [bands, scrollOffset])
 
   const onMeasured = useCallback((postId: string, height: number) => {
     setMeasuredHeights((current) => Math.abs((current[postId] || 0) - height) < 1 ? current : { ...current, [postId]: height })
@@ -243,6 +240,7 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.accent} colors={[theme.colors.accent]} />}
       onEndReached={() => { if (hasMore) onLoadMore() }}
       onEndReachedThreshold={0.65}
+      onContentSizeChange={restoreVisiblePosition}
       onScrollEndDrag={(event) => onScrollPositionChange?.(event.nativeEvent.contentOffset.y)}
       onMomentumScrollEnd={(event) => onScrollPositionChange?.(event.nativeEvent.contentOffset.y)}
       onScroll={onScroll}

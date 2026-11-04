@@ -32,10 +32,15 @@ function dependencies(overrides: Partial<UpdateDependencies> = {}): UpdateDepend
   }
 }
 
-test('versionCode determines updates even when versionName is unchanged', () => {
-  assert.deepEqual(compareUpdate(local, update), { available: true, mandatory: false })
-  assert.deepEqual(compareUpdate(local, { ...update, versionCode: 19 }), { available: false, mandatory: false })
-  assert.deepEqual(compareUpdate(local, { ...update, versionCode: 18, minimumVersionCode: 18 }), { available: false, mandatory: false })
+test('versionCode detects Beta.21 updates even when versionName stays the same', () => {
+  const installed30 = { packageName: 'fans.ecfc.app', versionName: '1.0.0-beta.21', versionCode: 30 }
+  const available31 = { ...update, versionName: '1.0.0-beta.21', versionCode: 31 }
+  const installed31 = { ...installed30, versionCode: 31 }
+  const available32 = { ...update, versionName: '1.0.0-beta.21', versionCode: 32 }
+
+  assert.deepEqual(compareUpdate(installed30, available31), { available: true, mandatory: false })
+  assert.deepEqual(compareUpdate(installed31, available32), { available: true, mandatory: false })
+  assert.deepEqual(compareUpdate(installed31, available31), { available: false, mandatory: false })
 })
 
 test('cold start auto-check is guarded once per JavaScript session and a fresh session may check again', () => {
