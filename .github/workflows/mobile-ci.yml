@@ -45,4 +45,3 @@ jobs:
           --entry-file node_modules/expo-router/entry.js --minify false
           --bundle-output "$RUNNER_TEMP/index.android.bundle"
           --assets-dest "$RUNNER_TEMP/android-assets"
-
