@@ -31,7 +31,9 @@ test('tab selection comes from React Navigation state and tap arbitration is nat
 test('gesture root wraps existing Safe Area, Beta Gate and Auth bootstrap without reordering', () => {
   const root = read('app/_layout.tsx')
   assert.match(root, /<GestureHandlerRootView[^>]*>[\s\S]*<SafeAreaProvider>[\s\S]*<BetaAccessProvider>[\s\S]*<BetaAwareRoot[\s\S]*<\/BetaAccessProvider>[\s\S]*<\/SafeAreaProvider>[\s\S]*<\/GestureHandlerRootView>/)
-  assert.match(root, /<AuthProvider>[\s\S]*<RootNavigator/)
+  assert.match(root, /<AuthProvider>\s*<AccountScopedApp/)
+  assert.match(root, /function AccountScopedApp[\s\S]*<RootNavigator/)
+  assert.match(root, /<Stack key=\{sessionGeneration\}/)
   assert.doesNotMatch(root, /ActiveSyndromeOverlay/)
 })
 
@@ -46,16 +48,17 @@ test('home reselect uses its mounted ScrollView and home banner remains the nati
   assert.doesNotMatch(home, /ImageBackground|from ['"]\.\.\/.*web/i)
 })
 
-test('Plaza reselect and double press act on the existing virtualized feed and refresh callback', () => {
+test('Plaza reselect and double press act on the active persistent feed page', () => {
   const plaza = read('app/(tabs)/index.tsx')
-  const feed = read('src/components/PlazaMasonryFeed.tsx')
-  assert.match(plaza, /feedRef\.current\?\.scrollToTop/)
+  const feed = read('src/components/PlazaPrimaryFeedPage.tsx')
+  assert.match(plaza, /pageRefs\.current\[primaryMode\]\?\.scrollToTop/)
   assert.match(plaza, /doublePress: refreshAndScroll/)
   assert.match(plaza, /<PlazaPrimaryHeader mode=\{primaryMode\}/)
   assert.match(plaza, /onScrollToTop=\{scrollToTop\}/)
-  assert.match(plaza, /forumApi\.discover/)
+  assert.match(plaza, /pageRefs\.current\[primaryMode\]\?\.refresh\(\)/)
+  assert.match(feed, /forumApi\.discover/)
   assert.match(feed, /FlatList/)
-  assert.match(feed, /RefreshControl refreshing=\{refreshing\} onRefresh=\{onRefresh\}/)
+  assert.match(feed, /onRefresh=\{onRefresh\}/)
   assert.match(feed, /scrollToOffset\(\{ offset: 0, animated \}\)/)
 })
 

@@ -38,7 +38,12 @@ test('medal gallery reuses Angel Gift artwork, preserves states, and opens only 
   const component = source('src/components/angel-gift/BadgeMaterial.tsx')
   const museum = source('app/badges.tsx')
   assert.match(museum, /<BadgeGalleryCard/)
-  assert.match(museum, /pathname: '\/badges\/\[badgeId\]'/)
+  assert.match(museum, /setSelectedId\(item\.id\); setDetailsVisible\(false\)/)
+  assert.match(museum, /\{selected && selectedDisplay \? <OwnedBadgeViewer/)
+  assert.match(museum, /selected\.isEquipped \? '取消佩戴' : '佩戴'/)
+  assert.match(museum, /获取条件 · 详情/)
+  assert.match(museum, /collection\.equippedBadges\.length > 1 \? <Pressable[^\n]*setShowOrder/)
+  assert.doesNotMatch(museum, /pathname: '\/badges\/\[badgeId\]'/)
   assert.match(component, /allowUnownedPress/)
   assert.match(component, /CollectorCardSurface/)
   assert.match(component, /styles\.galleryPressed/)
@@ -56,7 +61,9 @@ test('profile identity guard rejects another UID, stale route data, and the prev
   const view = source('src/components/FullProfileV7View.tsx')
   const adapter = source('src/components/FullProfileView.tsx')
   assert.match(view, /profileMatchesTarget\(profile, uid, isSelf, user\?\.id\)/)
-  assert.match(view, /loadedProfileTargetKeyRef\.current !== profileTargetKey/)
+  assert.match(view, /const targetKey = profileTargetKey\(uid, user\?\.id, isSelf\)/)
+  assert.match(view, /loadedTargetKey === targetKey && profileMatchesTarget/)
+  assert.match(view, /setLoadedTargetKey\(targetKey\)/)
   assert.match(view, /!profileMatchesCurrentTarget && profileError/)
   assert.match(adapter, /backgroundUrl: textOrNull\(record\.backgroundUrl\) \|\| textOrNull\(nested\.backgroundUrl\)/)
 })
@@ -72,12 +79,12 @@ test('custom profile background remains display-only and falls back through the 
   assert.equal(profileFromRecord({ id: 'user-a', uid: 21, nickname: '用户 A', profile: { backgroundUrl: 'https://cdn.example.test/user-a.jpg' } }).backgroundUrl, 'https://cdn.example.test/user-a.jpg')
 })
 
-test('the three bundled Mobile changes are versioned as code32 without changing the Beta21 version name', () => {
+test('the three bundled Mobile changes target code33 without changing the Beta21 version name', () => {
   const app = JSON.parse(source('app.json')) as { expo: { version: string; android: { package: string; versionCode: number } } }
   const packageMetadata = JSON.parse(source('package.json')) as { version: string }
   const lockMetadata = JSON.parse(source('package-lock.json')) as { version: string; packages: { '': { version: string } } }
   assert.equal(app.expo.version, '1.0.0-beta.21')
-  assert.equal(app.expo.android.versionCode, 32)
+  assert.equal(app.expo.android.versionCode, 33)
   assert.equal(app.expo.android.package, 'fans.ecfc.app')
   assert.equal(packageMetadata.version, app.expo.version)
   assert.equal(lockMetadata.version, app.expo.version)

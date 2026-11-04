@@ -1,9 +1,10 @@
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { forumApi } from '@/src/api/forum'
 import { phase4Api } from '@/src/api/phase4'
 import { postsApi } from '@/src/api/posts'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -15,6 +16,8 @@ import { PostRichTextEditor } from '@/src/components/PostRichTextEditor'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
+import { getInitialNewPostBoardId, getNewPostBoards } from '@/src/lib/post-board-access'
+import { shouldPersistPostDraft } from '@/src/lib/post-draft'
 import { publishPostMutation } from '@/src/lib/post-mutation-events'
 import { DEFAULT_TEXT_CARD_TEMPLATE_ID } from '@/src/lib/text-card-templates'
 import { emptyRichContent, isRichTextContent, plainTextToRichContent, removeRichTextImage, richContentToPlainText } from '@/src/lib/rich-content-editor'
@@ -53,8 +56,12 @@ export default function CreatePostScreen() {
   const router = useRouter()
   const params = useLocalSearchParams<{ editPostId?: string | string[] }>()
   const editPostId = typeof params.editPostId === 'string' ? params.editPostId : Array.isArray(params.editPostId) ? params.editPostId[0] : undefined
-  const { status, user } = useAuth()
+  const { status, user, sessionGeneration } = useAuth()
+  const sessionGenerationRef = useRef(sessionGeneration)
+  useLayoutEffect(() => { sessionGenerationRef.current = sessionGeneration }, [sessionGeneration])
+  const loadSequence = useRef(0)
   const [boards, setBoards] = useState<Phase4Board[]>([])
+  const availableBoardsRef = useRef<Phase4Board[]>([])
   const [boardId, setBoardId] = useState('')
   const [title, setTitle] = useState('')
   const [richContent, setRichContent] = useState<RichTextContent>(emptyRichContent)
@@ -68,6 +75,8 @@ export default function CreatePostScreen() {
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [announcementPermissionError, setAnnouncementPermissionError] = useState<string | null>(null)
+  const [checkingAnnouncementPermission, setCheckingAnnouncementPermission] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const hydrated = useRef(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -93,16 +102,31 @@ export default function CreatePostScreen() {
   }
 
   const load = useCallback(async () => {
+    const requestId = ++loadSequence.current
+    const requestedGeneration = sessionGeneration
+    const isCurrent = () => requestId === loadSequence.current && requestedGeneration === sessionGenerationRef.current
     setLoading(true)
     setErrorMessage(null)
+    setAnnouncementPermissionError(null)
     try {
       if (editPostId) {
-        const boardResponse = await phase4Api.boards()
-        const availableBoards = boardResponse.boards.filter((item) => item.isActive !== false)
+        const [boardResponse, { post }] = await Promise.all([phase4Api.boards(), postsApi.editable(editPostId)])
+        if (!isCurrent()) return
+        availableBoardsRef.current = boardResponse.boards
+        let canCreateAnnouncement = false
+        try {
+          const permissionResponse = await forumApi.discover({ mode: 'latest', limit: 1 })
+          if (!isCurrent()) return
+          canCreateAnnouncement = permissionResponse.permissions?.canCreateAnnouncement === true
+        } catch (cause) {
+          if (__DEV__) console.warn('[CreatePost] Unable to confirm announcement publishing capability', cause)
+          if (isCurrent()) setAnnouncementPermissionError('暂时无法确认公告区发布权限，普通分区仍可使用。请稍后重试。')
+        }
+        if (!isCurrent()) return
+        const availableBoards = getNewPostBoards(boardResponse.boards, canCreateAnnouncement)
         setBoards(availableBoards)
-        const { post } = await postsApi.editable(editPostId)
         if (!post.boardId || !post.id) throw new ApiError(404, 'POST_NOT_FOUND', '帖子不存在或无权编辑')
-        setBoardId(post.boardId)
+        setBoardId(availableBoards.some((board) => board.id === post.boardId) ? post.boardId : '')
         setTitle(post.title || '')
         const nextRich = isRichTextContent(post.richContent) ? post.richContent : plainTextToRichContent(post.content || '')
         setRichContent(nextRich)
@@ -126,10 +150,22 @@ export default function CreatePostScreen() {
         })
       } else {
         const [boardResponse, draftResponse] = await Promise.all([phase4Api.boards(), phase4Api.draft()])
-        const availableBoards = boardResponse.boards.filter((item) => item.isActive !== false && !item.isAnnouncement)
+        if (!isCurrent()) return
+        availableBoardsRef.current = boardResponse.boards
+        let canCreateAnnouncement = false
+        try {
+          const permissionResponse = await forumApi.discover({ mode: 'latest', limit: 1 })
+          if (!isCurrent()) return
+          canCreateAnnouncement = permissionResponse.permissions?.canCreateAnnouncement === true
+        } catch (cause) {
+          if (__DEV__) console.warn('[CreatePost] Unable to confirm announcement publishing capability', cause)
+          setAnnouncementPermissionError('暂时无法确认公告区发布权限，普通分区仍可使用。请稍后重试。')
+        }
+        const availableBoards = getNewPostBoards(boardResponse.boards, canCreateAnnouncement)
+        if (!isCurrent()) return
         setBoards(availableBoards)
         const draft = draftResponse.draft
-        setBoardId(draft?.boardId || availableBoards[0]?.id || '')
+        setBoardId(getInitialNewPostBoardId(draft?.boardId, availableBoards))
         setTitle(draft?.title || '')
         setRichContent(isRichTextContent(draft?.richContent) ? draft.richContent : plainTextToRichContent(draft?.content || ''))
         setAttachments(draftAttachments(draft))
@@ -137,14 +173,37 @@ export default function CreatePostScreen() {
       }
       hydrated.current = true
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '发帖编辑器暂时无法加载')
+      if (isCurrent()) setErrorMessage(getUserFacingErrorMessage(error, '发帖编辑器暂时无法加载'))
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
-  }, [editPostId])
+  }, [editPostId, sessionGeneration])
+
+  const retryAnnouncementPermission = useCallback(async () => {
+    if (!availableBoardsRef.current.length || checkingAnnouncementPermission) return
+    const requestId = ++loadSequence.current
+    const requestedGeneration = sessionGeneration
+    setCheckingAnnouncementPermission(true)
+    try {
+      const permissionResponse = await forumApi.discover({ mode: 'latest', limit: 1 })
+      if (requestId !== loadSequence.current || requestedGeneration !== sessionGenerationRef.current) return
+      const availableBoards = getNewPostBoards(availableBoardsRef.current, permissionResponse.permissions?.canCreateAnnouncement === true)
+      setBoards(availableBoards)
+      setBoardId((current) => getInitialNewPostBoardId(current, availableBoards))
+      setAnnouncementPermissionError(null)
+    } catch (cause) {
+      if (__DEV__) console.warn('[CreatePost] Unable to confirm announcement publishing capability', cause)
+      if (requestId === loadSequence.current && requestedGeneration === sessionGenerationRef.current) setAnnouncementPermissionError('暂时无法确认公告区发布权限，请检查网络后重试。')
+    } finally {
+      if (requestId === loadSequence.current && requestedGeneration === sessionGenerationRef.current) setCheckingAnnouncementPermission(false)
+    }
+  }, [checkingAnnouncementPermission, sessionGeneration])
 
   const saveDraft = useCallback(async () => {
     if (!hydrated.current || !boardId || editPostId) return
+    const content = richContentToPlainText(richContent)
+    const imageUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
+    if (!shouldPersistPostDraft({ title, content, imageUrls })) return
     setSaving(true)
     setNotice(null)
     try {
@@ -152,15 +211,15 @@ export default function CreatePostScreen() {
         expectedVersion: draftVersion,
         boardId,
         title,
-        content: richContentToPlainText(richContent),
+        content,
         richContent,
-        imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
+        imageUrls,
       })
       setDraftVersion(response.draft.version)
       setNotice('草稿已同步')
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setNotice('草稿已在其他设备更新，请重新打开草稿')
-      else setNotice(error instanceof ApiError ? error.message : '草稿同步失败，稍后可重试')
+      else setNotice(getUserFacingErrorMessage(error, '草稿同步失败，稍后可重试'))
     } finally {
       setSaving(false)
     }
@@ -172,7 +231,7 @@ export default function CreatePostScreen() {
 
   useEffect(() => {
     if (status === 'authenticated') void load()
-  }, [load, status])
+  }, [load, sessionGeneration, status])
 
   useEffect(() => {
     if (!textCardTextEdited) setTextCardText(title)
@@ -181,6 +240,9 @@ export default function CreatePostScreen() {
   useEffect(() => {
     if (!hydrated.current || !boardId || editPostId) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
+    const content = richContentToPlainText(richContent)
+    const imageUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
+    if (!shouldPersistPostDraft({ title, content, imageUrls })) return
     saveTimer.current = setTimeout(() => { void saveRef.current() }, 1000)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
   }, [attachments, boardId, editPostId, richContent, title])
@@ -232,7 +294,7 @@ export default function CreatePostScreen() {
       setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'uploaded', remoteUrl: response.url, uri: response.url } : row))
       return response.url
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : '图片上传失败，可点击重试'
+      const message = getUserFacingErrorMessage(error, '图片上传失败，可点击重试')
       setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'failed', error: message } : row))
       throw error
     }
@@ -267,7 +329,7 @@ export default function CreatePostScreen() {
       setErrorMessage(null)
       return response.url
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : '图片上传失败，请稍后重试'
+      const message = getUserFacingErrorMessage(error, '图片上传失败，请稍后重试')
       setAttachments((current) => current.map((item) => item.id === attachment.id ? { ...item, state: 'failed', error: message } : item))
       setErrorMessage(message)
       return null
@@ -333,7 +395,7 @@ export default function CreatePostScreen() {
       await phase4Api.deleteDraft().catch(() => undefined)
       router.replace(postDetailRoute(response.post.id, user?.uid))
     } catch (error) {
-      setErrorMessage(error instanceof ApiError ? error.message : '发布失败，当前内容已保留')
+      setErrorMessage(getUserFacingErrorMessage(error, '发布失败，当前内容已保留'))
     } finally {
       setPublishing(false)
     }
@@ -354,6 +416,12 @@ export default function CreatePostScreen() {
     onRetryUpload={retryTextCardUpload}
   />
 
+  const hasDraftContent = shouldPersistPostDraft({
+    title,
+    content: richContentToPlainText(richContent),
+    imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
+  })
+
   return (
     <Screen edges={['top']}>
       <View style={styles.topBar}>
@@ -367,6 +435,12 @@ export default function CreatePostScreen() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
             {boards.map((board) => <Pressable key={board.id} onPress={() => setBoardId(board.id)} style={[styles.chip, { borderColor: board.id === boardId ? theme.colors.accent : theme.colors.border, backgroundColor: board.id === boardId ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: board.id === boardId ? theme.colors.accent : theme.colors.textMuted }}>{board.name}</Text></Pressable>)}
           </ScrollView>
+          {announcementPermissionError ? <View style={styles.permissionNotice}>
+            <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{announcementPermissionError}</Text>
+            <Pressable accessibilityRole="button" disabled={checkingAnnouncementPermission} onPress={() => void retryAnnouncementPermission()}>
+              <Text style={{ color: theme.colors.accent }}>{checkingAnnouncementPermission ? '正在重试…' : '重试'}</Text>
+            </Pressable>
+          </View> : null}
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>标题</Text>
           <TextInput maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>正文</Text>
@@ -389,7 +463,7 @@ export default function CreatePostScreen() {
           {notice ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{notice}{saving ? '…' : ''}</Text> : null}
           {errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
           <View style={styles.buttons}>
-            {editPostId ? null : <Pressable disabled={saving || publishing} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
+            {editPostId ? null : <Pressable disabled={saving || publishing || !hasDraftContent} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving || !hasDraftContent ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
             <Pressable disabled={publishing} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : '发布'}</Text>}</Pressable>
           </View>
         </ScrollView>
@@ -414,6 +488,7 @@ const styles = StyleSheet.create({
   editor: { minHeight: 180, padding: 12, borderWidth: 1, borderRadius: 2, fontSize: 15, lineHeight: 23 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   attachmentActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  permissionNotice: { marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   imageCell: { width: '31%', aspectRatio: 1, position: 'relative' },
   preview: { width: '100%', height: '100%', backgroundColor: '#777' },

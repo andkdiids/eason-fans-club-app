@@ -6,11 +6,10 @@ import Animated, { cancelAnimation, useAnimatedScrollHandler, useAnimatedStyle, 
 import { scheduleOnRN } from 'react-native-worklets'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import { useRouter } from 'expo-router'
-import { ApiError, apiClient } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { ecenterApi } from '@/src/api/ecenter'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { isAuthRestoring } from '@/src/auth/lifecycle'
-import { formatQaRequestFailure, getQaRequestFailureDetails, isQaDiagnosticBuildEnabled } from '@/src/lib/qa-diagnostics'
 import { getEcenterRoute, type MobileEcenterFeature } from '@/src/lib/phase6a'
 import { hasNativeAdminAccess } from '@/src/lib/admin-access'
 import { useAppTheme } from '@/src/theme'
@@ -160,7 +159,6 @@ function EcenterSheet() {
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [loadError, setLoadError] = useState<unknown | null>(null)
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
   const scrollOffset = useSharedValue(0)
   const dragOrigin = useSharedValue(0)
@@ -171,13 +169,11 @@ function EcenterSheet() {
     if (isAuthRestoring(status) || !authReady) {
       setLoading(true)
       setErrorMessage(null)
-      setLoadError(null)
       return
     }
     if (status === 'unauthenticated') {
       setLoading(false)
       setErrorMessage('请先登录')
-      setLoadError(null)
       return
     }
     if (!user) {
@@ -185,24 +181,18 @@ function EcenterSheet() {
       setErrorMessage(status === 'network-error'
         ? authError || '登录状态暂时无法确认，请检查网络后重试'
         : '登录状态暂时无法确认，请重试')
-      setLoadError(null)
       return
     }
-    setLoading(true); setErrorMessage(null); setLoadError(null)
+    setLoading(true); setErrorMessage(null)
     try {
       setFeatures(await ecenterApi.list())
       setFeaturesUserId(user.id)
     } catch (error: unknown) {
-      setLoadError(error)
-      setErrorMessage(error instanceof ApiError && error.status !== 401
-        ? error.message
-        : 'E院中心加载失败，请重试')
+      setErrorMessage(getUserFacingErrorMessage(error, 'E院中心加载失败，请重试'))
     } finally {
       setLoading(false)
     }
   }, [authError, authReady, status, user])
-
-  const qaLoadFailure = loadError ? getQaRequestFailureDetails(loadError, Boolean(apiClient.getAccessToken())) : null
 
   useEffect(() => { if (visible) void load() }, [visible, load])
 
@@ -330,12 +320,12 @@ function EcenterSheet() {
     try {
       const next = await ecenterApi.update(features.filter((feature) => feature.editable !== false).map((feature, index) => ({ itemKey: feature.featureKey, sortOrder: index, hidden: feature.hideable ? feature.hidden === true : false })))
       setFeatures(next); setEditing(false); setSaveMessage('已保存')
-    } catch (error: unknown) { setSaveMessage(error instanceof ApiError ? error.message : 'E院中心设置暂时无法保存') } finally { setSaving(false) }
+    } catch (error: unknown) { setSaveMessage(getUserFacingErrorMessage(error, 'E院中心设置暂时无法保存')) } finally { setSaving(false) }
   }
 
   async function reset() {
     setSaving(true); setSaveMessage(null)
-    try { setFeatures(await ecenterApi.reset()); setSaveMessage('已恢复默认顺序') } catch (error: unknown) { setSaveMessage(error instanceof ApiError ? error.message : '恢复默认设置失败') } finally { setSaving(false) }
+    try { setFeatures(await ecenterApi.reset()); setSaveMessage('已恢复默认顺序') } catch (error: unknown) { setSaveMessage(getUserFacingErrorMessage(error, '恢复默认设置失败')) } finally { setSaving(false) }
   }
 
   return <View pointerEvents={visible ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, !visible && styles.inactive]}>
@@ -358,7 +348,6 @@ function EcenterSheet() {
             {loading && !showFeatures ? <ActivityIndicator color={theme.colors.accent} style={styles.loading} /> : null}
             {errorMessage ? <View style={{ alignItems: 'center', paddingVertical: 10 }}>
               <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text>
-              {isQaDiagnosticBuildEnabled() && qaLoadFailure ? <Text testID="e-center-qa-diagnostic" style={[styles.qaDiagnostic, { color: theme.colors.textMuted }]}>{formatQaRequestFailure(qaLoadFailure)}</Text> : null}
               {status !== 'unauthenticated' ? <Pressable accessibilityRole="button" onPress={() => {
                 if (status === 'network-error' && !user) void retryRestore()
                 else void load()
@@ -393,7 +382,6 @@ const styles = StyleSheet.create({
   gridScroll: { paddingBottom: 16, flexGrow: 1 },
   loading: { paddingVertical: 24 },
   error: { paddingVertical: 16, fontSize: 13, lineHeight: 20 },
-  qaDiagnostic: { fontSize: 9, lineHeight: 13, textAlign: 'center', paddingBottom: 4 },
   empty: { paddingVertical: 20, fontSize: 13, textAlign: 'center' },
   gridRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8, marginBottom: 2 },
   gridSpacer: { flex: 1, minWidth: 0 },

@@ -109,7 +109,7 @@ test('authenticated multipart requests preserve the File-backed body for one ret
     calls += 1
     bodies.push(init?.body)
     authHeaders.push(new Headers(init?.headers).get('Authorization') || '')
-    if (calls === 1) return new Response(JSON.stringify({ message: 'expired' }), { status: 401 })
+    if (calls === 1) return new Response(JSON.stringify({ code: 'UNAUTHENTICATED', message: 'expired' }), { status: 401 })
     return new Response(JSON.stringify({ url: 'https://cdn.example.test/upload.jpg' }), { status: 200 })
   }
   try {

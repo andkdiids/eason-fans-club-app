@@ -16,6 +16,7 @@ import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import { logQaDiagnostic } from '@/src/lib/qa-diagnostics'
 import { type HorizontalFrame } from '@/src/lib/tab-bar-geometry'
 import { useAppTheme } from '@/src/theme'
+import { EasMusicMiniPlayer } from '@/src/features/easmusic/EasMusicPlayer'
 
 type VisibleRoute = 'easmusic' | 'index' | 'home' | 'active-syndrome' | 'profile'
 type TabDefinition = { route: VisibleRoute; label: string; iosOutline?: string; iosFilled?: string; androidOutline?: AndroidSymbol; androidFilled?: AndroidSymbol }
@@ -458,6 +459,7 @@ export function AppTabBar({ state, navigation, insets }: BottomTabBarProps) {
   })), [selectedRoute])
 
   return <View ref={barRef} onLayout={setLayout} style={[styles.bar, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border }]}>
+    <EasMusicMiniPlayer />
     <View ref={rowRef} onLayout={setRowLayout} style={[styles.contentArea, { height: theme.spacing.tabContentHeight }]}>
       {selectedTab ? <Animated.View ref={indicatorRef} pointerEvents="none" testID="bottom-tab-active-indicator" style={[styles.indicator, { backgroundColor: theme.colors.text }, indicatorStyle]} /> : null}
       {tabItems.map(({ tab, focused }) => <TabButton

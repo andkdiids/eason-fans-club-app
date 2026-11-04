@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import * as ImagePicker from 'expo-image-picker'
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -155,7 +156,7 @@ export default function BeethovenEditorScreen() {
       writeLocalBeethovenDraft({ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
       Alert.alert('已保存', '作品已保存为可继续编辑的拼豆项目。')
     } catch (error) {
-      Alert.alert('保存失败', error instanceof Error ? error.message : '网络不稳定，作品仍保存在本机草稿中。')
+      Alert.alert('保存失败', getUserFacingErrorMessage(error, '网络不稳定，作品仍保存在本机草稿中。'))
     } finally {
       setSaving(false)
     }
@@ -207,7 +208,7 @@ export default function BeethovenEditorScreen() {
       }
       router.back()
     } catch (error) {
-      Alert.alert('保存失败', error instanceof Error ? error.message : '本机草稿仍保留。')
+      Alert.alert('保存失败', getUserFacingErrorMessage(error, '本机草稿仍保留。'))
     } finally {
       setSaving(false)
     }
@@ -241,7 +242,7 @@ export default function BeethovenEditorScreen() {
       })
       setSheet(null)
     } catch (error) {
-      Alert.alert('参考图添加失败', error instanceof Error ? error.message : '请重试，当前作品不会丢失。')
+      Alert.alert('参考图添加失败', getUserFacingErrorMessage(error, '请重试，当前作品不会丢失。'))
     } finally {
       setBusyReference(false)
     }

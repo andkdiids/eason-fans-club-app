@@ -60,7 +60,7 @@ test('ANGEL_GIFT_DRAW_REQUEST/401_REFRESH send only server inputs through authen
   assert.equal(result.draw.id, 'draw-1')
   assert.equal(result.page?.user?.balance, 127)
   const clientSource = await readFile('src/api/client.ts', 'utf8')
-  assert.match(clientSource, /error\.status !== 401[\s\S]*refreshIfNeeded/u)
+  assert.match(clientSource, /!isSessionAuthenticationFailure\(error\.status, error\.code\)[\s\S]*refreshIfNeeded/u)
 })
 
 test('ANGEL_GIFT_STATUS expired Bearer uses shared 401 refresh and retries with the replacement token', async () => {
@@ -157,9 +157,9 @@ test('ANGEL_GIFT_BADGE_VIEWER is owned-only, holographic, reduced-motion aware a
   const source = await readFile('src/components/AngelGiftScreen.tsx', 'utf8')
   const material = await readFile('src/components/angel-gift/BadgeMaterial.tsx', 'utf8')
   const reveal = await readFile('src/components/angel-gift/AngelGiftReveal.tsx', 'utf8')
-  assert.match(material, /allowUnownedPress = false/u)
-  assert.match(material, /const canPress = badge\.isOwned \|\| \(allowUnownedPress && !hiddenUnowned\)/u)
+  assert.match(material, /allowUnownedPress = false, allowHiddenPress = false/u)
   assert.match(material, /disabled=\{!canPress\}/u)
+  assert.match(material, /badge\.isOwned \|\| \(allowUnownedPress && !hiddenUnowned\) \|\| \(allowHiddenPress && hiddenUnowned\)/u)
   assert.match(source, /selectedBadge\?\.isOwned \? <OwnedBadgeViewer/u)
   assert.match(material, /DeviceMotion\.isAvailableAsync\(\)/u)
   assert.match(material, /useAnimatedSensor\(SensorType\.ROTATION, \{ interval: 'auto'/u)

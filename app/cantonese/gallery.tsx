@@ -57,7 +57,7 @@ function ExerciseGalleryFixtureScreen() {
     <CantonesePage>
       <PageHeader title="题型预览" onBack={() => router.back()} />
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <StatusLine>仅供 Development / QA；此页不会进入正式课程导航。</StatusLine>
+        <StatusLine>课程内容预览。</StatusLine>
         {exercises.map((exercise) => (
           <View key={exercise.id} style={styles.exercise}>
             <SectionLabel>{exercise.type}</SectionLabel>

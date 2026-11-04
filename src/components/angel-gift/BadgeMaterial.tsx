@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AppState, Image, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { Canvas, Circle, ColorMatrix, Group as SkiaGroup, Image as SkiaImage, LinearGradient, Mask, RadialGradient, Rect, vec, type SkImage } from '@shopify/react-native-skia'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -161,12 +161,12 @@ export function BadgeArtwork(props: ArtworkProps) {
   return props.mode === 'gallery' && props.owned !== false ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} active={props.owned === false ? false : props.active} />
 }
 
-export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, allowUnownedPress = false, statusLabel, description, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; allowUnownedPress?: boolean; statusLabel?: string; description?: string | null; onPress: (badge: AngelGiftVisibleBadge) => void }) {
+export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, allowUnownedPress = false, allowHiddenPress = false, statusLabel, description, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; allowUnownedPress?: boolean; allowHiddenPress?: boolean; statusLabel?: string; description?: string | null; onPress: (badge: AngelGiftVisibleBadge) => void }) {
   const theme = useAppTheme()
   const height = width * 1.24
   const artworkSize = width * 0.78
   const hiddenUnowned = badge.isHidden && !badge.isOwned
-  const canPress = badge.isOwned || (allowUnownedPress && !hiddenUnowned)
+  const canPress = badge.isOwned || (allowUnownedPress && !hiddenUnowned) || (allowHiddenPress && hiddenUnowned)
   const label = hiddenUnowned ? '未揭晓收藏款' : badge.name
   const rarityLabel = getBadgeRarityLabel(badge.rarity)
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canPress }} accessibilityLabel={`${badge.isOwned ? '已拥有' : '尚未收集'} ${label}，${rarityLabel}`} disabled={!canPress} onPress={() => onPress(badge)} style={({ pressed }) => [{ width, height }, pressed && styles.galleryPressed]}>
@@ -218,7 +218,7 @@ function BadgeMotionSensor({ sensorX, sensorY, sensorReady }: { sensorX: SharedV
   return null
 }
 
-const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, reduced, clock, onDiagnostic, onClose }: { badge: AngelGiftVisibleBadge; size: number; width: number; enabled: boolean; reduced: boolean; clock: SharedValue<number>; onDiagnostic: (value: MotionDiagnostic) => void; onClose: () => void }) {
+const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, reduced, clock, onDiagnostic, onClose, statusLabel, description, controls }: { badge: AngelGiftVisibleBadge; size: number; width: number; enabled: boolean; reduced: boolean; clock: SharedValue<number>; onDiagnostic: (value: MotionDiagnostic) => void; onClose: () => void; statusLabel?: string; description?: string | null; controls?: ReactNode }) {
   const sensorX = useSharedValue(0)
   const sensorY = useSharedValue(0)
   const sensorReady = useSharedValue(false)
@@ -330,20 +330,22 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
   return <GestureDetector gesture={gestures}>
     <Animated.View collapsable={false} style={[styles.cardTransformRoot, { width, height: width * 1.5 }, cardTransform]}>
       {sensorEnabled ? <BadgeMotionSensor sensorX={sensorX} sensorY={sensorY} sensorReady={sensorReady} /> : null}
-      <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned variant="viewer" width={width} height={width * 1.5} active reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
-        <View style={styles.viewerStack} pointerEvents="none">
+      <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned={badge.isOwned} variant="viewer" width={width} height={width * 1.5} active reduced={reduced} clock={clock} tiltX={rotateX} tiltY={rotateY}>
+        <View style={[styles.viewerStack, controls ? { paddingBottom: 108 } : null]} pointerEvents="none">
           <View style={[styles.viewerArtwork, { width: size, height: size }]}>
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, badgeArtworkMotion]}>
-              <BadgeArtwork id={badge.id} imageUrl={badge.imageUrl} rarity={badge.rarity} size={size} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
+              <BadgeArtwork id={badge.id} imageUrl={badge.isHidden && !badge.isOwned ? null : badge.imageUrl} rarity={badge.rarity} size={size} owned={badge.isOwned} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
             </Animated.View>
           </View>
           <View style={styles.viewerInformation}>
-            <Text style={styles.viewerTitle}>{badge.name}</Text>
-            <Text style={styles.viewerMeta}>{rarityLabel} · 已拥有</Text>
+            <Text style={styles.viewerTitle}>{badge.isHidden && !badge.isOwned ? '未揭晓收藏款' : badge.name}</Text>
+            {statusLabel ? <Text style={styles.viewerMeta}>{rarityLabel} · {statusLabel}</Text> : <Text style={styles.viewerMeta}>{rarityLabel} · 已拥有</Text>}
+            {description && !(badge.isHidden && !badge.isOwned) ? <Text numberOfLines={2} style={styles.viewerMeta}>{description}</Text> : null}
             {badge.obtainedAt ? <Text style={styles.viewerMeta}>获得时间：{new Date(badge.obtainedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}</Text> : null}
             <Text style={styles.gestureHint}>拖动或倾斜手机查看勋章光泽</Text>
           </View>
         </View>
+        {controls ? <View style={styles.viewerControls}>{controls}</View> : null}
       </CollectorCardSurface>
       <GestureDetector gesture={closeTap}>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭勋章详情" onAccessibilityTap={onClose} style={styles.cardCloseButton}>
@@ -354,20 +356,20 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
   </GestureDetector>
 })
 
-export function OwnedBadgeViewer({ badge, reduced, enabled, clock, onClose }: { badge: AngelGiftVisibleBadge; reduced: boolean; enabled: boolean; clock: SharedValue<number>; onClose: () => void }) {
+export function OwnedBadgeViewer({ badge, reduced, enabled, clock, onClose, statusLabel, description, controls, details, detailsVisible = false, onDetailsBack }: { badge: AngelGiftVisibleBadge; reduced: boolean; enabled: boolean; clock: SharedValue<number>; onClose: () => void; statusLabel?: string; description?: string | null; controls?: ReactNode; details?: ReactNode; detailsVisible?: boolean; onDetailsBack?: () => void }) {
   const theme = useAppTheme()
   const { width: screenWidth, height: screenHeight } = useWindowDimensions()
   const cardWidth = Math.max(240, Math.min(screenWidth - 48, 400, (screenHeight - 56) / 1.5))
-  const artworkSize = cardWidth * 0.64
+  const artworkSize = cardWidth * (controls ? 0.46 : 0.64)
   const [diagnostic, setDiagnostic] = useState<MotionDiagnostic | null>(null)
   const onDiagnostic = useCallback((value: MotionDiagnostic) => setDiagnostic(value), [])
-  return <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={onClose}>
+  return <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={detailsVisible && onDetailsBack ? onDetailsBack : onClose}>
     <GestureHandlerRootView style={styles.modalRoot} unstable_forceActive>
       <View style={styles.backdrop}>
         <Pressable accessibilityLabel="关闭勋章详情" onPress={onClose} style={StyleSheet.absoluteFill} />
-        <View style={{ width: cardWidth, height: cardWidth * 1.5 }}>
-          <MotionBadge badge={badge} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} onClose={onClose} />
-        </View>
+        {detailsVisible ? <View accessibilityViewIsModal style={[styles.detailsPanel, { width: cardWidth, maxHeight: screenHeight - 80, backgroundColor: theme.colors.surface }]}>{details}</View> : <View style={{ width: cardWidth, height: cardWidth * 1.5 }}>
+          <MotionBadge badge={badge} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} onClose={onClose} statusLabel={statusLabel} description={description} controls={controls} />
+        </View>}
         {__DEV__ ? <Text pointerEvents="none" style={[styles.diagnostic, { color: theme.colors.text }]}>{diagnostic ? 'sensorX ' + diagnostic.sensorX.toFixed(1) + '°  sensorY ' + diagnostic.sensorY.toFixed(1) + '°\neffectiveTiltX ' + diagnostic.effectiveTiltX.toFixed(1) + '°  effectiveTiltY ' + diagnostic.effectiveTiltY.toFixed(1) + '°\nlightX ' + diagnostic.lightX.toFixed(2) + '  lightY ' + diagnostic.lightY.toFixed(2) + ' · sensor ' + (diagnostic.calibrated ? 'active' : 'static') : '等待 DeviceMotion 数据…'}</Text> : null}
       </View>
     </GestureHandlerRootView>
@@ -386,6 +388,8 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(245, 242, 235, 0.94)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   cardTransformRoot: { position: 'relative', borderRadius: 22, shadowColor: '#817866', shadowOpacity: 0.015, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 0.5 },
   viewerStack: { flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', paddingTop: 32, paddingBottom: 24, paddingHorizontal: 18 },
+  viewerControls: { position: 'absolute', bottom: 12, left: 14, right: 14, alignItems: 'center', gap: 4 },
+  detailsPanel: { borderRadius: 16, padding: 18 },
   viewerArtwork: { position: 'relative', overflow: 'visible', marginBottom: 24, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   viewerInformation: { width: '100%', alignItems: 'center', gap: 4 },
   viewerTitle: { color: '#292923', fontSize: 18, fontWeight: '700', textAlign: 'center', paddingHorizontal: 12 },

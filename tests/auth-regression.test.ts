@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { ApiClient, ApiError } from '@/src/api/client'
-import { AuthSessionManager, type RefreshAuthResponse } from '@/src/api/session'
+import { AuthSessionManager, StaleAuthSessionError, type RefreshAuthResponse } from '@/src/api/session'
 import { canLoadAuthenticatedData, isAuthRestoring } from '@/src/auth/lifecycle'
 
 const root = join(process.cwd())
@@ -212,6 +212,82 @@ test('only a truly invalid refresh clears the session and invokes expiry', async
   assert.equal(storedRefreshToken, null)
   assert.equal(manager.getAccessToken(), null)
   assert.equal(expiredCalls, 1)
+})
+
+test('a late refresh from a switched account cannot overwrite or expire the active account', async () => {
+  let activeAccountId: string | null = 'account-a'
+  let savedRefreshToken: string | null = 'refresh-a'
+  let savedAccountId: string | null = null
+  let clearCalls = 0
+  let expiredCalls = 0
+  let finishRefresh!: (response: RefreshAuthResponse) => void
+  const manager = new AuthSessionManager({
+    getSessionId: async () => activeAccountId,
+    getRefreshToken: async () => savedRefreshToken,
+    saveRefreshToken: async (value, expectedId) => {
+      if (expectedId !== activeAccountId) return false
+      savedRefreshToken = value
+      savedAccountId = expectedId || null
+      return true
+    },
+    clearRefreshToken: async (expectedId) => {
+      if (expectedId !== activeAccountId) return false
+      clearCalls += 1
+      savedRefreshToken = null
+      return true
+    },
+    refresh: async () => new Promise((resolve) => { finishRefresh = resolve }),
+    onSessionExpired: async () => { expiredCalls += 1 },
+  })
+  manager.setAccessToken('access-a-expired')
+  const pending = manager.refreshIfNeeded('access-a-expired').then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  )
+  await new Promise((resolve) => setImmediate(resolve))
+
+  activeAccountId = 'account-b'
+  savedRefreshToken = 'refresh-b'
+  manager.setAccessToken('access-b')
+  finishRefresh(tokenPair('late-account-a'))
+
+  const outcome = await pending
+  assert.ok('error' in outcome && outcome.error instanceof StaleAuthSessionError)
+  assert.equal(manager.getAccessToken(), 'access-b')
+  assert.equal(savedRefreshToken, 'refresh-b')
+  assert.equal(savedAccountId, null)
+  assert.equal(clearCalls, 0)
+  assert.equal(expiredCalls, 0)
+})
+
+test('an invalid refresh from an account that is no longer active cannot sign out the new account', async () => {
+  let activeAccountId: string | null = 'account-a'
+  let clearCalls = 0
+  let expiredCalls = 0
+  let rejectRefresh!: (error: Error) => void
+  const manager = new AuthSessionManager({
+    getSessionId: async () => activeAccountId,
+    getRefreshToken: async () => 'refresh-a',
+    saveRefreshToken: async () => undefined,
+    clearRefreshToken: async (expectedId) => { if (expectedId !== activeAccountId) return false; clearCalls += 1; return true },
+    refresh: async () => new Promise((_resolve, reject) => { rejectRefresh = reject }),
+    onSessionExpired: async () => { expiredCalls += 1 },
+  })
+  manager.setAccessToken('access-a-expired')
+  const pending = manager.refreshIfNeeded('access-a-expired').then(
+    (value) => ({ value }),
+    (error: unknown) => ({ error }),
+  )
+  await new Promise((resolve) => setImmediate(resolve))
+  activeAccountId = 'account-b'
+  manager.setAccessToken('access-b')
+  rejectRefresh(Object.assign(new Error('expired'), { status: 401 }))
+
+  const outcome = await pending
+  assert.ok('error' in outcome && outcome.error instanceof StaleAuthSessionError)
+  assert.equal(manager.getAccessToken(), 'access-b')
+  assert.equal(clearCalls, 0)
+  assert.equal(expiredCalls, 0)
 })
 
 test('root navigation redirects only after authoritative unauthenticated state', () => {

@@ -1,3 +1,4 @@
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -18,7 +19,7 @@ export default function StickerLibraryScreen() {
   const load = useCallback(async () => {
     setLoading(true); setError(null)
     try { setPacks((await stickersApi.library()).packs) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '表情库暂时无法读取') }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '表情库暂时无法读取')) }
     finally { setLoading(false) }
   }, [])
   useEffect(() => { void load() }, [load])

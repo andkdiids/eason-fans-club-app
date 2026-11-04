@@ -125,8 +125,8 @@ test('beta activation uses invite-code JSON and no user auth', async () => {
 })
 
 test('Beta Access messages distinguish network, server, eligibility, invite, and auth failures', () => {
-  assert.equal(betaAccessErrorMessage(new ApiError(0, 'NETWORK_ERROR', 'network', undefined, 'NETWORK_ERROR')), '暂时无法连接服务器，请稍后重试')
-  assert.equal(betaAccessErrorMessage(new ApiError(500, 'SERVER_ERROR', 'server')), '服务器暂时出了点问题，请稍后重试')
+  assert.equal(betaAccessErrorMessage(new ApiError(0, 'NETWORK_ERROR', 'network', undefined, 'NETWORK_ERROR')), '网络连接异常，请检查网络后重试')
+  assert.equal(betaAccessErrorMessage(new ApiError(500, 'SERVER_ERROR', 'server')), '暂时无法完成，请稍后重试')
   assert.equal(betaAccessErrorMessage(new ApiError(403, 'BETA_NOT_ELIGIBLE', 'ineligible')), '当前账号暂未获得内测资格')
   assert.equal(betaAccessErrorMessage(new ApiError(400, 'BETA_INVALID', 'invalid')), '内测码无效，请检查后重试')
   assert.equal(betaAccessErrorMessage(new ApiError(401, 'AUTH_REQUIRED', 'auth')), '请先登录或恢复身份后再继续')

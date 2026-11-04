@@ -46,18 +46,19 @@ export type BadgeGalleryDisplay = Readonly<{
 export function badgeGalleryDisplay(badge: Badge): BadgeGalleryDisplay {
   const isOwned = badge.status === 'OBTAINED'
   const isHidden = badge.status === 'HIDDEN' || badge.visibility !== 'PUBLIC'
+  const concealed = isHidden && !isOwned
   return {
     badge: {
       id: badge.id,
-      name: badge.name,
-      imageUrl: badge.imageUrl,
+      name: concealed ? '未揭晓收藏款' : badge.name,
+      imageUrl: concealed ? null : badge.imageUrl,
       rarity: badge.rarity,
       isHidden,
       isOwned,
       obtainedAt: badge.obtainedAt,
     },
     statusLabel: badgeStatusLabel(badge),
-    description: badge.description,
+    description: concealed ? null : badge.description,
     canOpenDetails: isOwned || !isHidden,
   }
 }

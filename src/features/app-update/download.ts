@@ -35,9 +35,9 @@ export async function cleanupExpiredAndroidUpdates(now = Date.now()) {
   }, now)
 }
 
-export async function prepareAndroidUpdate(update: UpdateManifest, onProgress: (percent: number | null) => void) {
+export async function prepareAndroidUpdate(update: UpdateManifest, onProgress: (percent: number | null) => void, signal: AbortSignal) {
   directory.create({ idempotent: true, intermediates: true })
   const temp = new File(directory, `ecfc-${update.versionCode}.part`)
   const apk = new File(directory, `ecfc-${update.versionCode}.apk`)
-  return downloadUpdateApk(update, temp.uri, apk.uri, io, onProgress)
+  return downloadUpdateApk(update, temp.uri, apk.uri, io, onProgress, signal)
 }

@@ -71,7 +71,7 @@ test('E院中心 keeps only real Mobile native routes actionable', () => {
   assert.match(phase6a, /ENTERTAINMENT: '\/entertainment'/)
   assert.match(phase6a, /NOTIFICATIONS: '\/\(tabs\)\/notifications'/)
   assert.match(phase6a, /CANTONESE: '\/cantonese'/)
-  assert.match(phase6a, /label: '番茄牛腩面不吃辣'/)
+  assert.match(phase6a, /label: '番茄酱牛腩面不吃辣'/)
   assert.doesNotMatch(phase6a, /featureKey: 'ADMIN', label: '后台管理'/)
 })
 

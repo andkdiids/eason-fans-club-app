@@ -1,0 +1,47 @@
+name: Mobile checks
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check TypeScript
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Run Mobile tests
+        run: find tests src -type f \( -name '*.test.ts' -o -name '*.test.tsx' \) -print0 | xargs -0 node --import tsx --test
+      - name: Validate Android Metro bundle
+        env:
+          EXPO_OFFLINE: '1'
+          NODE_ENV: production
+        run: >-
+          node node_modules/expo/bin/cli export:embed --platform android --dev false
+          --entry-file node_modules/expo-router/entry.js --minify false
+          --bundle-output "$RUNNER_TEMP/index.android.bundle"
+          --assets-dest "$RUNNER_TEMP/android-assets"

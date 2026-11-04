@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto'
 import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
 import { directMessagesApi } from '@/src/api/direct-messages'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
@@ -20,7 +20,7 @@ function errorCopy(error: unknown) {
   if (error instanceof ApiError && error.status === 401) return '登录状态已失效，请重新登录。'
   if (error instanceof ApiError && error.status === 403) return '暂时无法访问这个会话。'
   if (error instanceof ApiError && error.status === 404) return '会话不存在或已不可用。'
-  return error instanceof Error ? error.message : '消息暂时无法加载'
+  return getUserFacingErrorMessage(error, '消息暂时无法加载')
 }
 
 function messageText(message: DirectMessage) {

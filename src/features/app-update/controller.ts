@@ -14,7 +14,7 @@ export type UpdateState = {
 export type UpdateDependencies = {
   getInstalledVersion: () => Promise<InstalledVersion>
   getManifest: () => Promise<UpdateManifest>
-  prepareApk: (update: UpdateManifest, onProgress: (percent: number | null) => void) => Promise<string>
+  prepareApk: (update: UpdateManifest, onProgress: (percent: number | null) => void, signal: AbortSignal) => Promise<string>
   canRequestInstall: () => Promise<boolean>
   openInstallSettings: () => Promise<void>
   openInstaller: (uri: string, expectedVersionCode: number, expectedSha256: string) => Promise<void>
@@ -34,6 +34,7 @@ export class UpdateController {
   private manualRequested = false
   private busy = false
   private downloadedUri: string | null = null
+  private downloadAbort: AbortController | null = null
 
   constructor(private readonly deps: UpdateDependencies) {}
 
@@ -82,24 +83,47 @@ export class UpdateController {
   }
 
   dismiss() {
-    if (this.state.mandatory || this.busy || this.state.phase === 'checking') return
+    if (this.state.phase === 'ready' || this.state.phase === 'permission') {
+      this.set({ visible: false })
+      return
+    }
+    if (this.state.mandatory || this.state.phase === 'checking' || this.state.phase === 'downloading') return
     this.set({ phase: 'idle', visible: false, message: null })
+  }
+
+  hideDownloadDialog() {
+    if (this.state.phase !== 'downloading') return
+    this.set({ visible: false })
+  }
+
+  showDownloadStatus() {
+    if (this.state.phase === 'idle') return
+    this.set({ visible: true })
+  }
+
+  cancelDownload() {
+    if (this.state.phase !== 'downloading') return
+    this.downloadAbort?.abort()
   }
 
   async downloadAndInstall() {
     const update = this.state.update
     if (!update || this.busy) return
     this.busy = true
+    const abort = new AbortController()
+    this.downloadAbort = abort
     this.set({ phase: 'downloading', progress: null, message: null })
     try {
-      this.downloadedUri = await this.deps.prepareApk(update, (progress) => this.set({ progress }))
+      this.downloadedUri = await this.deps.prepareApk(update, (progress) => this.set({ progress }), abort.signal)
+      this.set({ phase: 'ready', progress: 100, visible: this.state.visible, message: '更新包已下载并通过安全校验，可以开始安装。' })
     } catch (error) {
-      this.set({ phase: 'error', message: messageForUpdateFailure(error), progress: null })
+      const cancelled = abort.signal.aborted || (error && typeof error === 'object' && 'message' in error && String(error.message) === 'DOWNLOAD_CANCELLED')
+      this.set({ phase: cancelled ? 'available' : 'error', visible: this.state.visible, message: cancelled ? '已取消下载，可以稍后重试。' : messageForUpdateFailure(error), progress: null })
+      this.downloadedUri = null
+    } finally {
+      if (this.downloadAbort === abort) this.downloadAbort = null
       this.busy = false
-      return
     }
-    this.busy = false
-    await this.continueInstall()
   }
 
   async continueInstall() {

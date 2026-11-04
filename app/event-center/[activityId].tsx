@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { getUserFacingErrorMessage } from '@/src/api/client'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { eventCenterApi, type EventActivityDetail, type EventRegistrationQuestion } from '@/src/api/event-center'
+import QRCode from 'react-native-qrcode-svg'
+import { activityCheckinUrl, eventCenterApi, type EventActivityDetail, type EventRegistrationQuestion } from '@/src/api/event-center'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { Screen } from '@/src/components/Screen'
+import { adminCenterApi } from '@/src/api/admin-center'
 import { formatServerDate } from '@/src/lib/date'
 import { useAppTheme } from '@/src/theme'
 
@@ -27,21 +31,41 @@ export default function EventCenterDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { activityId } = useLocalSearchParams<{ activityId: string }>()
-  const { status } = useAuth()
+  const { status, sessionGeneration } = useAuth()
   const [detail, setDetail] = useState<EventActivityDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [answers, setAnswers] = useState<Answers>({})
+  const [showCheckinCode, setShowCheckinCode] = useState(false)
+  const [canManageActivities, setCanManageActivities] = useState(false)
+  const loadSequence = useRef(0)
 
   const load = useCallback(async () => {
     if (!activityId) { setError('活动不存在'); setLoading(false); return }
+    const sequence = ++loadSequence.current
     setLoading(true); setError(null)
-    try { setDetail(await eventCenterApi.detail(activityId)) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '活动详情暂时无法读取') }
-    finally { setLoading(false) }
+    try {
+      const nextDetail = await eventCenterApi.detail(activityId)
+      if (sequence === loadSequence.current) setDetail(nextDetail)
+    } catch (cause) {
+      if (sequence === loadSequence.current) setError(getUserFacingErrorMessage(cause, '活动详情暂时无法读取'))
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false)
+    }
   }, [activityId])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, sessionGeneration])
+  useEffect(() => {
+    if (status !== 'authenticated') { setCanManageActivities(false); return }
+    let active = true
+    void adminCenterApi.capabilities().then((modules) => {
+      if (active) setCanManageActivities(modules.some((module) => module.id === 'activities' && module.available && module.scopes.includes('activity_manage')))
+    }).catch((cause) => {
+      if (__DEV__) console.warn('[EventCenter] Unable to load activity management capability', cause)
+      if (active) setCanManageActivities(false)
+    })
+    return () => { active = false }
+  }, [sessionGeneration, status])
 
   const register = async () => {
     if (!detail || busy) return
@@ -49,31 +73,48 @@ export default function EventCenterDetailScreen() {
     if (missing) { Alert.alert('请填写报名信息', `请完成“${missing.title}”。`); return }
     setBusy(true)
     try {
-      await eventCenterApi.register(detail.activity.id, answers)
-      Alert.alert('报名已提交', '服务端已确认报名。', [{ text: '查看状态', onPress: () => void load() }])
+      const result = await eventCenterApi.register(detail.activity.id, answers)
+      setDetail((current) => current ? {
+        ...current,
+        registration: result.registration || current.registration,
+        isRegistered: result.isRegistered || Boolean(result.registration),
+        registrationStatus: result.registration?.status || current.registrationStatus,
+        registrationCount: result.registrationCount ?? current.registrationCount,
+        registrationState: result.registrationState || current.registrationState,
+        canRegister: false,
+      } : current)
+      const redemption = result.registration?.linkedMaterialRedemption
+      if (redemption) {
+        Alert.alert('报名成功', `活动物料「${redemption.title}」已加入我的兑换。`, [
+          { text: '稍后查看', style: 'cancel' },
+          { text: '查看我的兑换', onPress: () => router.push('/material-redemptions/me') },
+        ])
+      } else {
+        Alert.alert('报名已提交', '报名状态已更新。', [{ text: '查看状态', onPress: () => void load() }])
+      }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : '报名结果暂时无法确认'
-      Alert.alert('报名状态待确认', `${message}\n请刷新查看服务端状态，不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
+      const message = getUserFacingErrorMessage(cause, '报名结果暂时无法确认')
+      Alert.alert('报名状态待确认', `${message}\n请刷新查看最新状态，暂时不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
     } finally { setBusy(false) }
   }
 
   const confirmRegistration = () => {
     if (!detail) return
     const fee = detail.activity.registrationFee
-    const feeText = fee > 0 ? `服务端当前显示报名费为 ${fee} 挂号费。最终资格与扣费以服务端为准。` : '此活动当前显示免费报名。资格以服务端为准。'
+    const feeText = fee > 0 ? `当前报名费为 ${fee} 挂号费，资格与扣费按活动规则处理。` : '此活动当前可免费报名，具体资格按活动规则处理。'
     Alert.alert('确认报名', `${feeText}\n提交后会按活动规则保存报名资料。`, [{ text: '再看看', style: 'cancel' }, { text: '确认报名', onPress: () => void register() }])
   }
 
   const cancelRegistration = () => {
     if (!detail || busy) return
-    Alert.alert('取消报名', '服务端会按活动规则判断是否可以取消及退款。是否继续？', [{ text: '保留报名', style: 'cancel' }, { text: '确认取消', style: 'destructive', onPress: () => void (async () => {
+    Alert.alert('取消报名', '是否按活动规则取消报名并处理退款？', [{ text: '保留报名', style: 'cancel' }, { text: '确认取消', style: 'destructive', onPress: () => void (async () => {
       setBusy(true)
       try {
         await eventCenterApi.cancelRegistration(detail.activity.id)
-        Alert.alert('已提交取消', '服务端已确认取消状态。', [{ text: '查看状态', onPress: () => void load() }])
+        Alert.alert('已提交取消', '报名状态已更新。', [{ text: '查看状态', onPress: () => void load() }])
       } catch (cause) {
-        const message = cause instanceof Error ? cause.message : '取消结果暂时无法确认'
-        Alert.alert('状态待确认', `${message}\n请刷新查看服务端状态，不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
+        const message = getUserFacingErrorMessage(cause, '取消结果暂时无法确认')
+        Alert.alert('状态待确认', `${message}\n请刷新查看最新状态，暂时不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
       } finally { setBusy(false) }
     })() }])
   }
@@ -109,7 +150,7 @@ export default function EventCenterDetailScreen() {
   const { activity, registration, questions } = detail
   const canRegister = detail.canRegister && !registration
   return <Screen edges={['top']}>
-    <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>活动详情</Text><View style={styles.back} /></View>
+    <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>活动详情</Text><GlobalShareButton target={{ kind: 'activity', activityId: activity.id, title: activity.title, description: activity.subtitle || activity.description, date: dateRange(activity.startsAt, activity.endsAt), location: activity.locationName || activity.locationAddress || activity.onlineUrl, imageUrl: activity.bannerUrl || activity.coverUrl, statusLabel: activity.displayStatus }} accessibilityLabel="分享活动" /></View>
     <ScrollView contentContainerStyle={styles.content}>
       <RemoteImage uri={activity.bannerUrl || activity.coverUrl} label={activity.title} style={styles.banner} />
       <Text style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text>
@@ -122,6 +163,17 @@ export default function EventCenterDetailScreen() {
         <Info label="活动地点" value={[activity.locationName, activity.locationAddress, activity.onlineUrl].filter(Boolean).join(' · ') || '待公布'} color={theme.colors.text} muted={theme.colors.textMuted} />
         <Info label="报名人数" value={`${detail.registrationCount}${activity.signupLimit ? ` / ${activity.signupLimit}` : ''}`} color={theme.colors.text} muted={theme.colors.textMuted} />
         <Info label="报名费用" value={activity.registrationFee > 0 ? `${activity.registrationFee} 挂号费${activity.feeDescription ? ` · ${activity.feeDescription}` : ''}` : '免费'} color={theme.colors.text} muted={theme.colors.textMuted} />
+        {activity.linkedMaterial ? <View style={styles.linkedMaterialBlock} testID="activity-linked-material">
+          <Text style={[styles.infoLabel, { color: theme.colors.textMuted }]}>报名赠送物料</Text>
+          <View style={styles.prizeRow}>
+            <RemoteImage uri={activity.linkedMaterial.coverImageUrl} label={activity.linkedMaterial.title} style={styles.prizeImage} />
+            <View style={styles.prizeCopy}>
+              <Text style={[styles.prizeName, { color: theme.colors.text }]}>{activity.linkedMaterial.title}</Text>
+              <Text style={[styles.meta, { color: theme.colors.textMuted }]}>数量 ×1</Text>
+              <Text style={[styles.meta, { color: activity.linkedMaterial.stockRemaining > 0 ? theme.colors.textMuted : theme.colors.danger }]}>{activity.linkedMaterial.stockRemaining > 0 ? '报名后自动加入我的兑换' : '当前暂无库存'}</Text>
+            </View>
+          </View>
+        </View> : null}
         {activity.organizer ? <Info label="主办方" value={activity.organizer} color={theme.colors.text} muted={theme.colors.textMuted} /> : null}
         {activity.contactInfo ? <Info label="联系信息" value={activity.contactInfo} color={theme.colors.text} muted={theme.colors.textMuted} /> : null}
         {activity.pointsReward !== null && activity.pointsReward !== undefined ? <Info label="积分奖励" value={`${activity.pointsReward}`} color={theme.colors.text} muted={theme.colors.textMuted} /> : null}
@@ -130,17 +182,67 @@ export default function EventCenterDetailScreen() {
       {registration?.status === 'ACTIVE' ? <View style={[styles.registration, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>已报名</Text>
         <Text style={[styles.meta, { color: theme.colors.textMuted }]}>报名时间：{registration.registeredAt ? formatServerDate(registration.registeredAt) : '已确认'}</Text>
-        {registration.verificationToken ? <><Text style={[styles.meta, { color: theme.colors.textMuted }]}>参与凭证</Text><Text selectable style={[styles.token, { color: theme.colors.text }]}>{registration.verificationToken}</Text></> : null}
-        {registration.checkedInAt ? <Text style={[styles.meta, { color: theme.colors.success }]}>已核销 · {formatServerDate(registration.checkedInAt)}</Text> : null}
+        {registration.linkedMaterialRedemption ? <View style={styles.linkedMaterialNotice} testID="activity-linked-material-redemption">
+          <Text style={[styles.meta, { color: theme.colors.success }]}>活动物料「{registration.linkedMaterialRedemption.title}」已加入我的兑换</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/material-redemptions/me')} style={[styles.secondaryAction, { borderColor: theme.colors.border }]}>
+            <Text style={{ color: theme.colors.accent, fontWeight: '700' }}>查看我的兑换</Text>
+          </Pressable>
+        </View> : activity.linkedMaterial ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>报名成功后，活动物料将自动加入我的兑换。</Text> : null}
+        {activity.verificationMode === 'QR' && registration.verificationToken ? <>
+          <Pressable accessibilityRole="button" accessibilityLabel="查看我的核销码" onPress={() => setShowCheckinCode(true)} style={[styles.secondaryAction, { borderColor: theme.colors.border }]} testID="activity-my-checkin-code">
+            <Text style={{ color: theme.colors.accent, fontWeight: '700' }}>我的核销码</Text>
+          </Pressable>
+          <Modal visible={showCheckinCode} transparent animationType="fade" onRequestClose={() => setShowCheckinCode(false)}>
+            <View style={styles.modalBackdrop}>
+              <View style={[styles.qrCard, styles.qrModal, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+                <Text style={[styles.qrTitle, { color: theme.colors.text }]}>{activity.title}</Text>
+                <Text style={[styles.checkedIn, { color: registration.checkedInAt ? theme.colors.success : theme.colors.accent }]}>{registration.checkedInAt ? '已核销' : '待核销'}</Text>
+                <View style={styles.qrFrame}>
+                  <QRCode value={activityCheckinUrl(registration.verificationToken)} size={216} ecl="M" quietZone={8} backgroundColor="#FFFFFF" color="#171717" />
+                </View>
+                <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{registration.checkedInAt ? `核销时间：${formatServerDate(registration.checkedInAt)}` : '到场时向工作人员展示此二维码。'}</Text>
+                <Pressable accessibilityRole="button" onPress={() => setShowCheckinCode(false)} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={{ color: theme.colors.surface, fontWeight: '700' }}>关闭</Text></Pressable>
+              </View>
+            </View>
+          </Modal>
+        </> : null}
+        {registration.checkedInAt && activity.verificationMode !== 'QR' ? <Text style={[styles.meta, { color: theme.colors.success }]}>已完成签到 · {formatServerDate(registration.checkedInAt)}</Text> : null}
         <Pressable accessibilityRole="button" disabled={busy} onPress={cancelRegistration} style={[styles.secondaryAction, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text }}>{busy ? '处理中…' : '申请取消报名'}</Text></Pressable>
       </View> : registration?.status === 'CANCELLED' ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>此活动的报名记录已取消。</Text> : null}
+
+      {canManageActivities ? <Pressable accessibilityRole="button" accessibilityLabel="扫码核销" onPress={() => router.push({ pathname: '/admin/activity-scanner', params: { activityId: activity.id } })} style={[styles.secondaryAction, { borderColor: theme.colors.border }]} testID="activity-admin-scan-entry"><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>扫码核销</Text></Pressable> : null}
+
+      {detail.lotteries.length > 0 ? <View style={[styles.lotterySection, { borderColor: theme.colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>活动抽奖</Text>
+        {detail.lotteries.map((lottery) => <View key={lottery.id} style={[styles.lotteryCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          <Text style={[styles.lotteryTitle, { color: theme.colors.text }]}>{lottery.title}</Text>
+          <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{lottery.status === 'DRAWN' ? '已开奖' : '待开奖'}{lottery.drawAt ? ` · 开奖时间：${formatServerDate(lottery.drawAt)}` : ''}</Text>
+          {lottery.description ? <Text style={[styles.body, { color: theme.colors.text }]}>{lottery.description}</Text> : null}
+          {lottery.prizes.length ? <View style={styles.prizeList}>
+            {lottery.prizes.map((prize) => <View key={prize.id} style={styles.prizeRow}>
+              {prize.imageUrl ? <RemoteImage uri={prize.imageUrl} label={prize.name} style={styles.prizeImage} /> : prize.badge?.imageUrl ? <RemoteImage uri={prize.badge.imageUrl} label={prize.badge.name} style={styles.prizeImage} /> : null}
+              <View style={styles.prizeCopy}>
+                {prize.tierName ? <Text style={[styles.prizeTier, { color: theme.colors.accent }]}>{prize.tierName}</Text> : null}
+                <Text style={[styles.prizeName, { color: theme.colors.text }]}>{prize.name}</Text>
+                <Text style={[styles.meta, { color: theme.colors.textMuted }]}>数量：{prize.quantity}</Text>
+                {prize.description ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{prize.description}</Text> : null}
+              </View>
+            </View>)}
+          </View> : null}
+          {lottery.winner ? <View style={[styles.winnerNotice, { backgroundColor: theme.colors.surfaceMuted }]}>
+            <Text style={[styles.prizeName, { color: theme.colors.text }]}>我的抽奖结果</Text>
+            <Text style={[styles.body, { color: theme.colors.text }]}>{lottery.winner.tierName} · {lottery.winner.prizeName}</Text>
+            <Text style={[styles.meta, { color: theme.colors.success }]}>{lottery.winner.redemptionStatus === 'REDEEMED' ? '已领取' : lottery.winner.redeemable ? '可领取' : lottery.winner.fulfillmentStatus === 'FULFILLED' ? '已发放' : lottery.winner.fulfillmentStatus === 'PENDING' ? '处理中' : '请查看活动说明'}</Text>
+          </View> : null}
+        </View>)}
+      </View> : null}
 
       {canRegister ? <View style={styles.form}>
         <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>报名资料</Text>
         {questions.length ? questions.map(renderQuestion) : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>此活动无需填写额外资料。</Text>}
         <Pressable accessibilityRole="button" disabled={busy} onPress={confirmRegistration} style={[styles.action, { backgroundColor: theme.colors.accent, opacity: busy ? 0.65 : 1 }]}>{busy ? <ActivityIndicator color={theme.colors.surface} /> : <Text style={{ color: theme.colors.surface, fontWeight: '700' }}>确认报名</Text>}</Pressable>
       </View> : null}
-      {!registration && !detail.canRegister ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>当前活动暂不可报名，页面状态由服务端提供。</Text> : null}
+      {!registration && !detail.canRegister ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>当前活动暂不可报名。</Text> : null}
       <View style={{ height: 20 }} />
     </ScrollView>
   </Screen>
@@ -164,7 +266,25 @@ const styles = StyleSheet.create({
   infoRow: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 5 },
   infoLabel: { width: 76, fontSize: 12 },
   infoValue: { flex: 1, fontSize: 13, lineHeight: 19 },
+  linkedMaterialBlock: { gap: 8, paddingVertical: 8 },
   registration: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 14, gap: 8 },
+  linkedMaterialNotice: { gap: 8, paddingTop: 6 },
+  qrCard: { alignItems: 'center', gap: 10, padding: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, marginTop: 6 },
+  modalBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.45)' },
+  qrModal: { width: '100%', maxWidth: 360, alignItems: 'center' },
+  qrTitle: { fontSize: 15, fontWeight: '700' },
+  qrFrame: { padding: 8, backgroundColor: '#FFFFFF' },
+  checkedIn: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
+  lotterySection: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14, gap: 10 },
+  lotteryCard: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 14, gap: 8 },
+  lotteryTitle: { fontSize: 16, fontWeight: '700' },
+  prizeList: { gap: 10, marginTop: 4 },
+  prizeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  prizeImage: { width: 56, height: 56, borderRadius: 6 },
+  prizeCopy: { flex: 1, gap: 3 },
+  prizeTier: { fontSize: 12, fontWeight: '700' },
+  prizeName: { fontSize: 14, fontWeight: '700' },
+  winnerNotice: { padding: 12, borderRadius: 7, gap: 4, marginTop: 4 },
   form: { gap: 12 },
   sectionTitle: { fontSize: 17, fontWeight: '700' },
   question: { gap: 7 },
@@ -176,6 +296,5 @@ const styles = StyleSheet.create({
   secondaryAction: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderWidth: StyleSheet.hairlineWidth, borderRadius: 7, marginTop: 6 },
   notice: { padding: 12, fontSize: 13, lineHeight: 20 },
   meta: { fontSize: 12, lineHeight: 18 },
-  token: { fontSize: 13, fontWeight: '700', lineHeight: 20 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
 })

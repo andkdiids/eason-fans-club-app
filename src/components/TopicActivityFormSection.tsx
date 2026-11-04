@@ -2,7 +2,7 @@ import type * as ImagePicker from 'expo-image-picker'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { activitiesApi, type TopicActivityFormField, type TopicActivityFormSchemaResponse, type TopicActivityFormSubmission, type TopicActivityUploadedAsset } from '@/src/api/activities'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { prepareTopicActivityImage, selectTopicActivityImages } from '@/src/lib/topic-activity-image-upload'
 import { useAppTheme } from '@/src/theme'
 
@@ -87,7 +87,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
         setAdminHasMore(admin.hasMore === true)
       }
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '参与表单暂时无法加载')
+      setError(getUserFacingErrorMessage(cause, '参与表单暂时无法加载'))
     } finally { setLoading(false) }
   }, [activityId, adminFilter, canManage, focusSubmissionId])
 
@@ -113,7 +113,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
     if (!room) return
     let result: Awaited<ReturnType<typeof selectTopicActivityImages>>
     try { result = await selectTopicActivityImages(room, field ? field.multiple : true) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : '无法选择照片'); return }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '无法选择照片')); return }
 
     if (result.canceled) return
     setBusy(true); setError('')
@@ -131,7 +131,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
         setImagesByField((state) => ({ ...state, [field.id]: next }))
         setValues((state) => ({ ...state, [field.id]: next.map((asset) => asset.assetId) }))
       } else updateReplyDraft(replySubmissionId!, { images: [...current, ...uploaded] })
-    } catch (cause) { setError(cause instanceof ApiError ? cause.message : '图片上传失败，请重新选择') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, '图片上传失败，请重新选择')) }
     finally { setBusy(false) }
   }
 
@@ -166,7 +166,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
       setMySubmissions(response.submissions || [])
       setMyPage(response.page || 1)
       setMyHasMore(response.hasMore === true)
-    } catch (cause) { setError(cause instanceof ApiError ? cause.message : '提交失败，请稍后重试') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, '提交失败，请稍后重试')) }
     finally { setBusy(false) }
   }
 
@@ -178,7 +178,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
       setMySubmissions((items) => [...items, ...response.submissions.filter((row) => !items.some((item) => item.id === row.id))])
       setMyPage(response.page || myPage + 1)
       setMyHasMore(response.hasMore === true)
-    } catch (cause) { setError(cause instanceof ApiError ? cause.message : '更多提交暂时无法加载') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, '更多提交暂时无法加载')) }
     finally { setLoadingMore(false) }
   }
 
@@ -191,14 +191,14 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
       setAdminCounts(response.counts)
       setAdminPage(response.page || adminPage + 1)
       setAdminHasMore(response.hasMore === true)
-    } catch (cause) { setError(cause instanceof ApiError ? cause.message : '更多审核提交暂时无法加载') }
+    } catch (cause) { setError(getUserFacingErrorMessage(cause, '更多审核提交暂时无法加载')) }
     finally { setLoadingMore(false) }
   }
 
   async function review(submissionId: string, status: 'APPROVED' | 'REJECTED') {
     setBusy(true); setError('')
     try { const result = await activitiesApi.reviewFormSubmission(submissionId, status, rejectReasons[submissionId] || ''); setAlreadyCountedId(result.alreadyCounted ? submissionId : null); await load() }
-    catch (cause) { setError(cause instanceof ApiError ? cause.message : '审核失败，请稍后重试') }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '审核失败，请稍后重试')) }
     finally { setBusy(false) }
   }
 
@@ -211,7 +211,7 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
       setReplyDrafts((state) => { const next = { ...state }; delete next[submissionId]; return next })
       await load()
     }
-    catch (cause) { setError(cause instanceof ApiError ? cause.message : '回复失败，请稍后重试') }
+    catch (cause) { setError(getUserFacingErrorMessage(cause, '回复失败，请稍后重试')) }
     finally { setBusy(false) }
   }
 

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError } from '@/src/api/client'
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { topicsApi } from '@/src/api/topics'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PostCard } from '@/src/components/PostCard'
+import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { Screen } from '@/src/components/Screen'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
@@ -44,7 +45,7 @@ export default function TopicDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { topicId } = useLocalSearchParams<{ topicId: string }>()
-  const { status, signOut } = useAuth()
+  const { status } = useAuth()
   const [topic, setTopic] = useState<TopicSummary | null>(null)
   const [posts, setPosts] = useState<PostSummary[]>([])
   const [sort, setSort] = useState<'latest' | 'hot'>('latest')
@@ -67,16 +68,14 @@ export default function TopicDetailScreen() {
       setPage(response.page)
       setHasMore(response.page < response.totalPages)
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        await signOut()
-        return
-      }
-      setErrorMessage(error instanceof ApiError ? error.message : '话题暂时无法加载')
+      setErrorMessage(error instanceof ApiError && error.status === 401
+        ? '话题暂时无法加载，请稍后重试。'
+        : getUserFacingErrorMessage(error, '话题暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [signOut, sort, topicId])
+  }, [sort, topicId])
 
   useEffect(() => {
     if (status === 'authenticated') {
@@ -98,7 +97,7 @@ export default function TopicDetailScreen() {
       <View style={styles.topBar}>
         <Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
         <Text numberOfLines={1} style={[styles.topTitle, { color: theme.colors.text }]}>{topic ? `#${topic.name}` : '话题'}</Text>
-        <View style={styles.topSpacer} />
+        {topic ? <GlobalShareButton target={{ kind: 'topic', topicId: topic.id, title: topic.name, description: topic.description, imageUrl: topic.coverImage }} accessibilityLabel="分享话题" /> : <View style={styles.topSpacer} />}
       </View>
       <View style={[styles.topicHeader, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
         <Text style={[styles.topicName, { color: theme.colors.text }]}>{topic ? `#${topic.name}` : '话题'}</Text>

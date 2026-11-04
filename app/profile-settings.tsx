@@ -1,13 +1,28 @@
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useState } from 'react'
 import { useRouter } from 'expo-router'
 import { Screen } from '@/src/components/Screen'
 import { useAppTheme } from '@/src/theme'
-import { useAppUpdate } from '@/src/features/app-update/UpdateProvider'
+import { useAuth } from '@/src/auth/AuthProvider'
 
 export default function ProfileSettingsScreen() {
   const router = useRouter()
   const theme = useAppTheme()
-  const { currentVersion, checkForUpdate } = useAppUpdate()
+  const { signOut } = useAuth()
+  const [signingOut, setSigningOut] = useState(false)
+  const [confirmLogoutVisible, setConfirmLogoutVisible] = useState(false)
+
+  const confirmSignOut = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      const nextStatus = await signOut()
+      setConfirmLogoutVisible(false)
+      router.replace(nextStatus === 'authenticated' ? '/(tabs)' : '/(auth)/login')
+    } finally {
+      setSigningOut(false)
+    }
+  }
 
   return (
     <Screen>
@@ -31,14 +46,34 @@ export default function ProfileSettingsScreen() {
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
         </Pressable>
-        {Platform.OS === 'android' ? <Pressable accessibilityRole="button" accessibilityLabel="检查更新" onPress={checkForUpdate} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-check-update">
+        <Pressable accessibilityRole="button" accessibilityLabel="反馈与更新" onPress={() => router.push('/feedback-and-updates')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-feedback-updates">
           <View style={styles.rowCopy}>
-            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>检查更新</Text>
-            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>当前版本 {currentVersion || '暂不可用'}</Text>
+            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>反馈与更新</Text>
+            <Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>意见反馈 · 检查 App 更新</Text>
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
-        </Pressable> : null}
+        </Pressable>
+        <View style={styles.bottomSpacer} />
+        <Pressable accessibilityRole="button" accessibilityLabel="退出登录" disabled={signingOut} onPress={() => setConfirmLogoutVisible(true)} style={[styles.logoutRow, { borderTopColor: theme.colors.border, opacity: signingOut ? 0.6 : 1 }]} testID="profile-settings-logout">
+          <Text style={[styles.logoutText, { color: theme.colors.danger }]}>{signingOut ? '正在退出…' : '退出登录'}</Text>
+        </Pressable>
       </View>
+      <Modal visible={confirmLogoutVisible} transparent animationType="fade" onRequestClose={() => setConfirmLogoutVisible(false)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭退出登录确认" onPress={() => setConfirmLogoutVisible(false)} style={styles.modalBackdrop}>
+          <Pressable accessibilityViewIsModal onPress={(event) => event.stopPropagation()} style={[styles.logoutDialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="profile-settings-logout-dialog">
+            <Text accessibilityRole="header" style={[styles.dialogTitle, { color: theme.colors.text }]}>退出登录</Text>
+            <Text style={[styles.dialogMessage, { color: theme.colors.textMuted }]}>确定要退出当前账号吗？</Text>
+            <View style={styles.dialogActions}>
+              <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => setConfirmLogoutVisible(false)} style={[styles.dialogButton, styles.cancelButton, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]} testID="profile-settings-logout-cancel">
+                <Text style={[styles.dialogButtonText, { color: theme.colors.text }]}>取消</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => void confirmSignOut()} style={[styles.dialogButton, { backgroundColor: theme.colors.danger, opacity: signingOut ? 0.6 : 1 }]} testID="profile-settings-logout-confirm">
+                <Text style={[styles.dialogButtonText, { color: theme.colors.surface }]}>{signingOut ? '正在退出…' : '退出登录'}</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Screen>
   )
 }
@@ -54,4 +89,15 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 15, fontWeight: '600' },
   rowDescription: { fontSize: 12 },
   chevron: { fontSize: 24, marginLeft: 12 },
+  bottomSpacer: { flex: 1 },
+  logoutRow: { minHeight: 60, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 18, borderTopWidth: StyleSheet.hairlineWidth },
+  logoutText: { fontSize: 15, fontWeight: '600' },
+  modalBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.45)' },
+  logoutDialog: { width: '100%', maxWidth: 400, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 20, gap: 12 },
+  dialogTitle: { fontSize: 18, fontWeight: '700' },
+  dialogMessage: { fontSize: 14, lineHeight: 21 },
+  dialogActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 6 },
+  dialogButton: { minWidth: 104, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8 },
+  cancelButton: { borderWidth: StyleSheet.hairlineWidth },
+  dialogButtonText: { fontSize: 14, fontWeight: '700' },
 })

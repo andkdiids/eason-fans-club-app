@@ -20,7 +20,7 @@ test('Plaza Secondary occupies normal flow space and one progress drives visibil
   assert.doesNotMatch(feed, /ListHeaderComponent|plaza-secondary-header-spacer|secondaryHeaderOverlay/)
   assert.match(feed, /advancePlazaSecondaryScrollState\(previous, y, 0\)/)
   assert.doesNotMatch(feed, /direction > 0 \? !state\.collapsed : state\.collapsed/)
-  assert.match(read('app/(tabs)/index.tsx'), /primaryMode !== 'friends' && trendingTopics\.length \? <View style=\{styles\.trendingRow\}/)
+  assert.match(read('src/components/PlazaPrimaryFeedPage.tsx'), /trendingTopics\.length \? <View style=\{styles\.trendingRow\}/)
 })
 
 test('Secondary shows only in the top zone and remains hidden during mid-feed upward scrolling', () => {
@@ -116,7 +116,8 @@ test('Ecenter distinguishes confirmed anonymous from API failure and uses the ro
   const home = read('app/(tabs)/home.tsx')
   const tabBar = read('src/components/AppTabBar.tsx')
   const sheet = read('src/components/EcenterSheet.tsx')
-  assert.match(root, /<AuthProvider>[\s\S]*<RootNavigator/)
+  assert.match(root, /<AuthProvider>\s*<AccountScopedApp/)
+  assert.match(root, /function AccountScopedApp[\s\S]*<RootNavigator/)
   assert.match(tabs, /<EcenterProvider>/)
   assert.match(home, /useAuth\(\)/)
   assert.match(tabBar, /useAuth\(\)/)

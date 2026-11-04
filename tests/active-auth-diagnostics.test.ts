@@ -153,12 +153,12 @@ test('temporary QA diagnostic visibility requires the explicit build flag', () =
   else process.env.EXPO_PUBLIC_ECFC_QA_DIAGNOSTICS = previous
 })
 
-test('temporary QA summaries are mounted only in the existing Active and Ecenter failure states', async () => {
+test('technical QA diagnostics are not rendered in ordinary Active and Ecenter failure states', async () => {
   const { readFileSync } = await import('node:fs')
   const active = readFileSync('src/components/ActiveSyndromeOverlay.tsx', 'utf8')
   const ecenter = readFileSync('src/components/EcenterSheet.tsx', 'utf8')
-  assert.match(active, /isQaDiagnosticBuildEnabled\(\) && qaFailureDetails/)
-  assert.match(active, /testID="active-qa-diagnostic"/)
-  assert.match(ecenter, /isQaDiagnosticBuildEnabled\(\) && qaLoadFailure/)
-  assert.match(ecenter, /testID="e-center-qa-diagnostic"/)
+  assert.doesNotMatch(active, /isQaDiagnosticBuildEnabled\(\) && qaFailureDetails/)
+  assert.doesNotMatch(active, /testID="active-qa-diagnostic"/)
+  assert.doesNotMatch(ecenter, /isQaDiagnosticBuildEnabled\(\) && qaLoadFailure/)
+  assert.doesNotMatch(ecenter, /testID="e-center-qa-diagnostic"/)
 })

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'react-native'
-import { ApiError } from '@/src/api/client'
+import { getUserFacingErrorMessage } from '@/src/api/client'
 import { profileApi, type ProfilePostCollection } from '@/src/api/profile'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
@@ -32,7 +32,7 @@ export function PostCollectionActions({ visible, postId, onClose }: Props) {
     void profileApi.postCollections(uid).then((response) => {
       if (active) setGroups(response.items)
     }).catch((cause: unknown) => {
-      if (active) setError(cause instanceof ApiError ? cause.message : '合集暂时无法加载，请重试。')
+      if (active) setError(getUserFacingErrorMessage(cause, '合集暂时无法加载，请重试。'))
     }).finally(() => {
       if (active) setLoading(false)
     })
@@ -47,7 +47,7 @@ export function PostCollectionActions({ visible, postId, onClose }: Props) {
       await profileApi.addPostToCollection(groupId, postId)
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '暂时无法加入合集，请重试。')
+      setError(getUserFacingErrorMessage(cause, '暂时无法加入合集，请重试。'))
     } finally {
       setSaving(false)
     }
@@ -63,7 +63,7 @@ export function PostCollectionActions({ visible, postId, onClose }: Props) {
       await profileApi.addPostToCollection(response.group.id, postId)
       onClose()
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : '暂时无法创建合集，请重试。')
+      setError(getUserFacingErrorMessage(cause, '暂时无法创建合集，请重试。'))
     } finally {
       setSaving(false)
     }

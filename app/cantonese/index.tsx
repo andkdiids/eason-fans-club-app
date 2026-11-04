@@ -10,7 +10,7 @@ import { getCantoneseCourse, getCantoneseProgress } from '@/src/features/cantone
 import { resolveCantoneseLessonAccess, type CantoneseCourseSnapshot, type CantoneseServerProgress, type CourseAccess } from '@/src/features/cantonese/server-course'
 import { useAppTheme } from '@/src/theme'
 
-const CANTONESE_FEATURE_NAME = '番茄牛腩面不吃辣'
+const CANTONESE_FEATURE_NAME = '番茄酱牛腩面不吃辣'
 
 export default function CantoneseHomeScreen() {
   const theme = useAppTheme()
@@ -93,7 +93,7 @@ export default function CantoneseHomeScreen() {
           </Pressable>
           <SectionLabel>生活粤语</SectionLabel>
           {loading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.accent} /><StatusLine>正在读取粤语课程…</StatusLine></View> : null}
-          {!loading && error ? <View style={styles.state}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>上次服务器同步：已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线不会开放新课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View> : null}
+          {!loading && error ? <View style={styles.state}><StatusLine tone="danger">{error}</StatusLine>{progress?.source === 'CACHE' ? <StatusLine>已完成 {progress.lessons.filter((item) => item.state === 'COMPLETED').length} 课；离线时暂不能开启新课程。</StatusLine> : null}<Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>重试</Text></Pressable></View> : null}
           {!loading && !error && (!snapshot || snapshot.lessons.length === 0) ? (
             <View style={styles.state}>
               <Text style={[styles.stateTitle, { color: theme.colors.text }]}>课程内容准备中</Text>
@@ -131,12 +131,12 @@ export default function CantoneseHomeScreen() {
         </View>
 
         {snapshot?.lessons.length ? <View style={styles.notice}>
-          <Text style={[styles.noticeTitle, { color: theme.colors.text }]}>{snapshot.source === 'LOCAL_BUNDLED_V2' ? '本地课程 · LOCAL_ONLY' : '正式课程来自服务器'}</Text>
-          <StatusLine>{snapshot.source === 'LOCAL_BUNDLED_V2' ? '当前使用随 Beta 安装包附带的粤语课程与本机进度，不会同步到服务器。' : '课程与学习进度由服务器提供。'}</StatusLine>
+          <Text style={[styles.noticeTitle, { color: theme.colors.text }]}>{snapshot.source === 'LOCAL_BUNDLED_V2' ? '离线课程' : '粤语课程'}</Text>
+          <StatusLine>{snapshot.source === 'LOCAL_BUNDLED_V2' ? '当前显示随应用提供的离线课程与此设备上的学习进度。' : '课程与学习进度已更新。'}</StatusLine>
         </View> : null}
 
         {snapshot?.lessons.length && progress?.source === 'CACHE' ? <View style={styles.progressNotice}>
-          <StatusLine>当前显示最近一次服务器同步的进度；重新联网后会自动刷新。</StatusLine>
+          <StatusLine>当前显示最近更新的学习进度；联网后会自动刷新。</StatusLine>
         </View> : null}
       </ScrollView>
     </CantonesePage>
@@ -149,7 +149,7 @@ function courseLoadErrorText(error: unknown) {
     if (error.status === 403) return '当前账号暂时不能读取正式课程。'
     if (error.status === 404) return '课程暂时不可用，请稍后刷新。'
     if (error.status === 429) return '请求太频繁，请稍后重试。'
-    if (error.status >= 500) return '服务器暂时无法读取正式课程，请稍后重试。'
+    if (error.status >= 500) return '暂时无法加载课程，请稍后重试。'
     if (error.status === 0) return '网络暂时不可用，请检查连接后重试。'
   }
   return '课程数据暂时无法读取，请稍后重试。'

@@ -1,5 +1,14 @@
 export type PlazaIdentifiedPost = Readonly<{ id: string }>
 
+export function appendUniquePlazaPosts<T extends PlazaIdentifiedPost>(current: readonly T[], incoming: readonly T[]): T[] {
+  const ids = new Set<string>()
+  return [...current, ...incoming].filter((item) => {
+    if (ids.has(item.id)) return false
+    ids.add(item.id)
+    return true
+  })
+}
+
 /**
  * Put newly discovered first-page posts ahead of the current feed while
  * preserving the order and pagination snapshot of posts already on screen.
@@ -21,7 +30,7 @@ export function mergeRefreshedPlazaPosts<T extends PlazaIdentifiedPost>(
     if (!currentIds.has(post.id) && !prepended.some((item) => item.id === post.id)) prepended.push(post)
   }
 
-  return [...prepended, ...current.map((post) => refreshedById.get(post.id) || post)]
+  return appendUniquePlazaPosts(prepended, current.map((post) => refreshedById.get(post.id) || post))
 }
 
 export type MasonryAnchorBand<T> = Readonly<{

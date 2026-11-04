@@ -1,5 +1,5 @@
 import { env } from '@/src/config/env'
-import { AuthSessionManager, type AuthSessionBridge } from '@/src/api/session'
+import { AuthSessionManager, StaleAuthSessionError, type AuthSessionBridge } from '@/src/api/session'
 import { isQaDiagnosticsEnabled, logQaDiagnostic } from '@/src/lib/qa-diagnostics'
 import type { ApiErrorPayload } from '@/src/types/api'
 
@@ -51,6 +51,23 @@ const MOBILE_CLIENT = 'android'
 const MOBILE_APP_VERSION = '1.0.0-beta.6'
 const BETA_FAILURE_CODES = new Set(['BETA_REQUIRED', 'BETA_REVOKED', 'BETA_EXPIRED', 'BETA_CREDENTIAL_INVALID'])
 const BETA_ACCESS_ENDPOINTS = new Set(['/api/mobile/config', '/api/mobile/beta/activate', '/api/mobile/beta/verify'])
+const SESSION_AUTH_FAILURE_CODES = new Set([
+  'UNAUTHENTICATED',
+  'AUTH_REQUIRED',
+  'INVALID_REFRESH_TOKEN',
+  'ACCESS_TOKEN_INVALID',
+  'ACCESS_TOKEN_EXPIRED',
+  'SESSION_EXPIRED',
+  'AUTH_SESSION_EXPIRED',
+])
+
+export function isSessionAuthenticationFailure(status: number, code: string) {
+  return status === 401 && SESSION_AUTH_FAILURE_CODES.has(code.toUpperCase())
+}
+
+export function isSessionAuthenticationError(error: unknown): boolean {
+  return error instanceof ApiError && isSessionAuthenticationFailure(error.status, error.code)
+}
 
 function isFormDataBody(value: unknown): value is FormData {
   return typeof FormData !== 'undefined' && value instanceof FormData
@@ -70,6 +87,21 @@ function safeDiagnosticText(error: unknown) {
 
 function isPostLikeEndpoint(path: string) {
   return /\/api\/posts\/[^/?]+\/like(?:\?|$)/.test(path)
+}
+
+const AUTH_MATRIX_ENDPOINTS = new Set([
+  'GET /api/material-redemptions',
+  'POST /api/feedback',
+  'POST /api/uploads/feedback-image',
+  'GET /api/friends/activity',
+])
+
+function isAuthMatrixEndpoint(method: string, path: string) {
+  return AUTH_MATRIX_ENDPOINTS.has(`${method} ${path.split('?', 1)[0]}`)
+}
+
+function maskTokenPrefix(token: string | null) {
+  return token ? `${token.slice(0, 2)}***` : 'NONE'
 }
 
 function safeResponseText(value: unknown) {
@@ -94,6 +126,35 @@ export function classifyTransportError(error: unknown): ApiErrorCategory {
   if (/ENOTFOUND|EAI_AGAIN|EAI_NONAME|UnknownHostException|Unable to resolve host|getaddrinfo|DNS/i.test(message)) return 'DNS_ERROR'
   if (/SSL|TLS|CERTIFICATE|CERT_PATH|CertPath|handshake|trust anchor|peer not authenticated/i.test(message)) return 'TLS_ERROR'
   return 'NETWORK_ERROR'
+}
+
+const technicalUserMessagePattern = /(?:\b(?:api|http(?:\s|_)\d{3}|server|client|database|db|prisma|payload|request|response|route|endpoint|token|jwt|session|versioncode|debug|development|production|fallback|mock|cache|localstorage|asyncstorage|json|stack trace|unmatched route)\b|服务端|服务器|客户端|数据库|接口|字段|缓存|接口返回|请求失败|网络请求失败|network request failed|fetch failed|ecfc:\/\/|\/api\/|\{\s*["']|\bat\s+[\w.$<>]+\s*\()/iu
+
+function safeApiErrorMessage(status: number, code: string, rawMessage: string) {
+  const message = rawMessage.trim()
+  if (isSessionAuthenticationFailure(status, code)) return '登录状态已失效，请重新登录'
+  if (status === 0 || ['NETWORK_ERROR', 'DNS_ERROR', 'TLS_ERROR', 'TIMEOUT'].includes(code)) {
+    return '网络连接异常，请检查网络后重试'
+  }
+  if (status >= 500 || code.includes('CONTRACT') || code.includes('INVALID_RESPONSE')) {
+    return '暂时无法完成，请稍后重试'
+  }
+  if (!message || technicalUserMessagePattern.test(message) || !/[\u3400-\u9fff]/u.test(message)) {
+    return status === 403 ? '当前账号暂不具备此操作权限' : '操作未完成，请稍后重试'
+  }
+  return message.slice(0, 160)
+}
+
+/** Safe copy for UI state. Raw diagnostics remain available on ApiError.rawMessage. */
+export function getUserFacingErrorMessage(error: unknown, fallback: string) {
+  if (isDevelopmentBuild() && error instanceof Error) {
+    const diagnostic = error instanceof ApiError
+      ? { name: error.name, status: error.status, code: error.code, category: error.category, requestId: error.requestId, message: safeDiagnosticText(error.rawMessage), stack: safeDiagnosticText(error.stack || '') }
+      : { name: error.name, message: safeDiagnosticText(error.message), stack: safeDiagnosticText(error.stack || '') }
+    console.warn('[ECFC] Operation failed', diagnostic)
+  }
+  if (error instanceof ApiError) return error.message || fallback
+  return fallback
 }
 
 function betaAccessEndpoint(path: string) {
@@ -136,16 +197,19 @@ export class ApiError extends Error {
   readonly code: string
   readonly requestId?: string
   readonly category: ApiErrorCategory
+  readonly rawMessage: string
   requestTokenPresent?: boolean
   authRetryDiagnostic?: ApiAuthRetryDiagnostic
 
   constructor(status: number, code: string, message: string, requestId?: string, category?: ApiErrorCategory) {
-    super(message)
+    const rawMessage = typeof message === 'string' ? message : String(message)
+    super(safeApiErrorMessage(status, code, rawMessage))
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.requestId = requestId
     this.category = category || inferApiErrorCategory(status, code)
+    this.rawMessage = rawMessage
   }
 }
 
@@ -185,9 +249,9 @@ function ecenterHttpCategory(status: number) {
 
 export function normalizeApiErrorPayload(status: number, payload: unknown, requestId?: string) {
   const data = isRecord(payload) ? payload as ApiErrorPayload : {}
-  const nestedFormError = data.errors && typeof data.errors.form === 'string' ? data.errors.form : undefined
-  const message = data.message || nestedFormError || (status === 401 ? '登录状态已失效，请重新登录' : '请求失败，请稍后重试')
   const code = data.code || (status === 429 ? 'RATE_LIMITED' : `HTTP_${status}`)
+  const nestedFormError = data.errors && typeof data.errors.form === 'string' ? data.errors.form : undefined
+  const message = data.message || nestedFormError || (isSessionAuthenticationFailure(status, code) ? '登录状态已失效，请重新登录' : '操作未完成，请稍后重试')
   return new ApiError(status, code, message, requestId || data.requestId)
 }
 
@@ -206,6 +270,8 @@ function buildUrl(path: string, baseUrl: string | null) {
 export class ApiClient {
   private sessionManager: AuthSessionManager | null = null
   private betaAccessBridge: BetaAccessBridge | null = null
+  private authGeneration = 0
+  private readonly activeSessionControllers = new Set<AbortController>()
 
   constructor(private readonly baseUrl: string | null = env.apiBaseUrl) {}
 
@@ -218,11 +284,19 @@ export class ApiClient {
   }
 
   setAccessToken(accessToken: string | null) {
+    if (this.sessionManager?.getAccessToken() !== accessToken) this.invalidateActiveSessionRequests()
     this.sessionManager?.setAccessToken(accessToken)
   }
 
   clearAccessToken() {
+    if (this.sessionManager?.getAccessToken()) this.invalidateActiveSessionRequests()
     this.sessionManager?.clearAccessToken()
+  }
+
+  private invalidateActiveSessionRequests() {
+    this.authGeneration += 1
+    for (const controller of this.activeSessionControllers) controller.abort()
+    this.activeSessionControllers.clear()
   }
 
   getAccessToken() {
@@ -230,16 +304,21 @@ export class ApiClient {
   }
 
   async request<T>(path: string, options: ApiRequestOptions = {}, parseResponse?: ApiResponseParser<T>) {
+    const authGeneration = this.authGeneration
     const accessToken = options.accessToken !== undefined
       ? options.accessToken
       : this.sessionManager?.getAccessToken() || null
     const requiresAuth = options.authenticated === true || (options.accessToken !== undefined && options.accessToken !== null)
+    const belongsToActiveSession = options.accessToken === undefined && accessToken !== null
 
     try {
       return await this.requestOnce<T>(path, options, accessToken, parseResponse)
     } catch (error) {
       if (error instanceof ApiError) error.requestTokenPresent = Boolean(accessToken)
-      if (!(error instanceof ApiError) || error.status !== 401 || !requiresAuth || options.skipRefresh) throw error
+      if (belongsToActiveSession && authGeneration !== this.authGeneration) {
+        throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
+      }
+      if (!(error instanceof ApiError) || !isSessionAuthenticationFailure(error.status, error.code) || !requiresAuth || options.skipRefresh) throw error
       const likeEndpoint = isPostLikeEndpoint(path)
       if (likeEndpoint && isQaDiagnosticsEnabled()) {
         logQaDiagnostic('POST LIKE AUTH REFRESH START', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: error.status, responseCode: error.code, responseMessage: safeResponseText(error.message), requestId: error.requestId })
@@ -248,6 +327,9 @@ export class ApiClient {
       try {
         refreshedAccessToken = await this.sessionManager?.refreshIfNeeded(accessToken)
       } catch (refreshError) {
+        if (belongsToActiveSession && authGeneration !== this.authGeneration || refreshError instanceof StaleAuthSessionError) {
+          throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
+        }
         if (refreshError instanceof ApiError) {
           refreshError.requestTokenPresent = Boolean(accessToken)
           refreshError.authRetryDiagnostic = {
@@ -260,6 +342,9 @@ export class ApiClient {
           logQaDiagnostic('POST LIKE AUTH REFRESH FAILED', { method: options.method || 'GET', endpoint: buildUrl(path, this.baseUrl), authenticated: requiresAuth, accessTokenPresent: Boolean(accessToken), tokenLength: accessToken?.length ?? 0, refreshAttempted: true, retryAttempted: false, status: refreshError instanceof ApiError ? refreshError.status : undefined, responseCode: refreshError instanceof ApiError ? refreshError.code : undefined, responseMessage: safeResponseText(refreshError instanceof Error ? refreshError.message : undefined), requestId: refreshError instanceof ApiError ? refreshError.requestId : undefined })
         }
         throw refreshError
+      }
+      if (belongsToActiveSession && authGeneration !== this.authGeneration) {
+        throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
       }
       if (!refreshedAccessToken) {
         error.authRetryDiagnostic = {
@@ -296,6 +381,9 @@ export class ApiClient {
     const url = buildUrl(path, this.baseUrl)
     const betaEndpoint = betaAccessEndpoint(path)
     const controller = new AbortController()
+    const belongsToActiveSession = options.accessToken === undefined && accessToken !== null
+    const requestAuthGeneration = this.authGeneration
+    if (belongsToActiveSession) this.activeSessionControllers.add(controller)
     const timeoutMs = options.timeoutMs ?? 12_000
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
     const headers: Record<string, string> = {
@@ -325,6 +413,24 @@ export class ApiClient {
     const contentType = requestHeaders.get('content-type') || (multipart ? 'auto' : bodyType === 'json' ? 'application/json' : 'none')
     const authorization = requestHeaders.get('authorization')
     const authMode = authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE'
+    const authMatrixRequest = {
+      REQUEST_URL: url,
+      HTTP_METHOD: method,
+      AUTH_HELPER: 'ApiClient.requestOnce',
+      AUTH_HEADER_PRESENT: authorization ? 'YES' : 'NO',
+      AUTH_SCHEME: authMode,
+      TOKEN_SOURCE: !accessToken
+        ? 'NONE'
+        : options.accessToken !== undefined
+          ? 'EXPLICIT_ACCESS_TOKEN'
+          : options.skipRefresh
+            ? 'ACTIVE_ACCOUNT_REFRESH_RETRY'
+            : 'AUTH_PROVIDER_ACTIVE_ACCOUNT_MEMORY',
+      TOKEN_PRESENT: accessToken ? 'YES' : 'NO',
+      TOKEN_LENGTH: accessToken?.length ?? 0,
+      TOKEN_PREFIX_MASKED: maskTokenPrefix(accessToken),
+      TOKEN_REFRESH_ATTEMPTED: options.skipRefresh ? 'YES' : 'NO',
+    }
     const growthOverviewRequest = isGrowthOverviewRequest(path, method)
     const startedAt = Date.now()
     const diagnostic = {
@@ -341,6 +447,7 @@ export class ApiClient {
       timeoutMs,
     }
     logDevelopmentDiagnostic('REQUEST', diagnostic)
+    if (isAuthMatrixEndpoint(method, path)) logQaDiagnostic('AUTH REQUEST MATRIX', authMatrixRequest)
     const likeDiagnostic = {
       method,
       endpoint: url,
@@ -374,6 +481,14 @@ export class ApiClient {
       const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
       const responseContentType = safeContentType(response.headers.get('content-type'))
       const payload = parseJsonValue(await response.text())
+      if (isAuthMatrixEndpoint(method, path)) {
+        const responseBody = isRecord(payload) ? payload : {}
+        logQaDiagnostic('AUTH RESPONSE MATRIX', {
+          ...authMatrixRequest,
+          HTTP_STATUS: response.status,
+          SERVER_ERROR_CODE: safeResponseCode(responseBody.code) || (response.ok ? 'NONE' : `HTTP_${response.status}`),
+        })
+      }
       const ecenterRequest = isEcenterPreferencesRequest(path)
       const parseFailed = isRecord(payload) && payload.__ecfcJsonParseError === true
       if (ecenterRequest) {
@@ -447,6 +562,9 @@ export class ApiClient {
       if (betaEndpoint) logBetaAccessDiagnostic(betaEndpoint, method, response.status, 'NONE', responseContentType)
       return parsed
     } catch (error) {
+      if (belongsToActiveSession && requestAuthGeneration !== this.authGeneration) {
+        throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
+      }
       if (error instanceof ApiError) throw error
       const durationMs = Date.now() - startedAt
       if (isEcenterPreferencesRequest(path)) {
@@ -473,6 +591,13 @@ export class ApiClient {
         errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
       })
       if (controller.signal.aborted) {
+        if (isAuthMatrixEndpoint(method, path)) {
+          logQaDiagnostic('AUTH RESPONSE MATRIX', {
+            ...authMatrixRequest,
+            HTTP_STATUS: 'NETWORK_ERROR',
+            SERVER_ERROR_CODE: 'TIMEOUT',
+          })
+        }
         logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
           ...diagnostic,
           durationMs,
@@ -483,6 +608,13 @@ export class ApiClient {
         throw new ApiError(0, 'TIMEOUT', '请求超时，请检查网络后重试', undefined, 'TIMEOUT')
       }
       const category = classifyTransportError(error)
+      if (isAuthMatrixEndpoint(method, path)) {
+        logQaDiagnostic('AUTH RESPONSE MATRIX', {
+          ...authMatrixRequest,
+          HTTP_STATUS: 'NETWORK_ERROR',
+          SERVER_ERROR_CODE: category,
+        })
+      }
       logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
         ...diagnostic,
         durationMs,
@@ -494,6 +626,7 @@ export class ApiClient {
       throw new ApiError(0, category, '网络连接失败，请检查网络后重试', undefined, category)
     } finally {
       clearTimeout(timeoutId)
+      this.activeSessionControllers.delete(controller)
     }
   }
 

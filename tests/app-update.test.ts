@@ -6,10 +6,19 @@ import { UpdateController, type UpdateDependencies } from '../src/features/app-u
 import { downloadUpdateApk, type DownloadIO } from '../src/features/app-update/download-core'
 import { cleanupUpdateCacheEntries, UPDATE_APK_CACHE_TTL_MS } from '../src/features/app-update/cleanup-cache-core'
 import { ANDROID_DOWNLOAD_URL, compareUpdate, parseUpdateManifest, UPDATE_FALLBACK_NOTE, validateDownloadRedirect, validateDownloadUrl, type UpdateManifest } from '../src/features/app-update/model'
+import { createAutoUpdateSessionGuard } from '../src/features/app-update/auto-check-session'
 
 const local = { packageName: 'fans.ecfc.app', versionName: '1.0.0-beta.19', versionCode: 19 }
 const apkSha256 = 'ab'.repeat(32)
 const update: UpdateManifest = { platform: 'android', versionName: '1.0.0-beta.20', versionCode: 20, minimumVersionCode: 19, forceUpdate: false, downloadUrl: ANDROID_DOWNLOAD_URL, apkSha256, releaseNotes: ['修复问题'] }
+
+test('Beta.21 code31 and code32 both discover code33 with an unchanged version name', () => {
+  const next = { ...update, versionName: '1.0.0-beta.21', versionCode: 33 }
+  for (const versionCode of [31, 32]) {
+    assert.deepEqual(compareUpdate({ ...local, versionName: next.versionName, versionCode }, next), { available: true, mandatory: false })
+  }
+  assert.deepEqual(compareUpdate({ ...local, versionName: next.versionName, versionCode: 33 }, next), { available: false, mandatory: false })
+})
 
 function dependencies(overrides: Partial<UpdateDependencies> = {}): UpdateDependencies {
   return {
@@ -32,6 +41,53 @@ test('versionCode detects Beta.21 updates even when versionName stays the same',
   assert.deepEqual(compareUpdate(installed30, available31), { available: true, mandatory: false })
   assert.deepEqual(compareUpdate(installed31, available32), { available: true, mandatory: false })
   assert.deepEqual(compareUpdate(installed31, available31), { available: false, mandatory: false })
+})
+
+test('cold start auto-check is guarded once per JavaScript session and a fresh session may check again', () => {
+  const session = createAutoUpdateSessionGuard()
+  assert.equal(session(), true)
+  assert.equal(session(), false)
+  assert.equal(createAutoUpdateSessionGuard()(), true)
+})
+
+test('automatic newer-version checks open the shared update state and dismiss only for this session', async () => {
+  const controller = new UpdateController(dependencies())
+  await controller.check('auto')
+  assert.equal(controller.getState().phase, 'available')
+  assert.equal(controller.getState().visible, true)
+  assert.equal(controller.getState().update?.versionCode, 20)
+  controller.dismiss()
+  assert.equal(controller.getState().visible, false)
+
+  const upToDate = new UpdateController(dependencies({ getManifest: async () => ({ ...update, versionCode: local.versionCode }) }))
+  await upToDate.check('auto')
+  assert.equal(upToDate.getState().phase, 'idle')
+  assert.equal(upToDate.getState().visible, false)
+})
+
+test('update manifest size is validated and displayed by the existing modal', () => {
+  const sized = parseUpdateManifest({ ...update, size: 180_000_000 })
+  assert.equal(sized.size, 180_000_000)
+  assert.throws(() => parseUpdateManifest({ ...update, size: 0 }), /INVALID_UPDATE_MANIFEST/)
+  const source = readFileSync(path.join(process.cwd(), 'src/features/app-update/UpdateProvider.tsx'), 'utf8')
+  assert.match(source, /update\.size[\s\S]*安装包大小/)
+  assert.match(source, /立即更新/)
+  assert.match(source, /稍后更新/)
+})
+
+test('startup auto-check is non-blocking, independent from cleanup, and not retriggered by foreground or navigation', () => {
+  const source = readFileSync(path.join(process.cwd(), 'src/features/app-update/UpdateProvider.tsx'), 'utf8')
+  const startupStart = source.indexOf("if (Platform.OS === 'android' && claimAutoUpdateCheckForSession())")
+  const appStateStart = source.indexOf("AppState.addEventListener('change'")
+  assert.ok(startupStart >= 0 && appStateStart > startupStart)
+  const startup = source.slice(startupStart, appStateStart)
+  assert.match(startup, /void controller\.check\('auto'\)/)
+  assert.match(startup, /void cleanupExpiredAndroidUpdates\(\)/)
+  assert.ok(startup.indexOf("controller.check('auto')") < startup.indexOf('cleanupExpiredAndroidUpdates'))
+  const appState = source.slice(appStateStart, source.indexOf('return () =>', appStateStart))
+  assert.doesNotMatch(appState, /controller\.check\('auto'\)/)
+  assert.match(source, /createAutoUpdateSessionGuard/)
+  assert.match(source, /\[\]\)/)
 })
 
 test('optional updates can be dismissed; forced and minimum-version updates cannot', async () => {
@@ -127,6 +183,10 @@ test('a failed download can be retried; permission return reuses the downloaded 
   await controller.downloadAndInstall()
   assert.equal(controller.getState().phase, 'error')
   await controller.downloadAndInstall()
+  assert.equal(controller.getState().phase, 'ready')
+  assert.equal(opened, 0)
+  assert.equal(attempts, 2)
+  await controller.continueInstall()
   assert.equal(controller.getState().phase, 'permission')
   permitted = true
   await controller.refreshPermission()
@@ -135,6 +195,62 @@ test('a failed download can be retried; permission return reuses the downloaded 
   assert.equal(opened, 1)
   assert.equal(attempts, 2)
   assert.ok(phases.includes('downloading:70'))
+})
+
+test('backgrounding hides the dialog without cancelling the single download and restores live progress', async () => {
+  let resolveDownload!: (uri: string) => void
+  let emitProgress!: (progress: number | null) => void
+  let calls = 0
+  const controller = new UpdateController(dependencies({
+    prepareApk: async (_manifest, progress) => {
+      calls += 1
+      emitProgress = progress
+      return new Promise((resolve) => { resolveDownload = resolve })
+    },
+  }))
+  await controller.check('manual')
+  const download = controller.downloadAndInstall()
+  emitProgress(37)
+  controller.hideDownloadDialog()
+  assert.equal(controller.getState().visible, false)
+  assert.equal(controller.getState().phase, 'downloading')
+  controller.showDownloadStatus()
+  assert.equal(controller.getState().visible, true)
+  assert.equal(controller.getState().progress, 37)
+  const duplicate = controller.downloadAndInstall()
+  resolveDownload('file:///cache/ecfc-updates/ecfc-20.apk')
+  await Promise.all([download, duplicate])
+  assert.equal(calls, 1)
+  assert.equal(controller.getState().phase, 'ready')
+  assert.equal(controller.getState().progress, 100)
+})
+
+test('a hidden completed download shows an in-app notice that reopens the verified install state', () => {
+  const provider = readFileSync(path.join(process.cwd(), 'src/features/app-update/UpdateProvider.tsx'), 'utf8')
+  assert.match(provider, /lastPhase\.current === 'downloading' && next\.phase === 'ready' && !next\.visible/u)
+  assert.match(provider, /setCompletionNoticeVisible\(true\)/u)
+  assert.match(provider, /completionNoticePending\.current = true/u)
+  assert.match(provider, /onView=\{\(\) => \{ setCompletionNoticeVisible\(false\); controller\.showDownloadStatus\(\) \}\}/u)
+  assert.match(provider, /<Text style=\{styles\.primaryText\}>查看更新<\/Text>/u)
+  assert.doesNotMatch(provider, /Alert\.alert/u)
+})
+
+test('cancelling a download aborts it and leaves a retryable update state', async () => {
+  const captured: { signal?: AbortSignal } = {}
+  const controller = new UpdateController(dependencies({
+    prepareApk: async (_manifest, _progress, nextSignal) => {
+      captured.signal = nextSignal
+      return new Promise((_resolve, reject) => nextSignal?.addEventListener('abort', () => reject(new Error('DOWNLOAD_CANCELLED')), { once: true }))
+    },
+  }))
+  await controller.check('manual')
+  const download = controller.downloadAndInstall()
+  controller.cancelDownload()
+  await download
+  assert.equal(captured.signal?.aborted, true)
+  assert.equal(controller.getState().phase, 'available')
+  assert.equal(controller.getState().progress, null)
+  assert.match(controller.getState().message || '', /已取消下载/u)
 })
 
 test('APK digest mismatch is visible and the installer is never opened', async () => {
@@ -161,6 +277,8 @@ test('a permission change while opening the installer preserves the downloaded A
   }))
   await controller.check('manual')
   await controller.downloadAndInstall()
+  assert.equal(controller.getState().phase, 'ready')
+  await controller.continueInstall()
   assert.equal(controller.getState().phase, 'permission')
   allowed = true
   await controller.continueInstall()
