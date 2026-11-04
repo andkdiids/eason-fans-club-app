@@ -45,7 +45,7 @@ export default function TopicDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { topicId } = useLocalSearchParams<{ topicId: string }>()
-  const { status, signOut } = useAuth()
+  const { status } = useAuth()
   const [topic, setTopic] = useState<TopicSummary | null>(null)
   const [posts, setPosts] = useState<PostSummary[]>([])
   const [sort, setSort] = useState<'latest' | 'hot'>('latest')
@@ -68,16 +68,14 @@ export default function TopicDetailScreen() {
       setPage(response.page)
       setHasMore(response.page < response.totalPages)
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        await signOut()
-        return
-      }
-      setErrorMessage(getUserFacingErrorMessage(error, '话题暂时无法加载'))
+      setErrorMessage(error instanceof ApiError && error.status === 401
+        ? '话题暂时无法加载，请稍后重试。'
+        : getUserFacingErrorMessage(error, '话题暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [signOut, sort, topicId])
+  }, [sort, topicId])
 
   useEffect(() => {
     if (status === 'authenticated') {

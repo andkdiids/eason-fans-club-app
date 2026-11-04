@@ -1,4 +1,5 @@
 import type { Badge, BadgeProgress } from '@/src/types/badges'
+import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 
 export type BadgeFilter = 'ALL' | 'OWNED' | 'UNOWNED'
 
@@ -32,4 +33,32 @@ export function badgeStatusLabel(badge: Badge) {
   if (badge.status === 'HIDDEN') return '???'
   if (badge.status === 'OBTAINED') return badge.isGrayed ? '已获得 · 暂不可佩戴' : '已获得'
   return '未获得'
+}
+
+export type BadgeGalleryDisplay = Readonly<{
+  badge: AngelGiftVisibleBadge
+  statusLabel: string
+  description: string | null
+  canOpenDetails: boolean
+}>
+
+/** Maps the existing server-owned collection state into Angel Gift's card model. */
+export function badgeGalleryDisplay(badge: Badge): BadgeGalleryDisplay {
+  const isOwned = badge.status === 'OBTAINED'
+  const isHidden = badge.status === 'HIDDEN' || badge.visibility !== 'PUBLIC'
+  const concealed = isHidden && !isOwned
+  return {
+    badge: {
+      id: badge.id,
+      name: concealed ? '未揭晓收藏款' : badge.name,
+      imageUrl: concealed ? null : badge.imageUrl,
+      rarity: badge.rarity,
+      isHidden,
+      isOwned,
+      obtainedAt: badge.obtainedAt,
+    },
+    statusLabel: badgeStatusLabel(badge),
+    description: concealed ? null : badge.description,
+    canOpenDetails: isOwned || !isHidden,
+  }
 }

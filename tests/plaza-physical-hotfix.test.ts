@@ -94,7 +94,8 @@ test('plaza keeps cursor, feed seed, seen IDs, refresh, and pagination API seman
   for (const field of ['cursor', 'feedSeed', 'seenPostIds', 'seenAuthorIds']) {
     assert.ok(plaza.includes(`${field}: reset ?`), `missing existing ${field} request semantics`)
   }
-  assert.match(plaza, /setPosts\(\(current\) => reset \? nextPosts : \[\.\.\.current/)
+  assert.match(plaza, /mergeRefreshedPlazaPosts\(current, nextPosts\)/)
+  assert.match(plaza, /appendUniquePlazaPosts\(reset \? \[\] : current, nextPosts\)/)
   assert.match(plaza, /onRefresh=\{onRefresh\}/)
   assert.match(plaza, /onLoadMore=\{onLoadMore\}/)
 })

@@ -56,6 +56,11 @@ function replyTreeContains(reply: PostReply, id: string): boolean {
   return reply.id === id || Boolean(reply.replies?.some((child) => replyTreeContains(child, id)))
 }
 
+function postRequestErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError && error.status === 401) return '请求暂时无法完成，请稍后重试。'
+  return getUserFacingErrorMessage(error, fallback)
+}
+
 function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManageReplies, deletingReplyId, canReviewTopicActivity, reviewing, onReview }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void; onDelete: (reply: PostReply) => void; currentUserId?: string; canManageReplies: boolean; deletingReplyId: string | null; canReviewTopicActivity: boolean; reviewing: boolean; onReview: (reply: PostReply, status: 'APPROVED' | 'REJECTED') => void }) {
   const theme = useAppTheme()
   const router = useRouter()
@@ -98,7 +103,7 @@ export default function PostDetailScreen() {
   const insets = useSafeAreaInsets()
   const router = useRouter()
   const { postId, authorUid: authorUidParam } = useLocalSearchParams<{ postId: string; authorUid?: string | string[] }>()
-  const { status, authReady, user, signOut } = useAuth()
+  const { status, authReady, user } = useAuth()
   const [post, setPost] = useState<PostDetail | null>(null)
   const [replies, setReplies] = useState<PostReply[]>([])
   const [pinned, setPinned] = useState<PostReply | null>(null)
@@ -128,14 +133,6 @@ export default function PostDetailScreen() {
   const repliesListRef = useRef<FlatList<PostReply>>(null)
   const commentsAnchorY = useRef(0)
 
-  const handleAuthError = useCallback(async (error: unknown) => {
-    if (error instanceof ApiError && error.status === 401) {
-      await signOut()
-      return true
-    }
-    return false
-  }, [signOut])
-
   const loadReplies = useCallback(async (nextPage: number, replace: boolean, sort = replySort) => {
     if (!postId) return
     setLoadingReplies(true)
@@ -147,11 +144,11 @@ export default function PostDetailScreen() {
       setReplyPage(response.page)
       setReplyHasMore(response.hasMore)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '评论暂时无法加载'))
+      setErrorMessage(postRequestErrorMessage(error, '评论暂时无法加载'))
     } finally {
       setLoadingReplies(false)
     }
-  }, [handleAuthError, postId, replySort, topicReviewFilter])
+  }, [postId, replySort, topicReviewFilter])
 
   const load = useCallback(async (refresh = false) => {
     if (!postId) return
@@ -163,14 +160,13 @@ export default function PostDetailScreen() {
       const [postResponse] = await Promise.all([postsApi.get(postId), loadReplies(1, true)])
       setPost(postResponse.post)
     } catch (error) {
-      if (await handleAuthError(error)) return
       if (error instanceof ApiError && error.status === 404) setNotFound(true)
-      else setErrorMessage(getUserFacingErrorMessage(error, '帖子暂时无法加载'))
+      else setErrorMessage(postRequestErrorMessage(error, '帖子暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [handleAuthError, loadReplies, postId])
+  }, [loadReplies, postId])
 
   useEffect(() => {
     if (status === 'authenticated') void load()
@@ -254,7 +250,7 @@ export default function PostDetailScreen() {
       publishPostMutation({ type: 'updated', postId: post.id, patch: { replyCount: post.replyCount + 1 } })
       await loadReplies(1, true)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '回复失败，请稍后重试'))
+      setErrorMessage(postRequestErrorMessage(error, '回复失败，请稍后重试'))
     } finally {
       setSending(false)
     }
@@ -273,7 +269,7 @@ export default function PostDetailScreen() {
       const result = await postsApi.setFavorite(post.id, !Boolean(post.favoritedByMe))
       setPost((current) => current ? { ...current, favoritedByMe: result.isFavorited, favoriteCount: result.favoriteCount } : current)
     } catch (error) {
-      if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '收藏操作暂时失败，请稍后重试'))
+      setErrorMessage(postRequestErrorMessage(error, '收藏操作暂时失败，请稍后重试'))
     } finally {
       favoriteMutationLock.current = false
       setFavoriting(false)
@@ -298,11 +294,11 @@ export default function PostDetailScreen() {
           setReplies((current) => updateReplyTree(current, reply.id, update))
           setPinned((current) => current?.id === reply.id ? update(current) : current)
         }).catch(async (error) => {
-          if (!(await handleAuthError(error))) setErrorMessage(getUserFacingErrorMessage(error, '审核操作失败，请稍后重试'))
+          setErrorMessage(postRequestErrorMessage(error, '审核操作失败，请稍后重试'))
         }).finally(() => setReviewingSubmissionId(null))
       } },
     ])
-  }, [canReviewTopicActivity, handleAuthError, reviewingSubmissionId])
+  }, [canReviewTopicActivity, reviewingSubmissionId])
 
   const deleteReply = (reply: PostReply) => {
     const parentPostId = post?.id

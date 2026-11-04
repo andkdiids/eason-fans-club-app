@@ -22,7 +22,7 @@ import { useAppTheme } from '@/src/theme'
 export default function NotificationsScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status, signOut } = useAuth()
+  const { status } = useAuth()
   const [items, setItems] = useState<AppNotification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [page, setPage] = useState(1)
@@ -45,16 +45,14 @@ export default function NotificationsScreen() {
       if (unread) setUnreadCount(unread.count)
       else setUnreadCount(response.unreadCount)
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        await signOut()
-        return
-      }
-      setErrorMessage(getUserFacingErrorMessage(error, '通知暂时无法加载'))
+      setErrorMessage(error instanceof ApiError && error.status === 401
+        ? '通知暂时无法加载，请稍后重试。'
+        : getUserFacingErrorMessage(error, '通知暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [signOut])
+  }, [])
 
   useEffect(() => {
     if (status === 'authenticated') void load(1, true)

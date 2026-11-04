@@ -89,6 +89,21 @@ function isPostLikeEndpoint(path: string) {
   return /\/api\/posts\/[^/?]+\/like(?:\?|$)/.test(path)
 }
 
+const AUTH_MATRIX_ENDPOINTS = new Set([
+  'GET /api/material-redemptions',
+  'POST /api/feedback',
+  'POST /api/uploads/feedback-image',
+  'GET /api/friends/activity',
+])
+
+function isAuthMatrixEndpoint(method: string, path: string) {
+  return AUTH_MATRIX_ENDPOINTS.has(`${method} ${path.split('?', 1)[0]}`)
+}
+
+function maskTokenPrefix(token: string | null) {
+  return token ? `${token.slice(0, 2)}***` : 'NONE'
+}
+
 function safeResponseText(value: unknown) {
   if (typeof value !== 'string') return undefined
   return value
@@ -398,6 +413,24 @@ export class ApiClient {
     const contentType = requestHeaders.get('content-type') || (multipart ? 'auto' : bodyType === 'json' ? 'application/json' : 'none')
     const authorization = requestHeaders.get('authorization')
     const authMode = authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE'
+    const authMatrixRequest = {
+      REQUEST_URL: url,
+      HTTP_METHOD: method,
+      AUTH_HELPER: 'ApiClient.requestOnce',
+      AUTH_HEADER_PRESENT: authorization ? 'YES' : 'NO',
+      AUTH_SCHEME: authMode,
+      TOKEN_SOURCE: !accessToken
+        ? 'NONE'
+        : options.accessToken !== undefined
+          ? 'EXPLICIT_ACCESS_TOKEN'
+          : options.skipRefresh
+            ? 'ACTIVE_ACCOUNT_REFRESH_RETRY'
+            : 'AUTH_PROVIDER_ACTIVE_ACCOUNT_MEMORY',
+      TOKEN_PRESENT: accessToken ? 'YES' : 'NO',
+      TOKEN_LENGTH: accessToken?.length ?? 0,
+      TOKEN_PREFIX_MASKED: maskTokenPrefix(accessToken),
+      TOKEN_REFRESH_ATTEMPTED: options.skipRefresh ? 'YES' : 'NO',
+    }
     const growthOverviewRequest = isGrowthOverviewRequest(path, method)
     const startedAt = Date.now()
     const diagnostic = {
@@ -414,6 +447,7 @@ export class ApiClient {
       timeoutMs,
     }
     logDevelopmentDiagnostic('REQUEST', diagnostic)
+    if (isAuthMatrixEndpoint(method, path)) logQaDiagnostic('AUTH REQUEST MATRIX', authMatrixRequest)
     const likeDiagnostic = {
       method,
       endpoint: url,
@@ -447,6 +481,14 @@ export class ApiClient {
       const requestId = response.headers.get('x-request-id') || response.headers.get('x-requestid') || undefined
       const responseContentType = safeContentType(response.headers.get('content-type'))
       const payload = parseJsonValue(await response.text())
+      if (isAuthMatrixEndpoint(method, path)) {
+        const responseBody = isRecord(payload) ? payload : {}
+        logQaDiagnostic('AUTH RESPONSE MATRIX', {
+          ...authMatrixRequest,
+          HTTP_STATUS: response.status,
+          SERVER_ERROR_CODE: safeResponseCode(responseBody.code) || (response.ok ? 'NONE' : `HTTP_${response.status}`),
+        })
+      }
       const ecenterRequest = isEcenterPreferencesRequest(path)
       const parseFailed = isRecord(payload) && payload.__ecfcJsonParseError === true
       if (ecenterRequest) {
@@ -549,6 +591,13 @@ export class ApiClient {
         errorName: error instanceof Error ? error.name : 'UNKNOWN_ERROR',
       })
       if (controller.signal.aborted) {
+        if (isAuthMatrixEndpoint(method, path)) {
+          logQaDiagnostic('AUTH RESPONSE MATRIX', {
+            ...authMatrixRequest,
+            HTTP_STATUS: 'NETWORK_ERROR',
+            SERVER_ERROR_CODE: 'TIMEOUT',
+          })
+        }
         logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
           ...diagnostic,
           durationMs,
@@ -559,6 +608,13 @@ export class ApiClient {
         throw new ApiError(0, 'TIMEOUT', '请求超时，请检查网络后重试', undefined, 'TIMEOUT')
       }
       const category = classifyTransportError(error)
+      if (isAuthMatrixEndpoint(method, path)) {
+        logQaDiagnostic('AUTH RESPONSE MATRIX', {
+          ...authMatrixRequest,
+          HTTP_STATUS: 'NETWORK_ERROR',
+          SERVER_ERROR_CODE: category,
+        })
+      }
       logDevelopmentDiagnostic('NETWORK LEVEL FAILURE', {
         ...diagnostic,
         durationMs,

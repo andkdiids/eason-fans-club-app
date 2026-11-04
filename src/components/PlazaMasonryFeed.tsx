@@ -4,6 +4,7 @@ import Animated, { runOnJS, useAnimatedScrollHandler, useAnimatedStyle, useShare
 import { useAppTheme } from '@/src/theme'
 import { spacing } from '@/src/theme/spacing'
 import { createMasonryBands, splitMasonryColumns, type MasonryBand, estimateMasonryTextLines } from '@/src/lib/masonry'
+import { findMasonryScrollAnchor, resolveMasonryScrollAnchorOffset, type MasonryScrollAnchor } from '@/src/lib/plaza-refresh'
 import { PlazaMasonryCard, type PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
 import { PLAZA_NORMAL_MEDIA_ASPECT_RATIO, plazaPostImageAspectRatio, plazaTextCardCopy } from '@/src/lib/plaza-card-layout'
 import { advancePlazaSecondaryScrollState, type PlazaSecondaryScrollState } from '@/src/lib/plaza-secondary-visibility'
@@ -14,7 +15,7 @@ const OUTER_GAP = spacing.masonryOuter
 const CARD_GAP = spacing.masonryRowGap
 const AnimatedFlatList = Animated.createAnimatedComponent(FlatList<MasonryBand<PlazaDisplayPost>>)
 
-export type PlazaMasonryFeedHandle = { scrollToTop: (animated?: boolean) => void }
+export type PlazaMasonryFeedHandle = { scrollToTop: (animated?: boolean) => void; preserveVisiblePosition: () => void }
 
 type Props = {
   posts: PlazaDisplayPost[]
@@ -108,15 +109,14 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
   const [secondaryCollapsed, setSecondaryCollapsed] = useState(false)
   const secondaryProgress = useSharedValue(1)
   const collapseTarget = useSharedValue(0)
+  const scrollOffset = useSharedValue(0)
+  const pendingAnchorRef = useRef<MasonryScrollAnchor | null>(null)
+  const restoredFeedRef = useRef<string | null>(null)
   useEffect(() => {
     setSecondaryCollapsed(false)
     collapseTarget.value = 0
     secondaryProgress.value = withTiming(1, { duration: 120 })
   }, [collapseTarget, feedKey, secondaryProgress])
-
-  useImperativeHandle(ref, () => ({
-    scrollToTop: (animated = true) => listRef.current?.scrollToOffset({ offset: 0, animated }),
-  }), [])
 
   const columnWidth = Math.max(1, (viewportWidth - OUTER_GAP * 2 - COLUMN_GAP) / 2)
   const columns = useMemo(() => splitMasonryColumns(
@@ -132,13 +132,38 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
     CARD_GAP,
   ), [columns, columnWidth, measuredHeights])
 
+  useImperativeHandle(ref, () => ({
+    scrollToTop: (animated = true) => {
+      pendingAnchorRef.current = null
+      scrollOffset.value = 0
+      listRef.current?.scrollToOffset({ offset: 0, animated })
+    },
+    preserveVisiblePosition: () => {
+      pendingAnchorRef.current = findMasonryScrollAnchor(bands, scrollOffset.value, (post) => post.id)
+    },
+  }), [bands, scrollOffset])
+
   useEffect(() => {
-    if (!bands.length) return
+    if (!bands.length || restoredFeedRef.current === feedKey) return
+    restoredFeedRef.current = feedKey
     const frame = requestAnimationFrame(() => {
       listRef.current?.scrollToOffset({ offset: restoreScrollOffset, animated: false })
     })
     return () => cancelAnimationFrame(frame)
   }, [bands.length, feedKey, restoreScrollOffset])
+
+  useEffect(() => {
+    const anchor = pendingAnchorRef.current
+    if (!anchor) return
+    const offset = resolveMasonryScrollAnchorOffset(bands, anchor, (post) => post.id)
+    pendingAnchorRef.current = null
+    if (offset === null) return
+    const frame = requestAnimationFrame(() => {
+      scrollOffset.value = offset
+      listRef.current?.scrollToOffset({ offset, animated: false })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [bands, scrollOffset])
 
   const onMeasured = useCallback((postId: string, height: number) => {
     setMeasuredHeights((current) => Math.abs((current[postId] || 0) - height) < 1 ? current : { ...current, [postId]: height })
@@ -155,6 +180,7 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event, context: { lastY?: number }) => {
       const y = Math.max(0, event.contentOffset.y)
+      scrollOffset.value = y
       const previous: PlazaSecondaryScrollState = {
         direction: 0,
         distance: 0,

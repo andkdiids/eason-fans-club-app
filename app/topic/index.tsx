@@ -13,7 +13,7 @@ import { useAppTheme } from '@/src/theme'
 export default function TopicListScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status, signOut } = useAuth()
+  const { status } = useAuth()
   const [topics, setTopics] = useState<TopicSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -27,16 +27,14 @@ export default function TopicListScreen() {
       const response = await topicsApi.list()
       setTopics(response.topics)
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        await signOut()
-        return
-      }
-      setErrorMessage(getUserFacingErrorMessage(error, '话题暂时无法加载'))
+      setErrorMessage(error instanceof ApiError && error.status === 401
+        ? '话题暂时无法加载，请稍后重试。'
+        : getUserFacingErrorMessage(error, '话题暂时无法加载'))
     } finally {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [signOut])
+  }, [])
 
   useEffect(() => {
     if (status === 'authenticated') void load()

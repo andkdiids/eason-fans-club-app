@@ -12,6 +12,14 @@ const local = { packageName: 'fans.ecfc.app', versionName: '1.0.0-beta.19', vers
 const apkSha256 = 'ab'.repeat(32)
 const update: UpdateManifest = { platform: 'android', versionName: '1.0.0-beta.20', versionCode: 20, minimumVersionCode: 19, forceUpdate: false, downloadUrl: ANDROID_DOWNLOAD_URL, apkSha256, releaseNotes: ['修复问题'] }
 
+test('Beta.21 code31 and code32 both discover code33 with an unchanged version name', () => {
+  const next = { ...update, versionName: '1.0.0-beta.21', versionCode: 33 }
+  for (const versionCode of [31, 32]) {
+    assert.deepEqual(compareUpdate({ ...local, versionName: next.versionName, versionCode }, next), { available: true, mandatory: false })
+  }
+  assert.deepEqual(compareUpdate({ ...local, versionName: next.versionName, versionCode: 33 }, next), { available: false, mandatory: false })
+})
+
 function dependencies(overrides: Partial<UpdateDependencies> = {}): UpdateDependencies {
   return {
     getInstalledVersion: async () => local,

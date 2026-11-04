@@ -17,6 +17,7 @@ import {
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
+import { findPublicProfileByUid, profileMatchesTarget, profileTargetKey } from '@/src/lib/profile-target'
 import { directMessagesApi } from '@/src/api/direct-messages'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -240,6 +241,9 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const { width: windowWidth } = useWindowDimensions()
   const isSelf = user?.uid === uid
   const [profile, setProfile] = useState<ProfileUiData | null>(null)
+  const targetKey = profileTargetKey(uid, user?.id, isSelf)
+  const [loadedTargetKey, setLoadedTargetKey] = useState<string | null>(null)
+  const profileMatchesCurrentTarget = loadedTargetKey === targetKey && profileMatchesTarget(profile, uid, isSelf, user?.id)
   const [profileLoading, setProfileLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
@@ -551,7 +555,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setProfileError(null)
     if (!asRefresh) setNotFound(false)
     try {
-      const raw = isSelf ? (await profileApi.me()).profile : (await profileApi.lookup(uid)).results[0] || null
+      const raw = isSelf ? (await profileApi.me()).profile : findPublicProfileByUid((await profileApi.lookup(uid)).results, uid)
       if (requestId !== profileRequestRef.current) return
       if (!raw) {
         setProfile(null)
@@ -560,6 +564,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       }
       const next = normalizeProfileRecord(raw, isSelf ? user?.id : null)
       if (!next.uid) throw new ApiError(0, 'INVALID_PROFILE', '个人资料暂时无法加载')
+      if (!profileMatchesTarget(next, uid, isSelf, user?.id)) throw new ApiError(0, 'INVALID_PROFILE', '个人资料暂时无法加载')
+      setLoadedTargetKey(targetKey)
       if (isSelf) next.relationshipState = 'SELF'
 
       if (asRefresh) {
@@ -612,7 +618,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
         setRefreshing(false)
       }
     }
-  }, [isSelf, loadContent, loadPublicLibraries, loadSocial, pagerX, uid, user])
+  }, [isSelf, loadContent, loadPublicLibraries, loadSocial, pagerX, targetKey, uid, user])
 
 
   useEffect(() => {
@@ -1085,9 +1091,9 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     }
   }, [pagerWidth, windowWidth])
 
-  if (profileLoading && !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ProfileSkeleton coverHeight={coverHeight} /></Screen>
-  if (profileError && !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="加载失败" message={profileError} onRetry={() => void loadProfile()} /></Screen>
-  if (notFound || !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="用户不存在" message="这个用户可能已注销或不再公开。" /></Screen>
+  if (!profileMatchesCurrentTarget && (profileLoading || (!profileError && !notFound))) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ProfileSkeleton coverHeight={coverHeight} /></Screen>
+  if (!profileMatchesCurrentTarget && profileError) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="加载失败" message={profileError} onRetry={() => void loadProfile()} /></Screen>
+  if (notFound || !profileMatchesCurrentTarget || !profile) return <Screen edges={showBack ? ['top', 'bottom'] : ['top']}><ErrorView title="用户不存在" message="这个用户可能已注销或不再公开。" /></Screen>
 
   return (
     <Screen edges={showBack ? ['top', 'bottom'] : ['top']}>

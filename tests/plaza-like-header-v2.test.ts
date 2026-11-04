@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { getFriendsActivity } from '../src/api/phase4'
 import { advancePlazaSecondaryScrollState, type PlazaSecondaryScrollState } from '../src/lib/plaza-secondary-visibility'
 import { PostLikeMutationGuard, publishPostLikeSnapshot, subscribePostLikeSnapshots, togglePostLikeSnapshot } from '../src/lib/post-like-state'
 
@@ -81,8 +82,17 @@ test('plaza header exposes only Menu, Friends, Recommend, Latest and Search; fri
   assert.match(plaza, /primaryModes\.map\(\(mode\) => <View key=\{mode\}/)
   assert.match(plaza, /mode=\{mode\}/)
   assert.match(page, /if \(mode === 'friends'\)/)
-  assert.match(page, /`\/api\/friends\/activity\?page=\$\{page\}&limit=20`/)
+  assert.match(page, /import \{ getFriendsActivity \} from '@\/src\/api\/phase4'/)
+  assert.match(page, /getFriendsActivity\(page, 20\)/)
   assert.match(page, /好友动态暂时无法加载/)
+  assert.doesNotMatch(page, /router\.replace\([^\n]*login|signOut\(/)
+})
+
+test('friends feed helper sends the requested page through authenticated API client', async () => {
+  const calls: { url: string; options: unknown }[] = []
+  const client = { get: async (url: string, options: unknown) => { calls.push({ url, options }); return { activities: [] } } } as unknown as NonNullable<Parameters<typeof getFriendsActivity>[2]>
+  await getFriendsActivity(3, 20, client)
+  assert.deepEqual(calls, [{ url: '/api/friends/activity?page=3&limit=20', options: { authenticated: true } }])
 })
 
 test('secondary plaza navigation stays in the sole feed and visibility follows top-zone scroll position', () => {

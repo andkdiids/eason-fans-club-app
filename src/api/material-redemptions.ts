@@ -192,7 +192,7 @@ export function parseMaterialExchange(payload: unknown): MaterialOrder {
 }
 
 export const materialRedemptionsApi = {
-  list: () => apiClient.get<PublicMaterial[]>('/api/material-redemptions', undefined, parsePublicMaterials),
+  list: (client = apiClient) => client.get<PublicMaterial[]>('/api/material-redemptions', { authenticated: true }, parsePublicMaterials),
   detail: (id: string) => apiClient.get<MaterialDetail>(`/api/material-redemptions/${encodeURIComponent(id)}`, { authenticated: true }, parseMaterialDetail),
   mine: () => apiClient.get<MaterialOrder[]>('/api/material-redemptions/me', { authenticated: true }, parseMaterialOrders),
   order: (id: string) => apiClient.get<MaterialOrder>(`/api/material-redemptions/orders/${encodeURIComponent(id)}`, { authenticated: true }, (payload) => {

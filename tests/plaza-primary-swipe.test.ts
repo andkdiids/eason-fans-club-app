@@ -16,6 +16,7 @@ test('plaza native pager maps Friends, Recommended, and Latest to stable adjacen
 test('plaza uses a real horizontal paged ScrollView with independent persistent feed pages', () => {
   const screen = read('app/(tabs)/index.tsx')
   const feedPage = read('src/components/PlazaPrimaryFeedPage.tsx')
+  const friendsApi = read('src/api/phase4.ts')
 
   assert.match(screen, /HorizontalPager = Animated\.createAnimatedComponent\(ScrollView\)/)
   assert.match(screen, /horizontal\s+pagingEnabled/)
@@ -25,7 +26,8 @@ test('plaza uses a real horizontal paged ScrollView with independent persistent 
   assert.match(screen, /<PlazaPrimaryFeedPage[\s\S]*?active=\{mode === primaryMode\}/)
   assert.match(screen, /pageRefs\.current\[primaryMode\]\?\.scrollToTop/)
   assert.doesNotMatch(screen, /Gesture\.Pan\(\)|getPlazaSwipeTarget|feedPreviewPosts/)
-  assert.match(feedPage, /apiClient\.get<unknown>\(`\/api\/friends\/activity\?page=\$\{page\}&limit=20`/)
+  assert.match(feedPage, /getFriendsActivity\(page, 20\)/)
+  assert.match(friendsApi, /client\.get<unknown>\(`\/api\/friends\/activity\?page=\$\{page\}&limit=\$\{limit\}`/)
   assert.match(feedPage, /<PlazaMasonryFeed/)
   assert.doesNotMatch(feedPage, /好友动态暂不可用，当前没有可复用的好友帖子数据源/)
 })

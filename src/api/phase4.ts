@@ -1,4 +1,4 @@
-import { apiClient } from '@/src/api/client'
+import { apiClient, type ApiClient } from '@/src/api/client'
 import type { PostSummary, RichTextContent } from '@/src/types/post'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { coarseProfileIpRegion } from '@/src/lib/profile-ip-region'
@@ -20,6 +20,10 @@ function query(params: Record<string, string | number | null | undefined>) {
   }
   const value = search.toString()
   return value ? `?${value}` : ''
+}
+
+export function getFriendsActivity(page = 1, limit = 20, client: Pick<ApiClient, 'get'> = apiClient) {
+  return client.get<unknown>(`/api/friends/activity?page=${page}&limit=${limit}`, { authenticated: true })
 }
 
 export const phase4Api = {

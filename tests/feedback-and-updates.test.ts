@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { buildMobileFeedbackDescription, getMobileFeedbackImageErrorMessage, getMobileFeedbackSubmitErrorMessage, MOBILE_FEEDBACK_MAX_ATTACHMENTS, MOBILE_FEEDBACK_MIN_TEXT_LENGTH, MOBILE_FEEDBACK_TYPES, submitMobileFeedback } from '../src/api/feedback'
+import { buildMobileFeedbackDescription, getMobileFeedbackImageErrorMessage, getMobileFeedbackSubmitErrorMessage, MOBILE_FEEDBACK_MAX_ATTACHMENTS, MOBILE_FEEDBACK_MIN_TEXT_LENGTH, MOBILE_FEEDBACK_TYPES, postMobileFeedbackImageUpload, submitMobileFeedback } from '../src/api/feedback'
 import { ApiClient, ApiError } from '../src/api/client'
 import { canSubmitMobileFeedback, mobileFeedbackLengthHint, mobileFeedbackTextLength } from '../src/lib/mobile-feedback-validation'
 
@@ -10,7 +10,7 @@ const root = process.cwd()
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8')
 const environment = {
   versionName: '1.0.0-beta.21',
-  versionCode: 27,
+  versionCode: 31,
   platform: 'android' as const,
   androidVersion: '16',
   deviceModel: 'Pixel test model',
@@ -20,7 +20,7 @@ test('feedback uses the existing supported categories and bounded environment de
   assert.deepEqual(MOBILE_FEEDBACK_TYPES.map((item) => item.value), ['SUGGESTION', 'BUG', 'CONTENT', 'OTHER'])
   const description = buildMobileFeedbackDescription('A useful feedback body', environment)
   assert.match(description, /App 版本：1\.0\.0-beta\.21/)
-  assert.match(description, /versionCode：27/)
+  assert.match(description, /versionCode：31/)
   assert.match(description, /Android：16/)
   assert.match(description, /设备型号：Pixel test model/)
   assert.ok(description.length <= 2000)
@@ -31,7 +31,7 @@ test('feedback validates content and idempotency before using the authenticated 
   assert.throws(() => submitMobileFeedback({ type: 'BUG', content: '短', environment, idempotencyKey: 'retry-safe-key-1234' }), /至少需要 10/)
   assert.throws(() => submitMobileFeedback({ type: 'BUG', content: 'long enough feedback', environment, idempotencyKey: 'short' }), /标识无效/)
   const source = read('src/api/feedback.ts')
-  assert.match(source, /apiClient\.post.*\/api\/feedback/)
+  assert.match(source, /client\.post.*\/api\/feedback/)
   assert.match(source, /authenticated: true/)
   assert.match(source, /Idempotency-Key/)
   assert.match(source, /description: content \? buildMobileFeedbackDescription\(content, input\.environment\) : ''/)
@@ -68,7 +68,8 @@ test('Android feedback uploads through Expo File multipart and the active authen
   assert.match(source, /new File\(uri\)/)
   assert.match(source, /new File\(prepared\.uri\)/)
   assert.match(source, /body\.append\('file', preparedFile as unknown as Blob, prepared\.name\)/)
-  assert.match(source, /apiClient\.post.*\/api\/uploads\/feedback-image[\s\S]*authenticated: true/)
+  assert.match(source, /postMobileFeedbackImageUpload\(body\)/)
+  assert.match(source, /client\.post.*\/api\/uploads\/feedback-image[\s\S]*authenticated: true/)
   assert.doesNotMatch(source, /base64|data:image/iu)
   assert.match(source, /feedbackImageStage/)
 })
@@ -114,6 +115,67 @@ test('feedback requests follow the currently active account credential for A the
     await client.post('/api/feedback', { type: 'BUG' }, { authenticated: true })
     assert.deepEqual(authorization, ['Bearer account-a-access', 'Bearer account-b-access'])
     assert.deepEqual(credentials, ['omit', 'omit'])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('feedback text and image uploads use the shared Bearer client, including a two-image submission', async () => {
+  const client = new ApiClient('https://ecfc.fans')
+  client.configureAuthSession({
+    getSessionId: async () => 'account-a',
+    getRefreshToken: async () => 'refresh-account-a',
+    saveRefreshToken: async () => undefined,
+    clearRefreshToken: async () => undefined,
+    refresh: async () => ({ accessToken: 'refreshed', accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshToken: 'refreshed-r', refreshTokenExpiresAt: '2099-02-01T00:00:00Z' }),
+  })
+  client.setAccessToken('account-a-access')
+  const originalFetch = globalThis.fetch
+  const requests: { url: string; method: string; authorization: string; credentials: RequestCredentials | undefined; body: BodyInit | null | undefined }[] = []
+  let uploadCount = 0
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    const path = new URL(url).pathname
+    requests.push({
+      url,
+      method: init?.method || 'GET',
+      authorization: new Headers(init?.headers).get('Authorization') || '',
+      credentials: init?.credentials as RequestCredentials | undefined,
+      body: init?.body,
+    })
+    if (path === '/api/uploads/feedback-image') {
+      uploadCount += 1
+      return new Response(JSON.stringify({ url: `https://ecfc.fans/uploads/feedback-${uploadCount}.webp`, mimeType: 'image/webp' }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ feedback: { id: 'feedback-with-images' }, message: '反馈已提交' }), { status: 201 })
+  }
+  try {
+    const firstForm = new FormData()
+    firstForm.append('file', new Blob(['first image']), 'first.png')
+    const secondForm = new FormData()
+    secondForm.append('file', new Blob(['second image']), 'second.png')
+    const first = await postMobileFeedbackImageUpload(firstForm, client)
+    const second = await postMobileFeedbackImageUpload(secondForm, client)
+    const response = await submitMobileFeedback({
+      type: 'BUG',
+      content: '1234567890',
+      attachments: [first, second],
+      environment,
+      idempotencyKey: 'feedback-two-image-submit-01',
+    }, client)
+
+    assert.equal(response.feedback.id, 'feedback-with-images')
+    assert.deepEqual(requests.map((request) => new URL(request.url).pathname), [
+      '/api/uploads/feedback-image',
+      '/api/uploads/feedback-image',
+      '/api/feedback',
+    ])
+    assert.ok(requests.every((request) => request.authorization === 'Bearer account-a-access'))
+    assert.ok(requests.every((request) => request.credentials === 'omit'))
+    assert.ok(requests.slice(0, 2).every((request) => request.body instanceof FormData))
+    const submitBody = JSON.parse(String(requests[2].body)) as { description: string; attachments: { url: string }[] }
+    assert.ok(submitBody.description.startsWith('1234567890'))
+    assert.deepEqual(submitBody.attachments.map((attachment) => attachment.url), [first.url, second.url])
   } finally {
     globalThis.fetch = originalFetch
   }

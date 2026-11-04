@@ -1,4 +1,4 @@
-import { ApiError, apiClient, getUserFacingErrorMessage, isSessionAuthenticationError } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage, isSessionAuthenticationError, type ApiClient } from '@/src/api/client'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { canSubmitMobileFeedback, MOBILE_FEEDBACK_MIN_TEXT_LENGTH } from '@/src/lib/mobile-feedback-validation'
 
@@ -48,7 +48,7 @@ export function submitMobileFeedback(input: {
   attachments?: MobileFeedbackAttachment[]
   environment: FeedbackEnvironment
   idempotencyKey: string
-}) {
+}, client: Pick<ApiClient, 'post'> = apiClient) {
   const type = MOBILE_FEEDBACK_TYPES.find((item) => item.value === input.type)
   if (!type) throw new Error('请选择反馈分类')
   const content = input.content.trim()
@@ -57,7 +57,7 @@ export function submitMobileFeedback(input: {
   if (!canSubmitMobileFeedback(content, attachments.length)) throw new Error(`内容至少需要 ${MOBILE_FEEDBACK_MIN_TEXT_LENGTH} 个字，或添加图片`)
   if (!input.idempotencyKey || input.idempotencyKey.length < 16 || input.idempotencyKey.length > 128) throw new Error('提交标识无效，请稍后重试')
 
-  return apiClient.post<{ feedback: { id: string }; message?: string }>('/api/feedback', {
+  return client.post<{ feedback: { id: string }; message?: string }>('/api/feedback', {
     title: `Android App · ${type.label}`,
     type: input.type,
     description: content ? buildMobileFeedbackDescription(content, input.environment) : '',
@@ -66,6 +66,10 @@ export function submitMobileFeedback(input: {
     authenticated: true,
     headers: { 'Idempotency-Key': input.idempotencyKey },
   })
+}
+
+export function postMobileFeedbackImageUpload(body: FormData, client: Pick<ApiClient, 'post'> = apiClient) {
+  return client.post<{ url: string; mimeType: string }>('/api/uploads/feedback-image', body, { authenticated: true })
 }
 
 export async function uploadMobileFeedbackImage(uri: string, filename: string, mimeType: string) {
@@ -98,7 +102,7 @@ export async function uploadMobileFeedbackImage(uri: string, filename: string, m
   // Use the same native File multipart path as the already-working post image
   // upload. Expo File supports Android content:// picker URIs.
   body.append('file', preparedFile as unknown as Blob, prepared.name)
-  return apiClient.post<{ url: string; mimeType: string }>('/api/uploads/feedback-image', body, { authenticated: true })
+  return postMobileFeedbackImageUpload(body)
 }
 
 type FeedbackImagePreparationStage = 'read' | 'prepare'

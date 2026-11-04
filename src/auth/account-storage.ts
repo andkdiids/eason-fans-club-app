@@ -1,6 +1,6 @@
 import type { UserSummary } from '@/src/types/user'
 
-const ACTIVE_REFRESH_TOKEN_KEY = 'ecfc.refresh_token'
+export const ACTIVE_REFRESH_TOKEN_KEY = 'ecfc.refresh_token'
 const ACCOUNT_INDEX_KEY = 'ecfc.accounts.index'
 const ACCOUNT_REFRESH_TOKEN_PREFIX = 'ecfc.accounts.refresh.'
 export const MAX_SAVED_ACCOUNTS = 3

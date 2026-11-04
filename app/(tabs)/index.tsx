@@ -24,7 +24,7 @@ const HorizontalPager = Animated.createAnimatedComponent(ScrollView)
 export default function SquareScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status, signOut } = useAuth()
+  const { status } = useAuth()
   const { register } = useTabInteraction()
   const reduceMotion = useReduceMotion()
   const { width: windowWidth } = useWindowDimensions()
@@ -89,8 +89,7 @@ export default function SquareScreen() {
       publishPostLikeSnapshot(post.id, confirmPostLikeSnapshot(response))
     } catch (error) {
       publishPostLikeSnapshot(post.id, before)
-      if (error instanceof ApiError && error.status === 401) await signOut()
-      else setLikeError(postLikeErrorMessage(error, status === 'authenticated', Boolean(apiClient.getAccessToken())))
+      setLikeError(postLikeErrorMessage(error, status === 'authenticated', Boolean(apiClient.getAccessToken())))
     } finally {
       likeMutationGuard.current.end(post.id)
       setLikePendingIds((current) => {
@@ -99,7 +98,7 @@ export default function SquareScreen() {
         return next
       })
     }
-  }, [signOut, status])
+  }, [status])
 
   const refreshAndScroll = useCallback(() => {
     pageRefs.current[primaryMode]?.scrollToTop(!reduceMotion)

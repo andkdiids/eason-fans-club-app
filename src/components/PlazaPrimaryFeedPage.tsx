@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, type Li
 import { useRouter } from 'expo-router'
 import { apiClient, ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { forumApi } from '@/src/api/forum'
+import { getFriendsActivity } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { CategoryTabs } from '@/src/components/CategoryTabs'
@@ -13,6 +14,7 @@ import { PlazaMasonryFeed, type PlazaMasonryFeedHandle } from '@/src/components/
 import type { PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { normalizePlazaPost } from '@/src/lib/plaza-card-layout'
+import { appendUniquePlazaPosts, mergeRefreshedPlazaPosts } from '@/src/lib/plaza-refresh'
 import { profileRouteForUid, formatPublicUid } from '@/src/lib/user-identity'
 import { subscribePostLikeSnapshots } from '@/src/lib/post-like-state'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
@@ -141,7 +143,7 @@ function FriendActivityRow({ item, onPress }: { item: FriendActivity; onPress: (
 export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props>(function PlazaPrimaryFeedPage({ mode, active, onOpenPost, onLikePost, likePendingIds, likeError }, ref) {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status, signOut } = useAuth()
+  const { status } = useAuth()
   const postFeedRef = useRef<PlazaMasonryFeedHandle>(null)
   const friendFeedRef = useRef<FlatList<FriendActivity>>(null)
   const requestSequence = useRef(0)
@@ -172,16 +174,16 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
     if (kind === 'more' && (paginationInFlight.current || refreshInFlight.current || (mode === 'friends' ? friendPage >= friendTotalPages : !hasMore))) return
     const sequence = ++requestSequence.current
     if (kind === 'initial') setInitialLoading(true)
-    if (kind === 'refresh') { refreshInFlight.current = true; setRefreshing(true) }
+    if (kind === 'refresh') { refreshInFlight.current = true; setRefreshing(true); setLoadingMore(false); setInitialLoading(false) }
     if (kind === 'more') { paginationInFlight.current = true; setLoadingMore(true) }
     setErrorMessage(null)
     try {
       if (mode === 'friends') {
         const page = reset ? 1 : friendPage + 1
-        const response = safeFriendActivity(await apiClient.get<unknown>(`/api/friends/activity?page=${page}&limit=20`, { authenticated: true }))
+        const response = safeFriendActivity(await getFriendsActivity(page, 20))
         if (sequence !== requestSequence.current) return
-        setFriends((current) => reset ? response.activities : [...current, ...response.activities.filter((item) => !current.some((existing) => existing.id === item.id))])
-        setFriendPage(response.pagination.page)
+        setFriends((current) => kind === 'refresh' ? mergeRefreshedPlazaPosts(current, response.activities) : appendUniquePlazaPosts(reset ? [] : current, response.activities))
+        if (kind !== 'refresh' || friends.length === 0) setFriendPage(response.pagination.page)
         setFriendTotalPages(response.pagination.totalPages)
         return
       }
@@ -198,16 +200,23 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
       const nextPosts = response.posts.map(normalizePost)
       setBoards(response.boards)
       setTrendingTopics(response.trendingTopics || [])
-      setPosts((current) => reset ? nextPosts : [...current, ...nextPosts.filter((post) => !current.some((item) => item.id === post.id))])
-      setCursor(response.nextCursor)
-      setFeedSeed(response.feedSeed)
-      setHasMore(response.hasMore)
-      setSeenPostIds((current) => [...new Set([...(reset ? [] : current), ...nextPosts.map((post) => post.id)])].slice(-500))
-      setSeenAuthorIds((current) => [...new Set([...(reset ? [] : current), ...nextPosts.map((post) => post.author.id)])].slice(-500))
+      if (kind === 'refresh' && posts.length) postFeedRef.current?.preserveVisiblePosition()
+      setPosts((current) => kind === 'refresh' ? mergeRefreshedPlazaPosts(current, nextPosts) : appendUniquePlazaPosts(reset ? [] : current, nextPosts))
+      if (kind !== 'refresh' || posts.length === 0) {
+        setCursor(response.nextCursor)
+        setFeedSeed(response.feedSeed)
+        setHasMore(response.hasMore)
+      }
+      setSeenPostIds((current) => [...new Set([...(kind === 'initial' ? [] : current), ...nextPosts.map((post) => post.id)])].slice(-500))
+      setSeenAuthorIds((current) => [...new Set([...(kind === 'initial' ? [] : current), ...nextPosts.map((post) => post.author.id)])].slice(-500))
     } catch (error) {
       if (sequence !== requestSequence.current) return
-      if (error instanceof ApiError && error.status === 401) { await signOut(); return }
-      setErrorMessage(getUserFacingErrorMessage(error, mode === 'friends' ? '好友动态暂时无法加载' : '广场暂时无法加载'))
+      const fallback = mode === 'friends' ? '好友动态暂时无法加载，请稍后重试。' : '广场暂时无法加载，请稍后重试。'
+      const requestUnauthorized = error instanceof ApiError
+        && error.status === 401
+        && status === 'authenticated'
+        && Boolean(apiClient.getAccessToken())
+      setErrorMessage(requestUnauthorized ? fallback : getUserFacingErrorMessage(error, fallback))
     } finally {
       if (kind === 'refresh') refreshInFlight.current = false
       if (kind === 'more') paginationInFlight.current = false
@@ -217,7 +226,7 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
         if (kind === 'more') setLoadingMore(false)
       }
     }
-  }, [cursor, discoveryMode, feedSeed, friendPage, friendTotalPages, hasMore, mode, seenAuthorIds, seenPostIds, selectedBoard, signOut])
+  }, [cursor, discoveryMode, feedSeed, friendPage, friendTotalPages, friends.length, hasMore, mode, posts.length, seenAuthorIds, seenPostIds, selectedBoard, status])
 
   useEffect(() => {
     if (!active || status !== 'authenticated' || hasStartedInitialLoad.current) return
@@ -306,6 +315,7 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
       onRefresh={onRefresh}
       onEndReached={onLoadMore}
       onEndReachedThreshold={0.6}
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       nestedScrollEnabled
       ListEmptyComponent={friendsEmpty}
       ListFooterComponent={loadingMore ? <View style={styles.footer}><ActivityIndicator color={theme.colors.accent} /></View> : null}
