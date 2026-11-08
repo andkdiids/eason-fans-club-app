@@ -1,6 +1,6 @@
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { eventCenterApi, type EventCenterActivity, type MyActivityRegistration } from '@/src/api/event-center'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -8,6 +8,7 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
+import { isTopicActivityType, topicActivityPostPath } from '@/src/lib/event-center-rules'
 import { useAppTheme } from '@/src/theme'
 
 type Mode = 'all' | 'mine'
@@ -61,7 +62,7 @@ export default function EventCenterScreen() {
         } else {
           const response = await eventCenterApi.mine({ page: nextPage })
           if (requestId !== sequence.current) return
-          setRegistrations((current) => nextPage === 1 ? response.registrations : [...current, ...response.registrations.filter((item) => !current.some((row) => row.registration.id === item.registration.id))])
+          setRegistrations((current) => nextPage === 1 ? response.registrations : [...current, ...response.registrations.filter((item) => !current.some((row) => row.activity.id === item.activity.id))])
           setHasMore(response.hasMore)
           setPage(response.page)
         }
@@ -85,7 +86,15 @@ export default function EventCenterScreen() {
     return () => { sequence.current += 1 }
   }, [load])
 
-  const open = (id: string) => router.push({ pathname: '/event-center/[activityId]', params: { activityId: id } })
+  const open = (activity: EventCenterActivity) => {
+    if (isTopicActivityType(activity.type)) {
+      const path = topicActivityPostPath(activity)
+      if (path) { router.push(path as never); return }
+      Alert.alert('话题活动帖子暂不可用', '关联帖子不存在或已删除，暂时无法进入参与流程。')
+      return
+    }
+    router.push({ pathname: '/event-center/[activityId]', params: { activityId: activity.id } })
+  }
   const needsLogin = mode === 'mine' && status === 'unauthenticated'
   const header = <View>
     <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text style={[styles.headerTitle, { color: theme.colors.text }]}>活动中心</Text><View style={styles.back} /></View>
@@ -101,7 +110,11 @@ export default function EventCenterScreen() {
   return <Screen edges={['top']}>
     <FlatList
       data={list}
-      keyExtractor={(item) => item.kind === 'activity' ? `activity:${item.activity.id}` : `registration:${item.value.registration.id}`}
+      keyExtractor={(item) => item.kind === 'activity'
+        ? `activity:${item.activity.id}`
+        : item.value.kind === 'registration'
+          ? `registration:${item.value.registration.id}`
+          : `topic-participation:${item.value.activity.id}`}
       contentContainerStyle={styles.list}
       ListHeaderComponent={header}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(1, true)} tintColor={theme.colors.accent} />}
@@ -111,14 +124,16 @@ export default function EventCenterScreen() {
       ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.accent} style={{ padding: 18 }} /> : <View style={{ height: 20 }} />}
       renderItem={({ item }) => {
         const activity = item.kind === 'activity' ? item.activity : item.value.activity
-        const registration = item.kind === 'registration' ? item.value.registration : null
-        return <Pressable accessibilityRole="button" onPress={() => open(activity.id)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        const registration = item.kind === 'registration' && item.value.kind === 'registration' ? item.value.registration : null
+        const topicParticipation = item.kind === 'registration' && item.value.kind === 'topic-participation' ? item.value.participation : null
+        const topic = isTopicActivityType(activity.type)
+        return <Pressable accessibilityRole="button" onPress={() => open(activity)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <RemoteImage uri={activity.coverUrl || activity.bannerUrl} label={activity.title} style={styles.cover} />
           <View style={styles.cardBody}>
-            <View style={styles.titleRow}><Text numberOfLines={2} style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text><Text style={[styles.status, { color: registration?.status === 'ACTIVE' ? theme.colors.success : theme.colors.accent }]}>{registration ? registration.status === 'ACTIVE' ? '已报名' : '已取消' : statusLabel(activity.displayStatus)}</Text></View>
+            <View style={styles.titleRow}><Text numberOfLines={2} style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text><Text style={[styles.status, { color: registration?.status === 'ACTIVE' || topicParticipation ? theme.colors.success : theme.colors.accent }]}>{topicParticipation ? '审核通过 · 已参与' : registration ? registration.status === 'ACTIVE' ? '已报名' : '已取消' : statusLabel(activity.displayStatus)}</Text></View>
             <Text numberOfLines={2} style={[styles.description, { color: theme.colors.textMuted }]}>{activity.subtitle || activity.description || '查看活动详情与参加规则'}</Text>
             <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activityDate(activity)}{activity.locationName ? ` · ${activity.locationName}` : ''}</Text>
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.signupCount}{activity.signupLimit ? ` / ${activity.signupLimit}` : ''} 人报名 · {activity.registrationFee > 0 ? `${activity.registrationFee} 挂号费` : '免费报名'}</Text>
+            {topic ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{topicParticipation ? `审核通过投稿 ${topicParticipation.approvedSubmissionCount} 项` : '话题活动 · 点击进入关联帖子'}</Text> : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.signupCount}{activity.signupLimit ? ` / ${activity.signupLimit}` : ''} 人报名 · {activity.registrationFee > 0 ? `${activity.registrationFee} 挂号费` : '免费报名'}</Text>}
           </View>
         </Pressable>
       }}

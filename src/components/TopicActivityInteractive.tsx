@@ -1,16 +1,20 @@
 import { TopicActionButton, TopicChoice } from '@/src/components/TopicActivityControls'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
+import { useRouter } from 'expo-router'
 import { topicActivityV2Api as api } from '@/src/api/topic-activity-v2'
 import { topicActionMessage, topicErrorMessage, togglePollChoice } from '@/src/lib/topic-activity-v2'
 import { formatServerDate } from '@/src/lib/date'
+import { profileRouteForUid } from '@/src/lib/user-identity'
+import { RemoteImage } from '@/src/components/RemoteImage'
 import { useAppTheme } from '@/src/theme'
 import type { TopicAddress, TopicAddressView, TopicAttempt, TopicLotteryView, TopicPollView, TopicV2View } from '@/src/types/topic-activity-v2'
 
 const emptyAddress: TopicAddress = { recipient: '', phone: '', province: '', city: '', district: '', address: '', remark: '' }
 export function TopicActivityInteractive({ view, authenticated, onChanged }: { view: TopicV2View; authenticated: boolean; onChanged: () => Promise<void> }) {
   const theme = useAppTheme()
+  const router = useRouter()
   const activityId = view.activity.id
   const [poll, setPoll] = useState<TopicPollView | null>(null)
   const [choices, setChoices] = useState<string[]>([])
@@ -18,6 +22,7 @@ export function TopicActivityInteractive({ view, authenticated, onChanged }: { v
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const [testOpen, setTestOpen] = useState(false)
   const [lottery, setLottery] = useState<TopicLotteryView | null>(null)
+  const [winnerPage, setWinnerPage] = useState(1)
   const [addressView, setAddressView] = useState<TopicAddressView | null>(null)
   const [address, setAddress] = useState(emptyAddress)
   const [addressOpen, setAddressOpen] = useState(false)
@@ -33,11 +38,11 @@ export function TopicActivityInteractive({ view, authenticated, onChanged }: { v
     const jobs: Promise<void>[] = []
     if (program?.poll.enabled) jobs.push(api.poll(activityId).then((next) => { setPoll(next); setChoices(next.myChoices) }))
     if (program?.test.enabled && authenticated) jobs.push(api.attempts(activityId).then((next) => setAttempts(next.attempts)))
-    jobs.push(api.lottery(activityId).then(setLottery))
+    jobs.push(api.lottery(activityId, winnerPage, 20).then(setLottery))
     const result = await Promise.allSettled(jobs)
     const failed = result.find((row) => row.status === 'rejected')
     if (failed?.status === 'rejected') throw failed.reason
-  }, [activityId, authenticated, program?.poll, program?.test])
+  }, [activityId, authenticated, program?.poll, program?.test, winnerPage])
   useEffect(() => { void load().catch((cause) => setError(topicErrorMessage(cause, '互动内容暂时无法加载'))) }, [load])
 
   async function run(operation: () => Promise<void>) {
@@ -95,6 +100,7 @@ export function TopicActivityInteractive({ view, authenticated, onChanged }: { v
       {lottery.myEligibility ? <Text style={[styles.meta, muted]}>有效资格 {lottery.myEligibility.count} 次</Text> : null}
       {lottery.config.drawAt ? <Text style={[styles.meta, muted]}>开奖 {formatServerDate(lottery.config.drawAt)}</Text> : null}
       {lottery.config.eligibilityDeadline ? <Text style={[styles.meta, muted]}>资格截止 {formatServerDate(lottery.config.eligibilityDeadline)}</Text> : null}
+      {lottery.state === 'DRAWN' && lottery.draw ? <Text style={[styles.meta, muted]}>开奖批次 {lottery.draw.id} · 候选 {lottery.draw.candidateCount ?? 0} 人 · 中奖 {lottery.draw.winnerCount ?? 0} 人{lottery.draw.drawnAt ? ` · 开奖完成 ${formatServerDate(lottery.draw.drawnAt)}` : ''}</Text> : null}
       {lottery.config.prizes.map((prize) => <View key={prize.id} style={styles.group}><Text style={[styles.body, text]}>{prize.name} × {prize.quantity}</Text><Text style={[styles.meta, muted]}>{prize.description}</Text>{prize.imageUrl ? <Image accessibilityLabel={prize.name} source={{ uri: prize.imageUrl }} style={styles.prizeImage} /> : null}</View>)}
       {winner ? <View style={[styles.result, line]}><Text style={[styles.heading, text]}>你获得了：{winner.prize.name}</Text><Text style={[styles.meta, muted]}>收件信息截止 {formatServerDate(winner.addressDeadline)} · {stateLabels[winner.shippingStatus] || '状态待更新'}</Text>
         {<TopicActionButton label={'查看 / 填写收件信息'} onPress={() => void run(async () => {
@@ -120,7 +126,25 @@ export function TopicActivityInteractive({ view, authenticated, onChanged }: { v
         </> : <Text style={[styles.meta, muted]}>当前状态不允许修改收件信息</Text>}
         {<TopicActionButton label={'关闭'} onPress={() => { setAddress({ ...emptyAddress }); setAddressView(null); setAddressOpen(false); setConsent(false) }} disabled={busy} />}
       </View> : null}
-      {lottery.winners?.length ? <View style={styles.group}><Text style={[styles.heading, text]}>已公布中奖名单</Text>{lottery.winners.map((row, index) => <Text key={index} style={[styles.body, text]}>{row.nickname} · {row.prizeName}</Text>)}</View> : null}
+      {lottery.state === 'DRAWN' && lottery.winners?.length ? <View style={styles.group}>
+        <Text style={[styles.heading, text]}>已公布中奖名单</Text>
+        {lottery.winners.map((row, index) => {
+          const profile = profileRouteForUid(row.uid)
+          const winnerRow = <View style={styles.publicWinnerRow}>
+            <RemoteImage uri={row.avatarUrl} label={row.nickname} style={styles.publicWinnerAvatar} />
+            <View style={styles.group}>
+              <Text style={[styles.body, text]}>{row.nickname} · E院ID {row.uid}</Text>
+              <Text style={[styles.meta, muted]}>{row.prizeName} · {formatServerDate(row.wonAt)}</Text>
+            </View>
+          </View>
+          return profile ? <Pressable key={`${row.uid}:${row.wonAt}:${index}`} accessibilityRole="button" accessibilityLabel={`查看中奖用户 ${row.nickname}`} onPress={() => router.push(profile)}>{winnerRow}</Pressable> : <View key={`${row.nickname}:${row.wonAt}:${index}`}>{winnerRow}</View>
+        })}
+        {lottery.winnerPage && lottery.winnerPage.totalPages > 1 ? <View style={styles.pagination}>
+          <TopicActionButton label="上一页" disabled={winnerPage <= 1 || busy} onPress={() => setWinnerPage((page) => Math.max(1, page - 1))} />
+          <Text style={[styles.meta, muted]}>{lottery.winnerPage.page} / {lottery.winnerPage.totalPages}</Text>
+          <TopicActionButton label="下一页" disabled={winnerPage >= lottery.winnerPage.totalPages || busy} onPress={() => setWinnerPage((page) => Math.min(lottery.winnerPage!.totalPages, page + 1))} />
+        </View> : null}
+      </View> : null}
     </View> : null}
     {busy ? <ActivityIndicator color={theme.colors.accent} /> : null}
     {error ? <View><Text accessibilityRole="alert" style={[styles.body, { color: theme.colors.danger }]}>{error}</Text>{<TopicActionButton label={'重新加载互动内容'} onPress={() => void run(load)} disabled={busy} />}</View> : null}
@@ -135,4 +159,6 @@ const styles = StyleSheet.create({
   input: { minHeight: 44, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, padding: 10, fontSize: 14 },
   result: { gap: 8, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth },
   resultImage: { width: '100%', height: 240 }, prizeImage: { width: 100, height: 100 },
+  publicWinnerRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10 }, publicWinnerAvatar: { width: 38, height: 38, borderRadius: 19 },
+  pagination: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
 })

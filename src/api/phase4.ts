@@ -11,6 +11,7 @@ import type {
   Phase4Board,
   PublicModuleResponse,
   SearchResponse,
+  ScheduledPostsResponse,
 } from '@/src/types/phase4'
 
 function query(params: Record<string, string | number | null | undefined>) {
@@ -28,7 +29,9 @@ export function getFriendsActivity(page = 1, limit = 20, client: Pick<ApiClient,
 
 export const phase4Api = {
   boards: () => apiClient.get<{ boards: Phase4Board[] }>('/api/boards', { authenticated: true }),
-  createPost: (body: { boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls?: string[]; topicNames?: string[] }) => apiClient.post<{ post: { id: string }; detailUrl: string; moderationStatus: string; message: string }>('/api/posts', body, { authenticated: true }),
+  createPost: (body: { boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls?: string[]; topicNames?: string[]; publishMode?: 'IMMEDIATE' | 'SCHEDULED'; scheduledPublishAt?: string; expiryType?: 'TODAY' | 'HOURS_24' | 'DAYS_3' | 'DAYS_7' }, client: Pick<ApiClient, 'post'> = apiClient) => client.post<{ post: { id: string }; detailUrl: string; moderationStatus: string; publicationStatus?: string; scheduledPublishAt?: string | null; message: string }>('/api/posts', body, { authenticated: true }),
+  scheduledPosts: (page = 1, pageSize = 20, client: Pick<ApiClient, 'get'> = apiClient) => client.get<ScheduledPostsResponse>(`/api/posts/scheduled?page=${Math.max(1, Math.floor(page))}&pageSize=${Math.max(1, Math.min(50, Math.floor(pageSize)))}`, { authenticated: true }),
+  cancelScheduledPost: (postId: string, client: Pick<ApiClient, 'request'> = apiClient) => client.request<{ post: { id: string; publicationStatus: string; scheduledPublishAt: string | null }; message: string }>(`/api/posts/${encodeURIComponent(postId)}/schedule`, { method: 'DELETE', authenticated: true }),
   uploadContentImage: (form: FormData) => apiClient.post<{ url: string; mimeType: string }>('/api/uploads/content-image', form, { authenticated: true }),
   draft: () => apiClient.get<DraftResponse>('/api/posts/draft', { authenticated: true }),
   saveDraft: (body: { expectedVersion: number | null; boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls: string[] }) => apiClient.put<DraftWriteResponse>('/api/posts/draft', body, { authenticated: true }),

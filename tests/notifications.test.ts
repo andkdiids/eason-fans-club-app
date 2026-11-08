@@ -121,6 +121,18 @@ test('topic form review and admin-reply notifications open the activity and focu
   assert.equal(target.resolvedRoute, link)
 })
 
+test('ordinary activity result notifications return to Event Center while topic notifications retain the V2 route', () => {
+  const ordinaryLink = '/activities/activity-51?nativeTarget=event-center'
+  const ordinary = resolveNotificationRoute(notification({ type: 'ACTIVITY', category: 'activity', key: null, link: ordinaryLink, targetUrl: ordinaryLink }))
+  assert.equal(ordinary.targetKind, 'activity')
+  assert.deepEqual(ordinary.route, { pathname: '/event-center/[activityId]', params: { activityId: 'activity-51' } })
+  const legacyWebPath = resolveNotificationRoute(notification({ type: 'ACTIVITY', category: 'activity', key: null, link: '/event-center/activity-51', targetUrl: '/event-center/activity-51' }))
+  assert.equal(legacyWebPath.targetKind, 'activity')
+  const topic = resolveNotificationRoute(notification({ type: 'ACTIVITY', category: 'activity', key: null, link: '/activities/activity-52', targetUrl: '/activities/activity-52' }))
+  assert.equal(topic.targetKind, 'topic-activity')
+  assert.deepEqual(topic.route, { pathname: '/activities/[activityId]', params: { activityId: 'activity-52' } })
+})
+
 test('mark-read failure never blocks navigation', async () => {
   const target = resolveNotificationRoute(notification())
   const routes: unknown[] = []
