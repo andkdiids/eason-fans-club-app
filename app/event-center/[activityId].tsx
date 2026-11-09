@@ -1,7 +1,7 @@
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import QRCode from 'react-native-qrcode-svg'
 import { activityCheckinUrl, eventCenterApi, type ActivityLottery, type EventActivityDetail, type EventRegistrationQuestion, type PublicActivityLotteryWinnersPage } from '@/src/api/event-center'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -56,11 +56,13 @@ function ActivityPublicWinners({ activityId, lottery }: { activityId: string; lo
   if (lottery.status === 'RESULTS_UNAVAILABLE') return <Text style={[styles.meta, { color: theme.colors.textMuted }]}>开奖记录暂时无法核验，名单未公开。</Text>
   if (lottery.status !== 'DRAWN') return null
   return <View style={styles.publicWinnerList}>
-    <Text style={[styles.meta, { color: theme.colors.success }]}>中奖名单已公开</Text>
+    {!loading && !error && result?.status === 'DRAWN' ? <Text style={[styles.meta, { color: theme.colors.success }]}>中奖名单已公开</Text> : null}
+    {!loading && !error && result?.status === 'SCHEDULED' ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>尚未开奖。</Text> : null}
+    {!loading && !error && result?.status === 'RESULTS_UNAVAILABLE' ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>开奖记录暂时无法核验，名单未公开。</Text> : null}
     {loading ? <ActivityIndicator color={theme.colors.accent} /> : null}
     {error ? <View style={{ gap: 6 }}><Text accessibilityRole="alert" style={[styles.meta, { color: theme.colors.danger }]}>{error}</Text><Pressable accessibilityRole="button" onPress={() => setRetry((value) => value + 1)}><Text style={{ color: theme.colors.accent }}>重试加载名单</Text></Pressable></View> : null}
-    {!loading && !error && result?.winners.length === 0 ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本批次暂无可公开的中奖记录。</Text> : null}
-    {!loading && !error ? result?.winners.map((row, index) => {
+    {!loading && !error && result?.status === 'DRAWN' && result.winners.length === 0 ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>本批次暂无可公开的中奖记录。</Text> : null}
+    {!loading && !error && result?.status === 'DRAWN' ? result.winners.map((row, index) => {
       const profile = row.uid ? profileRouteForUid(row.uid) : null
       const rowView = <View style={styles.publicWinnerRow}>
         <RemoteImage uri={row.avatarUrl} label={row.nickname} style={styles.publicWinnerAvatar} />
@@ -74,7 +76,7 @@ function ActivityPublicWinners({ activityId, lottery }: { activityId: string; lo
         ? <Pressable key={`${row.uid}:${row.wonAt}:${index}`} accessibilityRole="button" accessibilityLabel={`查看中奖用户 ${row.nickname}`} onPress={() => router.push(profile)}>{rowView}</Pressable>
         : <View key={`${row.nickname}:${row.wonAt}:${index}`}>{rowView}</View>
     }) : null}
-    {result && result.totalPages > 1 ? <View style={styles.winnerPagination}>
+    {result?.status === 'DRAWN' && result.totalPages > 1 ? <View style={styles.winnerPagination}>
       <Pressable accessibilityRole="button" disabled={page <= 1 || loading} onPress={() => setPage((value) => Math.max(1, value - 1))} style={styles.paginationButton}><Text style={{ color: page <= 1 ? theme.colors.textMuted : theme.colors.accent }}>上一页</Text></Pressable>
       <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{result.page} / {result.totalPages} · 共 {result.total} 人</Text>
       <Pressable accessibilityRole="button" disabled={page >= result.totalPages || loading} onPress={() => setPage((value) => Math.min(result.totalPages, value + 1))} style={styles.paginationButton}><Text style={{ color: page >= result.totalPages ? theme.colors.textMuted : theme.colors.accent }}>下一页</Text></Pressable>
@@ -95,22 +97,35 @@ export default function EventCenterDetailScreen() {
   const [showCheckinCode, setShowCheckinCode] = useState(false)
   const [canManageActivities, setCanManageActivities] = useState(false)
   const loadSequence = useRef(0)
+  const operationGeneration = useRef(0)
+  const operationInFlight = useRef(false)
   const topicRedirectRef = useRef<string | null>(null)
 
   const load = useCallback(async () => {
-    if (!activityId) { setError('活动不存在'); setLoading(false); return }
+    if (!activityId) { setError('活动不存在'); setLoading(false); return false }
     const sequence = ++loadSequence.current
     setLoading(true); setError(null)
     try {
       const nextDetail = await eventCenterApi.detail(activityId)
-      if (sequence === loadSequence.current) setDetail(nextDetail)
+      if (sequence === loadSequence.current) { setDetail(nextDetail); return true }
+      return false
     } catch (cause) {
       if (sequence === loadSequence.current) setError(getUserFacingErrorMessage(cause, '活动详情暂时无法读取'))
+      return false
     } finally {
       if (sequence === loadSequence.current) setLoading(false)
     }
   }, [activityId])
-  useEffect(() => { void load() }, [load, sessionGeneration])
+  useFocusEffect(useCallback(() => {
+    void sessionGeneration
+    operationGeneration.current += 1
+    operationInFlight.current = false
+    setDetail(null); setAnswers({}); setShowCheckinCode(false); setBusy(false)
+    topicRedirectRef.current = null
+    if (status === 'authenticated') void load()
+    else setLoading(false)
+    return () => { loadSequence.current += 1; operationGeneration.current += 1; operationInFlight.current = false }
+  }, [load, sessionGeneration, status]))
   useEffect(() => {
     if (!detail || !isTopicActivityType(detail.activity.type) || topicRedirectRef.current === detail.activity.id) return
     topicRedirectRef.current = detail.activity.id
@@ -130,14 +145,17 @@ export default function EventCenterDetailScreen() {
   }, [sessionGeneration, status])
 
   const register = async () => {
-    if (!detail || busy) return
+    if (!detail || operationInFlight.current) return
     const gate = evaluateActivityRegistration(detail.activity, detail.canRegister)
     if (!gate.allowed) { Alert.alert('暂不可报名', activityRegistrationBlockedMessage(gate.reason)); return }
     const missing = detail.questions.find((question) => question.required && !answers[question.id]?.length)
     if (missing) { Alert.alert('请填写报名信息', `请完成“${missing.title}”。`); return }
+    operationInFlight.current = true
+    const generation = operationGeneration.current
     setBusy(true)
     try {
       const result = await eventCenterApi.register(detail.activity.id, answers)
+      if (generation !== operationGeneration.current) return
       setDetail((current) => current ? {
         ...current,
         registration: result.registration || current.registration,
@@ -157,31 +175,41 @@ export default function EventCenterDetailScreen() {
         Alert.alert('报名已提交', '报名状态已更新。', [{ text: '查看状态', onPress: () => void load() }])
       }
     } catch (cause) {
+      if (generation !== operationGeneration.current) return
       const message = getUserFacingErrorMessage(cause, '报名结果暂时无法确认')
       Alert.alert('报名状态待确认', `${message}\n请刷新查看最新状态，暂时不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
-    } finally { setBusy(false) }
+    } finally { if (generation === operationGeneration.current) { operationInFlight.current = false; setBusy(false) } }
   }
 
   const confirmRegistration = () => {
-    if (!detail) return
+    if (!detail || operationInFlight.current) return
     const gate = evaluateActivityRegistration(detail.activity, detail.canRegister)
     if (!gate.allowed) { Alert.alert('暂不可报名', activityRegistrationBlockedMessage(gate.reason)); return }
+    const confirmationGeneration = operationGeneration.current
     const fee = detail.activity.registrationFee
     const feeText = fee > 0 ? `当前报名费为 ${fee} 挂号费，资格与扣费按活动规则处理。` : '此活动当前可免费报名，具体资格按活动规则处理。'
-    Alert.alert('确认报名', `${feeText}\n提交后会按活动规则保存报名资料。`, [{ text: '再看看', style: 'cancel' }, { text: '确认报名', onPress: () => void register() }])
+    Alert.alert('确认报名', `${feeText}\n提交后会按活动规则保存报名资料。`, [{ text: '再看看', style: 'cancel' }, { text: '确认报名', onPress: () => { if (confirmationGeneration === operationGeneration.current) void register() } }])
   }
 
   const cancelRegistration = () => {
-    if (!detail || busy) return
+    if (!detail || operationInFlight.current) return
+    const confirmationGeneration = operationGeneration.current
     Alert.alert('取消报名', '是否按活动规则取消报名并处理退款？', [{ text: '保留报名', style: 'cancel' }, { text: '确认取消', style: 'destructive', onPress: () => void (async () => {
+      if (confirmationGeneration !== operationGeneration.current || operationInFlight.current) return
+      operationInFlight.current = true
+      const generation = operationGeneration.current
       setBusy(true)
       try {
         await eventCenterApi.cancelRegistration(detail.activity.id)
-        Alert.alert('已提交取消', '报名状态已更新。', [{ text: '查看状态', onPress: () => void load() }])
+        if (generation !== operationGeneration.current) return
+        const refreshed = await load()
+        if (generation !== operationGeneration.current) return
+        Alert.alert('已提交取消', refreshed ? '报名状态已更新。' : '取消请求已提交，但最新状态暂时无法读取，请稍后刷新。')
       } catch (cause) {
+        if (generation !== operationGeneration.current) return
         const message = getUserFacingErrorMessage(cause, '取消结果暂时无法确认')
         Alert.alert('状态待确认', `${message}\n请刷新查看最新状态，暂时不要重复提交。`, [{ text: '知道了' }, { text: '刷新状态', onPress: () => void load() }])
-      } finally { setBusy(false) }
+      } finally { if (generation === operationGeneration.current) { operationInFlight.current = false; setBusy(false) } }
     })() }])
   }
 
@@ -306,7 +334,7 @@ export default function EventCenterDetailScreen() {
             </View>)}
           </View> : null}
           <ActivityPublicWinners activityId={activity.id} lottery={lottery} />
-          {lottery.winner ? <View style={[styles.winnerNotice, { backgroundColor: theme.colors.surfaceMuted }]}>
+          {lottery.status === 'DRAWN' && lottery.winner ? <View style={[styles.winnerNotice, { backgroundColor: theme.colors.surfaceMuted }]}>
             <Text style={[styles.prizeName, { color: theme.colors.text }]}>我的抽奖结果</Text>
             <Text style={[styles.body, { color: theme.colors.text }]}>{lottery.winner.tierName} · {lottery.winner.prizeName}</Text>
             <Text style={[styles.meta, { color: theme.colors.success }]}>{lottery.winner.redemptionStatus === 'REDEEMED' ? '已领取' : lottery.winner.redeemable ? '可领取' : lottery.winner.fulfillmentStatus === 'FULFILLED' ? '已发放' : lottery.winner.fulfillmentStatus === 'PENDING' ? '处理中' : '请查看活动说明'}</Text>

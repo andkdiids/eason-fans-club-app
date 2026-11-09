@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activityRegistrationBlockedMessage, evaluateActivityRegistration, isTopicActivityType, topicActivityPostPath } from '@/src/lib/event-center-rules'
+import { activityRegistrationBlockedMessage, evaluateActivityRegistration, isTopicActivityType, mergeRegistrationPages, topicActivityPostPath } from '@/src/lib/event-center-rules'
 import type { EventCenterActivity } from '@/src/api/event-center'
 
 const base: Pick<EventCenterActivity, 'type' | 'status' | 'displayStatus' | 'startsAt' | 'endsAt' | 'registrationStartAt' | 'registrationEndAt'> = {
@@ -31,4 +31,12 @@ test('topic activity is never ordinary registration and routes only through its 
   assert.equal(topicActivityPostPath({ type: 'TOPIC_ACTIVITY', activityPostId: 'post/with space' }), '/post/post%2Fwith%20space')
   assert.equal(topicActivityPostPath({ type: 'TOPIC_ACTIVITY', activityPostId: null }), null)
   assert.equal(topicActivityPostPath({ type: 'OFFLINE', activityPostId: 'post-one' }), null)
+})
+
+
+test('registration pages deduplicate both within and across pages', () => {
+  const entry = (id: string) => ({ activity: { id } })
+  const first = mergeRegistrationPages([], [entry('a'), entry('a'), entry('b')])
+  const second = mergeRegistrationPages(first, [entry('b'), entry('c'), entry('c')])
+  assert.deepEqual(second.map((item) => item.activity.id), ['a', 'b', 'c'])
 })

@@ -78,3 +78,11 @@ test('scheduled post list and cancellation use authenticated existing post API p
   assert.equal(calls[2]?.path, '/api/posts/post%2Fid/schedule')
   assert.equal((calls[2]?.options as { method?: string }).method, 'DELETE')
 })
+
+test('scheduled list reloads on focus and ignores stale cancellation responses', () => {
+  const screen = readFileSync(join(process.cwd(), 'app/scheduled-posts.tsx'), 'utf8')
+  assert.match(screen, /useFocusEffect\(useCallback/)
+  assert.match(screen, /\[load, sessionGeneration, status\]/)
+  assert.match(screen, /confirmationGeneration !== focusGeneration\.current \|\| cancelInFlight\.current/)
+  assert.match(screen, /void load\(1, true\)/)
+})

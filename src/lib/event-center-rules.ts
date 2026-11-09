@@ -20,6 +20,17 @@ function isAfter(value: string | null | undefined, now: number) {
   return !Number.isFinite(timestamp) || timestamp > now
 }
 
+export function mergeRegistrationPages<T extends { activity: { id: string } }>(current: T[], incoming: T[]): T[] {
+  const result = [...current]
+  const seen = new Set(current.map((item) => item.activity.id))
+  for (const item of incoming) {
+    if (seen.has(item.activity.id)) continue
+    seen.add(item.activity.id)
+    result.push(item)
+  }
+  return result
+}
+
 export function isTopicActivityType(type: string | null | undefined) {
   return type?.trim().toUpperCase() === 'TOPIC_ACTIVITY'
 }

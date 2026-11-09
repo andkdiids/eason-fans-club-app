@@ -1,14 +1,14 @@
 import { getUserFacingErrorMessage } from '@/src/api/client'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { eventCenterApi, type EventCenterActivity, type MyActivityRegistration } from '@/src/api/event-center'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
-import { isTopicActivityType, topicActivityPostPath } from '@/src/lib/event-center-rules'
+import { isTopicActivityType, mergeRegistrationPages, topicActivityPostPath } from '@/src/lib/event-center-rules'
 import { useAppTheme } from '@/src/theme'
 
 type Mode = 'all' | 'mine'
@@ -35,7 +35,7 @@ function activityDate(activity: EventCenterActivity) {
 export default function EventCenterScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { status } = useAuth()
+  const { status, sessionGeneration } = useAuth()
   const [mode, setMode] = useState<Mode>('all')
   const [filter, setFilter] = useState<Filter>('ALL')
   const [activities, setActivities] = useState<EventCenterActivity[]>([])
@@ -47,9 +47,13 @@ export default function EventCenterScreen() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const sequence = useRef(0)
+  const loadInFlight = useRef(false)
+  const mineSources = useRef<{ ordinary: number | null; topic: number | null }>({ ordinary: 1, topic: 1 })
   const list = mode === 'all' ? activities.map((activity): ListEntry => ({ kind: 'activity', activity })) : registrations.map((value): ListEntry => ({ kind: 'registration', value }))
 
   const load = useCallback(async (nextPage = 1, refresh = false) => {
+    if (nextPage > 1 && loadInFlight.current) return
+    loadInFlight.current = true
     const requestId = ++sequence.current
     if (refresh) setRefreshing(true)
     else if (nextPage > 1) setLoadingMore(true)
@@ -57,12 +61,15 @@ export default function EventCenterScreen() {
     setError(null)
     try {
       if (mode === 'mine') {
-        if (status === 'unauthenticated') {
+        if (status !== 'authenticated') {
           setRegistrations([]); setHasMore(false); setPage(1)
         } else {
-          const response = await eventCenterApi.mine({ page: nextPage })
+          const sources = nextPage === 1 ? { ordinary: 1, topic: 1 } : mineSources.current
+          const response = await eventCenterApi.mine({ page: nextPage, sources })
           if (requestId !== sequence.current) return
-          setRegistrations((current) => nextPage === 1 ? response.registrations : [...current, ...response.registrations.filter((item) => !current.some((row) => row.activity.id === item.activity.id))])
+          mineSources.current = response.nextSources
+          if (response.partialFailure) setError('部分报名记录暂时无法读取，请继续加载以重试。')
+          setRegistrations((current) => mergeRegistrationPages(nextPage === 1 ? [] : current, response.registrations))
           setHasMore(response.hasMore)
           setPage(response.page)
         }
@@ -76,15 +83,17 @@ export default function EventCenterScreen() {
     } catch (cause) {
       if (requestId === sequence.current) setError(getUserFacingErrorMessage(cause, '活动信息暂时无法读取'))
     } finally {
-      if (requestId === sequence.current) { setLoading(false); setRefreshing(false); setLoadingMore(false) }
+      if (requestId === sequence.current) { loadInFlight.current = false; setLoading(false); setRefreshing(false); setLoadingMore(false) }
     }
   }, [filter, mode, status])
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
+    void sessionGeneration
+    mineSources.current = { ordinary: 1, topic: 1 }
     setActivities([]); setRegistrations([]); setPage(1); setHasMore(false)
     void load(1)
-    return () => { sequence.current += 1 }
-  }, [load])
+    return () => { sequence.current += 1; loadInFlight.current = false }
+  }, [load, sessionGeneration]))
 
   const open = (activity: EventCenterActivity) => {
     if (isTopicActivityType(activity.type)) {
@@ -100,12 +109,12 @@ export default function EventCenterScreen() {
     <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text style={[styles.headerTitle, { color: theme.colors.text }]}>活动中心</Text><View style={styles.back} /></View>
     <View style={styles.tabs}>{([['all', '活动'], ['mine', '我的报名']] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: mode === key }} onPress={() => setMode(key)} style={[styles.tab, { borderBottomColor: mode === key ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: mode === key ? theme.colors.accent : theme.colors.textMuted, fontWeight: '600' }}>{label}</Text></Pressable>)}</View>
     {mode === 'all' ? <View style={styles.filters}>{FILTERS.map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: filter === key }} onPress={() => setFilter(key)} style={[styles.filter, { backgroundColor: filter === key ? theme.colors.accentSoft : 'transparent' }]}><Text style={{ color: filter === key ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}</View> : null}
-    {error && list.length ? <Text accessibilityRole="alert" style={[styles.inlineError, { color: theme.colors.danger }]}>{error}</Text> : null}
+    {error ? <View><Text accessibilityRole="alert" style={[styles.inlineError, { color: theme.colors.danger }]}>{error}</Text>{mode === 'mine' && hasMore && list.length > 0 ? <Pressable accessibilityRole="button" disabled={loadingMore} onPress={() => void load(page + 1)} style={{ paddingHorizontal: 16, paddingBottom: 10 }}><Text style={{ color: theme.colors.accent }}>重试未完成的记录</Text></Pressable> : null}</View> : null}
   </View>
 
   if (needsLogin) return <Screen edges={['top']}><>{header}<View style={styles.center}><Text style={{ color: theme.colors.textMuted }}>登录后查看自己的报名记录</Text><Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={{ color: theme.colors.surface, fontWeight: '700' }}>去登录</Text></Pressable></View></></Screen>
   if (loading && !list.length) return <Screen edges={['top']}><>{header}<View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取活动…</Text></View></></Screen>
-  if (error && !list.length) return <Screen edges={['top']}><>{header}<ErrorView message={error} onRetry={() => void load(1, true)} /></></Screen>
+  if (error && !list.length && !hasMore) return <Screen edges={['top']}><>{header}<ErrorView message={error} onRetry={() => void load(1, true)} /></></Screen>
 
   return <Screen edges={['top']}>
     <FlatList
@@ -118,9 +127,9 @@ export default function EventCenterScreen() {
       contentContainerStyle={styles.list}
       ListHeaderComponent={header}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(1, true)} tintColor={theme.colors.accent} />}
-      onEndReached={() => { if (!loadingMore && hasMore) void load(page + 1) }}
+      onEndReached={() => { if (!loading && !refreshing && !loadingMore && hasMore) void load(page + 1) }}
       onEndReachedThreshold={0.4}
-      ListEmptyComponent={<View style={styles.empty}><Text style={{ color: theme.colors.textMuted }}>{mode === 'mine' ? '暂无活动报名记录' : '目前没有可展示的活动'}</Text></View>}
+      ListEmptyComponent={<View style={styles.empty}><Text style={{ color: theme.colors.textMuted }}>{mode === 'mine' && hasMore ? '本页没有符合条件的记录' : mode === 'mine' ? '暂无活动报名记录' : '目前没有可展示的活动'}</Text>{mode === 'mine' && hasMore && !loadingMore ? <Pressable accessibilityRole="button" onPress={() => void load(page + 1)}><Text style={{ color: theme.colors.accent }}>继续加载</Text></Pressable> : null}</View>}
       ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.accent} style={{ padding: 18 }} /> : <View style={{ height: 20 }} />}
       renderItem={({ item }) => {
         const activity = item.kind === 'activity' ? item.activity : item.value.activity

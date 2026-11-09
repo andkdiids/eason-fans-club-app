@@ -111,6 +111,7 @@ test('My Registrations adds only approved, counted topic participation once per 
   ], page: 1, pageSize: 20, total: 2, hasMore: false }
   const topic = { participations: [
     topicParticipation,
+    { ...topicParticipation, approvedSubmissionCount: 3 },
     { ...topicParticipation, activity: { ...topicActivity, id: 'topic-pending' }, approvedSubmissionCount: 0, status: 'PENDING', countedInActivity: false },
     { ...topicParticipation, activity: { ...topicActivity, id: 'topic-rejected' }, approvedSubmissionCount: 0, status: 'REJECTED', countedInActivity: false },
   ], page: 1, pageSize: 20, total: 3, hasMore: false }
@@ -205,4 +206,112 @@ test('dedicated event center route leaves the topic activity route intact', () =
   assert.match(stickerRoute, /stickersApi\.list/)
   assert.match(stickerRoute, /stickersApi\.add/)
   assert.doesNotMatch(stickerRoute, /购买成功|支付成功|price\s*:/)
+})
+
+test('activity list invalidates prior accounts and guards concurrent pagination', () => {
+  const screen = readFileSync(join(process.cwd(), 'app/event-center/index.tsx'), 'utf8')
+  assert.match(screen, /nextPage > 1 && loadInFlight\.current/)
+  assert.match(screen, /\[load, sessionGeneration\]/)
+})
+
+
+test('registration sources advance independently and finished source is not fetched again', async () => {
+  const ordinary = { registrations: [], page: 1, pageSize: 20, total: 0, hasMore: false }
+  const topic = { participations: [], page: 1, pageSize: 20, total: 21, hasMore: true }
+  const first = mockClient([ordinary, topic])
+  const result = await eventCenterApi.mine({ sources: { ordinary: 1, topic: 1 } }, first.client)
+  assert.deepEqual(result.nextSources, { ordinary: null, topic: 2 })
+  assert.equal(result.total, null)
+  const second = mockClient([{ participations: [], page: 2, pageSize: 20, total: 21, hasMore: false }])
+  const next = await eventCenterApi.mine({ page: 2, sources: result.nextSources }, second.client)
+  assert.deepEqual(second.calls.map((call) => call.path), ['/api/activities/me/topic-participations?page=2&pageSize=20'])
+  assert.deepEqual(next.nextSources, { ordinary: null, topic: null })
+  assert.equal(next.hasMore, false)
+})
+
+test('a failed source retains its page while a successful source continues', async () => {
+  const client = { get: async (path: string, _options: unknown, parse?: (value: unknown) => unknown) => {
+    if (path.includes('topic-participations')) throw new Error('network')
+    const value = { registrations: [{ activity, registration: { id: 'ordinary-success', status: 'ACTIVE' } }], page: 1, pageSize: 20, total: 1, hasMore: false }
+    return parse ? parse(value) : value
+  } } as unknown as ApiClient
+  const result = await eventCenterApi.mine({ sources: { ordinary: 1, topic: 1 } }, client)
+  assert.deepEqual(result.registrations.map((row) => row.activity.id), [activity.id])
+  assert.equal(result.partialFailure, true)
+  assert.equal(result.hasMore, true)
+  assert.deepEqual(result.nextSources, { ordinary: null, topic: 1 })
+})
+
+test('both failed registration sources report an error', async () => {
+  const client = { get: async () => { throw new Error('network') } } as unknown as ApiClient
+  await assert.rejects(eventCenterApi.mine({ sources: { ordinary: 1, topic: 1 } }, client), /network/)
+})
+
+
+test('ordinary registration pages continue after topic source finishes', async () => {
+  const first = mockClient([
+    { registrations: [], page: 1, pageSize: 20, total: 21, hasMore: true },
+    { participations: [], page: 1, pageSize: 20, total: 0, hasMore: false },
+  ])
+  const result = await eventCenterApi.mine({ sources: { ordinary: 1, topic: 1 } }, first.client)
+  assert.deepEqual(result.nextSources, { ordinary: 2, topic: null })
+  const second = mockClient([{ registrations: [], page: 2, pageSize: 20, total: 21, hasMore: false }])
+  const next = await eventCenterApi.mine({ page: 2, sources: result.nextSources }, second.client)
+  assert.deepEqual(second.calls.map((call) => call.path), ['/api/activities/me/registrations?page=2&pageSize=20'])
+  assert.equal(next.hasMore, false)
+  const finished = mockClient([])
+  const empty = await eventCenterApi.mine({ sources: { ordinary: null, topic: null } }, finished.client)
+  assert.equal(finished.calls.length, 0)
+  assert.equal(empty.hasMore, false)
+})
+
+
+test('failed ordinary source retries its exact page while topic progress is retained', async () => {
+  const topicActivity = { ...activity, id: 'topic-retry', type: 'TOPIC_ACTIVITY' }
+  const topic = { participations: [{ activity: topicActivity, approvedSubmissionCount: 1, countedInActivity: true }], page: 2, pageSize: 20, total: 40, hasMore: true }
+  const client = { get: async (path: string, _options: unknown, parse?: (value: unknown) => unknown) => {
+    if (path.includes('/registrations')) throw new Error('network')
+    return parse ? parse(topic) : topic
+  } } as unknown as ApiClient
+  const result = await eventCenterApi.mine({ page: 3, sources: { ordinary: 3, topic: 2 } }, client)
+  assert.deepEqual(result.registrations.map((row) => row.activity.id), ['topic-retry'])
+  assert.deepEqual(result.nextSources, { ordinary: 3, topic: 3 })
+  assert.equal(result.partialFailure, true)
+})
+
+test('activity screens protect focus and duplicate mutations across account changes', () => {
+  const list = readFileSync(join(process.cwd(), 'app/event-center/index.tsx'), 'utf8')
+  const detail = readFileSync(join(process.cwd(), 'app/event-center/[activityId].tsx'), 'utf8')
+  assert.match(list, /useFocusEffect\(useCallback/)
+  assert.match(list, /重试未完成的记录/)
+  assert.match(detail, /operationInFlight\.current/)
+  assert.match(detail, /confirmationGeneration === operationGeneration\.current/)
+  assert.match(detail, /generation !== operationGeneration\.current/)
+  assert.match(detail, /await load\(\)/)
+})
+
+
+test('malformed topic activity keeps ordinary data and retries only topic page', async () => {
+  const ordinary = { registrations: [{ activity, registration: { id: 'registration-01', status: 'ACTIVE' } }], page: 1, pageSize: 20, total: 1, hasMore: false }
+  const topic = { participations: [{ activity: null, approvedSubmissionCount: 1, countedInActivity: true }], page: 1, pageSize: 20, total: 1, hasMore: false }
+  const { client } = mockClient([ordinary, topic])
+  const result = await eventCenterApi.mine({ sources: { ordinary: 1, topic: 1 } }, client)
+  assert.deepEqual(result.registrations.map((row) => row.activity.id), [activity.id])
+  assert.equal(result.partialFailure, true)
+  assert.deepEqual(result.nextSources, { ordinary: null, topic: 1 })
+})
+
+
+test('undrawn or unverifiable winner pages reject winner data and never render it', async () => {
+  for (const status of ['SCHEDULED', 'RESULTS_UNAVAILABLE']) {
+    const invalid = mockClient([{ status, winners: [{ nickname: 'x', prizeName: 'y' }], page: 1, pageSize: 20, total: 1, totalPages: 1 }])
+    await assert.rejects(eventCenterApi.publicWinners('activity-01', 'lottery-01', 1, 20, invalid.client))
+    const valid = mockClient([{ status, winners: [], page: 1, pageSize: 20, total: 0, totalPages: 0 }])
+    const result = await eventCenterApi.publicWinners('activity-01', 'lottery-01', 1, 20, valid.client)
+    assert.equal(result.status, status)
+    assert.deepEqual(result.winners, [])
+  }
+  const screen = readFileSync(join(process.cwd(), 'app/event-center/[activityId].tsx'), 'utf8')
+  assert.match(screen, /result\?\.status === 'DRAWN' \? result\.winners\.map/)
+  assert.match(screen, /lottery\.status === 'DRAWN' && lottery\.winner/)
 })

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -23,8 +23,13 @@ export default function ScheduledPostsScreen() {
   const [busyPostId, setBusyPostId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const sequence = useRef(0)
+  const loadInFlight = useRef(false)
+  const focusGeneration = useRef(0)
+  const cancelInFlight = useRef(false)
 
   const load = useCallback(async (nextPage = 1, refresh = false) => {
+    if (nextPage > 1 && loadInFlight.current) return
+    loadInFlight.current = true
     const requestId = ++sequence.current
     if (refresh) setRefreshing(true)
     else if (nextPage > 1) setLoadingMore(true)
@@ -39,32 +44,44 @@ export default function ScheduledPostsScreen() {
     } catch (cause) {
       if (requestId === sequence.current) setError(getUserFacingErrorMessage(cause, '待发布内容暂时无法读取'))
     } finally {
-      if (requestId === sequence.current) { setLoading(false); setRefreshing(false); setLoadingMore(false) }
+      if (requestId === sequence.current) { loadInFlight.current = false; setLoading(false); setRefreshing(false); setLoadingMore(false) }
     }
   }, [])
 
-  useEffect(() => {
-    setPosts([]); setPage(1); setHasMore(false)
+  useFocusEffect(useCallback(() => {
+    // Re-run on account switches even while this route remains focused.
+    void sessionGeneration
+    focusGeneration.current += 1
+    cancelInFlight.current = false
+    setPosts([]); setPage(1); setHasMore(false); setBusyPostId(null)
     if (status === 'authenticated') void load(1)
     else { setLoading(false); setPosts([]) }
-    return () => { sequence.current += 1 }
-  }, [load, sessionGeneration, status])
+    return () => { sequence.current += 1; focusGeneration.current += 1; cancelInFlight.current = false; loadInFlight.current = false }
+  }, [load, sessionGeneration, status]))
 
   const cancel = (post: ScheduledPostItem) => {
+    if (cancelInFlight.current) return
     if (post.moderationStatus !== 'APPROVED') {
       Alert.alert('暂不能取消', '该内容尚未审核通过，当前发布流程不支持取消操作。')
       return
     }
+    const confirmationGeneration = focusGeneration.current
     Alert.alert('取消定时发布', '确认后将取消本条定时发布。', [
       { text: '继续等待', style: 'cancel' },
       { text: '确认取消', style: 'destructive', onPress: () => void (async () => {
+        if (confirmationGeneration !== focusGeneration.current || cancelInFlight.current) return
+        cancelInFlight.current = true
+        const requestId = focusGeneration.current
         setBusyPostId(post.id)
         try {
           await phase4Api.cancelScheduledPost(post.id)
-          setPosts((current) => current.filter((item) => item.id !== post.id))
+          if (requestId === focusGeneration.current) {
+            setPosts((current) => current.filter((item) => item.id !== post.id))
+            void load(1, true)
+          }
         } catch (cause) {
-          Alert.alert('取消未确认', getUserFacingErrorMessage(cause, '取消失败，请刷新查看最新状态。'))
-        } finally { setBusyPostId(null) }
+          if (requestId === focusGeneration.current) Alert.alert('取消未确认', getUserFacingErrorMessage(cause, '取消失败，请刷新查看最新状态。'))
+        } finally { if (requestId === focusGeneration.current) { cancelInFlight.current = false; setBusyPostId(null) } }
       })() },
     ])
   }
@@ -83,10 +100,10 @@ export default function ScheduledPostsScreen() {
     <FlatList
       data={posts}
       keyExtractor={(item) => item.id}
-      ListHeaderComponent={header}
+      ListHeaderComponent={<>{header}{error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger, padding: 14 }}>{error}</Text> : null}</>}
       contentContainerStyle={styles.list}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(1, true)} tintColor={theme.colors.accent} />}
-      onEndReached={() => { if (!loadingMore && hasMore) void load(page + 1) }}
+      onEndReached={() => { if (!loading && !refreshing && !loadingMore && hasMore) void load(page + 1) }}
       onEndReachedThreshold={0.4}
       ListEmptyComponent={<View style={styles.empty}><Text style={{ color: theme.colors.textMuted }}>{error || '暂无待发布内容'}</Text></View>}
       ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.accent} style={{ padding: 18 }} /> : null}

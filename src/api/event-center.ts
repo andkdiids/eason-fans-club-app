@@ -367,6 +367,7 @@ export const eventCenterApi = {
     (payload) => {
       const value = rootRecord(payload)
       if (!Array.isArray(value.winners) || !['SCHEDULED', 'DRAWN', 'RESULTS_UNAVAILABLE'].includes(String(value.status))) throw contractError()
+      if (value.status !== 'DRAWN' && value.winners.length > 0) throw contractError()
       const winners = value.winners.flatMap((item) => {
         const row = asRecord(item)
         if (!row || typeof row.nickname !== 'string' || typeof row.prizeName !== 'string') return []
@@ -384,12 +385,13 @@ export const eventCenterApi = {
       return { status: value.status as PublicActivityLotteryWinnersPage['status'], winners, page: Number(value.page) || 1, pageSize: Number(value.pageSize) || 20, total: Number(value.total) || 0, totalPages: Number(value.totalPages) || 0 }
     },
   ),
-  mine: async (options: { page?: number; pageSize?: number } = {}, client: ApiClient = apiClient) => {
+  mine: async (options: { page?: number; pageSize?: number; sources?: { ordinary: number | null; topic: number | null } } = {}, client: ApiClient = apiClient) => {
     const page = options.page || 1
     const pageSize = options.pageSize || 20
-    const [ordinary, topic] = await Promise.all([
-      client.get<{ registrations: MyActivityRegistration[]; page: number; pageSize: number; total: number; hasMore: boolean }>(
-        `/api/activities/me/registrations?page=${page}&pageSize=${pageSize}`,
+    const sources = options.sources ?? { ordinary: page, topic: page }
+    const [ordinaryResult, topicResult] = await Promise.allSettled([
+      sources.ordinary === null ? Promise.resolve({ registrations: [] as MyActivityRegistration[], page: 0, pageSize, total: 0, hasMore: false }) : client.get<{ registrations: MyActivityRegistration[]; page: number; pageSize: number; total: number; hasMore: boolean }>(
+        `/api/activities/me/registrations?page=${sources.ordinary}&pageSize=${pageSize}`,
         { authenticated: true },
         (payload) => {
       const value = rootRecord(payload)
@@ -412,21 +414,39 @@ export const eventCenterApi = {
       return { registrations, page, pageSize, total, hasMore: value.hasMore === true }
         },
       ),
-      activitiesApi.mine(page, client),
+      sources.topic === null ? Promise.resolve({ participations: [] as TopicParticipation[], page: 0, pageSize: 20, total: 0, hasMore: false }) : activitiesApi.mine(sources.topic, client),
     ])
+    if (ordinaryResult.status === 'rejected' && topicResult.status === 'rejected') throw ordinaryResult.reason
+    const ordinaryFailed = ordinaryResult.status === 'rejected'
+    let topicFailed = topicResult.status === 'rejected'
+    const ordinary = ordinaryResult.status === 'fulfilled' ? ordinaryResult.value : { registrations: [] as MyActivityRegistration[], hasMore: false }
+    const topic = topicResult.status === 'fulfilled' ? topicResult.value : { participations: [] as TopicParticipation[], hasMore: false }
     const registrationEntries = ordinary.registrations.filter((entry) => !isTopicActivityType(entry.activity.type))
     const registeredActivityIds = new Set(registrationEntries.map((entry) => entry.activity.id))
-    const approvedTopicEntries: MyActivityRegistration[] = topic.participations.flatMap((participation) => {
-      const activity = activityRecord(participation.activity)
-      if (!isTopicActivityType(activity.type) || !participation.countedInActivity || participation.approvedSubmissionCount <= 0 || registeredActivityIds.has(activity.id)) return []
-      return [{ kind: 'topic-participation', activity, participation }]
-    })
+    let approvedTopicEntries: MyActivityRegistration[] = []
+    try {
+      approvedTopicEntries = topic.participations.flatMap((participation) => {
+        const activity = activityRecord(participation.activity)
+        if (!isTopicActivityType(activity.type) || !participation.countedInActivity || participation.approvedSubmissionCount <= 0 || registeredActivityIds.has(activity.id)) return []
+        registeredActivityIds.add(activity.id)
+        return [{ kind: 'topic-participation', activity, participation }]
+      })
+    } catch {
+      topicFailed = true
+      approvedTopicEntries = []
+    }
     return {
       registrations: [...registrationEntries, ...approvedTopicEntries],
       page,
       pageSize,
-      total: ordinary.total + approvedTopicEntries.length,
-      hasMore: ordinary.hasMore || topic.hasMore,
+      // The topic total includes unapproved submissions, so no combined total is authoritative.
+      total: null,
+      hasMore: ordinaryFailed || topicFailed || ordinary.hasMore || topic.hasMore,
+      partialFailure: ordinaryFailed || topicFailed,
+      nextSources: {
+        ordinary: ordinaryFailed ? sources.ordinary : sources.ordinary !== null && ordinary.hasMore ? sources.ordinary + 1 : null,
+        topic: topicFailed ? sources.topic : sources.topic !== null && topic.hasMore ? sources.topic + 1 : null,
+      },
     }
   },
   register: async (activityId: string, answers: Record<string, string | string[]>, client: ApiClient = apiClient) => client.post<EventRegistrationResult>(
