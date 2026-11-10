@@ -20,6 +20,20 @@ export type CloudDraft = {
 export type DraftResponse = { ok: boolean; draftCount: number; draft: CloudDraft | null }
 export type DraftWriteResponse = { ok: boolean; draft: CloudDraft }
 
+export type ScheduledPostItem = {
+  id: string
+  title: string
+  content: string
+  summary: string
+  scheduledPublishAt: string
+  publicationStatus: 'SCHEDULED'
+  moderationStatus: string
+  boardName: string | null
+  coverUrl: string | null
+  createdAt: string
+}
+export type ScheduledPostsResponse = { posts: ScheduledPostItem[]; page: number; pageSize: number; total: number; hasMore: boolean }
+
 type PublicBadgeSummary = {
   id?: string
   name?: string

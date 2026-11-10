@@ -1,5 +1,7 @@
 import { ApiError, apiClient } from '@/src/api/client'
 import type { ApiClient } from '@/src/api/client'
+import { activitiesApi, type TopicParticipation } from '@/src/api/activities'
+import { isTopicActivityType } from '@/src/lib/event-center-rules'
 
 export type EventRegistrationQuestion = {
   id: string
@@ -16,6 +18,7 @@ export type EventCenterActivity = {
   subtitle?: string | null
   description: string
   type: string
+  activityPostId?: string | null
   status: string
   displayStatus: string
   verificationMode?: 'NONE' | 'MANUAL' | 'QR'
@@ -77,6 +80,27 @@ export type ActivityLotteryPrize = {
   virtualPrizeType: string | null
   badge: { id: string; name: string; imageUrl: string | null } | null
   registrationFeeAmount: number | null
+  winners: PublicActivityLotteryWinner[]
+}
+
+export type PublicActivityLotteryWinner = {
+  nickname: string
+  uid: number | null
+  avatarUrl: string | null
+  tierName: string
+  prizeName: string
+  wonAt: string | null
+  rewardStatus: string | null
+  rewardAt: string | null
+}
+
+export type PublicActivityLotteryWinnersPage = {
+  status: 'SCHEDULED' | 'DRAWN' | 'RESULTS_UNAVAILABLE'
+  winners: PublicActivityLotteryWinner[]
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
 }
 
 export type ActivityLotteryWinner = {
@@ -99,7 +123,7 @@ export type ActivityLottery = {
   title: string
   description: string | null
   drawAt: string | null
-  status: 'SCHEDULED' | 'DRAWN'
+  status: 'SCHEDULED' | 'DRAWN' | 'RESULTS_UNAVAILABLE'
   eligibleCount: number | null
   winnerCount: number | null
   drawnAt: string | null
@@ -120,8 +144,13 @@ export type EventActivityDetail = {
 }
 
 export type MyActivityRegistration = {
+  kind: 'registration'
   activity: EventCenterActivity
   registration: EventRegistration
+} | {
+  kind: 'topic-participation'
+  activity: EventCenterActivity
+  participation: TopicParticipation
 }
 
 type RecordValue = Record<string, unknown>
@@ -186,6 +215,20 @@ function activityLotteryRecord(value: unknown): ActivityLottery | null {
     const badge = badgeRaw && typeof badgeRaw.id === 'string' && typeof badgeRaw.name === 'string'
       ? { id: badgeRaw.id, name: badgeRaw.name, imageUrl: nullableString(badgeRaw.imageUrl) }
       : null
+    const winners = Array.isArray(prize.winners) ? prize.winners.flatMap((winnerValue) => {
+      const winner = asRecord(winnerValue)
+      if (!winner || typeof winner.nickname !== 'string' || typeof winner.prizeName !== 'string') return []
+      return [{
+        nickname: winner.nickname,
+        uid: typeof winner.uid === 'number' && Number.isSafeInteger(winner.uid) ? winner.uid : null,
+        avatarUrl: nullableString(winner.avatarUrl),
+        tierName: typeof winner.tierName === 'string' ? winner.tierName : '',
+        prizeName: winner.prizeName,
+        wonAt: nullableString(winner.wonAt),
+        rewardStatus: nullableString(winner.rewardStatus),
+        rewardAt: nullableString(winner.rewardAt),
+      }]
+    }) : []
     return [{
       id: prize.id,
       tierName: nullableString(prize.tierName),
@@ -197,6 +240,7 @@ function activityLotteryRecord(value: unknown): ActivityLottery | null {
       virtualPrizeType: nullableString(prize.virtualPrizeType),
       badge,
       registrationFeeAmount: typeof prize.registrationFeeAmount === 'number' ? prize.registrationFeeAmount : null,
+      winners,
     }]
   }) : []
   const winnerRaw = asRecord(row.winner)
@@ -251,6 +295,7 @@ function activityRecord(value: unknown): EventCenterActivity {
     subtitle: typeof row.subtitle === 'string' ? row.subtitle : null,
     description: typeof row.description === 'string' ? row.description : '',
     type: typeof row.type === 'string' ? row.type : 'OTHER',
+    activityPostId: nullableString(row.activityPostId),
     status: typeof row.status === 'string' ? row.status : 'PUBLISHED',
     displayStatus: typeof row.displayStatus === 'string' ? row.displayStatus : 'UPCOMING',
     verificationMode: row.verificationMode === 'QR' || row.verificationMode === 'MANUAL' || row.verificationMode === 'NONE' ? row.verificationMode : undefined,
@@ -316,10 +361,39 @@ export const eventCenterApi = {
       }
     },
   ),
-  mine: async (options: { page?: number; pageSize?: number } = {}, client: ApiClient = apiClient) => client.get<{ registrations: MyActivityRegistration[]; page: number; pageSize: number; total: number; hasMore: boolean }>(
-    `/api/activities/me/registrations?page=${options.page || 1}&pageSize=${options.pageSize || 20}`,
+  publicWinners: async (activityId: string, lotteryId: string, page = 1, pageSize = 20, client: ApiClient = apiClient) => client.get<PublicActivityLotteryWinnersPage>(
+    `/api/activities/${encodeURIComponent(activityId)}/lottery-winners?lotteryId=${encodeURIComponent(lotteryId)}&page=${Math.max(1, Math.floor(page))}&pageSize=${Math.max(1, Math.min(50, Math.floor(pageSize)))}`,
     { authenticated: true },
     (payload) => {
+      const value = rootRecord(payload)
+      if (!Array.isArray(value.winners) || !['SCHEDULED', 'DRAWN', 'RESULTS_UNAVAILABLE'].includes(String(value.status))) throw contractError()
+      if (value.status !== 'DRAWN' && value.winners.length > 0) throw contractError()
+      const winners = value.winners.flatMap((item) => {
+        const row = asRecord(item)
+        if (!row || typeof row.nickname !== 'string' || typeof row.prizeName !== 'string') return []
+        return [{
+          nickname: row.nickname,
+          uid: typeof row.uid === 'number' && Number.isSafeInteger(row.uid) ? row.uid : null,
+          avatarUrl: nullableString(row.avatarUrl),
+          tierName: typeof row.tierName === 'string' ? row.tierName : '',
+          prizeName: row.prizeName,
+          wonAt: nullableString(row.wonAt),
+          rewardStatus: nullableString(row.rewardStatus),
+          rewardAt: nullableString(row.rewardAt),
+        }]
+      })
+      return { status: value.status as PublicActivityLotteryWinnersPage['status'], winners, page: Number(value.page) || 1, pageSize: Number(value.pageSize) || 20, total: Number(value.total) || 0, totalPages: Number(value.totalPages) || 0 }
+    },
+  ),
+  mine: async (options: { page?: number; pageSize?: number; sources?: { ordinary: number | null; topic: number | null } } = {}, client: ApiClient = apiClient) => {
+    const page = options.page || 1
+    const pageSize = options.pageSize || 20
+    const sources = options.sources ?? { ordinary: page, topic: page }
+    const [ordinaryResult, topicResult] = await Promise.allSettled([
+      sources.ordinary === null ? Promise.resolve({ registrations: [] as MyActivityRegistration[], page: 0, pageSize, total: 0, hasMore: false }) : client.get<{ registrations: MyActivityRegistration[]; page: number; pageSize: number; total: number; hasMore: boolean }>(
+        `/api/activities/me/registrations?page=${sources.ordinary}&pageSize=${pageSize}`,
+        { authenticated: true },
+        (payload) => {
       const value = rootRecord(payload)
       if (!Array.isArray(value.registrations)) throw contractError()
       const registrations = value.registrations.flatMap((item) => {
@@ -327,6 +401,7 @@ export const eventCenterApi = {
         const registrationRaw = asRecord(row?.registration)
         if (!row || !registrationRaw || typeof registrationRaw.id !== 'string' || (registrationRaw.status !== 'ACTIVE' && registrationRaw.status !== 'CANCELLED')) return []
         return [{
+          kind: 'registration' as const,
           activity: activityRecord(row.activity),
           registration: {
             ...registrationRecord(registrationRaw)!,
@@ -337,8 +412,43 @@ export const eventCenterApi = {
       const pageSize = Number(value.pageSize) || 20
       const total = Number(value.total) || 0
       return { registrations, page, pageSize, total, hasMore: value.hasMore === true }
-    },
-  ),
+        },
+      ),
+      sources.topic === null ? Promise.resolve({ participations: [] as TopicParticipation[], page: 0, pageSize: 20, total: 0, hasMore: false }) : activitiesApi.mine(sources.topic, client),
+    ])
+    if (ordinaryResult.status === 'rejected' && topicResult.status === 'rejected') throw ordinaryResult.reason
+    const ordinaryFailed = ordinaryResult.status === 'rejected'
+    let topicFailed = topicResult.status === 'rejected'
+    const ordinary = ordinaryResult.status === 'fulfilled' ? ordinaryResult.value : { registrations: [] as MyActivityRegistration[], hasMore: false }
+    const topic = topicResult.status === 'fulfilled' ? topicResult.value : { participations: [] as TopicParticipation[], hasMore: false }
+    const registrationEntries = ordinary.registrations.filter((entry) => !isTopicActivityType(entry.activity.type))
+    const registeredActivityIds = new Set(registrationEntries.map((entry) => entry.activity.id))
+    let approvedTopicEntries: MyActivityRegistration[] = []
+    try {
+      approvedTopicEntries = topic.participations.flatMap((participation) => {
+        const activity = activityRecord(participation.activity)
+        if (!isTopicActivityType(activity.type) || !participation.countedInActivity || participation.approvedSubmissionCount <= 0 || registeredActivityIds.has(activity.id)) return []
+        registeredActivityIds.add(activity.id)
+        return [{ kind: 'topic-participation', activity, participation }]
+      })
+    } catch {
+      topicFailed = true
+      approvedTopicEntries = []
+    }
+    return {
+      registrations: [...registrationEntries, ...approvedTopicEntries],
+      page,
+      pageSize,
+      // The topic total includes unapproved submissions, so no combined total is authoritative.
+      total: null,
+      hasMore: ordinaryFailed || topicFailed || ordinary.hasMore || topic.hasMore,
+      partialFailure: ordinaryFailed || topicFailed,
+      nextSources: {
+        ordinary: ordinaryFailed ? sources.ordinary : sources.ordinary !== null && ordinary.hasMore ? sources.ordinary + 1 : null,
+        topic: topicFailed ? sources.topic : sources.topic !== null && topic.hasMore ? sources.topic + 1 : null,
+      },
+    }
+  },
   register: async (activityId: string, answers: Record<string, string | string[]>, client: ApiClient = apiClient) => client.post<EventRegistrationResult>(
     `/api/activities/${encodeURIComponent(activityId)}/register`,
     { confirm: true, answers },

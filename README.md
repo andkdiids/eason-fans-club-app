@@ -2,8 +2,8 @@
 
 私家E院（EasonFansClub）真正的 React Native + Expo + TypeScript 移动端 App。
 
-- 项目路径：`E:\Eason\eason-fans-club-app`
-- 当前阶段：Phase 1～4 completed locally / Android first / iOS compatible
+- 项目路径：`E:\ECFC-activity-center`（RC14 发布前）
+- 当前阶段：RC14 开发中；生产、接口联调和设备验收状态见项目状态文档
 - Expo SDK：57
 - Android package：`fans.ecfc.app`
 - Scheme：`ecfc`
@@ -49,7 +49,7 @@ EXPO_PUBLIC_API_BASE_URL=https://example.com
 
 移动端使用独立的 Bearer Access Token + 可轮换 Refresh Token 接口。Access Token 只保存在运行时内存；Refresh Token 只保存于 Expo SecureStore；Web 端 HttpOnly Cookie 会话保持独立。
 
-移动端只通过 HTTPS API 访问服务端，不包含 Prisma、MySQL 连接或数据库凭证。本项目不创建正式签名 keystore，不执行 EAS production build，不连接生产数据库，不写入生产业务数据。
+移动端只通过 HTTPS API 访问服务端，不包含 Prisma、MySQL 连接或数据库凭证。正式签名与发布须使用受保护的现有流程；客户端不直接连接生产数据库，也不保存数据库凭据。
 
 ## Phase 4 已实现
 
@@ -59,10 +59,10 @@ EXPO_PUBLIC_API_BASE_URL=https://example.com
 - 个人主页：本人/他人公开资料、勋章、公开帖子分页、好友关系操作
 - 好友与通讯录：申请、接受、拒绝、删除、真实分组筛选与分组归属调整
 
-Phase 4 复用现有 Web API；移动端的 Phase 4 Web Bearer 兼容层仍需单独发布后，才能进行线上真机写入链路验证。
+移动端复用现有 Web API；实际接口可用性和认证兼容性以目标环境的联调结果为准。
 
 ## 尚未实现
 
-- 私信、Push、活动、贝多芬与我、娱乐天空
+- 各模块的生产接口及设备验收状态见 `docs/PROJECT_STATE.md`；页面或代码存在不代表生产验收通过
 - 好友分组创建/重命名/删除 UI
-- 正式 APK/AAB 构建与发布
+- RC14 正式签名 APK、真机覆盖升级及发布尚待完成

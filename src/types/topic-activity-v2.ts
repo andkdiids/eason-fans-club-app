@@ -60,7 +60,9 @@ export type TopicLotteryView = {
   config?: { title: string; description: string; drawAt: string | null; eligibilityDeadline: string | null; addressDeadline: string | null
     prizes: { id: string; name: string; description: string; imageUrl: string | null; quantity: number }[] } | null
   myWinner?: { id: string; prize: { name: string; imageUrl: string | null; description: string }; wonAt: string; addressDeadline: string; shippingStatus: string; addressSaved: boolean } | null
-  winners?: { nickname: string; uid: string; prizeName: string }[]
+  winners?: { nickname: string; uid: number; avatarUrl: string | null; prizeName: string; wonAt: string }[]
+  winnerPage?: { page: number; pageSize: number; total: number; totalPages: number }
+  draw?: { id: string; state: string; frozenAt: string | null; drawnAt: string | null; candidateCount: number | null; winnerCount: number | null; errorCode: string | null } | null
 }
 export type TopicAddress = { recipient: string; phone: string; province: string; city: string; district: string; address: string; remark: string }
 export type TopicAddressView = {

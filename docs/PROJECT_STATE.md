@@ -1,0 +1,41 @@
+# 项目状态
+
+初始化记录：2026-11-10。状态是快照，后续任务必须重新核实。
+
+## 已验证的代码和 Git 事实
+
+- APP：`andkdiids/eason-fans-club-app`，工作区 `E:\ECFC-activity-center`；分支 `feature/activity-center-rc14`，HEAD `d1cadd9ff702518a42c1a78401bc95fc56794c7a`；历史包含 `fccebf3`。远端跟踪分支为 `origin/feature/mobile-web-function-sync-20261109`。
+- `app.json` 和 `package.json` 版本为 `1.0.0-beta.21`；`app.json` Android versionCode 33。RC13 对应关系为用户提供的信息；仅提交历史和当前配置已核实。
+- 活动中心和帖子定时发布存在代码及测试；不据此推断功能或验收已完成。`README.md` 旧的“活动尚未实现”描述与现有代码冲突，需按代码核对。
+- 初始化前已有 7 个未提交文件：`app/event-center/index.tsx`、`app/scheduled-posts.tsx`、`src/api/event-center.ts`、`src/lib/event-center-rules.ts`、`tests/event-center-rules.test.ts`、`tests/post-scheduling.test.ts`、`tests/sticker-event-center.test.ts`。须保留。
+- 可用检查命令：`npm run typecheck`、`npm run lint`、`npm test`。本次文档初始化未执行应用测试、构建或真机 QA；没有声明通过。
+
+## 已确认需求
+
+见 [决策记录](DECISIONS.md)。帖子定时发布和活动中心边界不可混淆。
+
+## 未验证与阻塞
+
+真实后端接口部署及联调、现有改动的测试状态、RC13 构建签名及发布状态、RC14 真机 QA 均未在本次核实。历史集成文档是当时的候选状态，不代表当前线上状态。
+
+## 后续计划
+
+在授权的开发任务中检查现有改动，运行适当检查，核实接口及相关环境；按结果更新本页和相应记录。发布或生产操作需单独授权。
+
+## RC14 本轮核验（2026-11-10）
+
+- 工作区仍为 E:\ECFC-activity-center，分支 feature/activity-center-rc14，HEAD d1cadd9ff702518a42c1a78401bc95fc56794c7a；既有业务、测试、AGENTS、项目文档和四项 Skills 未提交，须继续保留。
+- Android 主程序配置为 fans.ecfc.app、1.0.0-beta.21、versionCode 33；本轮未升级版本。
+- 按 Mobile CI 的 tests/src 全量范围执行：792 项，765 通过、27 跳过、0 失败；TypeScript 通过；全仓 ESLint 0 errors、2 条既有 warning。
+- 正式 Health 只读返回 release 80b62a5938aba4d2b50075ed0ed55da169c94f4d；Android Version API 返回 code33。未登录请求相关接口返回 401，不证明接口实现和认证业务联调通过。
+- Expo Android prebuild 成功；首次 Debug 构建因 Gradle 9.3.1 下载超时失败。Release 签名证书与 APK 尚未验证。
+- Windows 主机 ADB devices -l 返回空设备列表；未执行真机安装、覆盖升级或真实业务验收。
+- Web 部署 Run 42665944018 因候选包含数据库 schema/migration 差异而被 skip-db 门禁拒绝；本轮没有部署 Web、修改数据库或发布 APK。
+- 最终发布保持 BLOCKED：需要已授权的兼容服务端、可用测试账号和真机、可验证的原正式签名以及通过原生构建与受保护发布门禁。
+- 正式签名文件使用现有 Windows 凭据只读核验：证书 SHA256 12954323F60A594D2AB69DCB93112E8EB0A63344B11C03DAB5FCCA51A3FCD52B，与 RC13 固定指纹一致；尚未完成 RC14 APK 验签。
+- 用户表示真机验收由其上线后自行完成；本轮设备 QA 未执行，不得标记通过。
+- Web main 的 Android staging 和版本配置工作流候选白名单只到 rc13；RC14 须先经正常流程扩展并保留安全门禁。
+- 首次 Debug 构建还发现跳过依赖安装脚本导致 Skia Android 库缺失；从锁定包复制 36 个文件并校验 SHA256 后正在重试。
+
+2026-11-10 只读提交对照：正式 Web SHA 80b62a5938aba4d2b50075ed0ed55da169c94f4d 到已合并候选 c2975f5f2af44064db82a8f3e4684d1af91de640 的差异显示 app/api/posts/scheduled/route.ts 和 app/api/activities/[activityId]/lottery-winners/route.ts 为新增文件；生产版本尚未更新到该候选。匿名 401 不能代替认证联调。
+2026-11-10 最终本地核验：Android Debug 构建重试成功，包名 fans.ecfc.app、1.0.0-beta.21、code33，338489942 bytes，SHA256 F4E05BC5D875E2DD7153A17ABC6BB3CEBA7DD793E77135109A6D47F92709C089。仅为 Debug 构建，不是正式签名或安装验收。最终相关全量测试 793 项：766 通过、27 既有跳过、0 失败；TypeScript、最终修改文件 ESLint 和 Android JS 导出通过。修复了名单接口未开奖或结果不可用时不展示获奖者及个人结果的客户端保护。

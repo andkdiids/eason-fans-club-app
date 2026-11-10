@@ -385,3 +385,10 @@ test('the Android installer validates package, version, signing certificate and 
   const source = readFileSync(path.join(process.cwd(), 'modules/ecfc-app-update/android/src/main/java/expo/modules/ecfcupdate/EcfcAppUpdateModule.kt'), 'utf8')
   for (const required of ['fans.ecfc.app', 'GET_SIGNING_CERTIFICATES', 'APK_SIGNATURE_MISMATCH', 'APK_VERSION_MISMATCH', 'APK_SHA256_MISMATCH', 'MessageDigest.isEqual', '12954323F60A594D2AB69DCB93112E8EB0A63344B11C03DAB5FCCA51A3FCD52B', 'canRequestPackageInstalls', 'ACTION_MANAGE_UNKNOWN_APP_SOURCES', 'FileSystemFileProvider', 'FLAG_GRANT_READ_URI_PERMISSION']) assert.ok(source.includes(required), required)
 })
+
+test('Beta.21 code33 discovers code34 with an unchanged version name', () => {
+  const next = { ...update, versionName: '1.0.0-beta.21', versionCode: 34 }
+  const installed = { ...local, versionName: next.versionName, versionCode: 33 }
+  assert.deepEqual(compareUpdate(installed, next), { available: true, mandatory: false })
+  assert.deepEqual(compareUpdate({ ...installed, versionCode: 34 }, next), { available: false, mandatory: false })
+})

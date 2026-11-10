@@ -41,7 +41,7 @@ export class TopicActivityV2Api {
     return this.client.post<{ attempt: TopicAttempt }>(path(id) + '/test', { answers, requestKey }, auth, contract<{ attempt: TopicAttempt }>((value) => record(value.attempt) && typeof value.attempt.id === 'string' && record(value.attempt.resultSnapshot)))
   }
   attempts(id: string) { return this.client.get<{ attempts: TopicAttempt[] }>(path(id) + '/attempts', auth, contract<{ attempts: TopicAttempt[] }>((value) => Array.isArray(value.attempts))) }
-  lottery(id: string) { return this.client.get<TopicLotteryView>(path(id) + '/lottery', auth, contract<TopicLotteryView>((value) => typeof value.enabled === 'boolean' && (!value.enabled || record(value.config) && Array.isArray(value.config.prizes)))) }
+  lottery(id: string, page = 1, pageSize = 20) { return this.client.get<TopicLotteryView>(path(id) + `/lottery?page=${Math.max(1, Math.floor(page))}&pageSize=${Math.max(1, Math.min(100, Math.floor(pageSize)))}`, auth, contract<TopicLotteryView>((value) => typeof value.enabled === 'boolean' && (!value.enabled || record(value.config) && Array.isArray(value.config.prizes)))) }
   address(id: string, winnerId: string) { return this.client.get<TopicAddressView>(path(id) + '/lottery/winners/' + encodeURIComponent(winnerId) + '/address', auth, contract<TopicAddressView>((value) => record(value.winner) && typeof value.winner.id === 'string')) }
   saveAddress(id: string, winnerId: string, address: TopicAddress, consent: true) {
     return this.client.put<TopicAddressView>(path(id) + '/lottery/winners/' + encodeURIComponent(winnerId) + '/address', { address, consent }, auth).then(contract<TopicAddressView>((value) => record(value.winner) && typeof value.winner.id === 'string'))

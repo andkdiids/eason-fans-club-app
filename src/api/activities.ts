@@ -99,7 +99,7 @@ function activityContract<T>(key: string, list = false) {
 export const activitiesApi = {
   listTopics: (page = 1, status = 'ALL') => apiClient.get<{ activities: TopicActivity[]; total: number; page: number; pageSize: number }>(`/api/activities?type=TOPIC_ACTIVITY&pageSize=20&page=${page}&status=${encodeURIComponent(status)}`, { authenticated: true }, activityContract('activities', true)),
   detail: (activityId: string) => apiClient.get<TopicActivityDetailResponse>(`/api/activities/${encodeURIComponent(activityId)}`, { authenticated: true }, activityContract('activity')),
-  mine: (page = 1) => apiClient.get<{ participations: TopicParticipation[]; page: number; pageSize: number; total: number; hasMore: boolean }>(`/api/activities/me/topic-participations?page=${page}&pageSize=20`, { authenticated: true }, activityContract('participations', true)),
+  mine: (page = 1, client: ApiClient = apiClient) => client.get<{ participations: TopicParticipation[]; page: number; pageSize: number; total: number; hasMore: boolean }>(`/api/activities/me/topic-participations?page=${page}&pageSize=20`, { authenticated: true }, activityContract('participations', true)),
   reviewSubmission: (submissionId: string, status: 'APPROVED' | 'REJECTED') => apiClient.request<{
     submission: { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'; rejectReason: string | null }
     alreadyCounted: boolean

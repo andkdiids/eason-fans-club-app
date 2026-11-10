@@ -1,9 +1,10 @@
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { adminCenterApi } from '@/src/api/admin-center'
 import { forumApi } from '@/src/api/forum'
 import { phase4Api } from '@/src/api/phase4'
 import { postsApi } from '@/src/api/posts'
@@ -18,6 +19,7 @@ import { resolveMediaUrl } from '@/src/lib/media-url'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { getInitialNewPostBoardId, getNewPostBoards } from '@/src/lib/post-board-access'
 import { shouldPersistPostDraft } from '@/src/lib/post-draft'
+import { defaultPostScheduleLocal, getPostScheduleDateChoices, postPublishModePayload, postScheduleErrorMessage, updatePostScheduleDate, updatePostScheduleTime, validatePostSchedule, type PostExpiryType, type PostPublishMode } from '@/src/lib/post-scheduling'
 import { publishPostMutation } from '@/src/lib/post-mutation-events'
 import { DEFAULT_TEXT_CARD_TEMPLATE_ID } from '@/src/lib/text-card-templates'
 import { emptyRichContent, isRichTextContent, plainTextToRichContent, removeRichTextImage, richContentToPlainText } from '@/src/lib/rich-content-editor'
@@ -70,6 +72,12 @@ export default function CreatePostScreen() {
   const [textCardTemplateId, setTextCardTemplateId] = useState(DEFAULT_TEXT_CARD_TEMPLATE_ID)
   const [textCardEditorOpen, setTextCardEditorOpen] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [publishMode, setPublishMode] = useState<PostPublishMode>('IMMEDIATE')
+  const [scheduledLocal, setScheduledLocal] = useState('')
+  const [scheduleTimePickerVisible, setScheduleTimePickerVisible] = useState(false)
+  const [scheduleTimeDraft, setScheduleTimeDraft] = useState('18:00')
+  const [expiryType, setExpiryType] = useState<PostExpiryType | null>(null)
+  const [canScheduleNextDay, setCanScheduleNextDay] = useState(false)
   const [draftVersion, setDraftVersion] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -82,6 +90,17 @@ export default function CreatePostScreen() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveRef = useRef<() => Promise<void>>(async () => undefined)
   const editBaseline = useRef<string | null>(null)
+
+  const openScheduleTimePicker = () => {
+    const current = scheduledLocal.slice(11, 16)
+    setScheduleTimeDraft(/^\d{2}:\d{2}$/.test(current) ? current : '18:00')
+    setScheduleTimePickerVisible(true)
+  }
+
+  const applyScheduleTime = () => {
+    setScheduledLocal((current) => updatePostScheduleTime(current || defaultPostScheduleLocal(), scheduleTimeDraft))
+    setScheduleTimePickerVisible(false)
+  }
 
   const currentEditSnapshot = () => JSON.stringify({
     boardId,
@@ -170,6 +189,15 @@ export default function CreatePostScreen() {
         setRichContent(isRichTextContent(draft?.richContent) ? draft.richContent : plainTextToRichContent(draft?.content || ''))
         setAttachments(draftAttachments(draft))
         setDraftVersion(draft?.version ?? null)
+      }
+      // Schedule mode and expiry are editing-session choices. Do not hydrate
+      // stale values from an older draft after the async draft request returns.
+      try {
+        const modules = await adminCenterApi.capabilities()
+        if (!isCurrent()) return
+        setCanScheduleNextDay(modules.some((module) => module.available && module.scopes.includes('post_manage')))
+      } catch {
+        if (isCurrent()) setCanScheduleNextDay(false)
       }
       hydrated.current = true
     } catch (error) {
@@ -372,6 +400,10 @@ export default function CreatePostScreen() {
     if (!boardId) return setErrorMessage('请选择可发布分区')
     if (cleanTitle.length < 3) return setErrorMessage('标题不能少于 3 个字')
     if (cleanContent.length < 5) return setErrorMessage('正文不能少于 5 个字')
+    if (!editPostId && publishMode === 'SCHEDULED') {
+      const validation = validatePostSchedule(scheduledLocal, canScheduleNextDay)
+      if (validation.error) return setErrorMessage(postScheduleErrorMessage(validation.error))
+    }
     setErrorMessage(null)
     setPublishing(true)
     try {
@@ -391,8 +423,16 @@ export default function CreatePostScreen() {
       }
       const urls: string[] = []
       for (const item of attachments) urls.push(await uploadOne(item))
-      const response = await phase4Api.createPost({ boardId, title: cleanTitle, content: cleanContent, richContent, imageUrls: urls })
+      const scheduleFields = postPublishModePayload(publishMode, scheduledLocal, expiryType, canScheduleNextDay)
+      const response = await phase4Api.createPost({ boardId, title: cleanTitle, content: cleanContent, richContent, imageUrls: urls, ...scheduleFields })
       await phase4Api.deleteDraft().catch(() => undefined)
+      if (scheduleFields.publishMode === 'SCHEDULED') {
+        Alert.alert('已提交定时发布', response.message || '帖子已提交，审核通过后将按计划时间发布。', [
+          { text: '查看待发布内容', onPress: () => router.replace('/scheduled-posts') },
+          { text: '稍后查看', style: 'cancel', onPress: () => router.back() },
+        ])
+        return
+      }
       router.replace(postDetailRoute(response.post.id, user?.uid))
     } catch (error) {
       setErrorMessage(getUserFacingErrorMessage(error, '发布失败，当前内容已保留'))
@@ -427,7 +467,7 @@ export default function CreatePostScreen() {
       <View style={styles.topBar}>
         <Pressable onPress={requestBack}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
         <Text style={[styles.topTitle, { color: theme.colors.text }]}>{editPostId ? '编辑帖子' : '发帖'}</Text>
-        {editPostId ? <View style={styles.topActionSpacer} /> : <Pressable onPress={() => router.push('/drafts')}><Text style={[styles.action, { color: theme.colors.accent }]}>草稿</Text></Pressable>}
+        {editPostId ? <View style={styles.topActionSpacer} /> : <View style={styles.attachmentActions}><Pressable onPress={() => router.push('/scheduled-posts')}><Text style={[styles.action, { color: theme.colors.accent }]}>定时发布</Text></Pressable><Pressable onPress={() => router.push('/drafts')}><Text style={[styles.action, { color: theme.colors.accent }]}>草稿</Text></Pressable></View>}
       </View>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -441,6 +481,28 @@ export default function CreatePostScreen() {
               <Text style={{ color: theme.colors.accent }}>{checkingAnnouncementPermission ? '正在重试…' : '重试'}</Text>
             </Pressable>
           </View> : null}
+          {!editPostId ? <>
+            <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布方式</Text>
+            <View style={styles.chips}>
+              {([['IMMEDIATE', '立即发布'], ['SCHEDULED', '定时发布']] as const).map(([mode, label]) => <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: publishMode === mode }} onPress={() => { setPublishMode(mode); if (mode === 'SCHEDULED' && !scheduledLocal) setScheduledLocal(defaultPostScheduleLocal()) }} style={[styles.chip, { borderColor: publishMode === mode ? theme.colors.accent : theme.colors.border, backgroundColor: publishMode === mode ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: publishMode === mode ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}
+            </View>
+            {publishMode === 'SCHEDULED' ? <>
+              <Text style={[styles.metaNotice, { color: theme.colors.textMuted }]}>北京时间（Asia/Shanghai），需至少提前 30 分钟。普通用户可选择今天，具备 post_manage 权限的管理员可选择明天。</Text>
+              <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布时间日期</Text>
+              <View style={styles.chips}>
+                {getPostScheduleDateChoices(canScheduleNextDay).map((choice) => {
+                  const selected = scheduledLocal.slice(0, 10) === choice.value
+                  return <Pressable key={choice.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setScheduledLocal((current) => updatePostScheduleDate(current || defaultPostScheduleLocal(), choice.value))} style={[styles.chip, { borderColor: selected ? theme.colors.accent : theme.colors.border, backgroundColor: selected ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: selected ? theme.colors.accent : theme.colors.textMuted }}>{choice.label} · {choice.value}</Text></Pressable>
+                })}
+              </View>
+              <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布时间</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="选择计划发布时间" onPress={openScheduleTimePicker} style={[styles.input, styles.scheduleTimeButton, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.text }}>{scheduledLocal.slice(11, 16) || '选择时间'}</Text><Text style={{ color: theme.colors.textMuted }}>选择北京时间</Text></Pressable>
+            </> : null}
+            <Text style={[styles.label, { color: theme.colors.textMuted }]}>帖子有效期（可选）</Text>
+            <View style={styles.chips}>
+              {([[null, '不限时'], ['TODAY', '限时今日'], ['HOURS_24', '24 小时'], ['DAYS_3', '3 天'], ['DAYS_7', '7 天']] as const).map(([value, label]) => <Pressable key={value || 'none'} accessibilityRole="button" accessibilityState={{ selected: expiryType === value }} onPress={() => setExpiryType(value)} style={[styles.chip, { borderColor: expiryType === value ? theme.colors.accent : theme.colors.border, backgroundColor: expiryType === value ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: expiryType === value ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}
+            </View>
+          </> : null}
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>标题</Text>
           <TextInput maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>正文</Text>
@@ -464,10 +526,36 @@ export default function CreatePostScreen() {
           {errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
           <View style={styles.buttons}>
             {editPostId ? null : <Pressable disabled={saving || publishing || !hasDraftContent} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving || !hasDraftContent ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
-            <Pressable disabled={publishing} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : '发布'}</Text>}</Pressable>
+            <Pressable disabled={publishing} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : publishMode === 'SCHEDULED' ? '提交定时发布' : '发布'}</Text>}</Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <Modal visible={scheduleTimePickerVisible} transparent animationType="fade" onRequestClose={() => setScheduleTimePickerVisible(false)}>
+        <View style={styles.timePickerShade}>
+          <Pressable accessibilityRole="button" accessibilityLabel="关闭时间选择" onPress={() => setScheduleTimePickerVisible(false)} style={StyleSheet.absoluteFill} />
+          <View style={[styles.timePickerCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <Text style={[styles.timePickerTitle, { color: theme.colors.text }]}>选择北京时间</Text>
+            <View style={styles.timePickerColumns}>
+              <ScrollView style={styles.timePickerColumn} contentContainerStyle={styles.timePickerOptions} showsVerticalScrollIndicator>
+                {Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0')).map((hour) => {
+                  const selected = scheduleTimeDraft.slice(0, 2) === hour
+                  return <Pressable key={hour} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setScheduleTimeDraft(`${hour}:${scheduleTimeDraft.slice(3)}`)} style={[styles.timePickerOption, { backgroundColor: selected ? theme.colors.accentSoft : 'transparent' }]}><Text style={{ color: selected ? theme.colors.accent : theme.colors.text }}>{hour} 时</Text></Pressable>
+                })}
+              </ScrollView>
+              <ScrollView style={styles.timePickerColumn} contentContainerStyle={styles.timePickerOptions} showsVerticalScrollIndicator>
+                {Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, '0')).map((minute) => {
+                  const selected = scheduleTimeDraft.slice(3) === minute
+                  return <Pressable key={minute} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setScheduleTimeDraft(`${scheduleTimeDraft.slice(0, 2)}:${minute}`)} style={[styles.timePickerOption, { backgroundColor: selected ? theme.colors.accentSoft : 'transparent' }]}><Text style={{ color: selected ? theme.colors.accent : theme.colors.text }}>{minute} 分</Text></Pressable>
+                })}
+              </ScrollView>
+            </View>
+            <View style={styles.timePickerActions}>
+              <Pressable accessibilityRole="button" onPress={() => setScheduleTimePickerVisible(false)} style={styles.timePickerAction}><Text style={{ color: theme.colors.textMuted }}>取消</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={applyScheduleTime} style={[styles.timePickerAction, { backgroundColor: theme.colors.accent }]}><Text style={styles.timePickerConfirm}>确定 {scheduleTimeDraft}</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   )
 }
@@ -482,9 +570,21 @@ const styles = StyleSheet.create({
   topActionSpacer: { width: 36 },
   content: { padding: 16, paddingBottom: 40 },
   label: { marginTop: 12, marginBottom: 8, fontSize: 13, fontWeight: '600' },
+  metaNotice: { marginBottom: 8, fontSize: 12, lineHeight: 18 },
   chips: { gap: 8, paddingBottom: 4 },
   chip: { paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderRadius: 2 },
   input: { minHeight: 46, paddingHorizontal: 12, borderWidth: 1, borderRadius: 2, fontSize: 16 },
+  scheduleTimeButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  timePickerShade: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, backgroundColor: 'rgba(0,0,0,.45)' },
+  timePickerCard: { maxHeight: '80%', borderWidth: StyleSheet.hairlineWidth, padding: 16 },
+  timePickerTitle: { fontSize: 17, fontWeight: '700', marginBottom: 12 },
+  timePickerColumns: { flexDirection: 'row', gap: 12, height: 260 },
+  timePickerColumn: { flex: 1 },
+  timePickerOptions: { gap: 4 },
+  timePickerOption: { minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  timePickerActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 12 },
+  timePickerAction: { minHeight: 44, minWidth: 80, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  timePickerConfirm: { color: '#fff', fontWeight: '700' },
   editor: { minHeight: 180, padding: 12, borderWidth: 1, borderRadius: 2, fontSize: 15, lineHeight: 23 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   attachmentActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },

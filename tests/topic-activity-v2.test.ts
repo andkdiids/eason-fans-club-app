@@ -84,12 +84,19 @@ test('V2 API sends exact existing routes, bodies and shared authenticated option
   await api.attempts('activity-one'); await api.lottery('activity-one'); await api.address('activity-one', 'winner-one')
   const address = { recipient: '测试收件人', phone: '00000000', province: '测试省', city: '测试市', district: '测试区', address: '测试地址', remark: '' }
   await api.saveAddress('activity-one', 'winner-one', address, true)
+  await api.lottery('activity-one', 2, 25)
   assert.ok(calls.every((call) => (call.options as { authenticated: boolean }).authenticated === true))
   assert.equal(calls[2].path, '/api/activities/activity-one/v2/tasks')
   assert.deepEqual(calls[2].body, { rewardEntryId: entry.id, assetIds: ['proof-one'], remark: '备注' })
   assert.deepEqual(calls[6].body, { answers: { question: 'choice' }, requestKey: 'stable-request-key' })
   assert.equal(calls[10].method, 'PUT')
   assert.deepEqual(calls[10].body, { address, consent: true })
+  assert.equal(calls[8].path, '/api/activities/activity-one/v2/lottery?page=1&pageSize=20')
+  assert.equal(calls[11].path, '/api/activities/activity-one/v2/lottery?page=2&pageSize=25')
+  const component = readFileSync('src/components/TopicActivityInteractive.tsx', 'utf8')
+  assert.match(component, /api\.lottery\(activityId, winnerPage, 20\)/)
+  assert.match(component, /lottery\.state === 'DRAWN'/)
+  assert.match(component, /lottery\.winnerPage\.totalPages/)
 })
 test('proof upload reuses shared multipart client and transmits rewardEntryId, not a COS credential', async () => {
   let body: FormData | null = null
