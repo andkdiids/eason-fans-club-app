@@ -30,6 +30,31 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Generate Android project and validate RC14 version
+        shell: bash
+        run: |
+          npx expo prebuild --platform android --no-install
+          cat > "$RUNNER_TEMP/verify-android-config.gradle" <<'EOF'
+          gradle.projectsEvaluated {
+            def app = gradle.rootProject.findProject(':app')
+            def config = app.extensions.getByName('android').defaultConfig
+            def actual = [
+              applicationId: config.applicationId,
+              versionName: config.versionName,
+              versionCode: config.versionCode
+            ]
+            def expected = [
+              applicationId: 'fans.ecfc.app',
+              versionName: '1.0.0-beta.21',
+              versionCode: 34
+            ]
+            if (actual != expected) {
+              throw new GradleException("Android config mismatch: \${actual}")
+            }
+            println("Validated Android config: \${actual}")
+          }
+          EOF
+          ./android/gradlew --no-daemon --console=plain --init-script "$RUNNER_TEMP/verify-android-config.gradle" -p android help
       - name: Check TypeScript
         run: npm run typecheck
       - name: Lint
