@@ -19,3 +19,15 @@
 正式 Health 返回 Web SHA 80b62a5938aba4d2b50075ed0ed55da169c94f4d。对 GET /api/posts/scheduled、/api/activities/me/registrations、/api/activities/me/topic-participations 和 /api/activities 未带账号的只读请求均返回 401；这只证明该请求被要求认证，不能证明对应业务实现已部署或响应契约正确。未执行认证联调或生产数据写入。Web 部署 Run 42665944018 的 skip-db 门禁拒绝包含 schema/migration 差异的候选；不得以历史源码或 mock 结果代替线上联调。
 
 2026-11-10 只读提交对照：正式 Web SHA 80b62a5938aba4d2b50075ed0ed55da169c94f4d 到已合并候选 c2975f5f2af44064db82a8f3e4684d1af91de640 的差异显示 app/api/posts/scheduled/route.ts 和 app/api/activities/[activityId]/lottery-winners/route.ts 为新增文件；生产版本尚未更新到该候选。匿名 401 不能代替认证联调。
+
+## 活动扫码核销统一入口（2026-11-14，beta22/code35 开发）
+
+个人主页扫一扫与活动中心扫一扫共用 `src/lib/qr-scan-routing.ts` 的活动核销解析。二维码只携带查询 token，不授予核销权限，也不直接核销。页面先读取 GET `/api/admin/mobile-capabilities`，查询和确认接口仍各自执行服务端 `activity_manage` 权限校验。
+
+- POST `/api/admin/activities/checkin`：`{token}`，返回 `ok:true, scanOnly:true, token, activity, registration, user, entitlements`。activity 包含 id/title/coverUrl/startsAt/endsAt/locationName/locationAddress；user 包含公开 uid/nickname/avatarUrl。
+- entitlements 是当前用户、当前活动的真实记录，type 为 ACTIVITY_REGISTRATION、MATERIAL 或 LOTTERY_PRIZE；每项包含 id/title/subtitle/quantity/status/redeemable/selectable/defaultSelected/requires/blockedReason。奖品可附 prizeType/rewardType/lotteryTitle/wonAt/fulfillmentStatus。物料数量取订单，中奖数量取中奖槽，不能把奖池总库存当成个人获奖数。虚拟奖品显示真实自动发放状态，不可现场选择。
+- POST `/api/admin/activities/{activityId}/redemption-confirm`：`{token, entitlements:[{type,id}]}`。自定义确认弹窗冻结展示项与同一提交快照；服务器在同一事务内重新验证活动、用户、报名和每个项目，利用原有锁/条件状态更新保证重复或并发请求不重复发放，并保留操作审计。
+- 签到不会隐式核销未选物料。需要先签到的实体奖品可与签到一并选择；取消签到选择时同步移除依赖它的奖品。失败保留详情和选择，允许安全重试。
+- 无物料显示空状态，无中奖记录显示“未中奖”；不以二维码或前端预设构造物料/奖品。未授权用户显示权限不足，不展示他人核销信息。
+
+本节为代码契约说明，不代表已完成生产或真机验收；最终发布和测试证据追加至发布历史。

@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { CameraView, useCameraPermissions } from 'expo-camera'
-import { ActivityIndicator, Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { adminCenterApi } from '@/src/api/admin-center'
 import { activityAdminApi, type ActivityRedemptionLookup, type ActivityRedemptionSelection } from '@/src/api/activity-admin'
 import { Screen } from '@/src/components/Screen'
+import { ActivityRedemptionDetails, ActivityRedemptionConfirmation } from '@/src/components/ActivityRedemptionDetails'
+import { activityRedemptionTokenFromScan } from '@/src/lib/qr-scan-routing'
+import { canSelectRedemption, defaultRedemptionSelection, normalizeRedemptionSelection, redemptionConfirmationSnapshot, type RedemptionConfirmation } from '@/src/lib/activity-redemption-selection'
 import { useAppTheme } from '@/src/theme'
 
 export default function AdminActivityScannerScreen() {
   const router = useRouter()
   const theme = useAppTheme()
-  const { activityId: requestedActivityId } = useLocalSearchParams<{ activityId?: string }>()
+  const { activityId: requestedActivityId, scanToken } = useLocalSearchParams<{ activityId?: string; scanToken?: string }>()
   const [access, setAccess] = useState<'checking' | 'allowed' | 'denied' | 'unavailable'>('checking')
   const [permission, requestPermission] = useCameraPermissions()
   const [focused, setFocused] = useState(true)
@@ -20,6 +23,9 @@ export default function AdminActivityScannerScreen() {
   const [selected, setSelected] = useState<ActivityRedemptionSelection[]>([])
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmation, setConfirmation] = useState<RedemptionConfirmation | null>(null)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const consumedToken = useRef<string | null>(null)
   const scanLock = useRef(false)
   const busyRef = useRef(false)
 
@@ -45,67 +51,80 @@ export default function AdminActivityScannerScreen() {
     return () => listener.remove()
   }, [])
   useEffect(() => {
-    if (access === 'allowed' && permission && !permission.granted && permission.canAskAgain) void requestPermission()
-  }, [access, permission, requestPermission])
+    if (access === 'allowed' && !scanToken && permission && !permission.granted && permission.canAskAgain) void requestPermission()
+  }, [access, permission, requestPermission, scanToken])
 
   const onBarcodeScanned = useCallback(({ data }: { data: string }) => {
-    if (scanLock.current || busyRef.current) return
+    if (access !== 'allowed' || scanLock.current || busyRef.current) return
+    const token = activityRedemptionTokenFromScan(data)
     scanLock.current = true
+    if (!token) { setMessage('这不是有效的活动核销二维码。'); return }
     busyRef.current = true
     setBusy(true)
     setMessage(null)
-    void activityAdminApi.lookup(data).then((result) => {
+    void activityAdminApi.lookup(token).then((result) => {
       if (requestedActivityId && result.activity.id !== requestedActivityId) {
         setMessage('这不是当前活动的核销码，请扫描对应活动的二维码。')
         setLookup(null)
         return
       }
       setLookup(result)
-      setSelected(result.entitlements.filter((item) => item.selectable && item.redeemable && item.defaultSelected).map(({ type, id }) => ({ type, id })))
+      setSelected(defaultRedemptionSelection(result))
     }).catch((cause) => {
       if (__DEV__) console.warn('[ActivityCheckin] QR lookup failed', cause)
       setMessage(getUserFacingErrorMessage(cause, '二维码无效或暂时无法查询，请重试。'))
     }).finally(() => { busyRef.current = false; setBusy(false) })
-  }, [requestedActivityId])
+  }, [access, requestedActivityId])
+
+  useEffect(() => {
+    if (access === 'allowed' && typeof scanToken === 'string' && consumedToken.current !== scanToken) {
+      consumedToken.current = scanToken
+      onBarcodeScanned({ data: scanToken })
+    }
+  }, [access, scanToken, onBarcodeScanned])
 
   const resetScan = () => {
     scanLock.current = false
     setLookup(null)
     setSelected([])
     setMessage(null)
+    setConfirmation(null)
+    setSubmitError(null)
   }
 
   const toggleSelection = (entitlement: ActivityRedemptionLookup['entitlements'][number]) => {
-    if (!entitlement.selectable || !entitlement.redeemable) return
-    setSelected((current) => current.some((item) => item.id === entitlement.id && item.type === entitlement.type)
+    if (!lookup || busyRef.current || !canSelectRedemption(entitlement, lookup, selected)) return
+    setSelected((current) => normalizeRedemptionSelection(lookup, current.some((item) => item.id === entitlement.id && item.type === entitlement.type)
       ? current.filter((item) => item.id !== entitlement.id || item.type !== entitlement.type)
-      : [...current, { type: entitlement.type, id: entitlement.id }])
+      : [...current, { type: entitlement.type, id: entitlement.id }]))
   }
 
   const confirm = () => {
     if (!lookup || !selected.length || busyRef.current) return
-    const selectedEntitlements = lookup.entitlements.filter((item) => selected.some((choice) => choice.id === item.id && choice.type === item.type))
-    Alert.alert('确认核销', `将为 ${lookup.user.nickname}（UID ${lookup.user.uid}）处理：${selectedEntitlements.map((item) => item.title).join('、')}。`, [
-      { text: '再核对', style: 'cancel' },
-      { text: '确认核销', style: 'destructive', onPress: () => void submitConfirmation(lookup, selected) },
-    ])
+    const snapshot = redemptionConfirmationSnapshot(lookup, selected)
+    if (snapshot.selection.length) { setSubmitError(null); setConfirmation(snapshot) }
   }
 
-  const submitConfirmation = async (current: ActivityRedemptionLookup, choices: readonly ActivityRedemptionSelection[]) => {
+  const submitConfirmation = async () => {
+    const snapshot = confirmation
+    if (!snapshot) return
     if (busyRef.current) return
     busyRef.current = true
     setBusy(true)
+    setSubmitError(null)
     try {
-      await activityAdminApi.confirm(current.activity.id, current.token, choices)
+      await activityAdminApi.confirm(snapshot.activityId, snapshot.token, snapshot.selection)
       setMessage('核销成功。')
       setLookup(null)
+      setConfirmation(null)
+      setSelected([])
     } catch (cause) {
       if (__DEV__) console.warn('[ActivityCheckin] Redemption confirmation failed', cause)
-      setMessage(getUserFacingErrorMessage(cause, '核销暂未完成，请重新查询后再试。'))
+      setSubmitError(getUserFacingErrorMessage(cause, '核销暂未完成，请重试；如状态已变化，请再核对。'))
     } finally { busyRef.current = false; setBusy(false) }
   }
 
-  const cameraActive = Boolean(access === 'allowed' && permission?.granted && focused && appActive && !lookup && !message && !busy)
+  const cameraActive = Boolean(access === 'allowed' && permission?.granted && focused && appActive && !lookup && !message && !busy && !confirmation)
   return <Screen edges={['top', 'bottom']}>
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
@@ -113,31 +132,20 @@ export default function AdminActivityScannerScreen() {
         <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>扫码核销</Text>
         <View style={styles.headerButton} />
       </View>
-      <View style={styles.preview}>
+      <View style={[styles.preview, lookup && styles.detailPreview]}>
         {access === 'checking' ? <View style={styles.contentState}><ActivityIndicator color={theme.colors.accent} /><Text style={[styles.copy, { color: theme.colors.textMuted }]}>正在验证核销权限…</Text></View> : null}
         {access === 'denied' ? <View style={styles.contentState}><Text style={[styles.copy, { color: theme.colors.text }]}>当前账号没有活动核销权限。</Text><Pressable accessibilityRole="button" onPress={() => router.back()} style={[styles.button, { backgroundColor: theme.colors.accent }]}><Text style={styles.buttonLabel}>返回</Text></Pressable></View> : null}
         {access === 'unavailable' ? <View style={styles.contentState}><Text style={[styles.copy, { color: theme.colors.text }]}>暂时无法验证核销权限，请稍后重试。</Text><Pressable accessibilityRole="button" onPress={() => void fetchAccess()} style={[styles.button, { backgroundColor: theme.colors.accent }]}><Text style={styles.buttonLabel}>重试</Text></Pressable></View> : null}
         {access === 'allowed' && permission?.granted && !lookup && !message ? <CameraView active={cameraActive} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={cameraActive ? onBarcodeScanned : undefined} style={StyleSheet.absoluteFill} /> : null}
-        {access === 'allowed' && !permission?.granted ? <View style={styles.contentState}>
+        {access === 'allowed' && !permission?.granted && !lookup && !busy && !message ? <View style={styles.contentState}>
           <Text style={[styles.copy, { color: theme.colors.text }]}>需要相机权限才能扫描核销码。</Text>
-          <Pressable accessibilityRole="button" onPress={() => permission?.canAskAgain ? void requestPermission() : undefined} style={[styles.button, { backgroundColor: theme.colors.accent }]}><Text style={styles.buttonLabel}>{permission?.canAskAgain ? '允许相机权限' : '相机权限不可用'}</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => permission?.canAskAgain ? void requestPermission() : void Linking.openSettings()} style={[styles.button, { backgroundColor: theme.colors.accent }]}><Text style={styles.buttonLabel}>{permission?.canAskAgain ? '允许相机权限' : '前往设置'}</Text></Pressable>
         </View> : null}
-        {busy ? <View style={[styles.resultCard, { backgroundColor: theme.colors.surface }]}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在核对报名信息…</Text></View> : null}
+        {busy && !lookup ? <View style={[styles.resultCard, { backgroundColor: theme.colors.surface }]}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在核对报名信息…</Text></View> : null}
         {message ? <View style={[styles.resultCard, { backgroundColor: theme.colors.surface }]}><Text style={[styles.copy, { color: theme.colors.text }]}>{message}</Text><Pressable accessibilityRole="button" onPress={resetScan} style={[styles.button, { backgroundColor: theme.colors.accent }]}><Text style={styles.buttonLabel}>继续扫描</Text></Pressable></View> : null}
-        {lookup ? <View style={[styles.resultCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[styles.activityTitle, { color: theme.colors.text }]}>{lookup.activity.title}</Text>
-          <Text style={[styles.copy, { color: theme.colors.textMuted }]}>{lookup.user.nickname} · UID {lookup.user.uid}</Text>
-          <Text style={[styles.copy, { color: lookup.registration.checkedInAt || lookup.registration.verifiedAt ? theme.colors.success : theme.colors.accent }]}>{lookup.registration.checkedInAt || lookup.registration.verifiedAt ? '已经核销' : lookup.registration.status === 'ACTIVE' ? '已报名 · 待核销' : '报名已取消'}</Text>
-          <View style={styles.entitlementList}>{lookup.entitlements.map((item) => {
-            const chosen = selected.some((choice) => choice.id === item.id && choice.type === item.type)
-            return <Pressable key={`${item.type}:${item.id}`} accessibilityRole="checkbox" accessibilityState={{ checked: chosen, disabled: !item.selectable || !item.redeemable }} disabled={!item.selectable || !item.redeemable} onPress={() => toggleSelection(item)} style={[styles.entitlement, { borderColor: chosen ? theme.colors.accent : theme.colors.border, opacity: item.selectable && item.redeemable ? 1 : 0.65 }]}>
-              <Text style={{ color: theme.colors.text, flex: 1 }}>{item.title}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</Text><Text style={{ color: item.status === 'REDEEMED' ? theme.colors.success : theme.colors.textMuted }}>{item.status === 'REDEEMED' ? '已核销' : item.selectable && item.redeemable ? (chosen ? '✓' : '待核销') : '暂不可核销'}</Text>
-            </Pressable>
-          })}</View>
-          {selected.length ? <Pressable accessibilityRole="button" disabled={busy} onPress={confirm} style={[styles.button, { backgroundColor: theme.colors.accent }]}><Text style={styles.buttonLabel}>确认核销</Text></Pressable> : null}
-          <Pressable accessibilityRole="button" disabled={busy} onPress={resetScan} style={styles.secondary}><Text style={{ color: theme.colors.accent }}>取消并继续扫描</Text></Pressable>
-        </View> : null}
+        {lookup ? <ActivityRedemptionDetails lookup={lookup} selected={selected} busy={busy} onToggle={toggleSelection} onReview={confirm} onReset={resetScan} /> : null}
       </View>
+      <ActivityRedemptionConfirmation snapshot={confirmation} busy={busy} error={submitError} onCancel={() => { if (!busyRef.current) { setConfirmation(null); setSubmitError(null) } }} onConfirm={() => void submitConfirmation()} />
     </View>
   </Screen>
 }
@@ -148,6 +156,7 @@ const styles = StyleSheet.create({
   headerButton: { width: 72, minHeight: 44, justifyContent: 'center' },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700' },
   preview: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  detailPreview: { padding: 0, alignItems: 'stretch' },
   contentState: { alignItems: 'center', gap: 14 },
   copy: { fontSize: 14, lineHeight: 21, textAlign: 'center' },
   resultCard: { width: '100%', maxWidth: 420, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 18, alignItems: 'stretch', gap: 12 },

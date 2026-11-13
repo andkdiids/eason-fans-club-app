@@ -16,7 +16,7 @@ import { profileApi } from '@/src/api/profile'
 import { Screen } from '@/src/components/Screen'
 import { profileRouteForUid } from '@/src/lib/user-identity'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
-import { parseQrScanPayload, qrUserRecordMatches, type QrScanTarget } from '@/src/lib/qr-scan-routing'
+import { parseQrScanPayload, qrUserRecordMatches, activityRedemptionRoute, type QrScanTarget } from '@/src/lib/qr-scan-routing'
 import { useAppTheme } from '@/src/theme'
 
 type ScanState =
@@ -58,6 +58,10 @@ export default function ScannerScreen() {
   }, [permission, requestPermission])
 
   const handleTarget = useCallback(async (target: QrScanTarget) => {
+    if (target.kind === 'activity-redemption') {
+      router.push(activityRedemptionRoute(target.token))
+      return
+    }
     if (target.kind === 'user') {
       setScanState({ kind: 'checking' })
       try {

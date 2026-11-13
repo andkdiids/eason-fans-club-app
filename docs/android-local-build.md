@@ -23,3 +23,7 @@ powershell -NoProfile -NonInteractive -File .\scripts\android-build.ps1 -Mode Re
 ```
 
 Only the subprocess environment holds the credentials during a Release task. The script removes them in `finally`, fails when either credential is missing, checks the official certificate fingerprint and package/version, checks for the embedded JS bundle, and refuses to overwrite the output APK. A successful build is not device QA or a production release.
+
+## Current release policy
+
+Follow [the default development and release process](RELEASE_PROCESS.md) before a build or publication. Reuse the existing signing/build/COS/CAS tooling and the workspaces authorized for the task. Historical example paths and one-time setup instructions do not require creating a new mirror, new workflow, or extra approval on every release. A build alone does not prove device QA or production publication.
