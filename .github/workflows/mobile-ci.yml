@@ -51,8 +51,8 @@ jobs:
               ]
               def expected = [
                 applicationId: 'fans.ecfc.app',
-                versionName: '1.0.0-beta.21',
-                versionCode: 34
+                versionName: '1.0.0-beta.22',
+                versionCode: 35
               ]
               if (actual != expected) {
                 throw new GradleException("Android config mismatch: \${actual}")
