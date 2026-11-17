@@ -346,14 +346,10 @@ class MusicPlaybackService : MediaSessionService() {
   }
 
   private fun isAllowedController(controller: MediaSession.ControllerInfo): Boolean {
-    val packageName = controller.packageName
-    if (packageName == packageNameOfApp()) return true
-    // System UI and Android Auto need transport controls; arbitrary apps do not.
-    return packageName == "android" || packageName == "com.android.systemui" ||
-      packageName == "com.google.android.projection.gearhead"
+    // Framework trust covers system/OEM media controls and avoids rejecting
+    // legacy controllers whose package name is unavailable on API 24.
+    return controller.isTrusted
   }
-
-  private fun packageNameOfApp(): String = applicationContext.packageName
 
   private fun playbackError(error: PlaybackException): String {
     val cause = error.cause
