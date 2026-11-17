@@ -66,7 +66,7 @@ function NativePlayerProvider({ children }: PropsWithChildren) {
         owner: identity,
         currentOwner: () => mounted.current ? ownerRef.current : null,
         pending: id => requireMusicNative().getPendingEvents(id),
-        upload: events => apiClient.post<{ ok: true; acknowledgedEventIds: string[]; rejectedEventIds?: string[]; stats: ListeningStats }>('/api/music/listening', { events }, { authenticated: true }),
+        upload: events => apiClient.post<{ ok: true; acknowledgedEventIds: string[]; rejectedEventIds?: string[]; stats: ListeningStats }>('/api/music/listening', { events }, { authenticated: true, headers: { "X-ECFC-Listening-Owner": identity } }),
         ack: (id, ids) => requireMusicNative().ackEvents(id, ids),
         reject: (id, ids) => requireMusicNative().rejectEvents(id, ids),
       })
