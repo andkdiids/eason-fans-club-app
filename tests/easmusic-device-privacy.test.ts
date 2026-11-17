@@ -10,6 +10,15 @@ test('local music and artwork stay excluded from Android cloud backup and device
     const updated = extendBackupRules(original, extraction)
     assert.equal((updated.match(/<include /g) || []).length, (original.match(/<include /g) || []).length)
     assert.equal((updated.match(/path="SecureStore"/g) || []).length, extraction ? 2 : 1)
-    for (const value of ['ecfc_music_state.xml', 'ecfc_music.db', 'ecfc-music-artwork/']) assert.equal(updated.split(`path="${value}"`).length - 1, extraction ? 2 : 1)
+    assert.equal(updated.split('path="ecfc_music_state.xml"').length - 1, extraction ? 2 : 1)
+    assert.doesNotMatch(updated, /<include domain="(?:database|file)"/)
+    assert.doesNotMatch(updated, /<exclude domain="(?:database|file)"/)
   }
+})
+
+ test('privacy exclusions cover all music domains when a source rule includes them', () => {
+  const original = '<full-backup-content><include domain="sharedpref" path="."/><include domain="database" path="."/><include domain="file" path="."/><exclude domain="sharedpref" path="SecureStore"/></full-backup-content>'
+  const updated = extendBackupRules(original, false)
+  for (const value of ['ecfc_music_state.xml', 'ecfc_music.db', 'ecfc_music.db-wal', 'ecfc_music.db-shm', 'ecfc-music-artwork/']) assert.ok(updated.includes(`path="${value}"`))
+  assert.equal((updated.match(/<include /g) || []).length, 3)
 })
