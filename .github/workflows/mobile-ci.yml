@@ -51,8 +51,8 @@ jobs:
               ]
               def expected = [
                 applicationId: 'fans.ecfc.app',
-                versionName: '1.0.0-beta.22',
-                versionCode: 35
+                versionName: '1.0.0-beta.23',
+                versionCode: 36
               ]
               if (actual != expected) {
                 throw new GradleException("Android config mismatch: \${actual}")
@@ -62,6 +62,19 @@ jobs:
           }
           EOF
           ./android/gradlew --no-daemon --console=plain --init-script "$RUNNER_TEMP/verify-android-config.gradle" -p android help
+      - name: Compile and test EasMUSIC native media service
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./android/gradlew --no-daemon --console=plain -p android :ecfc-music:testDebugUnitTest :app:processDebugMainManifest
+          node <<'NODE'
+          const fs = require('node:fs')
+          const dir = 'modules/ecfc-music/android/build/test-results/testDebugUnitTest'
+          const reports = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.endsWith('.xml')) : []
+          const cases = reports.reduce((total, name) => total + (fs.readFileSync(dir + '/' + name, 'utf8').match(/<testcase\b/g) || []).length, 0)
+          if (!cases) throw new Error('EasMUSIC native tests did not execute')
+          console.log('EASMUSIC_NATIVE_TEST_CASES=' + cases)
+          NODE
       - name: Check TypeScript
         run: npm run typecheck
       - name: Lint
