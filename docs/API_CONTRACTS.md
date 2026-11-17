@@ -31,3 +31,13 @@
 - 无物料显示空状态，无中奖记录显示“未中奖”；不以二维码或前端预设构造物料/奖品。未授权用户显示权限不足，不展示他人核销信息。
 
 本节为代码契约说明，不代表已完成生产或真机验收；最终发布和测试证据追加至发布历史。
+
+## EasMUSIC 统一听歌统计（2026-11-17 开发）
+
+`GET /api/music/listening`：当前认证用户 `{ok:true, stats:{todaySeconds,totalSeconds,onlineSeconds,localSeconds}}`。
+
+`POST /api/music/listening`：`{events:[{eventId,source:"ONLINE"|"LOCAL",seconds,startedAt,endedAt}]}`，单条1至60整数秒、每批最多30条；时间ISO格式，秒数不得超过区间。响应包含 `acknowledgedEventIds`、`rejectedEventIds` 与同一统计结构。身份不从请求体获取。相同事件ID与内容重复提交只计一次；不同设备重叠区间不重复计入。
+
+客户端只清除已确认事件；重叠拒绝项保存在本机独立归档并反馈，不伪装为同步成功。登录变化后不得用新账号上传旧账号待传事件。LOCAL 不发送文件名、URI、路径、音频、封面、曲库、文件指纹或在线歌曲ID。
+
+实现和验证状态见 EASMUSIC_NATIVE.md；本节契约定义不代表生产已部署或真机已验收。

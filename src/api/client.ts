@@ -303,6 +303,16 @@ export class ApiClient {
     return this.sessionManager?.getAccessToken() || null
   }
 
+  /** Only attach these headers after validating an exact first-party protected media URL. */
+  getProtectedMediaHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { [MOBILE_CLIENT_HEADER]: MOBILE_CLIENT, [MOBILE_VERSION_HEADER]: '1.0.0-beta.23' }
+    const credential = this.betaAccessBridge?.getCredential()
+    const installation = this.betaAccessBridge?.getInstallationId()
+    if (credential) headers[BETA_TOKEN_HEADER] = credential
+    if (installation) headers[BETA_INSTALLATION_HEADER] = installation
+    return headers
+  }
+
   async request<T>(path: string, options: ApiRequestOptions = {}, parseResponse?: ApiResponseParser<T>) {
     const authGeneration = this.authGeneration
     const accessToken = options.accessToken !== undefined

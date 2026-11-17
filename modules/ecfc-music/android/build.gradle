@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'fans.ecfc'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.ecfcmusic'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Keep this aligned with expo-audio ~57.0.5. Do not upgrade one module alone.
+  implementation 'androidx.media3:media3-exoplayer:1.9.0'
+  implementation 'androidx.media3:media3-session:1.9.0'
+  implementation 'androidx.media3:media3-datasource:1.9.0'
+  implementation 'androidx.media3:media3-datasource-okhttp:1.9.0'
+  implementation 'androidx.core:core-ktx:1.15.0'
+  testImplementation 'junit:junit:4.13.2'
+}

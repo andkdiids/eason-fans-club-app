@@ -2,7 +2,7 @@
   "expo": {
     "name": "私家E院",
     "slug": "eason-fans-club",
-    "version": "1.0.0-beta.22",
+    "version": "1.0.0-beta.23",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ecfc",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "fans.ecfc.app",
-      "versionCode": 35,
+      "versionCode": 36,
       "adaptiveIcon": {
         "backgroundColor": "#01131C",
         "backgroundImage": "./assets/images/android-icon-background-full.png",
@@ -68,10 +68,13 @@
         {
           "photosPermission": "允许私家E院访问照片以选择参考图。",
           "savePhotosPermission": "允许私家E院将拼豆作品保存到照片。",
-          "granularPermissions": ["photo"]
+          "granularPermissions": [
+            "photo"
+          ]
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/withMusicLocalPrivacy"
     ],
     "extra": {
       "APP_BETA_GATE_ENABLED": "YES"

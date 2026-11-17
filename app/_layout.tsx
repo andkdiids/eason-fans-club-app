@@ -2,7 +2,7 @@ import { Stack, useRouter, useSegments } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AuthProvider, useAuth } from '@/src/auth/AuthProvider'
@@ -19,6 +19,7 @@ import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
 import { UpdateProvider } from '@/src/features/app-update/UpdateProvider'
 import { GlobalShareCardProvider } from '@/src/components/GlobalShareCardProvider'
 import { EasMusicPlayerProvider } from '@/src/features/easmusic/EasMusicPlayer'
+import { LocalMusicScreen } from '@/src/features/easmusic/MusicLibraryScreen'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -43,6 +44,7 @@ function NavigationGuard() {
 function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
   const theme = useAppTheme()
   const { status, authReady, errorMessage, retryRestore, sessionGeneration } = useAuth()
+  const [offlineMusic, setOfflineMusic] = useState(false)
 
   useEffect(() => {
     if (authReady && !isAuthRestoring(status) && homeHeroCacheReady) onBootstrapReady()
@@ -51,7 +53,8 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
   if (!authReady || isAuthRestoring(status)) return <LoadingView label="正在恢复登录状态…" />
   if (!homeHeroCacheReady) return <LoadingView label="正在准备首页展示…" />
   if (status === 'network-error') {
-    return <Screen><ErrorView title="登录状态暂时无法恢复" message={errorMessage || '暂时无法连接认证服务，请稍后重试。'} onRetry={() => void retryRestore()} /></Screen>
+    if (offlineMusic) return <LocalMusicScreen onClose={() => setOfflineMusic(false)} />
+    return <Screen><ErrorView title="登录状态暂时无法恢复" message={errorMessage || '暂时无法连接认证服务，请稍后重试。'} onRetry={() => void retryRestore()} /><Pressable accessibilityRole="button" onPress={() => setOfflineMusic(true)} style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center', margin: 16 }}><Text style={{ color: theme.colors.accent }}>离线播放本地音乐</Text></Pressable></Screen>
   }
 
   return (

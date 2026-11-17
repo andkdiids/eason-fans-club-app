@@ -125,7 +125,7 @@ export function EasMusicHomeScreen() {
       <View style={styles.actionGrid}>
         {[
           ['专辑', '/easmusic/albums'], ['歌曲榜', '/easmusic/ratings?target=song'], ['专辑榜', '/easmusic/ratings?target=album'],
-          ['我的评分', '/easmusic/my-ratings'], ['专辑鉴赏', '/easmusic/reviews'], ['现场', '/easmusic/live'], ['我的现场', '/easmusic/my-live'], ['提交现场资料', '/easmusic/contribute'],
+          ['我的音乐 · 本地音乐', '/easmusic/local'], ['正在播放', '/easmusic/player'], ['我的评分', '/easmusic/my-ratings'], ['专辑鉴赏', '/easmusic/reviews'], ['现场', '/easmusic/live'], ['我的现场', '/easmusic/my-live'], ['提交现场资料', '/easmusic/contribute'],
         ].map(([label, path]) => <LinkButton key={path} label={label} muted onPress={() => router.push(path as never)} />)}
       </View>
       <ResultState resource={resource}>{(data) => <>

@@ -16,15 +16,21 @@ export function resolveEasMusicAudioSource(input: {
   songId: string
 }): EasMusicAudioSource | null {
   const { response, apiBaseUrl, accessToken, songId } = input
-  if (!response.ok || typeof response.url !== 'string' || !response.url) return null
+  if (!response.ok || typeof response.isFullPlayback !== 'boolean' || typeof response.url !== 'string' || !response.url) return null
 
   if (!response.isFullPlayback) {
-    return /^https:\/\//iu.test(response.url) ? { uri: response.url } : null
+    try {
+      const url = new URL(response.url, apiBaseUrl || undefined)
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) return null
+      return { uri: url.toString() }
+    } catch { return null }
   }
   if (!apiBaseUrl || !accessToken) return null
 
   try {
-    const apiOrigin = new URL(apiBaseUrl).origin
+    const base = new URL(apiBaseUrl)
+    if (base.protocol !== 'https:' || base.username || base.password) return null
+    const apiOrigin = base.origin
     const audioUrl = new URL(response.url, `${apiOrigin}/`)
     const expectedPath = `/api/music/songs/${encodeURIComponent(songId)}/playback/audio`
     if (audioUrl.origin !== apiOrigin || audioUrl.pathname !== expectedPath || audioUrl.search || audioUrl.hash) return null
