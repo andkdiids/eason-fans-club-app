@@ -1,6 +1,8 @@
 name: Mobile checks
 
 on:
+  push:
+    branches: [master]
   pull_request:
     branches: [master]
 
@@ -8,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-checks-${{ github.event.pull_request.number }}
+  group: mobile-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,7 +21,7 @@ jobs:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
     steps:
-      - name: Check out the pull request
+      - name: Check out the source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -35,9 +37,19 @@ jobs:
           java-version: '17'
       - name: Install locked dependencies
         run: npm ci
-      - name: Generate Android project and validate RC14 version
+      - name: Generate Android project and verify release metadata
         shell: bash
         run: |
+          set -euo pipefail
+          node <<'NODE'
+          const { expo } = require('./app.json')
+          const pkg = require('./package.json')
+          const lock = require('./package-lock.json')
+          if (expo.android.package !== 'fans.ecfc.app' || expo.scheme !== 'ecfc') throw new Error('Unexpected application identity')
+          if (!/^1\.0\.0-beta\.[1-9][0-9]*$/.test(expo.version)) throw new Error('Invalid beta version')
+          if (!Number.isSafeInteger(expo.android.versionCode) || expo.android.versionCode < 1) throw new Error('Invalid versionCode')
+          if ([pkg.version, lock.version, lock.packages[''].version].some(version => version !== expo.version)) throw new Error('Package metadata mismatch')
+          NODE
           npx expo prebuild --platform android --no-install
           cat > "$RUNNER_TEMP/verify-android-config.gradle" <<'EOF'
           gradle.projectsEvaluated {
@@ -49,15 +61,12 @@ jobs:
                 versionName: config.versionName,
                 versionCode: config.versionCode
               ]
-              def expected = [
-                applicationId: 'fans.ecfc.app',
-                versionName: '1.0.0-beta.23',
-                versionCode: 36
-              ]
+              def expo = new groovy.json.JsonSlurper().parse(new File(gradle.rootProject.projectDir.parentFile, 'app.json')).expo
+              def expected = [applicationId: expo.android.package, versionName: expo.version, versionCode: expo.android.versionCode]
               if (actual != expected) {
-                throw new GradleException("Android config mismatch: \${actual}")
+                throw new GradleException("Android config mismatch: ${actual}")
               }
-              println("Validated Android config: \${actual}")
+              println("Validated Android config: ${actual}")
             }
           }
           EOF
@@ -66,7 +75,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./android/gradlew --no-daemon --console=plain -p android :ecfc-music:testDebugUnitTest :app:processDebugMainManifest
+          ./android/gradlew --no-daemon --console=plain -p android :ecfc-music:testDebugUnitTest :app:compileDebugKotlin
           node <<'NODE'
           const fs = require('node:fs')
           const dir = 'modules/ecfc-music/android/build/test-results/testDebugUnitTest'

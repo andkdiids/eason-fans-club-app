@@ -4,12 +4,13 @@ import type { AppNotification } from '@/src/types/notification'
 const FRIEND_REQUEST_KEY_PREFIX = 'friend-request:'
 const FRIEND_REQUEST_ACCEPTED_KEY_PREFIX = 'friend-request-accepted:'
 
-export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'unsupported'
+export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'shun-master' | 'unsupported'
 
 export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
   resolvedRoute: string | null
   route:
+    | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out' } }
     | '/friend-requests'
     | '/admin/reviews'
     | { pathname: '/post/[postId]'; params: { postId: string } }
@@ -61,6 +62,12 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
   const url = internalUrl(item.targetUrl || item.link)
   if (!url) return unsupported()
   const path = url.pathname
+  if (path === '/shun-master') {
+    const record = url.searchParams.get('record')
+    if (!record || !/^[a-z0-9]{1,40}$/.test(record)) return unsupported()
+    const side = url.searchParams.get('side') === 'out' ? 'out' : 'in'
+    return { targetKind: 'shun-master', resolvedRoute: path, route: { pathname: '/shun-master', params: { record, side } } }
+  }
   const eventCenterActivityId = path?.match(/^\/event-center\/([^/]+)$/)?.[1]
   if (eventCenterActivityId) {
     return {

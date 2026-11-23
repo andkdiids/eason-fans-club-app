@@ -22,6 +22,7 @@ export type MobileEcenterFeature = {
 // honest disabled status. Actionable entries below point only to routes that
 // exist in this app; these local rows are never sent as server preferences.
 const requiredMobileEcenterFeatures: readonly MobileEcenterFeature[] = [
+  { featureKey: 'SHUN_MASTER', label: '顺大师', href: '/shun-master', icon: 'star', sortOrder: 24, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'CREATE_POST', label: '发布帖子', href: '/posts/new', icon: 'forum', sortOrder: 14, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'CHECKIN', label: '每日挂号', href: '/checkin', icon: 'check', sortOrder: 15, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'DAILY_PRESCRIPTION', label: '每日处方', href: '/games/daily-prescription', icon: 'pill', sortOrder: 16, editable: false, hideable: false, isEnabled: true, showInCenter: true },
@@ -59,6 +60,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
 }
 
 export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
+  SHUN_MASTER: '/shun-master',
   CHECKIN: '/checkin',
   DAILY_PRESCRIPTION: '/checkin',
   MATERIAL_REDEMPTIONS: '/material-redemptions',
