@@ -313,6 +313,7 @@ export default function HomeScreen() {
         <View style={styles.sectionHead}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>随便看看</Text><Text style={[styles.sectionMeta, { color: theme.colors.textMuted }]}>院里正在发生</Text></View>
         {snapshot?.anywhereDoor ? <View style={[styles.discoveryStory, { borderLeftColor: theme.colors.accent }]}><Text style={[styles.discoveryEyebrow, { color: theme.colors.textMuted }]}>随意门 · 最新公开动态</Text><Text numberOfLines={2} style={[styles.discoveryTitle, { color: theme.colors.text }]}>{snapshot.anywhereDoor.title}</Text><Text style={[styles.discoveryMeta, { color: theme.colors.textMuted }]}>@{snapshot.anywhereDoor.authorUsername}</Text></View> : null}
         <Pressable accessibilityRole="button" onPress={() => router.push('/entertainment')} style={({ pressed }) => [styles.discoveryLink, { opacity: pressed ? 0.65 : 1 }]} testID="home-discovery-entertainment"><Text style={[styles.discoveryLinkText, { color: theme.colors.accent }]}>去娱乐天空逛逛　›</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/shun-master')} style={styles.discoveryLink}><Text style={[styles.discoveryLinkText, { color: theme.colors.accent }]}>顺大师　›</Text></Pressable>
       </View>
 
       {errorMessage ? <View style={styles.error}><Text style={[styles.errorText, { color: theme.colors.danger }]}>{errorMessage}</Text><Pressable onPress={() => void load(true)}><Text style={[styles.retry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
