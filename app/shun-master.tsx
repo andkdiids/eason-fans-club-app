@@ -1,9 +1,10 @@
 import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, FlatList, Modal, Pressable, Text, TextInput, View, useColorScheme } from 'react-native'
+import { AppState, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native'
 import Animated, { FadeIn, ZoomIn, ReduceMotion } from 'react-native-reanimated'
 import { SvgXml } from 'react-native-svg'
+import { useAppTheme } from '@/src/theme'
 import { ApiError } from '@/src/api/client'
 import { shunMasterApi, type Status, type Round, type Records, type Capture, type ShunRange } from '@/src/api/shun-master'
 
@@ -29,7 +30,7 @@ function GameButton({ title, onPress, color, dark, disabled = false }: {
 
 export default function ShunMasterScreen() {
   const { record, side: initialSide } = useLocalSearchParams<{ record?: string; side?: string }>()
-  const dark = useColorScheme() === 'dark'
+  const dark = useAppTheme().isDark
   const backgroundColor = dark ? '#252016' : '#fff6e4'
   const color = dark ? '#ffebbc' : '#473415'
   const [status, setStatus] = useState<Status>()
@@ -124,14 +125,14 @@ export default function ShunMasterScreen() {
   const rows = list?.focused && !list.records.some(row => row.id === list.focused?.id) ? [list.focused, ...list.records] : (list?.records ?? [])
   return (
     <View style={{ flex: 1, backgroundColor }}>
-      <Stack.Screen options={{ title: '顺大师' }} />
+      <Stack.Screen options={{ title: '顺大师', headerShown: true }} />
       <FlatList data={rows} keyExtractor={row => row.id} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}
         refreshing={loading && !list} onRefresh={() => { void refresh(); void records() }}
         ListHeaderComponent={<View style={{ gap: 12 }}>
           <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={{ gap: 8 }}>
             <SvgXml xml={logo.replace('#171717', color)} width={44} height={44} />
             {label('顺大师', 34)}
-            <SvgXml xml={lineArt.replace('currentColor', color)} width="100%" height={190} />
+            <SvgXml xml={lineArt.replace('currentColor', color).replaceAll('var(--shun-surface)', backgroundColor)} width="100%" height={190} />
             {status && label(`我的挂号费 ${status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
             {status && !status.enabled && label('顺大师暂未开放，敬请期待。')}
             {<GameButton color={color} dark={dark} title={busy ? '处理中…' : '顺一手'} onPress={attempt} disabled={busy || !status?.enabled || status.remaining < 1} />}
