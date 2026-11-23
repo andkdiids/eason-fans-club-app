@@ -2,7 +2,7 @@ import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native'
-import Animated, { FadeIn, FadeOut, ZoomIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
+import Animated, { FadeIn, FadeOut, ZoomIn, FlipInYRight, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
 import { SvgXml } from 'react-native-svg'
 import { useAppTheme } from '@/src/theme'
 import { ApiError } from '@/src/api/client'
@@ -48,6 +48,25 @@ export default function ShunMasterScreen() {
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ round: Round; capture: boolean }>()
   const [capture, setCapture] = useState<{ id: string; data: Capture }>()
+  const [displayBalance, setDisplayBalance] = useState<number>()
+  const previousBalance = useRef<number | undefined>(undefined)
+  const reducedMotion = useReducedMotion()
+  const balance = status?.balance
+  useEffect(() => {
+    const previous = previousBalance.current
+    previousBalance.current = balance
+    if (previous === undefined || balance === undefined || reducedMotion || previous === balance) {
+      setDisplayBalance(balance)
+      return
+    }
+    const started = Date.now()
+    const timer = setInterval(() => {
+      const fraction = Math.min((Date.now() - started) / 250, 1)
+      setDisplayBalance(Math.round(previous + (balance - previous) * fraction))
+      if (fraction === 1) clearInterval(timer)
+    }, 32)
+    return () => clearInterval(timer)
+  }, [balance, reducedMotion])
   const armOffset = useSharedValue(0)
   const armsStyle = useAnimatedStyle(() => ({ transform: [{ translateY: armOffset.value }] }))
   const locked = useRef(false)
@@ -156,7 +175,7 @@ export default function ShunMasterScreen() {
               </Animated.View>
               <SvgXml xml={bodyArt.replace('currentColor', color).replaceAll('var(--shun-surface)', backgroundColor)} width="100%" height={190} />
             </View>
-            {status && label(`我的挂号费 ${status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
+            {status && label(`我的挂号费 ${displayBalance ?? status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
             {status && !status.enabled && label('顺大师暂未开放，敬请期待。')}
             {<GameButton color={color} dark={dark} title={busy ? '处理中…' : '顺一手'} onPress={attempt} disabled={busy || !status?.enabled || status.remaining < 1} />}
           </Animated.View>
@@ -177,7 +196,7 @@ export default function ShunMasterScreen() {
       />
       <Modal transparent visible={!!capture || !!result} onRequestClose={() => { if (!busy) { setCapture(undefined); setResult(undefined) } }}>
         <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0007' }}>
-          <Animated.View key={result ? 'result' : 'capture'} entering={ZoomIn.duration(180).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} style={{ backgroundColor, borderRadius: 20, padding: 20, gap: 12 }}>
+          <Animated.View key={result ? 'result' : 'capture'} entering={(result?.capture ? FlipInYRight : ZoomIn).duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} style={{ backgroundColor, borderRadius: 20, padding: 20, gap: 12 }}>
             {result ? <>
               {label(result.capture ? (result.round.result === 'SUCCESS' ? '抓到你啦！' : '这次没抓到') : '顺走啦！', 26)}
               {label(result.capture ? (result.round.result === 'SUCCESS' ? `追回 ${result.round.recovered} 挂号费` : '本次抓捕未成功。') : `${result.round.person?.nickname || '幸运 EF'} · 获得 ${result.round.amount} 挂号费`)}
