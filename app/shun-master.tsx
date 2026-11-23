@@ -46,6 +46,7 @@ export default function ShunMasterScreen() {
   const locked = useRef(false)
   const requestId = useRef<string | null>(null)
   const sequence = useRef(0)
+  const openedFromNotification = useRef<string | null>(null)
   const fail = useCallback((cause: unknown) => setError(cause instanceof Error ? cause.message : '请求失败，请重试。'), [])
 
   const refresh = useCallback(async () => {
@@ -75,7 +76,7 @@ export default function ShunMasterScreen() {
   }, [records, refresh]))
   useEffect(() => { if (record) { setSide(initialSide === 'out' ? 'out' : 'in'); setRange('all') } }, [initialSide, record])
 
-  async function perform(action: () => Promise<void>) {
+  const perform = useCallback(async (action: () => Promise<void>) => {
     if (locked.current) return
     locked.current = true
     setBusy(true)
@@ -83,7 +84,7 @@ export default function ShunMasterScreen() {
     try { await action() }
     catch (cause) { fail(cause) }
     finally { locked.current = false; setBusy(false) }
-  }
+  }, [fail])
   function attempt() {
     if (!status?.enabled || status.remaining < 1) return
     void perform(async () => {
@@ -99,11 +100,17 @@ export default function ShunMasterScreen() {
       } finally { void refresh(); void records() }
     })
   }
-  async function startCapture(id: string) {
+  const startCapture = useCallback(async (id: string) => {
     const response = await shunMasterApi.startCapture(id)
     if ('record' in response) { setCapture(undefined); setResult({ round: response.record, capture: true }); return }
     setCapture({ id, data: response })
-  }
+  }, [])
+  useEffect(() => {
+    if (!record || side !== 'in' || busy || list?.focused?.id !== record || !list.focused.canCapture) return
+    if (openedFromNotification.current === record) return
+    openedFromNotification.current = record
+    void perform(() => startCapture(record))
+  }, [busy, list?.focused, perform, record, side, startCapture])
   function guess(uid: number) {
     if (!capture) return
     const { id, data } = capture
