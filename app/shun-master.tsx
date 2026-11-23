@@ -2,7 +2,7 @@ import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native'
-import Animated, { FadeIn, ZoomIn, ReduceMotion } from 'react-native-reanimated'
+import Animated, { FadeIn, FadeOut, ZoomIn, ReduceMotion, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
 import { SvgXml } from 'react-native-svg'
 import { useAppTheme } from '@/src/theme'
 import { ApiError } from '@/src/api/client'
@@ -10,6 +10,11 @@ import { shunMasterApi, type Status, type Round, type Records, type Capture, typ
 
 const logo = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"#171717\" stroke-width=\"1.55\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M2 6h6c3 0 4 1 6 2l5 1 5 4c1.6 1.2 0 3-1.5 2l-4.7-3-3.7-.2 3.2 2.1c1.5 1 .4 3-1.2 2.2l-5.7-3.3c-1.9-.8-3.1-.8-8.4-.8\"/>\n  <path d=\"M30 27h-6c-3 0-4-1-7.2-1.5l-6.5-2.2L5 19.5c-1.4-1.2-.1-2.8 1.4-2l6.1 3.1 4.9.4-2.8-2.2c-1.2-1.1 0-2.7 1.4-1.9l5 3.3c2.2 1.1 4.3 1.3 9 1.3\"/>\n</svg>\n"
 const lineArt = "<svg viewBox=\"0 0 430 300\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <g opacity=\".74\">\n      <path d=\"M159 199 113 167 82 112l-19-16-6-17q-2-8 4-6l9 13-2-19q0-9 6-4l6 20 1-18q2-8 7-2l3 24 5-11q5-4 7 2l-3 25 23 44 52 24M152 204l-55-7-45-29-23-3-14-12q-3-7 3-6l16 8-10-13q-3-6 3-6l15 13-5-12q0-7 6-4l13 19 9-4q8-2 10 4l-10 9 38 19 46 3M147 226l-46 5-45 15-20-2-12 8q-7 1-6-5l8-12 15-3-12-5q-5-4 1-7l25 5 45-16 49-5\" />\n      <path d=\"M269 198l45-37 32-53 18-16 4-19q1-7-5-6l-7 13 1-20q-2-8-7-2l-5 19-2-18q-4-7-8 1l1 24-8-11q-6-3-7 4l7 25-29 44-47 24M277 204l58-15 45-23 24-2 14-13q3-7-4-6l-14 8 8-13q2-7-4-5l-15 14 4-13q-1-6-7-2l-12 18-12-6q-8-1-8 6l12 9-41 16-46 5M285 224l45 6 45 19 24-2 12 8q7 2 6-4l-9-13-16-4 13-3q6-5-1-8l-27 5-45-20-52-4\" />\n    </g>\n    <path fill=\"var(--shun-surface)\" d=\"M125 279q4-70 32-96l32-18 9-26h31l10 25 35 17q29 27 34 98Z\" />\n    <path fill=\"var(--shun-surface)\" d=\"M182 102q-10-9-2-21-8-16 7-22 2-17 20-14 12-12 26-1 17-2 22 14 11 13 1 28l-5 19q1 21-16 36-15 12-29 4-22-14-24-43Z\" />\n    <path d=\"M183 102q7-3 10-14 9 3 15-8 11 9 21-3 7 13 22 13m-55 20 7-2m23 1 8 1m-18 1-2 14 5 1m-11 10q9 5 17-1m-36 32q24 36 52-2m-87 50-5 64m128-65 5 65m-106-38 12 38m55-45-9 45\" />\n  </svg>"
+
+const armStart = lineArt.indexOf('<g ')
+const armEnd = lineArt.indexOf('</g>') + '</g>'.length
+const armArt = lineArt.slice(0, armEnd) + '</svg>'
+const bodyArt = lineArt.slice(0, armStart) + lineArt.slice(armEnd)
 
 const ranges: [ShunRange, string][] = [['all', '全部'], ['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['date', '选择日期']]
 
@@ -43,6 +48,8 @@ export default function ShunMasterScreen() {
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ round: Round; capture: boolean }>()
   const [capture, setCapture] = useState<{ id: string; data: Capture }>()
+  const armOffset = useSharedValue(0)
+  const armsStyle = useAnimatedStyle(() => ({ transform: [{ translateY: armOffset.value }] }))
   const locked = useRef(false)
   const requestId = useRef<string | null>(null)
   const sequence = useRef(0)
@@ -89,6 +96,10 @@ export default function ShunMasterScreen() {
     if (!status?.enabled || status.remaining < 1) return
     void perform(async () => {
       setResult(undefined)
+      armOffset.value = withSequence(
+        withTiming(-2, { duration: 95, reduceMotion: ReduceMotion.System }),
+        withTiming(0, { duration: 155, reduceMotion: ReduceMotion.System }),
+      )
       requestId.current ??= randomUUID()
       try {
         const round = await shunMasterApi.attempt(requestId.current)
@@ -139,7 +150,12 @@ export default function ShunMasterScreen() {
           <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={{ gap: 8 }}>
             <SvgXml xml={logo.replace('#171717', color)} width={44} height={44} />
             {label('顺大师', 34)}
-            <SvgXml xml={lineArt.replace('currentColor', color).replaceAll('var(--shun-surface)', backgroundColor)} width="100%" height={190} />
+            <View style={{ height: 190 }}>
+              <Animated.View style={[{ position: 'absolute', inset: 0 }, armsStyle]}>
+                <SvgXml xml={armArt.replace('currentColor', color)} width="100%" height={190} />
+              </Animated.View>
+              <SvgXml xml={bodyArt.replace('currentColor', color).replaceAll('var(--shun-surface)', backgroundColor)} width="100%" height={190} />
+            </View>
             {status && label(`我的挂号费 ${status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
             {status && !status.enabled && label('顺大师暂未开放，敬请期待。')}
             {<GameButton color={color} dark={dark} title={busy ? '处理中…' : '顺一手'} onPress={attempt} disabled={busy || !status?.enabled || status.remaining < 1} />}
@@ -161,7 +177,7 @@ export default function ShunMasterScreen() {
       />
       <Modal transparent visible={!!capture || !!result} onRequestClose={() => { if (!busy) { setCapture(undefined); setResult(undefined) } }}>
         <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0007' }}>
-          <Animated.View key={result ? 'result' : 'capture'} entering={ZoomIn.duration(180).reduceMotion(ReduceMotion.System)} style={{ backgroundColor, borderRadius: 20, padding: 20, gap: 12 }}>
+          <Animated.View key={result ? 'result' : 'capture'} entering={ZoomIn.duration(180).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} style={{ backgroundColor, borderRadius: 20, padding: 20, gap: 12 }}>
             {result ? <>
               {label(result.capture ? (result.round.result === 'SUCCESS' ? '抓到你啦！' : '这次没抓到') : '顺走啦！', 26)}
               {label(result.capture ? (result.round.result === 'SUCCESS' ? `追回 ${result.round.recovered} 挂号费` : '本次抓捕未成功。') : `${result.round.person?.nickname || '幸运 EF'} · 获得 ${result.round.amount} 挂号费`)}
