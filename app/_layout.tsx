@@ -1,4 +1,5 @@
 import { Stack, useRouter, useSegments } from 'expo-router'
+import { useReducedMotion } from 'react-native-reanimated'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -43,6 +44,7 @@ function NavigationGuard() {
 
 function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
   const theme = useAppTheme()
+  const reduceMotion = useReducedMotion()
   const { status, authReady, errorMessage, retryRestore, sessionGeneration } = useAuth()
   const [offlineMusic, setOfflineMusic] = useState(false)
 
@@ -61,7 +63,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
     <>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
       <NavigationGuard />
-      <Stack key={sessionGeneration} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.background } }}>
+      <Stack key={sessionGeneration} screenOptions={{ headerShown: false, animation: reduceMotion ? 'none' : 'default', contentStyle: { backgroundColor: theme.colors.background } }}>
         <Stack.Screen name="(auth)" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="post/[postId]" />
