@@ -70,14 +70,20 @@ export default function ShunMasterScreen() {
   const armOffset = useSharedValue(0)
   const armsStyle = useAnimatedStyle(() => ({ transform: [{ translateY: armOffset.value }] }))
   const locked = useRef(false)
-  const requestId = useRef<string | null>(null)
+  const [requestId, setRequestId] = useState<string | null>(null)
+  const statusSequence = useRef(0)
   const sequence = useRef(0)
   const openedFromNotification = useRef<string | null>(null)
   const fail = useCallback((cause: unknown) => setError(cause instanceof Error ? cause.message : '请求失败，请重试。'), [])
 
   const refresh = useCallback(async () => {
-    try { setStatus(await shunMasterApi.status()) }
-    catch (cause) { setStatus(undefined); fail(cause) }
+    const current = ++statusSequence.current
+    try {
+      const next = await shunMasterApi.status()
+      if (current === statusSequence.current) setStatus(next)
+    } catch (cause) {
+      if (current === statusSequence.current) { setStatus(undefined); fail(cause) }
+    }
   }, [fail])
   const records = useCallback(async (page?: Records) => {
     const current = ++sequence.current
@@ -98,7 +104,7 @@ export default function ShunMasterScreen() {
     const listener = AppState.addEventListener('change', state => {
       if (state === 'active') { void refresh(); void records() }
     })
-    return () => { listener.remove(); sequence.current++ }
+    return () => { listener.remove(); statusSequence.current++; sequence.current++ }
   }, [records, refresh]))
   useEffect(() => { if (record) { setSide(initialSide === 'out' ? 'out' : 'in'); setRange('all') } }, [initialSide, record])
 
@@ -111,21 +117,23 @@ export default function ShunMasterScreen() {
     catch (cause) { fail(cause) }
     finally { locked.current = false; setBusy(false) }
   }, [fail])
+  const canAttempt = requestId !== null || Boolean(status?.enabled && status.remaining > 0)
   function attempt() {
-    if (!status?.enabled || status.remaining < 1) return
+    if (!canAttempt) return
     void perform(async () => {
       setResult(undefined)
       armOffset.value = withSequence(
         withTiming(-2, { duration: 95, reduceMotion: ReduceMotion.System }),
         withTiming(0, { duration: 155, reduceMotion: ReduceMotion.System }),
       )
-      requestId.current ??= randomUUID()
+      const attemptId = requestId ?? randomUUID()
+      setRequestId(attemptId)
       try {
-        const round = await shunMasterApi.attempt(requestId.current)
-        requestId.current = null
+        const round = await shunMasterApi.attempt(attemptId)
+        setRequestId(null)
         setResult({ round, capture: false })
       } catch (cause) {
-        if (cause instanceof ApiError && cause.status < 500 && cause.status >= 400 && cause.status !== 429) requestId.current = null
+        if (cause instanceof ApiError && cause.status < 500 && cause.status >= 400 && cause.status !== 429) setRequestId(null)
         throw cause
       } finally { void refresh(); void records() }
     })
@@ -177,7 +185,7 @@ export default function ShunMasterScreen() {
             </View>
             {status && label(`我的挂号费 ${displayBalance ?? status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
             {status && !status.enabled && label('顺大师暂未开放，敬请期待。')}
-            {<GameButton color={color} dark={dark} title={busy ? '处理中…' : '顺一手'} onPress={attempt} disabled={busy || !status?.enabled || status.remaining < 1} />}
+            {<GameButton color={color} dark={dark} title={busy ? '处理中…' : requestId ? '重试顺取' : '顺一手'} onPress={attempt} disabled={busy || !canAttempt} />}
           </Animated.View>
           {label('每天可顺 7 次，每人每天最多被顺 4 次。每次随机顺走 1–7 挂号费。被顺后会收到通知，10 分钟内二选一，之后三选一，猜中追回挂号费。每日次数按北京时间重置。', 14)}
           <View style={{ flexDirection: 'row', gap: 8 }}>{<GameButton color={color} dark={dark} title={'我顺了谁'} onPress={() => setSide('out')} disabled={side === 'out'} />}{<GameButton color={color} dark={dark} title={'谁顺了我'} onPress={() => setSide('in')} disabled={side === 'in'} />}</View>
@@ -200,7 +208,7 @@ export default function ShunMasterScreen() {
             {result ? <>
               {label(result.capture ? (result.round.result === 'SUCCESS' ? '抓到你啦！' : '这次没抓到') : '顺走啦！', 26)}
               {label(result.capture ? (result.round.result === 'SUCCESS' ? `追回 ${result.round.recovered} 挂号费` : '本次抓捕未成功。') : `${result.round.person?.nickname || '幸运 EF'} · 获得 ${result.round.amount} 挂号费`)}
-              {!result.capture && <GameButton color={color} dark={dark} title={'再顺一手'} onPress={attempt} disabled={busy || !status?.enabled || status.remaining < 1} />}
+              {!result.capture && <GameButton color={color} dark={dark} title={'再顺一手'} onPress={attempt} disabled={busy || !canAttempt} />}
             </> : capture ? <>
               {label(`抓捕 · ${capture.data.mode} 选一`, 24)}
               {capture.data.candidates.map(person => <View key={person.uid}>{<GameButton color={color} dark={dark} title={person.nickname} onPress={() => guess(person.uid)} disabled={busy} />}</View>)}

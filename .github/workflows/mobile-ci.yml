@@ -1,6 +1,8 @@
 name: Mobile checks
 
 on:
+  push:
+    branches: [master]
   pull_request:
     branches: [master]
 
@@ -8,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-checks-${{ github.event.pull_request.number }}
+  group: mobile-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,7 +21,7 @@ jobs:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
     steps:
-      - name: Check out the pull request
+      - name: Check out the source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
@@ -73,7 +75,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./android/gradlew --no-daemon --console=plain -p android :ecfc-music:testDebugUnitTest :app:processDebugMainManifest
+          ./android/gradlew --no-daemon --console=plain -p android :ecfc-music:testDebugUnitTest :app:compileDebugKotlin
           node <<'NODE'
           const fs = require('node:fs')
           const dir = 'modules/ecfc-music/android/build/test-results/testDebugUnitTest'
