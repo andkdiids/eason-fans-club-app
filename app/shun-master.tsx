@@ -2,7 +2,7 @@ import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, FlatList, Modal, Pressable, Text, TextInput, View, useColorScheme } from 'react-native'
-import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated'
+import Animated, { FadeIn, ZoomIn, ReduceMotion } from 'react-native-reanimated'
 import { SvgXml } from 'react-native-svg'
 import { ApiError } from '@/src/api/client'
 import { shunMasterApi, type Status, type Round, type Records, type Capture, type ShunRange } from '@/src/api/shun-master'
@@ -11,6 +11,21 @@ const logo = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fi
 const lineArt = "<svg viewBox=\"0 0 430 300\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <g opacity=\".74\">\n      <path d=\"M159 199 113 167 82 112l-19-16-6-17q-2-8 4-6l9 13-2-19q0-9 6-4l6 20 1-18q2-8 7-2l3 24 5-11q5-4 7 2l-3 25 23 44 52 24M152 204l-55-7-45-29-23-3-14-12q-3-7 3-6l16 8-10-13q-3-6 3-6l15 13-5-12q0-7 6-4l13 19 9-4q8-2 10 4l-10 9 38 19 46 3M147 226l-46 5-45 15-20-2-12 8q-7 1-6-5l8-12 15-3-12-5q-5-4 1-7l25 5 45-16 49-5\" />\n      <path d=\"M269 198l45-37 32-53 18-16 4-19q1-7-5-6l-7 13 1-20q-2-8-7-2l-5 19-2-18q-4-7-8 1l1 24-8-11q-6-3-7 4l7 25-29 44-47 24M277 204l58-15 45-23 24-2 14-13q3-7-4-6l-14 8 8-13q2-7-4-5l-15 14 4-13q-1-6-7-2l-12 18-12-6q-8-1-8 6l12 9-41 16-46 5M285 224l45 6 45 19 24-2 12 8q7 2 6-4l-9-13-16-4 13-3q6-5-1-8l-27 5-45-20-52-4\" />\n    </g>\n    <path fill=\"var(--shun-surface)\" d=\"M125 279q4-70 32-96l32-18 9-26h31l10 25 35 17q29 27 34 98Z\" />\n    <path fill=\"var(--shun-surface)\" d=\"M182 102q-10-9-2-21-8-16 7-22 2-17 20-14 12-12 26-1 17-2 22 14 11 13 1 28l-5 19q1 21-16 36-15 12-29 4-22-14-24-43Z\" />\n    <path d=\"M183 102q7-3 10-14 9 3 15-8 11 9 21-3 7 13 22 13m-55 20 7-2m23 1 8 1m-18 1-2 14 5 1m-11 10q9 5 17-1m-36 32q24 36 52-2m-87 50-5 64m128-65 5 65m-106-38 12 38m55-45-9 45\" />\n  </svg>"
 
 const ranges: [ShunRange, string][] = [['all', '全部'], ['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['date', '选择日期']]
+
+function GameButton({ title, onPress, color, dark, disabled = false }: {
+  title: string
+  onPress: () => void
+  color: string
+  dark: boolean
+  disabled?: boolean
+}) {
+  return (
+    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+      style={({ pressed }) => ({ backgroundColor: dark ? '#41351f' : '#f3dfac', padding: 12, borderRadius: 12, opacity: disabled ? 0.55 : pressed ? 0.78 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}>
+      <Text style={{ color, fontSize: 16 }}>{title}</Text>
+    </Pressable>
+  )
+}
 
 export default function ShunMasterScreen() {
   const { record, side: initialSide } = useLocalSearchParams<{ record?: string; side?: string }>()
@@ -106,12 +121,6 @@ export default function ShunMasterScreen() {
   }
 
   const label = (value: string, size = 16) => <Text style={{ color, fontSize: size }}>{value}</Text>
-  const button = (title: string, action: () => void, disabled = false) => (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={action}
-      style={({ pressed }) => ({ backgroundColor: dark ? '#41351f' : '#f3dfac', padding: 12, borderRadius: 12, opacity: disabled ? 0.55 : pressed ? 0.78 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}>
-      {label(title)}
-    </Pressable>
-  )
   const rows = list?.focused && !list.records.some(row => row.id === list.focused?.id) ? [list.focused, ...list.records] : (list?.records ?? [])
   return (
     <View style={{ flex: 1, backgroundColor }}>
@@ -125,11 +134,11 @@ export default function ShunMasterScreen() {
             <SvgXml xml={lineArt.replace('currentColor', color)} width="100%" height={190} />
             {status && label(`我的挂号费 ${status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
             {status && !status.enabled && label('顺大师暂未开放，敬请期待。')}
-            {button(busy ? '处理中…' : '顺一手', attempt, busy || !status?.enabled || status.remaining < 1)}
+            {<GameButton color={color} dark={dark} title={busy ? '处理中…' : '顺一手'} onPress={attempt} disabled={busy || !status?.enabled || status.remaining < 1} />}
           </Animated.View>
           {label('每天可顺 7 次，每人每天最多被顺 4 次。每次随机顺走 1–7 挂号费。被顺后会收到通知，10 分钟内二选一，之后三选一，猜中追回挂号费。每日次数按北京时间重置。', 14)}
-          <View style={{ flexDirection: 'row', gap: 8 }}>{button('我顺了谁', () => setSide('out'), side === 'out')}{button('谁顺了我', () => setSide('in'), side === 'in')}</View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{ranges.map(([value, title]) => <View key={value}>{button(title, () => setRange(value), range === value)}</View>)}</View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>{<GameButton color={color} dark={dark} title={'我顺了谁'} onPress={() => setSide('out')} disabled={side === 'out'} />}{<GameButton color={color} dark={dark} title={'谁顺了我'} onPress={() => setSide('in')} disabled={side === 'in'} />}</View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{ranges.map(([value, title]) => <View key={value}>{<GameButton color={color} dark={dark} title={title} onPress={() => setRange(value)} disabled={range === value} />}</View>)}</View>
           {range === 'date' && <TextInput accessibilityLabel="北京时间日期" placeholder="YYYY-MM-DD" placeholderTextColor={color} value={dateKey} onChangeText={setDateKey} maxLength={10} style={{ color, padding: 12, borderColor: color, borderWidth: 1, borderRadius: 10 }} />}
           {!!error && <Text accessibilityRole="alert" style={{ color }}>{error}</Text>}
         </View>}
@@ -138,24 +147,24 @@ export default function ShunMasterScreen() {
           {label(`${item.person?.nickname || '神秘 EF'} · ${item.amount} 挂号费`)}
           {label(new Date(item.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }), 13)}
           {item.result && label(item.result === 'SUCCESS' ? `已追回 ${item.recovered} 挂号费` : '抓捕未成功', 13)}
-          {side === 'in' && item.canCapture && button('抓捕', () => { void perform(() => startCapture(item.id)) }, busy)}
+          {side === 'in' && item.canCapture && <GameButton color={color} dark={dark} title={'抓捕'} onPress={() => { void perform(() => startCapture(item.id)) }} disabled={busy} />}
         </View>}
-        ListFooterComponent={list?.nextCursor ? button(loading ? '加载中…' : '加载更多', () => { void records(list) }, loading) : null}
+        ListFooterComponent={list?.nextCursor ? <GameButton color={color} dark={dark} title={loading ? '加载中…' : '加载更多'} onPress={() => { void records(list) }} disabled={loading} /> : null}
       />
       <Modal transparent visible={!!capture || !!result} onRequestClose={() => { if (!busy) { setCapture(undefined); setResult(undefined) } }}>
         <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0007' }}>
-          <Animated.View key={result ? 'result' : 'capture'} entering={FadeIn.duration(180).reduceMotion(ReduceMotion.System)} style={{ backgroundColor, borderRadius: 20, padding: 20, gap: 12 }}>
+          <Animated.View key={result ? 'result' : 'capture'} entering={ZoomIn.duration(180).reduceMotion(ReduceMotion.System)} style={{ backgroundColor, borderRadius: 20, padding: 20, gap: 12 }}>
             {result ? <>
               {label(result.capture ? (result.round.result === 'SUCCESS' ? '抓到你啦！' : '这次没抓到') : '顺走啦！', 26)}
               {label(result.capture ? (result.round.result === 'SUCCESS' ? `追回 ${result.round.recovered} 挂号费` : '本次抓捕未成功。') : `${result.round.person?.nickname || '幸运 EF'} · 获得 ${result.round.amount} 挂号费`)}
-              {!result.capture && button('再顺一手', attempt, busy || !status?.enabled || status.remaining < 1)}
+              {!result.capture && <GameButton color={color} dark={dark} title={'再顺一手'} onPress={attempt} disabled={busy || !status?.enabled || status.remaining < 1} />}
             </> : capture ? <>
               {label(`抓捕 · ${capture.data.mode} 选一`, 24)}
-              {capture.data.candidates.map(person => <View key={person.uid}>{button(person.nickname, () => guess(person.uid), busy)}</View>)}
+              {capture.data.candidates.map(person => <View key={person.uid}>{<GameButton color={color} dark={dark} title={person.nickname} onPress={() => guess(person.uid)} disabled={busy} />}</View>)}
               {busy && label('正在提交抓捕…')}
               {!!error && label(error)}
             </> : null}
-            {button('关闭', () => { setCapture(undefined); setResult(undefined) }, busy)}
+            {<GameButton color={color} dark={dark} title={'关闭'} onPress={() => { setCapture(undefined); setResult(undefined) }} disabled={busy} />}
           </Animated.View>
         </View>
       </Modal>
