@@ -3,18 +3,22 @@ import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, FlatList, Modal, Pressable, Text, TextInput, View, useColorScheme } from 'react-native'
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated'
+import { SvgXml } from 'react-native-svg'
 import { ApiError } from '@/src/api/client'
 import { shunMasterApi, type Status, type Round, type Records, type Capture, type ShunRange } from '@/src/api/shun-master'
+
+const logo = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"#171717\" stroke-width=\"1.55\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M2 6h6c3 0 4 1 6 2l5 1 5 4c1.6 1.2 0 3-1.5 2l-4.7-3-3.7-.2 3.2 2.1c1.5 1 .4 3-1.2 2.2l-5.7-3.3c-1.9-.8-3.1-.8-8.4-.8\"/>\n  <path d=\"M30 27h-6c-3 0-4-1-7.2-1.5l-6.5-2.2L5 19.5c-1.4-1.2-.1-2.8 1.4-2l6.1 3.1 4.9.4-2.8-2.2c-1.2-1.1 0-2.7 1.4-1.9l5 3.3c2.2 1.1 4.3 1.3 9 1.3\"/>\n</svg>\n"
+const lineArt = "<svg viewBox=\"0 0 430 300\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <g opacity=\".74\">\n      <path d=\"M159 199 113 167 82 112l-19-16-6-17q-2-8 4-6l9 13-2-19q0-9 6-4l6 20 1-18q2-8 7-2l3 24 5-11q5-4 7 2l-3 25 23 44 52 24M152 204l-55-7-45-29-23-3-14-12q-3-7 3-6l16 8-10-13q-3-6 3-6l15 13-5-12q0-7 6-4l13 19 9-4q8-2 10 4l-10 9 38 19 46 3M147 226l-46 5-45 15-20-2-12 8q-7 1-6-5l8-12 15-3-12-5q-5-4 1-7l25 5 45-16 49-5\" />\n      <path d=\"M269 198l45-37 32-53 18-16 4-19q1-7-5-6l-7 13 1-20q-2-8-7-2l-5 19-2-18q-4-7-8 1l1 24-8-11q-6-3-7 4l7 25-29 44-47 24M277 204l58-15 45-23 24-2 14-13q3-7-4-6l-14 8 8-13q2-7-4-5l-15 14 4-13q-1-6-7-2l-12 18-12-6q-8-1-8 6l12 9-41 16-46 5M285 224l45 6 45 19 24-2 12 8q7 2 6-4l-9-13-16-4 13-3q6-5-1-8l-27 5-45-20-52-4\" />\n    </g>\n    <path fill=\"var(--shun-surface)\" d=\"M125 279q4-70 32-96l32-18 9-26h31l10 25 35 17q29 27 34 98Z\" />\n    <path fill=\"var(--shun-surface)\" d=\"M182 102q-10-9-2-21-8-16 7-22 2-17 20-14 12-12 26-1 17-2 22 14 11 13 1 28l-5 19q1 21-16 36-15 12-29 4-22-14-24-43Z\" />\n    <path d=\"M183 102q7-3 10-14 9 3 15-8 11 9 21-3 7 13 22 13m-55 20 7-2m23 1 8 1m-18 1-2 14 5 1m-11 10q9 5 17-1m-36 32q24 36 52-2m-87 50-5 64m128-65 5 65m-106-38 12 38m55-45-9 45\" />\n  </svg>"
 
 const ranges: [ShunRange, string][] = [['all', '全部'], ['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['date', '选择日期']]
 
 export default function ShunMasterScreen() {
-  const { record } = useLocalSearchParams<{ record?: string }>()
+  const { record, side: initialSide } = useLocalSearchParams<{ record?: string; side?: string }>()
   const dark = useColorScheme() === 'dark'
   const backgroundColor = dark ? '#252016' : '#fff6e4'
   const color = dark ? '#ffebbc' : '#473415'
   const [status, setStatus] = useState<Status>()
-  const [side, setSide] = useState<'in' | 'out'>(record ? 'in' : 'out')
+  const [side, setSide] = useState<'in' | 'out'>(record && initialSide !== 'out' ? 'in' : 'out')
   const [range, setRange] = useState<ShunRange>('all')
   const [dateKey, setDateKey] = useState('')
   const [list, setList] = useState<Records>()
@@ -39,12 +43,12 @@ export default function ShunMasterScreen() {
     try {
       const next = await shunMasterApi.records({
         side, range, dateKey, cursor: page?.nextCursor ?? undefined, windowAt: page?.windowAt,
-        record: side === 'in' ? record : undefined,
+        record: side === (initialSide === 'out' ? 'out' : 'in') ? record : undefined,
       })
       if (current === sequence.current) setList(page ? { ...next, records: [...page.records, ...next.records] } : next)
     } catch (cause) { if (current === sequence.current) fail(cause) }
     finally { if (current === sequence.current) setLoading(false) }
-  }, [dateKey, fail, range, record, side])
+  }, [dateKey, fail, initialSide, range, record, side])
   useFocusEffect(useCallback(() => {
     void refresh()
     void records()
@@ -53,7 +57,7 @@ export default function ShunMasterScreen() {
     })
     return () => { listener.remove(); sequence.current++ }
   }, [records, refresh]))
-  useEffect(() => { if (record) { setSide('in'); setRange('all') } }, [record])
+  useEffect(() => { if (record) { setSide(initialSide === 'out' ? 'out' : 'in'); setRange('all') } }, [initialSide, record])
 
   async function perform(action: () => Promise<void>) {
     if (locked.current) return
@@ -116,7 +120,9 @@ export default function ShunMasterScreen() {
         refreshing={loading && !list} onRefresh={() => { void refresh(); void records() }}
         ListHeaderComponent={<View style={{ gap: 12 }}>
           <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={{ gap: 8 }}>
+            <SvgXml xml={logo.replace('#171717', color)} width={44} height={44} />
             {label('顺大师', 34)}
+            <SvgXml xml={lineArt.replace('currentColor', color)} width="100%" height={190} />
             {status && label(`我的挂号费 ${status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
             {status && !status.enabled && label('顺大师暂未开放，敬请期待。')}
             {button(busy ? '处理中…' : '顺一手', attempt, busy || !status?.enabled || status.remaining < 1)}
