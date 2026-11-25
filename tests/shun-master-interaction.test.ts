@@ -29,6 +29,7 @@ const motion = { duration: () => motion, reduceMotion: () => motion }
 type Options = {
   record?: string
   letter?: string
+  captureLetter?: string
   side?: string
   dark?: boolean
   reduced?: boolean
@@ -59,7 +60,7 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
     'react/jsx-runtime': await import('react/jsx-runtime'),
     'expo-router': {
       useFocusEffect: (callback: () => void) => React.useEffect(callback, [callback]),
-      useLocalSearchParams: () => ({ record: options.record, side: options.side, letter: options.letter }),
+      useLocalSearchParams: () => ({ record: options.record, side: options.side, letter: options.letter, captureLetter: options.captureLetter }),
       useRouter: () => ({ push: () => undefined, replace: () => undefined }),
       Stack: { Screen: () => null },
     },
@@ -261,6 +262,16 @@ test('a letter notification opens the letter instead of the suspect picker', asy
   assert.ok(screen.hasText('一封来自神秘 EF 的信'))
   assert.ok(screen.hasText('你好呀'))
   await screen.press('立即调查')
+  assert.deepEqual(screen.calls.starts, ['round-1'])
+})
+
+test('a capture-letter notification opens the signed note instead of the picker', async t => {
+  const screen = await renderScreen(t, { record: 'round-1', side: 'out', captureLetter: '1' })
+  assert.deepEqual(screen.calls.captureLetterReads, ['round-1'])
+  assert.deepEqual(screen.calls.starts, [])
+  assert.ok(screen.hasText('抓获你的这位 EF 留言了'))
+  assert.ok(screen.hasText('抓到你啦'))
+  await screen.press('查看调查结果')
   assert.deepEqual(screen.calls.starts, ['round-1'])
 })
 

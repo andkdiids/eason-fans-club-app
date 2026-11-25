@@ -10,7 +10,7 @@ export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
   resolvedRoute: string | null
   route:
-    | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out'; letter?: '1' } }
+    | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out'; letter?: '1'; captureLetter?: '1' } }
     | '/friend-requests'
     | '/admin/reviews'
     | { pathname: '/post/[postId]'; params: { postId: string } }
@@ -70,10 +70,13 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
     // only. Plain take/arrest links keep their existing target, so no unrelated
     // notice can be turned into an envelope.
     const letter = url.searchParams.get('letter')?.trim() ? '1' as const : undefined
+    // Counter notes use their own marker: the caught actor lands on 「我顺了谁」
+    // and the signed note is opened instead of the suspect picker.
+    const captureLetter = url.searchParams.get('captureLetter')?.trim() ? '1' as const : undefined
     return {
       targetKind: 'shun-master',
       resolvedRoute: path,
-      route: { pathname: '/shun-master', params: { record, side, ...(letter ? { letter } : {}) } },
+      route: { pathname: '/shun-master', params: { record, side, ...(letter ? { letter } : {}), ...(captureLetter ? { captureLetter } : {}) } },
     }
   }
   const eventCenterActivityId = path?.match(/^\/event-center\/([^/]+)$/)?.[1]

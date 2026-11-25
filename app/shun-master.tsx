@@ -66,7 +66,7 @@ function letterLength(value: string) {
 }
 
 export default function ShunMasterScreen() {
-  const { record, side: initialSide, letter: letterParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string }>()
+  const { record, side: initialSide, letter: letterParam, captureLetter: captureLetterParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string; captureLetter?: string }>()
   const theme = useAppTheme()
   const router = useRouter()
   const reducedMotion = useReducedMotion()
@@ -104,6 +104,7 @@ export default function ShunMasterScreen() {
   const sequence = useRef(0)
   const openedFromNotification = useRef<string | null>(null)
   const requestedLetter = useRef(false)
+  const requestedCaptureLetter = useRef(false)
 
   useEffect(() => {
     const previous = previousBalance.current
@@ -191,12 +192,21 @@ export default function ShunMasterScreen() {
       void openLetter(record)
       return
     }
-    if (requestedLetter.current) return
+    if (record && captureLetterParam && !requestedCaptureLetter.current) {
+      requestedCaptureLetter.current = true
+      void perform(async () => {
+        setCaptureLetterError('')
+        try { setCaptureLetter(await shunMasterApi.captureLetter(record)) }
+        catch (cause) { setCaptureLetterError(getUserFacingErrorMessage(cause, '这条留言暂时无法打开。')) }
+      })
+      return
+    }
+    if (requestedLetter.current || requestedCaptureLetter.current) return
     if (!record || side !== 'in' || busy || list?.focused?.id !== record || !list.focused.canCapture) return
     if (openedFromNotification.current === record) return
     openedFromNotification.current = record
     void perform(() => openCapture(record))
-  }, [busy, letterParam, list?.focused, openCapture, openLetter, perform, record, side])
+  }, [busy, captureLetterParam, letterParam, list?.focused, openCapture, openLetter, perform, record, side])
 
   const canAttempt = requestId !== null || Boolean(status?.enabled && status.remaining > 0 && !status.optedOut)
 
@@ -673,6 +683,7 @@ export default function ShunMasterScreen() {
               <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>
                 你顺走的 {captureLetter.recovered} 挂号费已被追回{captureLetter.bonus > 0 ? `，对方还额外获得 ${captureLetter.bonus} 挂号费` : ''}。
               </Text>
+              <PrimaryButton title="查看调查结果" onPress={() => { const id = captureLetter.roundId; setCaptureLetter(undefined); void perform(() => openCapture(id)) }} disabled={busy} />
               <SecondaryButton title="收下这封信" onPress={() => setCaptureLetter(undefined)} />
             </> : <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>{captureLetterError}</Text>}
           </Animated.View>

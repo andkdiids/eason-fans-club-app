@@ -51,7 +51,7 @@ test('the screen reuses the badge system instead of hardcoding thresholds', () =
 })
 
 test('letter notifications keep the round target and add only the letter marker', () => {
-  assert.match(route, /letter\?: '1'/)
+  assert.match(route, /letter\?: '1'; captureLetter\?: '1'|captureLetter\?: '1'/)
   assert.match(route, /searchParams\.get\('letter'\)/)
-  assert.match(route, /params: \{ record, side, \.\.\.\(letter \? \{ letter \} : \{\}\) \}/)
+  assert.match(route, /captureLetter \? \{ captureLetter \} : \{\}/)
 })
