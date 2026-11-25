@@ -270,7 +270,7 @@ export default function ShunMasterScreen() {
   // V6: the server owns the window. A missing `openHours` (pre-V6 service) is
   // treated as 全天开放 rather than closed, so the App never locks itself out.
   const openHours = status?.openHours
-  const closed = Boolean(openHours?.openHoursEnabled && !openHours.open)
+  const closed = Boolean(status?.enabled && openHours?.openHoursEnabled && !openHours.open)
   const rules = openHours
     ? [openHours.openHoursEnabled
       ? `顺大师每日开放时间为 ${openHours.label}（北京时间），非开放时间无法发起新的顺取，但仍可查看记录及进行抓捕调查。`

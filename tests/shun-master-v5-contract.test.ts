@@ -66,7 +66,7 @@ test('daily open hours are read from the Web V6 status snapshot, never hardcoded
   assert.match(api, /nextOpenAt: string \| null/)
   assert.match(api, /openHours\?: ShunOpenHours/)
   // Missing openHours (pre-V6) must fail open, not lock the page.
-  assert.match(screen, /openHours\?\.openHoursEnabled && !openHours\.open/)
+  assert.match(screen, /status\?\.enabled && openHours\?\.openHoursEnabled && !openHours\.open/)
   assert.match(screen, /SHUN_CLOSED/)
   assert.match(screen, /休息中 💤/)
   assert.match(screen, /每日开放时间/)
