@@ -13,3 +13,13 @@
 正式 Android Version API 只读返回 1.0.0-beta.21 / code33 / minimumVersionCode 19 / forceUpdate false，SHA256 5d39f4cd071d2d4b78ea82dfefee7d2069a8e9d6425d223d0d3f11a1f50f7bf7。RC14 尚未生成已验证的正式 APK、未执行真机覆盖升级、未发布或切换 Version API。完整测试 765 通过、27 跳过；初次 Android Debug 构建因 Gradle 下载超时失败。
 - 本轮以现有 Windows 凭据核验正式 keystore 证书：SHA256 12954323F60A594D2AB69DCB93112E8EB0A63344B11C03DAB5FCCA51A3FCD52B，匹配 RC13；尚无 RC14 Release APK。用户表示真机验收将于上线后自行完成。
 - 最终本地 Debug 构建成功，包名 fans.ecfc.app、版本 1.0.0-beta.21 / code33，SHA256 F4E05BC5D875E2DD7153A17ABC6BB3CEBA7DD793E77135109A6D47F92709C089；其仅用于构建验证，未安装或发布。最终全量测试 766 通过、27 既有跳过。
+
+## 顺大师 V5 原生接入（2026-11-26，beta.25/code38 候选）
+
+- App 仓库分支 `feat/shun-master-v5-native`，HEAD `aaf965d7dc486f47e2bca50ff72fb53b58508fd6`，基线 `master` `972f771`；PR #24。
+- 服务端基线：Web `main` `e6e896efe2f3f2d71a50a59c89be9ebd243bf147`（PR #165），含迁移 `20261125210000_add_shun_master_v5` 与 `20261125100000_add_shun_master_permanent_opt_out`。App 只调用现有 V5 接口，未修改 Web、数据库或生产环境。
+- 版本：`1.0.0-beta.25` / versionCode `38`，`app.json`、`package.json`、`package-lock.json` 与相关断言同步。
+- 本地正式签名 Release 构建（2026-11-26 00:46 Asia/Shanghai）：`E:/ECFC-Release-Artifacts/ECFC-1.0.0-beta.25-release-beta25-final3-20261126-004629.apk`，184001964 bytes，SHA256 `F79FB8CFF042AF4DD29D234ACBACDB7D60A50CE288B4CFE028E5DD61D3FA14F9`；包名 `fans.ecfc.app`；ABI arm64-v8a/armeabi-v7a/x86/x86_64；JS bundle 已嵌入，Hermes 字符串表可检出「留言已送达」「额外获得」「永久退出顺大师」「跳过动画」「查看神秘来信」「查看调查结果」。
+- 签名：`apksigner verify --print-certs` 独立通过，证书 SHA-256 `12954323F60A594D2AB69DCB93112E8EB0A63344B11C03DAB5FCCA51A3FCD52B`，与 RC13 起的正式内测证书一致。
+- 自动检查：TypeScript 通过；改动文件 ESLint 0 error；顺大师交互测试 9/9、V5 契约测试 5/5；全量 830 项中 802 通过、27 既有跳过、1 项本机环境失败（`tests/android-build-script.test.ts` 的凭据报错断言受 GBK 控制台换行影响，未改动该脚本；CI 为 ubuntu，跳过 win32 用例）。
+- 未执行：COS 内测上传、Android Version API CAS、生产下载链路回读、真机安装与真机 UI/动画验收。本记录仅证明本地构建、签名与自动化测试结果，不构成发布或真机验收。
