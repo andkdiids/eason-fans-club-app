@@ -10,7 +10,7 @@ export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
   resolvedRoute: string | null
   route:
-    | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out' } }
+    | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out'; letter?: '1' } }
     | '/friend-requests'
     | '/admin/reviews'
     | { pathname: '/post/[postId]'; params: { postId: string } }
@@ -66,7 +66,15 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
     const record = url.searchParams.get('record')
     if (!record || !/^[a-z0-9]{1,40}$/.test(record)) return unsupported()
     const side = url.searchParams.get('side') === 'out' ? 'out' : 'in'
-    return { targetKind: 'shun-master', resolvedRoute: path, route: { pathname: '/shun-master', params: { record, side } } }
+    // The letter marker is written by the server next to the letter notification
+    // only. Plain take/arrest links keep their existing target, so no unrelated
+    // notice can be turned into an envelope.
+    const letter = url.searchParams.get('letter')?.trim() ? '1' as const : undefined
+    return {
+      targetKind: 'shun-master',
+      resolvedRoute: path,
+      route: { pathname: '/shun-master', params: { record, side, ...(letter ? { letter } : {}) } },
+    }
   }
   const eventCenterActivityId = path?.match(/^\/event-center\/([^/]+)$/)?.[1]
   if (eventCenterActivityId) {

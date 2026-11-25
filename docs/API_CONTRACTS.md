@@ -41,3 +41,25 @@
 客户端只清除已确认事件；重叠拒绝项保存在本机独立归档并反馈，不伪装为同步成功。登录变化后不得用新账号上传旧账号待传事件。LOCAL 不发送文件名、URI、路径、音频、封面、曲库、文件指纹或在线歌曲ID。
 
 实现和验证状态见 EASMUSIC_NATIVE.md；本节契约定义不代表生产已部署或真机已验收。
+
+## 顺大师 V5 原生接入（2026-11-25，beta.25/code38 开发）
+
+App 与服务端共用同一套规则：金额、概率、候选、正确答案、额外奖励与勋章门槛全部由服务端决定，客户端只提交选择并展示结果。
+
+- `GET /api/shun-master/status`：`enabled, optedOut, balance, remaining, received, attempts, victimCap, goldenMinutes, serverNow`。
+- `GET /api/shun-master/records?side=in|out&range=all|today|yesterday|week|date&record=&cursor=&windowAt=`：`records, focused, nextCursor, windowAt`。顺取记录含 `bonusAwarded`；被顺记录含 `hasLetter`；抓捕者侧记录含 `hasCaptureLetter`。
+- `POST /api/shun-master/attempt`：`{requestId}`，幂等；响应丢失后用同一 `requestId` 重试不会重复结算。
+- `POST /api/shun-master/capture/{id}/start`：返回 `{mode, candidates, serverNow, goldenUntil}`，或已结算记录 `{record}`。
+- `POST /api/shun-master/capture/{id}/guess`：`{uid, mode}`；`MODE_CHANGED` 表示模式已切换，需重新取候选。
+- `POST /api/shun-master/round/{id}/notify`：发送普通被顺通知（幂等）。
+- `POST /api/shun-master/round/{id}/letter`：`{message}`，同一事务内落信与发通知；`SENT_LETTER` 为成功。
+- `POST /api/shun-master/round/{id}/captured`：发送普通被抓通知（幂等）。
+- `POST /api/shun-master/round/{id}/capture-letter`：`{message}`，抓捕成功后的反击留言；`SENT_LETTER` 为成功。
+- `GET /api/shun-master/letter/{id}`、`GET /api/shun-master/capture-letter/{id}`：仅本人、仅已送达内容；不返回发送者身份（匿名信）或只返回公开投影（反击信）。
+- `POST /api/shun-master/opt-out`：永久退出，不可逆；服务端同时阻止后续顺取与被顺。
+
+留言两条链路共用 60 个码点上限，纯空白拒绝，违禁词由服务端校验。`ALREADY_NOTIFIED` 表示普通通知已发出，不能再补留言；客户端必须展示真实原因为「本次通知已发送」，不得显示「已送达」。
+
+通知链接由服务端写入：匿名信为 `/shun-master?record=<roundId>&side=in&letter=1`；普通顺取/被抓通知不带 `letter`。App 只在 `record` 合法且 `letter` 存在时直接开信，否则仍走记录页或调查入口。
+
+本节为代码契约说明；真实部署、隔离数据库与真机验收证据以发布历史为准。

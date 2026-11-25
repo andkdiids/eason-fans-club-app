@@ -1,43 +1,75 @@
-import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter, Stack } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native'
-import Animated, { FadeIn, FadeOut, ZoomIn, FlipInYRight, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
+import {
+  ActivityIndicator,
+  AppState,
+  FlatList,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
+import Animated, {
+  FadeIn,
+  FadeOut,
+  ReduceMotion,
+  ZoomIn,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated'
 import { SvgXml } from 'react-native-svg'
 import { useAppTheme } from '@/src/theme'
-import { ApiError } from '@/src/api/client'
-import { shunMasterApi, type Status, type Round, type Records, type Capture, type ShunRange } from '@/src/api/shun-master'
-
-const logo = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"#171717\" stroke-width=\"1.55\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M2 6h6c3 0 4 1 6 2l5 1 5 4c1.6 1.2 0 3-1.5 2l-4.7-3-3.7-.2 3.2 2.1c1.5 1 .4 3-1.2 2.2l-5.7-3.3c-1.9-.8-3.1-.8-8.4-.8\"/>\n  <path d=\"M30 27h-6c-3 0-4-1-7.2-1.5l-6.5-2.2L5 19.5c-1.4-1.2-.1-2.8 1.4-2l6.1 3.1 4.9.4-2.8-2.2c-1.2-1.1 0-2.7 1.4-1.9l5 3.3c2.2 1.1 4.3 1.3 9 1.3\"/>\n</svg>\n"
-const lineArt = "<svg viewBox=\"0 0 430 300\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <g opacity=\".74\">\n      <path d=\"M159 199 113 167 82 112l-19-16-6-17q-2-8 4-6l9 13-2-19q0-9 6-4l6 20 1-18q2-8 7-2l3 24 5-11q5-4 7 2l-3 25 23 44 52 24M152 204l-55-7-45-29-23-3-14-12q-3-7 3-6l16 8-10-13q-3-6 3-6l15 13-5-12q0-7 6-4l13 19 9-4q8-2 10 4l-10 9 38 19 46 3M147 226l-46 5-45 15-20-2-12 8q-7 1-6-5l8-12 15-3-12-5q-5-4 1-7l25 5 45-16 49-5\" />\n      <path d=\"M269 198l45-37 32-53 18-16 4-19q1-7-5-6l-7 13 1-20q-2-8-7-2l-5 19-2-18q-4-7-8 1l1 24-8-11q-6-3-7 4l7 25-29 44-47 24M277 204l58-15 45-23 24-2 14-13q3-7-4-6l-14 8 8-13q2-7-4-5l-15 14 4-13q-1-6-7-2l-12 18-12-6q-8-1-8 6l12 9-41 16-46 5M285 224l45 6 45 19 24-2 12 8q7 2 6-4l-9-13-16-4 13-3q6-5-1-8l-27 5-45-20-52-4\" />\n    </g>\n    <path fill=\"var(--shun-surface)\" d=\"M125 279q4-70 32-96l32-18 9-26h31l10 25 35 17q29 27 34 98Z\" />\n    <path fill=\"var(--shun-surface)\" d=\"M182 102q-10-9-2-21-8-16 7-22 2-17 20-14 12-12 26-1 17-2 22 14 11 13 1 28l-5 19q1 21-16 36-15 12-29 4-22-14-24-43Z\" />\n    <path d=\"M183 102q7-3 10-14 9 3 15-8 11 9 21-3 7 13 22 13m-55 20 7-2m23 1 8 1m-18 1-2 14 5 1m-11 10q9 5 17-1m-36 32q24 36 52-2m-87 50-5 64m128-65 5 65m-106-38 12 38m55-45-9 45\" />\n  </svg>"
-
-const armStart = lineArt.indexOf('<g ')
-const armEnd = lineArt.indexOf('</g>') + '</g>'.length
-const armArt = lineArt.slice(0, armEnd) + '</svg>'
-const bodyArt = lineArt.slice(0, armStart) + lineArt.slice(armEnd)
+import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import {
+  SHUN_LETTER_MAX_LENGTH,
+  shunMasterApi,
+  type AnonymousLetter,
+  type Capture,
+  type CaptureLetter,
+  type Records,
+  type Round,
+  type ShunRange,
+  type Status,
+} from '@/src/api/shun-master'
+import { ShunLetterSendAnimation } from '@/src/components/shun-master/ShunLetterSendAnimation'
+import { armArt, bodyArt, logo } from '@/src/components/shun-master/art'
 
 const ranges: [ShunRange, string][] = [['all', '全部'], ['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['date', '选择日期']]
 
-function GameButton({ title, onPress, color, dark, disabled = false }: {
-  title: string
-  onPress: () => void
-  color: string
-  dark: boolean
-  disabled?: boolean
-}) {
-  return (
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-      style={({ pressed }) => ({ backgroundColor: dark ? '#41351f' : '#f3dfac', padding: 12, borderRadius: 12, opacity: disabled ? 0.55 : pressed ? 0.78 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}>
-      <Text style={{ color, fontSize: 16 }}>{title}</Text>
-    </Pressable>
-  )
+const RULES = [
+  '每天最多顺取 7 次，每人每天最多被顺 4 次，次数按北京时间重置。',
+  '每次随机顺走 1–7 挂号费，金额概率与活跃度分层由系统决定。',
+  '被顺后会收到通知：10 分钟内二选一，之后三选一，猜中即可追回挂号费。',
+  '抓捕成功时有概率获得与追回金额相同的额外奖励，实际概率以后台配置为准。',
+  '顺取总金额、被顺总金额与成功追回总金额会累计到三枚顺大师勋章，门槛由后台配置。',
+  '黄金抓捕期从被顺者收到通知时开始计时，看信不会重置或延长。',
+]
+
+type LetterStep = 'result' | 'write' | 'sending' | 'animate' | 'delivered' | 'expired'
+
+function timeLabel(value: string) {
+  try {
+    return new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
+  } catch {
+    return value
+  }
+}
+
+function letterLength(value: string) {
+  return [...value].length
 }
 
 export default function ShunMasterScreen() {
-  const { record, side: initialSide } = useLocalSearchParams<{ record?: string; side?: string }>()
-  const dark = useAppTheme().isDark
-  const backgroundColor = dark ? '#252016' : '#fff6e4'
-  const color = dark ? '#ffebbc' : '#473415'
+  const { record, side: initialSide, letter: letterParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string }>()
+  const theme = useAppTheme()
+  const router = useRouter()
+  const reducedMotion = useReducedMotion()
   const [status, setStatus] = useState<Status>()
   const [side, setSide] = useState<'in' | 'out'>(record && initialSide !== 'out' ? 'in' : 'out')
   const [range, setRange] = useState<ShunRange>('all')
@@ -46,12 +78,33 @@ export default function ShunMasterScreen() {
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [result, setResult] = useState<{ round: Round; capture: boolean }>()
+  const [notice, setNotice] = useState('')
+  const [take, setTake] = useState<Round>()
+  const [takeStep, setTakeStep] = useState<LetterStep>('result')
+  const [takeMessage, setTakeMessage] = useState('')
   const [capture, setCapture] = useState<{ id: string; data: Capture }>()
+  const [caught, setCaught] = useState<Round>()
+  const [captureStep, setCaptureStep] = useState<LetterStep>('result')
+  const [captureMessage, setCaptureMessage] = useState('')
+  const [letter, setLetter] = useState<AnonymousLetter>()
+  const [letterError, setLetterError] = useState('')
+  const [captureLetter, setCaptureLetter] = useState<CaptureLetter>()
+  const [captureLetterError, setCaptureLetterError] = useState('')
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [optOutOpen, setOptOutOpen] = useState(false)
+  const [optOutAck, setOptOutAck] = useState(false)
   const [displayBalance, setDisplayBalance] = useState<number>()
   const previousBalance = useRef<number | undefined>(undefined)
-  const reducedMotion = useReducedMotion()
   const balance = status?.balance
+  const armOffset = useSharedValue(0)
+  const armsStyle = useAnimatedStyle(() => ({ transform: [{ translateY: armOffset.value }] }))
+  const locked = useRef(false)
+  const [requestId, setRequestId] = useState<string | null>(null)
+  const statusSequence = useRef(0)
+  const sequence = useRef(0)
+  const openedFromNotification = useRef<string | null>(null)
+  const requestedLetter = useRef(false)
+
   useEffect(() => {
     const previous = previousBalance.current
     previousBalance.current = balance
@@ -67,14 +120,10 @@ export default function ShunMasterScreen() {
     }, 32)
     return () => clearInterval(timer)
   }, [balance, reducedMotion])
-  const armOffset = useSharedValue(0)
-  const armsStyle = useAnimatedStyle(() => ({ transform: [{ translateY: armOffset.value }] }))
-  const locked = useRef(false)
-  const [requestId, setRequestId] = useState<string | null>(null)
-  const statusSequence = useRef(0)
-  const sequence = useRef(0)
-  const openedFromNotification = useRef<string | null>(null)
-  const fail = useCallback((cause: unknown) => setError(cause instanceof Error ? cause.message : '请求失败，请重试。'), [])
+
+  const fail = useCallback((cause: unknown) => {
+    setError(getUserFacingErrorMessage(cause, cause instanceof Error ? cause.message : '请求失败，请重试。'))
+  }, [])
 
   const refresh = useCallback(async () => {
     const current = ++statusSequence.current
@@ -85,6 +134,7 @@ export default function ShunMasterScreen() {
       if (current === statusSequence.current) { setStatus(undefined); fail(cause) }
     }
   }, [fail])
+
   const records = useCallback(async (page?: Records) => {
     const current = ++sequence.current
     if (range === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) { setList(undefined); setLoading(false); return }
@@ -98,6 +148,7 @@ export default function ShunMasterScreen() {
     } catch (cause) { if (current === sequence.current) fail(cause) }
     finally { if (current === sequence.current) setLoading(false) }
   }, [dateKey, fail, initialSide, range, record, side])
+
   useFocusEffect(useCallback(() => {
     void refresh()
     void records()
@@ -106,7 +157,10 @@ export default function ShunMasterScreen() {
     })
     return () => { listener.remove(); statusSequence.current++; sequence.current++ }
   }, [records, refresh]))
-  useEffect(() => { if (record) { setSide(initialSide === 'out' ? 'out' : 'in'); setRange('all') } }, [initialSide, record])
+
+  useEffect(() => {
+    if (record) { setSide(initialSide === 'out' ? 'out' : 'in'); setRange('all') }
+  }, [initialSide, record])
 
   const perform = useCallback(async (action: () => Promise<void>) => {
     if (locked.current) return
@@ -117,11 +171,46 @@ export default function ShunMasterScreen() {
     catch (cause) { fail(cause) }
     finally { locked.current = false; setBusy(false) }
   }, [fail])
-  const canAttempt = requestId !== null || Boolean(status?.enabled && status.remaining > 0)
+
+  const openLetter = useCallback(async (id: string) => {
+    setLetterError('')
+    try { setLetter(await shunMasterApi.letter(id)) }
+    catch (cause) { setLetterError(getUserFacingErrorMessage(cause, '这封信暂时无法打开。')) }
+  }, [])
+
+  const openCapture = useCallback(async (id: string) => {
+    const response = await shunMasterApi.startCapture(id)
+    if ('record' in response) { setCapture(undefined); setCaught(response.record); setCaptureStep('result'); return }
+    setCapture({ id, data: response })
+  }, [])
+
+  // A letter notification opens the letter, never the suspect picker.
+  useEffect(() => {
+    if (record && letterParam && !requestedLetter.current) {
+      requestedLetter.current = true
+      void openLetter(record)
+      return
+    }
+    if (requestedLetter.current) return
+    if (!record || side !== 'in' || busy || list?.focused?.id !== record || !list.focused.canCapture) return
+    if (openedFromNotification.current === record) return
+    openedFromNotification.current = record
+    void perform(() => openCapture(record))
+  }, [busy, letterParam, list?.focused, openCapture, openLetter, perform, record, side])
+
+  const canAttempt = requestId !== null || Boolean(status?.enabled && status.remaining > 0 && !status.optedOut)
+
   function attempt() {
     if (!canAttempt) return
     void perform(async () => {
-      setResult(undefined)
+      setTake(undefined)
+      setCaught(undefined)
+      setCapture(undefined)
+      setCaptureStep('result')
+      setTakeStep('result')
+      setTakeMessage('')
+      setNotice('')
+      setError('')
       armOffset.value = withSequence(
         withTiming(-2, { duration: 95, reduceMotion: ReduceMotion.System }),
         withTiming(0, { duration: 155, reduceMotion: ReduceMotion.System }),
@@ -131,24 +220,65 @@ export default function ShunMasterScreen() {
       try {
         const round = await shunMasterApi.attempt(attemptId)
         setRequestId(null)
-        setResult({ round, capture: false })
+        setTake(round)
       } catch (cause) {
-        if (cause instanceof ApiError && cause.status < 500 && cause.status >= 400 && cause.status !== 429) setRequestId(null)
+        if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 429) setRequestId(null)
         throw cause
       } finally { void refresh(); void records() }
     })
   }
-  const startCapture = useCallback(async (id: string) => {
-    const response = await shunMasterApi.startCapture(id)
-    if ('record' in response) { setCapture(undefined); setResult({ round: response.record, capture: true }); return }
-    setCapture({ id, data: response })
-  }, [])
-  useEffect(() => {
-    if (!record || side !== 'in' || busy || list?.focused?.id !== record || !list.focused.canCapture) return
-    if (openedFromNotification.current === record) return
-    openedFromNotification.current = record
-    void perform(() => startCapture(record))
-  }, [busy, list?.focused, perform, record, side, startCapture])
+
+  function closeTake() {
+    const current = take
+    if (takeStep === 'sending' || takeStep === 'animate' || busy) return
+    if (!current) { setTake(undefined); return }
+    if (takeStep === 'result') {
+      // "关闭" is the same decision as "不留言": the victim still gets the
+      // ordinary notice, and the server sweep is the backstop if this fails.
+      void perform(async () => {
+        try { await shunMasterApi.notify(current.id) } catch (cause) {
+          if (!(cause instanceof ApiError) || cause.code !== 'ALREADY_NOTIFIED') throw cause
+        }
+        setTake(undefined)
+        setTakeStep('result')
+        setTakeMessage('')
+        setNotice('已发送被顺通知。')
+        void refresh(); void records()
+      })
+      return
+    }
+    setTake(undefined)
+    setTakeStep('result')
+    setTakeMessage('')
+  }
+
+  function sendTakeLetter() {
+    const current = take
+    if (!current || takeStep === 'sending' || takeStep === 'animate' || busy) return
+    const content = takeMessage.trim()
+    if (!content) { setError('留言内容不能为空。'); return }
+    if (letterLength(content) > SHUN_LETTER_MAX_LENGTH) { setError(`留言最多 ${SHUN_LETTER_MAX_LENGTH} 个字符。`); return }
+    setTakeStep('sending')
+    setError('')
+    void perform(async () => {
+      try {
+        const outcome = await shunMasterApi.sendLetter(current.id, content)
+        if (outcome.status !== 'SENT_LETTER') throw new ApiError(409, 'ALREADY_NOTIFIED', '本次通知已发送，无法再补充匿名留言。')
+        setTakeStep('animate')
+        void refresh(); void records()
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === 'ALREADY_NOTIFIED') {
+          setTakeStep('expired')
+          fail(cause)
+          void refresh(); void records()
+          return
+        }
+        setTakeStep('write')
+        throw cause
+      }
+    })
+  }
+
   function guess(uid: number) {
     if (!capture) return
     const { id, data } = capture
@@ -156,69 +286,512 @@ export default function ShunMasterScreen() {
       try {
         const response = await shunMasterApi.guess(id, uid, data.mode)
         setCapture(undefined)
-        setResult({ round: response.record, capture: true })
-        void refresh()
-        void records()
+        setCaught(response.record)
+        setCaptureStep('result')
+        setCaptureMessage('')
+        void refresh(); void records()
       } catch (cause) {
-        if (cause instanceof ApiError && cause.code === 'MODE_CHANGED') await startCapture(id)
+        if (cause instanceof ApiError && cause.code === 'MODE_CHANGED') await openCapture(id)
         throw cause
       }
     })
   }
 
-  const label = (value: string, size = 16) => <Text style={{ color, fontSize: size }}>{value}</Text>
+  function closeCaught() {
+    const current = caught
+    if (captureStep === 'sending' || captureStep === 'animate' || busy) return
+    if (!current) { setCaught(undefined); return }
+    if (captureStep === 'result' && current.result === 'SUCCESS') {
+      void perform(async () => {
+        try { await shunMasterApi.captureNotify(current.id) } catch (cause) {
+          if (!(cause instanceof ApiError) || cause.code !== 'ALREADY_NOTIFIED') throw cause
+        }
+        setCaught(undefined)
+        setCaptureStep('result')
+        setCaptureMessage('')
+        setNotice('已发送被抓通知。')
+        void refresh(); void records()
+      })
+      return
+    }
+    setCaught(undefined)
+    setCaptureStep('result')
+    setCaptureMessage('')
+  }
+
+  function sendCaptureLetter() {
+    const current = caught
+    if (!current || captureStep === 'sending' || captureStep === 'animate' || busy) return
+    const content = captureMessage.trim()
+    if (!content) { setError('留言内容不能为空。'); return }
+    if (letterLength(content) > SHUN_LETTER_MAX_LENGTH) { setError(`留言最多 ${SHUN_LETTER_MAX_LENGTH} 个字符。`); return }
+    setCaptureStep('sending')
+    setError('')
+    void perform(async () => {
+      try {
+        const outcome = await shunMasterApi.sendCaptureLetter(current.id, content)
+        if (outcome.status !== 'SENT_LETTER') throw new ApiError(409, 'ALREADY_NOTIFIED', '抓捕通知已发送，无法再补充留言。')
+        setCaptureStep('animate')
+        void refresh(); void records()
+      } catch (cause) {
+        if (cause instanceof ApiError && cause.code === 'ALREADY_NOTIFIED') {
+          setCaptureStep('expired')
+          fail(cause)
+          void refresh(); void records()
+          return
+        }
+        setCaptureStep('write')
+        throw cause
+      }
+    })
+  }
+
+  function confirmOptOut() {
+    if (!optOutAck || busy) return
+    void perform(async () => {
+      const response = await shunMasterApi.optOut()
+      if (!response.optedOut) throw new Error('退出未生效，请稍后重试。')
+      setOptOutOpen(false)
+      setOptOutAck(false)
+      setNotice('你已永久退出顺大师')
+      await refresh()
+    })
+  }
+
   const rows = list?.focused && !list.records.some(row => row.id === list.focused?.id) ? [list.focused, ...list.records] : (list?.records ?? [])
+
   return (
-    <View style={{ flex: 1, backgroundColor }}>
+    <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <Stack.Screen options={{ title: '顺大师', headerShown: true }} />
-      <FlatList data={rows} keyExtractor={row => row.id} contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}
-        refreshing={loading && !list} onRefresh={() => { void refresh(); void records() }}
-        ListHeaderComponent={<View style={{ gap: 12 }}>
-          <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={{ gap: 8 }}>
-            <SvgXml xml={logo.replace('#171717', color)} width={44} height={44} />
-            {label('顺大师', 34)}
-            <View style={{ height: 190 }}>
-              <Animated.View style={[{ position: 'absolute', inset: 0 }, armsStyle]}>
-                <SvgXml xml={armArt.replace('currentColor', color)} width="100%" height={190} />
-              </Animated.View>
-              <SvgXml xml={bodyArt.replace('currentColor', color).replaceAll('var(--shun-surface)', backgroundColor)} width="100%" height={190} />
+      <FlatList<Round>
+        data={rows}
+        keyExtractor={row => row.id}
+        contentContainerStyle={styles.listContent}
+        refreshing={loading && !list}
+        onRefresh={() => { void refresh(); void records() }}
+        ListHeaderComponent={<View style={styles.header}>
+          <Animated.View entering={FadeIn.duration(220).reduceMotion(ReduceMotion.System)} style={styles.hero}>
+            <View style={styles.heroTop}>
+              <SvgXml xml={logo.replace('#171717', theme.colors.text)} width={30} height={30} />
+              <Text style={[styles.heroTitle, { color: theme.colors.text }]}>顺大师</Text>
             </View>
-            {status && label(`我的挂号费 ${displayBalance ?? status.balance} · 今日剩余 ${status.remaining} · 今日被顺 ${status.received}`)}
-            {status && !status.enabled && label('顺大师暂未开放，敬请期待。')}
-            {<GameButton color={color} dark={dark} title={busy ? '处理中…' : requestId ? '重试顺取' : '顺一手'} onPress={attempt} disabled={busy || !canAttempt} />}
+            <View style={styles.art}>
+              <Animated.View style={[StyleSheet.absoluteFill, armsStyle]}>
+                <SvgXml xml={armArt.replace('currentColor', theme.colors.text)} width="100%" height={168} />
+              </Animated.View>
+              <SvgXml
+                xml={bodyArt.replace('currentColor', theme.colors.text).replaceAll('var(--shun-surface)', theme.colors.surface)}
+                width="100%"
+                height={168}
+              />
+            </View>
+            <View style={[styles.stats, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
+              <Stat label="我的挂号费" value={displayBalance ?? status?.balance} />
+              <Stat label="今日剩余" value={status?.remaining} />
+              <Stat label="今日被顺" value={status?.received} />
+            </View>
+            {status?.optedOut ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>你已永久退出顺大师，无法重新加入。</Text> : null}
+            {status && !status.enabled && !status.optedOut ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>顺大师暂未开放，敬请期待。</Text> : null}
+            {notice ? <Text style={[styles.notice, { color: theme.colors.success }]}>{notice}</Text> : null}
+            <PrimaryButton
+              title={busy ? '处理中…' : requestId ? '重试顺取' : status?.optedOut ? '已退出顺大师' : status && status.remaining <= 0 ? '今日次数已用完' : '顺一手'}
+              onPress={attempt}
+              disabled={busy || !canAttempt}
+            />
           </Animated.View>
-          {label('每天可顺 7 次，每人每天最多被顺 4 次。每次随机顺走 1–7 挂号费。被顺后会收到通知，10 分钟内二选一，之后三选一，猜中追回挂号费。每日次数按北京时间重置。', 14)}
-          <View style={{ flexDirection: 'row', gap: 8 }}>{<GameButton color={color} dark={dark} title={'我顺了谁'} onPress={() => setSide('out')} disabled={side === 'out'} />}{<GameButton color={color} dark={dark} title={'谁顺了我'} onPress={() => setSide('in')} disabled={side === 'in'} />}</View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{ranges.map(([value, title]) => <View key={value}>{<GameButton color={color} dark={dark} title={title} onPress={() => setRange(value)} disabled={range === value} />}</View>)}</View>
-          {range === 'date' && <TextInput accessibilityLabel="北京时间日期" placeholder="YYYY-MM-DD" placeholderTextColor={color} value={dateKey} onChangeText={setDateKey} maxLength={10} style={{ color, padding: 12, borderColor: color, borderWidth: 1, borderRadius: 10 }} />}
-          {!!error && <Text accessibilityRole="alert" style={{ color }}>{error}</Text>}
+
+          {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
+
+          <Segmented
+            value={side}
+            options={[{ value: 'out', label: '我顺了谁' }, { value: 'in', label: '谁顺了我' }]}
+            onChange={value => setSide(value as 'in' | 'out')}
+          />
+          <Segmented value={range} options={ranges.map(([value, label]) => ({ value, label }))} onChange={value => setRange(value as ShunRange)} />
+          {range === 'date' ? (
+            <TextInput
+              accessibilityLabel="北京时间日期"
+              placeholder="YYYY-MM-DD"
+              placeholderTextColor={theme.colors.textMuted}
+              value={dateKey}
+              onChangeText={setDateKey}
+              maxLength={10}
+              style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}
+            />
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: rulesOpen }}
+            onPress={() => setRulesOpen(value => !value)}
+            style={({ pressed }) => [styles.rulesToggle, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface, opacity: pressed ? 0.75 : 1 }]}
+          >
+            <Text style={[styles.rulesTitle, { color: theme.colors.text }]}>玩法说明</Text>
+            <Text style={[styles.rulesChevron, { color: theme.colors.textMuted }]}>{rulesOpen ? '收起' : '展开'}</Text>
+          </Pressable>
+          {rulesOpen ? <View style={styles.rules}>
+            {RULES.map(rule => <Text key={rule} style={[styles.rulesText, { color: theme.colors.textMuted }]}>{rule}</Text>)}
+            <View style={[styles.optOutArea, { borderTopColor: theme.colors.border }]}>
+              {status?.optedOut
+                ? <Text style={[styles.rulesText, { color: theme.colors.textMuted }]}>你已永久退出顺大师，无法重新加入。</Text>
+                : <>
+                  <Text style={[styles.optOutLead, { color: theme.colors.text }]}>不想参与顺大师？</Text>
+                  <Text style={[styles.rulesText, { color: theme.colors.textMuted }]}>你可以选择永久退出，退出后无法重新加入。</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => { setOptOutAck(false); setOptOutOpen(true) }}
+                    style={styles.optOutLink}
+                  >
+                    <Text style={[styles.optOutLinkText, { color: theme.colors.textMuted }]}>永久退出顺大师</Text>
+                  </Pressable>
+                </>}
+            </View>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/badges')} style={styles.badgeLink}>
+              <Text style={[styles.badgeLinkText, { color: theme.colors.accent }]}>查看我的顺大师勋章进度 ›</Text>
+            </Pressable>
+          </View> : null}
         </View>}
-        ListEmptyComponent={!loading ? label('暂无记录') : null}
-        renderItem={({ item }) => <View style={{ gap: 6, padding: 12, borderRadius: 12, borderColor: color, borderWidth: 0.5 }}>
-          {label(`${item.person?.nickname || '神秘 EF'} · ${item.amount} 挂号费`)}
-          {label(new Date(item.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }), 13)}
-          {item.result && label(item.result === 'SUCCESS' ? `已追回 ${item.recovered} 挂号费` : '抓捕未成功', 13)}
-          {side === 'in' && item.canCapture && <GameButton color={color} dark={dark} title={'抓捕'} onPress={() => { void perform(() => startCapture(item.id)) }} disabled={busy} />}
-        </View>}
-        ListFooterComponent={list?.nextCursor ? <GameButton color={color} dark={dark} title={loading ? '加载中…' : '加载更多'} onPress={() => { void records(list) }} disabled={loading} /> : null}
+        ListEmptyComponent={!loading ? <Text style={[styles.empty, { color: theme.colors.textMuted }]}>暂无记录</Text> : null}
+        renderItem={({ item }) => (
+          <View style={[styles.row, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <Text style={[styles.rowTitle, { color: theme.colors.text }]}>
+              {`${item.person?.nickname || '神秘 EF'} · ${item.amount} 挂号费`}
+            </Text>
+            <Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{timeLabel(item.createdAt)}</Text>
+            {item.result ? (
+              <Text style={[styles.rowMeta, { color: item.result === 'SUCCESS' ? theme.colors.success : theme.colors.textMuted }]}>
+                {item.result === 'SUCCESS' ? `已追回 ${item.recovered} 挂号费` : '抓捕未成功'}
+              </Text>
+            ) : null}
+            {side === 'out' && item.bonusAwarded > 0 ? (
+              <Text style={[styles.rowMeta, { color: theme.colors.accent }]}>额外奖励 {item.bonusAwarded} 挂号费</Text>
+            ) : null}
+            {side === 'in' && item.hasLetter ? (
+              <SecondaryButton title="查看神秘来信" onPress={() => void perform(() => openLetter(item.id))} />
+            ) : null}
+            {item.hasCaptureLetter ? (
+              <SecondaryButton
+                title="查看我的留言"
+                onPress={() => void perform(async () => {
+                  setCaptureLetterError('')
+                  try { setCaptureLetter(await shunMasterApi.captureLetter(item.id)) }
+                  catch (cause) { setCaptureLetterError(getUserFacingErrorMessage(cause, '这条留言暂时无法打开。')) }
+                })}
+              />
+            ) : null}
+            {side === 'in' && item.canCapture ? <SecondaryButton title="前往调查" onPress={() => void perform(() => openCapture(item.id))} /> : null}
+          </View>
+        )}
+        ListFooterComponent={list?.nextCursor ? (
+          <SecondaryButton title={loading ? '加载中…' : '加载更多'} onPress={() => { void records(list) }} disabled={loading} />
+        ) : null}
       />
-      <Modal transparent visible={!!capture || !!result} onRequestClose={() => { if (!busy) { setCapture(undefined); setResult(undefined) } }}>
-        <View style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#0007' }}>
-          <Animated.View key={result ? 'result' : 'capture'} entering={(result?.capture ? FlipInYRight : ZoomIn).duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} style={{ backgroundColor, borderRadius: 20, padding: 20, gap: 12 }}>
-            {result ? <>
-              {label(result.capture ? (result.round.result === 'SUCCESS' ? '抓到你啦！' : '这次没抓到') : '顺走啦！', 26)}
-              {label(result.capture ? (result.round.result === 'SUCCESS' ? `追回 ${result.round.recovered} 挂号费` : '本次抓捕未成功。') : `${result.round.person?.nickname || '幸运 EF'} · 获得 ${result.round.amount} 挂号费`)}
-              {!result.capture && <GameButton color={color} dark={dark} title={'再顺一手'} onPress={attempt} disabled={busy || !canAttempt} />}
-            </> : capture ? <>
-              {label(`抓捕 · ${capture.data.mode} 选一`, 24)}
-              {capture.data.candidates.map(person => <View key={person.uid}>{<GameButton color={color} dark={dark} title={person.nickname} onPress={() => guess(person.uid)} disabled={busy} />}</View>)}
-              {busy && label('正在提交抓捕…')}
-              {!!error && label(error)}
-            </> : null}
-            {<GameButton color={color} dark={dark} title={'关闭'} onPress={() => { setCapture(undefined); setResult(undefined) }} disabled={busy} />}
+
+      <Modal transparent visible={Boolean(take)} animationType="fade" onRequestClose={closeTake}>
+        <View style={styles.modalRoot}>
+          {takeStep === 'animate' ? (
+            <ShunLetterSendAnimation
+              visible
+              message={takeMessage}
+              caption="匿名留言"
+              onDone={() => {
+                setTakeStep('delivered')
+                setTakeMessage('')
+                setNotice('留言已送达！')
+                void refresh(); void records()
+              }}
+            />
+          ) : (
+            <Animated.View entering={ZoomIn.duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+              {takeStep === 'result' && take ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>顺走啦！</Text>
+                <Text style={[styles.cardBody, { color: theme.colors.text }]}>{take.person?.nickname || '幸运 EF'} · 获得 {take.amount} 挂号费</Text>
+                {take.person ? <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>UID {take.person.uid}</Text> : null}
+                <PrimaryButton title="给 TA 留句话" onPress={() => { setTakeMessage(''); setTakeStep('write'); setError('') }} />
+                <SecondaryButton title="不留言" onPress={closeTake} disabled={busy} />
+              </> : null}
+              {takeStep === 'write' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>给 TA 留句话</Text>
+                <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>匿名送达，TA 不会知道是你，最多 {SHUN_LETTER_MAX_LENGTH} 个字。</Text>
+                <TextInput
+                  accessibilityLabel="匿名留言"
+                  multiline
+                  maxLength={SHUN_LETTER_MAX_LENGTH}
+                  value={takeMessage}
+                  onChangeText={setTakeMessage}
+                  placeholder="想对 TA 说什么？"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[styles.letterInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceMuted }]}
+                />
+                <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{letterLength(takeMessage)}/{SHUN_LETTER_MAX_LENGTH}</Text>
+                {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
+                <PrimaryButton title="寄出" onPress={sendTakeLetter} disabled={busy || !takeMessage.trim()} />
+                <SecondaryButton title="返回" onPress={() => { setTakeStep('result'); setError('') }} disabled={busy} />
+                <SecondaryButton title="不留言" onPress={closeTake} disabled={busy} />
+              </> : null}
+              {takeStep === 'sending' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>正在寄出…</Text>
+                <ActivityIndicator color={theme.colors.accent} style={styles.inlineLoader} />
+              </> : null}
+              {takeStep === 'expired' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>本次通知已发送</Text>
+                <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>{error || '本次通知已发送，无法再补充匿名留言。'}</Text>
+                <PrimaryButton title="完成" onPress={() => { setTake(undefined); setTakeStep('result'); setError('') }} />
+              </> : null}
+              {takeStep === 'delivered' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>留言已送达！</Text>
+                <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>TA 会收到一封来自神秘 EF 的信。</Text>
+                <PrimaryButton title="完成" onPress={() => { setTake(undefined); setTakeStep('result') }} />
+              </> : null}
+            </Animated.View>
+          )}
+        </View>
+      </Modal>
+
+      <Modal transparent visible={Boolean(capture || caught)} animationType="fade" onRequestClose={() => {
+        if (busy || captureStep === 'animate') return
+        setCapture(undefined)
+        if (captureStep === 'write' || captureStep === 'sending') { setCaptureStep('result'); return }
+        closeCaught()
+      }}>
+        <View style={styles.modalRoot}>
+          {captureStep === 'animate' ? (
+            <ShunLetterSendAnimation
+              visible
+              message={captureMessage}
+              caption="反击留言"
+              onDone={() => {
+                setCaptureStep('delivered')
+                setCaptureMessage('')
+                setNotice('留言已送达！')
+                void refresh(); void records()
+              }}
+            />
+          ) : (
+            <Animated.View entering={ZoomIn.duration(200).reduceMotion(ReduceMotion.System)} exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+              {capture ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>{`调查 · ${capture.data.mode} 选一`}</Text>
+                <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>候选人由系统随机给出，猜中即可追回挂号费。</Text>
+                {capture.data.candidates.map(person => (
+                  <PrimaryButton key={person.uid} title={person.nickname} onPress={() => guess(person.uid)} disabled={busy} />
+                ))}
+                {busy ? <ActivityIndicator color={theme.colors.accent} style={styles.inlineLoader} /> : null}
+                {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
+                <SecondaryButton title="关闭" onPress={() => { setCapture(undefined); setError('') }} disabled={busy} />
+              </> : null}
+              {!capture && caught && captureStep === 'result' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>{caught.result === 'SUCCESS' ? '抓到你啦！' : '这次没抓到'}</Text>
+                {caught.result === 'SUCCESS' ? <>
+                  <Text style={[styles.cardBody, { color: theme.colors.text }]}>{caught.person?.nickname || '对方'} · 追回 {caught.recovered} 挂号费</Text>
+                  {caught.bonusAwarded > 0 ? (
+                    <Animated.View entering={ZoomIn.duration(220).reduceMotion(ReduceMotion.System)} style={[styles.bonus, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.accent }]}>
+                      <Text style={[styles.bonusTitle, { color: theme.colors.accent }]}>意外惊喜！🎉</Text>
+                      <Text style={[styles.bonusBody, { color: theme.colors.text }]}>额外获得 {caught.bonusAwarded} 挂号费！</Text>
+                      <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>本次共获得 {caught.recovered + caught.bonusAwarded} 挂号费</Text>
+                    </Animated.View>
+                  ) : null}
+                  <PrimaryButton title="给 TA 留句话" onPress={() => { setCaptureMessage(''); setCaptureStep('write'); setError('') }} />
+                  <SecondaryButton title="不留言" onPress={closeCaught} disabled={busy} />
+                </> : <>
+                  <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>本次抓捕未成功，无法追回挂号费。</Text>
+                  <PrimaryButton title="完成" onPress={closeCaught} disabled={busy} />
+                </>}
+              </> : null}
+              {!capture && caught && captureStep === 'write' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>给 TA 留句话</Text>
+                <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>TA 已经知道是你抓到的，留言最多 {SHUN_LETTER_MAX_LENGTH} 个字。</Text>
+                <TextInput
+                  accessibilityLabel="反击留言"
+                  multiline
+                  maxLength={SHUN_LETTER_MAX_LENGTH}
+                  value={captureMessage}
+                  onChangeText={setCaptureMessage}
+                  placeholder="抓到你啦！有什么想对 TA 说的？"
+                  placeholderTextColor={theme.colors.textMuted}
+                  style={[styles.letterInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceMuted }]}
+                />
+                <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{letterLength(captureMessage)}/{SHUN_LETTER_MAX_LENGTH}</Text>
+                {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
+                <PrimaryButton title="寄出" onPress={sendCaptureLetter} disabled={busy || !captureMessage.trim()} />
+                <SecondaryButton title="返回" onPress={() => { setCaptureStep('result'); setError('') }} disabled={busy} />
+                <SecondaryButton title="不留言" onPress={closeCaught} disabled={busy} />
+              </> : null}
+              {!capture && caught && captureStep === 'sending' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>正在寄出…</Text>
+                <ActivityIndicator color={theme.colors.accent} style={styles.inlineLoader} />
+              </> : null}
+              {!capture && captureStep === 'expired' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>抓捕通知已发送</Text>
+                <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>{error || '抓捕通知已发送，无法再补充留言。'}</Text>
+                <PrimaryButton title="完成" onPress={() => { setCaught(undefined); setCaptureStep('result'); setError('') }} />
+              </> : null}
+              {!capture && caught && captureStep === 'delivered' ? <>
+                <Text style={[styles.cardTitle, { color: theme.colors.text }]}>留言已送达！</Text>
+                <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>TA 会收到你的反击留言。</Text>
+                <PrimaryButton title="完成" onPress={() => { setCaught(undefined); setCaptureStep('result') }} />
+              </> : null}
+            </Animated.View>
+          )}
+        </View>
+      </Modal>
+
+      <Modal transparent visible={Boolean(letter) || Boolean(letterError)} animationType="fade" onRequestClose={() => { setLetter(undefined); setLetterError('') }}>
+        <View style={styles.modalRoot}>
+          <Animated.View entering={ZoomIn.duration(180).reduceMotion(ReduceMotion.System)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            {letter ? <>
+              <Text style={[styles.cardTitle, { color: theme.colors.text }]}>一封来自神秘 EF 的信</Text>
+              <View style={[styles.letterPaper, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
+                <Text style={[styles.letterBody, { color: theme.colors.text }]}>{letter.content}</Text>
+                <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>—— 一位神秘的 EF</Text>
+              </View>
+              {letter.result ? (
+                <Text style={[styles.cardBody, { color: letter.result.outcome === 'SUCCESS' ? theme.colors.success : theme.colors.textMuted }]}>
+                  {letter.result.outcome === 'SUCCESS'
+                    ? `已抓到 ${letter.result.person?.nickname || '对方'}，追回 ${letter.result.recovered} 挂号费`
+                    : '本次抓捕未成功'}
+                </Text>
+              ) : <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>寄信人仍藏在候选人之中。</Text>}
+              {letter.capturable
+                ? <PrimaryButton title="立即调查" onPress={() => { setLetter(undefined); void perform(() => openCapture(letter.roundId)) }} disabled={busy} />
+                : <SecondaryButton title="收下这封信" onPress={() => setLetter(undefined)} />}
+            </> : <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>{letterError}</Text>}
           </Animated.View>
+        </View>
+      </Modal>
+
+      <Modal transparent visible={Boolean(captureLetter) || Boolean(captureLetterError)} animationType="fade" onRequestClose={() => { setCaptureLetter(undefined); setCaptureLetterError('') }}>
+        <View style={styles.modalRoot}>
+          <Animated.View entering={ZoomIn.duration(180).reduceMotion(ReduceMotion.System)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            {captureLetter ? <>
+              <Text style={[styles.cardTitle, { color: theme.colors.text }]}>抓获你的这位 EF 留言了</Text>
+              <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>
+                {captureLetter.person ? `${captureLetter.person.nickname} · UID ${captureLetter.person.uid}` : '一位 EF'}
+              </Text>
+              <View style={[styles.letterPaper, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
+                <Text style={[styles.letterBody, { color: theme.colors.text }]}>{captureLetter.content}</Text>
+              </View>
+              <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>
+                你顺走的 {captureLetter.recovered} 挂号费已被追回{captureLetter.bonus > 0 ? `，对方还额外获得 ${captureLetter.bonus} 挂号费` : ''}。
+              </Text>
+              <SecondaryButton title="收下这封信" onPress={() => setCaptureLetter(undefined)} />
+            </> : <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>{captureLetterError}</Text>}
+          </Animated.View>
+        </View>
+      </Modal>
+
+      <Modal transparent visible={optOutOpen} animationType="fade" onRequestClose={() => setOptOutOpen(false)}>
+        <View style={styles.modalRoot}>
+          <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <Text style={[styles.cardTitle, { color: theme.colors.text }]}>确定永久退出顺大师？</Text>
+            <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>退出后，你将无法再顺取其他 EF 的挂号费，也不会再被其他 EF 顺取。退出前的游戏记录、勋章和调查权益都会保留。</Text>
+            <Text style={[styles.cardBody, { color: theme.colors.danger }]}>此操作永久生效，确认后无法重新加入。</Text>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: optOutAck }}
+              onPress={() => setOptOutAck(value => !value)}
+              style={styles.checkboxRow}
+            >
+              <View style={[styles.checkbox, { borderColor: optOutAck ? theme.colors.accent : theme.colors.border, backgroundColor: optOutAck ? theme.colors.accent : 'transparent' }]}>
+                {optOutAck ? <Text style={[styles.checkmark, { color: theme.colors.surface }]}>✓</Text> : null}
+              </View>
+              <Text style={[styles.checkboxLabel, { color: theme.colors.text }]}>我已了解，永久退出后无法重新加入。</Text>
+            </Pressable>
+            <PrimaryButton title={busy ? '处理中…' : '确认永久退出'} onPress={confirmOptOut} disabled={!optOutAck || busy} />
+            <SecondaryButton title="取消" onPress={() => setOptOutOpen(false)} disabled={busy} />
+          </View>
         </View>
       </Modal>
     </View>
   )
 }
+
+function Stat({ label, value }: { label: string; value?: number }) {
+  const theme = useAppTheme()
+  return <View style={styles.stat}>
+    <Text style={[styles.statValue, { color: theme.colors.text }]}>{value ?? '—'}</Text>
+    <Text style={[styles.statLabel, { color: theme.colors.textMuted }]}>{label}</Text>
+  </View>
+}
+
+function PrimaryButton({ title, onPress, disabled = false }: { title: string; onPress: () => void; disabled?: boolean }) {
+  const theme = useAppTheme()
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+    style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 }]}>
+    <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>
+  </Pressable>
+}
+
+function SecondaryButton({ title, onPress, disabled = false }: { title: string; onPress: () => void; disabled?: boolean }) {
+  const theme = useAppTheme()
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+    style={({ pressed }) => [styles.secondary, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
+    <Text style={[styles.secondaryText, { color: theme.colors.text }]}>{title}</Text>
+  </Pressable>
+}
+
+function Segmented<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
+  const theme = useAppTheme()
+  return <View style={styles.segments}>{options.map(option => {
+    const active = option.value === value
+    return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => onChange(option.value)}
+      style={[styles.segment, { backgroundColor: active ? theme.colors.accent : theme.colors.surface, borderColor: active ? theme.colors.accent : theme.colors.border }]}>
+      <Text style={[styles.segmentText, { color: active ? theme.colors.surface : theme.colors.textMuted }]}>{option.label}</Text>
+    </Pressable>
+  })}</View>
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  listContent: { padding: 16, paddingBottom: 48, gap: 12 },
+  header: { gap: 12 },
+  hero: { gap: 10 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heroTitle: { fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
+  art: { height: 168 },
+  stats: { flexDirection: 'row', borderWidth: 1, borderRadius: 12, paddingVertical: 12 },
+  stat: { flex: 1, alignItems: 'center', gap: 4 },
+  statValue: { fontSize: 20, fontWeight: '800' },
+  statLabel: { fontSize: 12 },
+  notice: { fontSize: 13, lineHeight: 19 },
+  error: { fontSize: 13, lineHeight: 19 },
+  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
+  rulesToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 48 },
+  rulesTitle: { fontSize: 15, fontWeight: '700' },
+  rulesChevron: { fontSize: 13 },
+  rules: { gap: 10, paddingHorizontal: 4 },
+  rulesText: { fontSize: 13, lineHeight: 20 },
+  optOutArea: { borderTopWidth: 1, paddingTop: 14, marginTop: 4, gap: 6 },
+  optOutLead: { fontSize: 14, fontWeight: '700' },
+  optOutLink: { minHeight: 48, justifyContent: 'center' },
+  optOutLinkText: { fontSize: 13, textDecorationLine: 'underline' },
+  badgeLink: { minHeight: 44, justifyContent: 'center' },
+  badgeLinkText: { fontSize: 14, fontWeight: '700' },
+  empty: { textAlign: 'center', fontSize: 14, paddingVertical: 24 },
+  row: { gap: 8, padding: 14, borderWidth: 1, borderRadius: 12 },
+  rowTitle: { fontSize: 16, fontWeight: '700' },
+  rowMeta: { fontSize: 13 },
+  modalRoot: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.35)' },
+  card: { gap: 12, padding: 20, borderWidth: 1, borderRadius: 16 },
+  cardTitle: { fontSize: 22, fontWeight: '800' },
+  cardBody: { fontSize: 15, lineHeight: 22 },
+  cardMeta: { fontSize: 13, lineHeight: 19 },
+  letterInput: { minHeight: 108, borderWidth: 1, borderRadius: 10, padding: 12, fontSize: 15, textAlignVertical: 'top' },
+  counter: { fontSize: 12, textAlign: 'right' },
+  inlineLoader: { marginVertical: 8 },
+  bonus: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
+  bonusTitle: { fontSize: 16, fontWeight: '800' },
+  bonusBody: { fontSize: 15, fontWeight: '700' },
+  letterPaper: { borderWidth: 1, borderRadius: 10, padding: 14, gap: 8 },
+  letterBody: { fontSize: 15, lineHeight: 24 },
+  checkboxRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  checkbox: { width: 22, height: 22, borderRadius: 5, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  checkmark: { fontSize: 14, fontWeight: '900' },
+  checkboxLabel: { flex: 1, fontSize: 14, lineHeight: 20 },
+  primary: { minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  primaryText: { fontSize: 16, fontWeight: '700' },
+  secondary: { minHeight: 48, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  secondaryText: { fontSize: 15, fontWeight: '600' },
+  segments: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  segment: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, minHeight: 40, alignItems: 'center', justifyContent: 'center' },
+  segmentText: { fontSize: 13, fontWeight: '700' },
+})

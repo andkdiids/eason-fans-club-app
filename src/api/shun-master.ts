@@ -1,17 +1,73 @@
 import { apiClient } from '@/src/api/client'
 
 export type Person = { uid: number; nickname: string; avatarUrl: string | null }
-export type Round = { id: string; amount: number; recovered: number; result: 'SUCCESS' | 'FAILED' | null
-  createdAt: string; goldenUntil: string; person: Person | null; canCapture: boolean }
-export type Status = { enabled: boolean; balance: number; remaining: number; received: number; attempts: number; victimCap: number; goldenMinutes: number; serverNow: string }
+
+export type Round = {
+  id: string
+  amount: number
+  recovered: number
+  result: 'SUCCESS' | 'FAILED' | null
+  createdAt: string
+  goldenUntil: string
+  person: Person | null
+  canCapture: boolean
+  /** Platform bonus granted on a successful capture (0 when the roll lost). */
+  bonusAwarded: number
+  /** Recipient side only: this take carries an anonymous letter. */
+  hasLetter?: boolean
+  /** Capturer side only: the viewer already left a counter note. */
+  hasCaptureLetter?: boolean
+}
+
+export type Status = {
+  enabled: boolean
+  optedOut: boolean
+  balance: number
+  remaining: number
+  received: number
+  attempts: number
+  victimCap: number
+  goldenMinutes: number
+  serverNow: string
+}
+
 export type Records = { records: Round[]; focused: Round | null; nextCursor: string | null; windowAt: string }
 export type Capture = { mode: number; candidates: Person[]; serverNow: string; goldenUntil: string }
 export type Side = 'in' | 'out'
 
 export type ShunRange = 'all' | 'today' | 'yesterday' | 'week' | 'date'
 
+/** Recipient view of one anonymous take letter. Never exposes the sender. */
+export type AnonymousLetter = {
+  id: string
+  roundId: string
+  content: string
+  createdAt: string
+  isRead: boolean
+  captured: boolean
+  capturable: boolean
+  result: { outcome: 'SUCCESS' | 'FAILED'; recovered: number; amount: number; person: Person | null } | null
+  goldenUntil: string
+  amount: number
+}
+
+/** Caught-actor view of the capturer's counter note. Signed by design. */
+export type CaptureLetter = {
+  id: string
+  roundId: string
+  content: string
+  createdAt: string
+  isRead: boolean
+  person: Person | null
+  recovered: number
+  bonus: number
+}
+
 const base = '/api/shun-master'
 const authenticated = { authenticated: true } as const
+
+/** Mirrors the server contract: 60 user-perceived characters for both letters. */
+export const SHUN_LETTER_MAX_LENGTH = 60
 
 export const shunMasterApi = {
   status: () => apiClient.get<Status>(base + '/status', authenticated),
@@ -38,4 +94,23 @@ export const shunMasterApi = {
     apiClient.post<Capture | { record: Round }>(base + '/capture/' + encodeURIComponent(id) + '/start', {}, authenticated),
   guess: (id: string, uid: number, mode: number) =>
     apiClient.post<{ record: Round }>(base + '/capture/' + encodeURIComponent(id) + '/guess', { uid, mode }, authenticated),
+  /** Delivers the ordinary "your fee was taken" notice. Idempotent server-side. */
+  notify: (id: string) =>
+    apiClient.post<{ status: string }>(base + '/round/' + encodeURIComponent(id) + '/notify', {}, authenticated),
+  /** Stores the anonymous letter and delivers the letter notice in one transaction. */
+  sendLetter: (id: string, message: string) =>
+    apiClient.post<{ status: string }>(base + '/round/' + encodeURIComponent(id) + '/letter', { message }, authenticated),
+  /** Delivers the ordinary arrest notice after a settled capture. */
+  captureNotify: (id: string) =>
+    apiClient.post<{ status: string }>(base + '/round/' + encodeURIComponent(id) + '/captured', {}, authenticated),
+  /** Stores the capturer's counter note and delivers the signed arrest notice. */
+  sendCaptureLetter: (id: string, message: string) =>
+    apiClient.post<{ status: string }>(base + '/round/' + encodeURIComponent(id) + '/capture-letter', { message }, authenticated),
+  letter: (id: string) =>
+    apiClient.get<AnonymousLetter>(base + '/letter/' + encodeURIComponent(id), authenticated),
+  captureLetter: (id: string) =>
+    apiClient.get<CaptureLetter>(base + '/capture-letter/' + encodeURIComponent(id), authenticated),
+  /** Irreversible: the server refuses every later take and hit for this account. */
+  optOut: () =>
+    apiClient.post<{ optedOut: boolean }>(base + '/opt-out', {}, authenticated),
 }
