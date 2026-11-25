@@ -19,6 +19,27 @@ export type Round = {
   hasCaptureLetter?: boolean
 }
 
+/**
+ * Daily open window, computed by the Web service (V6).
+ *
+ * The App never derives "is it open" from the device clock: `serverNow` and
+ * `open`/`nextOpenAt` all come from the server, so changing the phone time
+ * cannot reopen the game. Absent on pre-V6 servers, which must be treated as
+ * "always open" rather than "closed".
+ */
+export type ShunOpenHours = {
+  openHoursEnabled: boolean
+  /** `HH:MM` Beijing time. */
+  openTime: string
+  /** `HH:MM` Beijing time, exclusive. */
+  closeTime: string
+  /** `'09:00–23:00'` */
+  label: string
+  open: boolean
+  /** ISO instant of the next opening; null while open. */
+  nextOpenAt: string | null
+}
+
 export type Status = {
   enabled: boolean
   optedOut: boolean
@@ -28,6 +49,7 @@ export type Status = {
   attempts: number
   victimCap: number
   goldenMinutes: number
+  openHours?: ShunOpenHours
   serverNow: string
 }
 

@@ -42,6 +42,13 @@ import { armArt, bodyArt, logo } from '@/src/components/shun-master/art'
 
 const ranges: [ShunRange, string][] = [['all', '全部'], ['today', '今天'], ['yesterday', '昨天'], ['week', '本周'], ['date', '选择日期']]
 
+/**
+ * The closed-state copy published by the Web V6 contract. Kept in the App so a
+ * `SHUN_CLOSED` rejection still reads correctly even if the status refresh
+ * fails; the window itself (times, label, next opening) is never hard-coded.
+ */
+const SHUN_CLOSED_TITLE = '顺大师已加入早睡联盟，正在休息中 💤'
+
 const RULES = [
   '每天最多顺取 7 次，每人每天最多被顺 4 次，次数按北京时间重置。',
   '每次随机顺走 1–7 挂号费，金额概率与活跃度分层由系统决定。',
@@ -50,6 +57,35 @@ const RULES = [
   '顺取总金额、被顺总金额与成功追回总金额会累计到三枚顺大师勋章，门槛由后台配置。',
   '黄金抓捕期从被顺者收到通知时开始计时，看信不会重置或延长。',
 ]
+
+const BEIJING_OFFSET_MS = 8 * 3600_000
+
+/** 「9:00」 style clock, matching the published hint copy. */
+function shortClock(value: string) {
+  const [hour, minute] = value.split(':')
+  return `${Number(hour)}:${minute}`
+}
+
+/** 「早上 9:00」 / 「晚上 23:00」 — the period word follows the Web module. */
+function openHint(openTime: string) {
+  const hour = Number(openTime.split(':')[0])
+  const period = hour < 5 ? '凌晨' : hour < 12 ? '早上' : hour === 12 ? '中午' : hour < 18 ? '下午' : '晚上'
+  return `请在${period} ${shortClock(openTime)} 后再来！`
+}
+
+function closedMessage(openTime: string) {
+  return `顺大师已加入早睡联盟，正在休息中，${openHint(openTime)}`
+}
+
+/** Next Beijing instant for `HH:MM`, strictly after `nowMs`. */
+function nextBeijingClock(nowMs: number, clock: string) {
+  const [hour, minute] = clock.split(':').map(Number)
+  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null
+  const shifted = nowMs + BEIJING_OFFSET_MS
+  const dayStart = Math.floor(shifted / 86_400_000) * 86_400_000 - BEIJING_OFFSET_MS
+  const target = dayStart + (hour * 60 + minute) * 60_000
+  return target > nowMs ? target : target + 86_400_000
+}
 
 type LetterStep = 'result' | 'write' | 'sending' | 'animate' | 'delivered' | 'expired'
 
@@ -131,8 +167,10 @@ export default function ShunMasterScreen() {
     try {
       const next = await shunMasterApi.status()
       if (current === statusSequence.current) setStatus(next)
+      return next
     } catch (cause) {
       if (current === statusSequence.current) { setStatus(undefined); fail(cause) }
+      return undefined
     }
   }, [fail])
 
@@ -158,6 +196,27 @@ export default function ShunMasterScreen() {
     })
     return () => { listener.remove(); statusSequence.current++; sequence.current++ }
   }, [records, refresh]))
+
+  /**
+   * Wake up exactly at the open/close boundary instead of polling.
+   *
+   * Both edges come from the server snapshot: `nextOpenAt` while resting, and
+   * the configured close time (anchored to `serverNow`) while open. The timer is
+   * re-armed after every refresh, so an admin editing the window is picked up by
+   * the next focus/refresh without a redeploy.
+   */
+  useEffect(() => {
+    const hours = status?.openHours
+    const serverNow = Date.parse(status?.serverNow ?? '')
+    if (!hours?.openHoursEnabled || !Number.isFinite(serverNow)) return
+    const skew = serverNow - Date.now()
+    const target = hours.open ? nextBeijingClock(serverNow, hours.closeTime)
+      : hours.nextOpenAt ? Date.parse(hours.nextOpenAt) : nextBeijingClock(serverNow, hours.openTime)
+    if (target === null || !Number.isFinite(target)) return
+    const delay = Math.min(2_147_000_000, Math.max(1_000, target - (Date.now() + skew) + 1_000))
+    const timer = setTimeout(() => { void refresh() }, delay)
+    return () => clearTimeout(timer)
+  }, [refresh, status?.openHours, status?.serverNow])
 
   useEffect(() => {
     if (record) { setSide(initialSide === 'out' ? 'out' : 'in'); setRange('all') }
@@ -208,7 +267,17 @@ export default function ShunMasterScreen() {
     void perform(() => openCapture(record))
   }, [busy, captureLetterParam, letterParam, list?.focused, openCapture, openLetter, perform, record, side])
 
-  const canAttempt = requestId !== null || Boolean(status?.enabled && status.remaining > 0 && !status.optedOut)
+  // V6: the server owns the window. A missing `openHours` (pre-V6 service) is
+  // treated as 全天开放 rather than closed, so the App never locks itself out.
+  const openHours = status?.openHours
+  const closed = Boolean(status?.enabled && openHours?.openHoursEnabled && !openHours.open)
+  const rules = openHours
+    ? [openHours.openHoursEnabled
+      ? `顺大师每日开放时间为 ${openHours.label}（北京时间），非开放时间无法发起新的顺取，但仍可查看记录及进行抓捕调查。`
+      : '顺大师当前全天开放，仍需遵守每日次数及其他玩法限制。', ...RULES]
+    : RULES
+
+  const canAttempt = requestId !== null || Boolean(status?.enabled && status.remaining > 0 && !status.optedOut && !closed)
 
   function attempt() {
     if (!canAttempt) return
@@ -233,6 +302,15 @@ export default function ShunMasterScreen() {
         setTake(round)
       } catch (cause) {
         if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 429) setRequestId(null)
+        // A boundary crossing is a normal business rejection, not a failure:
+        // re-sync the window, show the 早睡联盟 copy and never open the
+        // success card. Nothing was settled, so the balance stays as it is.
+        if (cause instanceof ApiError && cause.code === 'SHUN_CLOSED') {
+          const next = await refresh()
+          const hours = next?.openHours
+          setError(hours?.openHoursEnabled ? closedMessage(hours.openTime) : SHUN_CLOSED_TITLE)
+          return
+        }
         throw cause
       } finally { void refresh(); void records() }
     })
@@ -404,9 +482,16 @@ export default function ShunMasterScreen() {
             </View>
             {status?.optedOut ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>你已永久退出顺大师，无法重新加入。</Text> : null}
             {status && !status.enabled && !status.optedOut ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>顺大师暂未开放，敬请期待。</Text> : null}
+            {closed && openHours ? (
+              <View style={[styles.closedCard, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}>
+                <Text style={[styles.closedTitle, { color: theme.colors.text }]}>{SHUN_CLOSED_TITLE}</Text>
+                <Text style={[styles.closedHint, { color: theme.colors.text }]}>{openHint(openHours.openTime)}</Text>
+                <Text style={[styles.closedMeta, { color: theme.colors.textMuted }]}>{`每日开放时间：${openHours.label}`}</Text>
+              </View>
+            ) : null}
             {notice ? <Text style={[styles.notice, { color: theme.colors.success }]}>{notice}</Text> : null}
             <PrimaryButton
-              title={busy ? '处理中…' : requestId ? '重试顺取' : status?.optedOut ? '已退出顺大师' : status && status.remaining <= 0 ? '今日次数已用完' : '顺一手'}
+              title={busy ? '处理中…' : requestId ? '重试顺取' : status?.optedOut ? '已退出顺大师' : closed ? '休息中 💤' : status && status.remaining <= 0 ? '今日次数已用完' : '顺一手'}
               onPress={attempt}
               disabled={busy || !canAttempt}
             />
@@ -442,7 +527,7 @@ export default function ShunMasterScreen() {
             <Text style={[styles.rulesChevron, { color: theme.colors.textMuted }]}>{rulesOpen ? '收起' : '展开'}</Text>
           </Pressable>
           {rulesOpen ? <View style={styles.rules}>
-            {RULES.map(rule => <Text key={rule} style={[styles.rulesText, { color: theme.colors.textMuted }]}>{rule}</Text>)}
+            {rules.map(rule => <Text key={rule} style={[styles.rulesText, { color: theme.colors.textMuted }]}>{rule}</Text>)}
             <View style={[styles.optOutArea, { borderTopColor: theme.colors.border }]}>
               {status?.optedOut
                 ? <Text style={[styles.rulesText, { color: theme.colors.textMuted }]}>你已永久退出顺大师，无法重新加入。</Text>
@@ -766,6 +851,10 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 20, fontWeight: '800' },
   statLabel: { fontSize: 12 },
   notice: { fontSize: 13, lineHeight: 19 },
+  closedCard: { gap: 6, padding: 14, borderWidth: 1, borderRadius: 12 },
+  closedTitle: { fontSize: 15, fontWeight: '800', lineHeight: 22 },
+  closedHint: { fontSize: 14, lineHeight: 20 },
+  closedMeta: { fontSize: 13, lineHeight: 19 },
   error: { fontSize: 13, lineHeight: 19 },
   input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15 },
   rulesToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 48 },

@@ -63,3 +63,25 @@ App 与服务端共用同一套规则：金额、概率、候选、正确答案�
 通知链接由服务端写入：匿名信为 `/shun-master?record=<roundId>&side=in&letter=1`；普通顺取/被抓通知不带 `letter`。App 只在 `record` 合法且 `letter` 存在时直接开信，否则仍走记录页或调查入口。
 
 本节为代码契约说明；真实部署、隔离数据库与真机验收证据以发布历史为准。
+
+## 顺大师每日开放时间（Web V6 契约，beta.26 接入）
+
+`GET /api/shun-master/status` 额外返回服务端计算的开放窗口，App 只读取、不推导、不缓存业务判断：
+
+```ts
+openHours?: {
+  openHoursEnabled: boolean   // 后台是否启用时间限制
+  openTime: string            // 'HH:MM'，北京时间
+  closeTime: string           // 'HH:MM'，左闭右开
+  label: string               // '09:00–23:00'
+  open: boolean               // 服务端当前是否开放
+  nextOpenAt: string | null   // 下一次开放时刻（ISO），开放中为 null
+}
+serverNow: string             // 服务端时间基准
+```
+
+- 字段缺失（V6 之前）按「全天开放」处理，不得默认关闭页面。
+- 新顺取在关闭时由服务端返回 `409 { code: 'SHUN_CLOSED', message, details: { openHours } }`；App 必须停止成功流程、刷新状态、展示早睡联盟提示，不使用本地余额或本地随机结果。
+- 关闭只限制新的 `POST /attempt`。记录、调查、抓捕、追回、反击留言、匿名信、勋章与永久退出继续可用。
+- 边界刷新使用 `serverNow` 对齐的定时器：休息中按 `nextOpenAt`，开放中按 `closeTime`；另外首次进入、下拉刷新、App 回到前台都会重新同步。
+- 时间文案（`label`、开放时刻）全部来自后台配置，App 不写死 09:00/23:00。

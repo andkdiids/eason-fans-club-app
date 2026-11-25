@@ -37,6 +37,17 @@ type Options = {
   bonus?: number
   attemptTimeout?: boolean
   letterCapturable?: boolean
+  /** V6 window snapshot returned by GET /status. Omitted = pre-V6 (always open). */
+  openHours?: {
+    openHoursEnabled: boolean; openTime: string; closeTime: string
+    label: string; open: boolean; nextOpenAt: string | null
+  }
+  /** The server refuses the take with SHUN_CLOSED, as it does at a boundary. */
+  closedOnAttempt?: boolean
+}
+
+class MockApiError extends Error {
+  constructor(public status: number, public code: string, message: string) { super(message) }
 }
 
 async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, options: Options = {}) {
@@ -45,7 +56,7 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
     attempts: [] as string[], notifies: [] as string[], letters: [] as [string, string][],
     captureNotifies: [] as string[], captureLetters: [] as [string, string][],
     starts: [] as string[], guesses: [] as unknown[][], letterReads: [] as string[], captureLetterReads: [] as string[],
-    optOuts: 0,
+    optOuts: 0, statusReads: 0,
   }
   const pages: { side: string; range: string; cursor?: string; windowAt?: string; record?: string }[] = []
   let remaining = 2
@@ -54,6 +65,12 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
   let optedOut = false
   let attemptCalls = 0
   let id = 0
+  // The window only changes when the test simulates a boundary crossing.
+  const closedHours = {
+    openHoursEnabled: true, openTime: '10:00', closeTime: '22:00',
+    label: '10:00–22:00', open: false, nextOpenAt: '2026-11-26T02:00:00.000Z',
+  }
+  let openHours = options.openHours
   const round = { ...baseRound, bonusAwarded: options.bonus ?? 0 }
   const modules: Record<string, unknown> = {
     react: React,
@@ -98,15 +115,17 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
     'react-native-svg': { SvgXml: () => null },
     '@/src/theme': { useAppTheme: () => ({ isDark: options.dark, colors, spacing: {}, typography: {}, radius: {} }) },
     '@/src/api/client': {
-      ApiError: class extends Error {
-        constructor(public status: number, public code: string, message: string) { super(message) }
-      },
+      ApiError: MockApiError,
       getUserFacingErrorMessage: (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback,
     },
     '@/src/api/shun-master': {
       SHUN_LETTER_MAX_LENGTH: 60,
       shunMasterApi: {
-        status: async () => ({ enabled, optedOut, balance, remaining, received: 0, attempts: 7, victimCap: 4, goldenMinutes: 10, serverNow: '' }),
+        status: async () => {
+          calls.statusReads += 1
+          return { enabled, optedOut, balance, remaining, received: 0, attempts: 7, victimCap: 4, goldenMinutes: 10,
+            ...(openHours ? { openHours } : {}), serverNow: '2026-11-26T01:30:00.000Z' }
+        },
         records: async (request: { side: string; range: string; cursor?: string; windowAt?: string; record?: string }) => {
           pages.push(request)
           return { records: [], focused: request.record ? round : null, nextCursor: request.cursor ? null : 'next', windowAt: 'snapshot' }
@@ -114,6 +133,11 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
         attempt: async (requestId: string) => {
           calls.attempts.push(requestId)
           attemptCalls += 1
+          if (options.closedOnAttempt) {
+            // A boundary crossed between the status snapshot and the take.
+            openHours = closedHours
+            throw new MockApiError(409, 'SHUN_CLOSED', '顺大师已加入早睡联盟，正在休息中，请在早上 10:00 后再来！')
+          }
           if (options.attemptTimeout && attemptCalls === 1) {
             remaining -= 1
             balance = 12
@@ -155,7 +179,7 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
   }
   const module = { exports: {} as { default: React.ComponentType } }
   runInNewContext(code, {
-    module, exports: module.exports, setInterval, clearInterval,
+    module, exports: module.exports, setInterval, clearInterval, setTimeout, clearTimeout,
     require: (name: string) => {
       assert.ok(Object.hasOwn(modules, name), 'Unexpected test module ' + name)
       return modules[name]
@@ -300,4 +324,55 @@ test('filter restarts records and pagination keeps the server snapshot through t
   assert.equal(screen.pages.at(-1)?.cursor, undefined)
   assert.ok(screen.hasText('顺大师暂未开放'))
   assert.equal(screen.button('顺一手').props.disabled, true)
+})
+
+test('outside the daily window the take button rests and every time comes from the server window', async t => {
+  const screen = await renderScreen(t, {
+    openHours: {
+      openHoursEnabled: true, openTime: '10:00', closeTime: '22:00',
+      label: '10:00–22:00', open: false, nextOpenAt: '2026-11-26T02:00:00.000Z',
+    },
+  })
+  const button = screen.button('休息中 💤')
+  assert.equal(button.props.disabled, true)
+  assert.ok(screen.hasText('顺大师已加入早睡联盟，正在休息中 💤'))
+  assert.ok(screen.hasText('请在早上 10:00 后再来！'))
+  assert.ok(screen.hasText('每日开放时间：10:00–22:00'))
+  assert.equal(screen.calls.attempts.length, 0)
+  await screen.press('玩法说明')
+  assert.ok(screen.hasText('顺大师每日开放时间为 10:00–22:00（北京时间）'))
+  // Records, investigation and the opt-out entry stay reachable while resting.
+  assert.ok(screen.hasText('谁顺了我'))
+  assert.ok(screen.hasText('永久退出顺大师'))
+})
+
+test('a SHUN_CLOSED rejection re-syncs the window and never opens the success card', async t => {
+  const screen = await renderScreen(t, {
+    openHours: {
+      openHoursEnabled: true, openTime: '10:00', closeTime: '22:00',
+      label: '10:00–22:00', open: true, nextOpenAt: null,
+    },
+    closedOnAttempt: true,
+  })
+  await screen.press('顺一手')
+  assert.deepEqual(screen.calls.attempts, ['request-1'])
+  assert.equal(screen.hasText('顺走啦！'), false)
+  assert.ok(screen.hasText('顺大师已加入早睡联盟，正在休息中，请在早上 10:00 后再来！'))
+  assert.ok(screen.hasText('休息中 💤'))
+  assert.equal(screen.button('休息中 💤').props.disabled, true)
+  assert.ok(screen.calls.statusReads >= 2, 'the closed snapshot is re-read from the server')
+})
+
+test('a disabled window reads as all-day open and keeps the take available', async t => {
+  const screen = await renderScreen(t, {
+    openHours: {
+      openHoursEnabled: false, openTime: '10:00', closeTime: '22:00',
+      label: '10:00–22:00', open: true, nextOpenAt: null,
+    },
+  })
+  await screen.press('玩法说明')
+  assert.ok(screen.hasText('顺大师当前全天开放'))
+  await screen.press('顺一手')
+  assert.deepEqual(screen.calls.attempts, ['request-1'])
+  assert.ok(screen.hasText('顺走啦！'))
 })
