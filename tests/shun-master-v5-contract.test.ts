@@ -55,3 +55,26 @@ test('letter notifications keep the round target and add only the letter marker'
   assert.match(route, /searchParams\.get\('letter'\)/)
   assert.match(route, /captureLetter \? \{ captureLetter \} : \{\}/)
 })
+
+test('daily open hours are read from the Web V6 status snapshot, never hardcoded', () => {
+  assert.match(api, /export type ShunOpenHours/)
+  assert.match(api, /openHoursEnabled: boolean/)
+  assert.match(api, /openTime: string/)
+  assert.match(api, /closeTime: string/)
+  assert.match(api, /label: string/)
+  assert.match(api, /open: boolean/)
+  assert.match(api, /nextOpenAt: string \| null/)
+  assert.match(api, /openHours\?: ShunOpenHours/)
+  // Missing openHours (pre-V6) must fail open, not lock the page.
+  assert.match(screen, /openHours\?\.openHoursEnabled && !openHours\.open/)
+  assert.match(screen, /SHUN_CLOSED/)
+  assert.match(screen, /休息中 💤/)
+  assert.match(screen, /每日开放时间/)
+  assert.match(screen, /全天开放/)
+  // Boundary timer is anchored to the server clock, not the device clock.
+  assert.match(screen, /Date\.parse\(status\?\.serverNow/)
+  assert.match(screen, /nextBeijingClock/)
+  // No business window is baked into the App.
+  assert.ok(!screen.includes("'09:00'") && !screen.includes('"09:00"'))
+  assert.ok(!screen.includes("'23:00'") && !screen.includes('"23:00"'))
+})
