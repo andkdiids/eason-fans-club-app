@@ -242,6 +242,7 @@ export default function ShunMasterScreen() {
     const current = take
     if (takeStep === 'sending' || takeStep === 'animate' || busy) return
     if (!current) { setTake(undefined); return }
+    if (takeStep === 'write') { setTakeStep('result'); setError(''); return }
     if (takeStep === 'result') {
       // "关闭" is the same decision as "不留言": the victim still gets the
       // ordinary notice, and the server sweep is the backstop if this fails.
@@ -311,6 +312,7 @@ export default function ShunMasterScreen() {
     const current = caught
     if (captureStep === 'sending' || captureStep === 'animate' || busy) return
     if (!current) { setCaught(undefined); return }
+    if (captureStep === 'write') { setCaptureStep('result'); setError(''); return }
     if (captureStep === 'result' && current.result === 'SUCCESS') {
       void perform(async () => {
         try { await shunMasterApi.captureNotify(current.id) } catch (cause) {
