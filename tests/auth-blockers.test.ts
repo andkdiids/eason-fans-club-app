@@ -335,10 +335,10 @@ test('auth request-matrix diagnostics cover all four requests without printing a
   }
 })
 
-test('the next release increments to Beta.27 and Android versionCode 40', () => {
+test('the next release increments to Beta.28 and Android versionCode 41', () => {
   const config = JSON.parse(read('app.json')) as { expo: { version: string; android: { versionCode: number } } }
-  assert.equal(config.expo.version, '1.0.0-beta.27')
-  assert.equal(config.expo.android.versionCode, 40)
+  assert.equal(config.expo.version, '1.0.0-beta.28')
+  assert.equal(config.expo.android.versionCode, 41)
 })
 
 test('the four blocker requests and the normal mobile auth API share the same native request client', () => {
