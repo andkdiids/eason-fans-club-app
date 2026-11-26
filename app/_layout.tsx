@@ -20,6 +20,7 @@ import { hydrateGlobalHomeHeroCache } from '@/src/lib/home-hero-storage'
 import { UpdateProvider } from '@/src/features/app-update/UpdateProvider'
 import { GlobalShareCardProvider } from '@/src/components/GlobalShareCardProvider'
 import { EasMusicPlayerProvider } from '@/src/features/easmusic/EasMusicPlayer'
+import { PushNotificationRoot } from '@/src/features/push-notifications/PushNotificationRoot'
 import { LocalMusicScreen } from '@/src/features/easmusic/MusicLibraryScreen'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
@@ -102,6 +103,7 @@ function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady }: { onBootstra
     <GlobalShareCardProvider key={`share-${sessionGeneration}`}>
       <EasMusicPlayerProvider key={`music-${sessionGeneration}`}>
         <RootOverlayPortalProvider key={`overlay-${sessionGeneration}`}>
+          <PushNotificationRoot />
           <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
         </RootOverlayPortalProvider>
       </EasMusicPlayerProvider>

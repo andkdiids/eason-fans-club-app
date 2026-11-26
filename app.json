@@ -74,6 +74,14 @@
         }
       ],
       "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "mode": "production",
+          "color": "#2F80C8",
+          "icon": "./assets/images/android-icon-monochrome.png"
+        }
+      ],
       "./plugins/withMusicLocalPrivacy"
     ],
     "extra": {
