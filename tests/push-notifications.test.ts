@@ -85,6 +85,7 @@ test('push registration reports unconfigured until the Expo/FCM credentials exis
   assert.ok(plugin)
   assert.equal(plugin[1].mode, 'production')
   assert.equal(plugin[1].icon, './assets/images/android-icon-monochrome.png')
+  assert.ok(appJson.android.permissions.includes('POST_NOTIFICATIONS'))
 })
 
 test('push wiring keeps token ownership server-side and never logs tokens', () => {
