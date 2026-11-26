@@ -1,15 +1,14 @@
-import * as Crypto from 'expo-crypto'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
-import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
-import { directMessagesApi } from '@/src/api/direct-messages'
+import { getUserFacingErrorMessage, ApiError } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
+import { useDirectMessages } from '@/src/features/direct-messages/DirectMessageProvider'
+import type { ChatMessage } from '@/src/features/direct-messages/store'
 import { profileRouteForUid } from '@/src/lib/user-identity'
-import type { DirectMessage } from '@/src/types/directMessages'
 import { useAppTheme } from '@/src/theme'
 
 function searchString(value: string | string[] | undefined) {
@@ -23,7 +22,7 @@ function errorCopy(error: unknown) {
   return getUserFacingErrorMessage(error, '消息暂时无法加载')
 }
 
-function messageText(message: DirectMessage) {
+function messageText(message: ChatMessage) {
   if (message.recalled) return '消息已撤回'
   if (message.type === 'IMAGE') return '[图片]'
   if (message.type === 'STICKER') return '[表情]'
@@ -36,108 +35,95 @@ export default function DirectMessageScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const params = useLocalSearchParams<{ conversationId: string; peerName?: string; peerAvatar?: string; peerUid?: string }>()
-  const conversationId = searchString(params.conversationId)
-  const peerName = searchString(params.peerName) || '私信'
-  const peerAvatar = searchString(params.peerAvatar) || null
-  const peerUid = Number(searchString(params.peerUid))
+  const conversationId = useMemo(() => searchString(params.conversationId), [params])
   const { status, user } = useAuth()
-  const [messages, setMessages] = useState<DirectMessage[]>([])
-  const [hasOlder, setHasOlder] = useState(false)
+  const {
+    conversations,
+    threadFor,
+    openConversation,
+    closeConversation,
+    ensureThread,
+    refreshThread,
+    loadOlder,
+    sendMessage,
+    retryMessage,
+    refreshConversations,
+  } = useDirectMessages()
+  // A push deep link only carries the conversation id; the live list supplies
+  // the peer identity so the header is never just "私信".
+  const knownPeer = conversations.find((conversation) => conversation.id === conversationId)?.otherUser
+  const peerName = searchString(params.peerName) || knownPeer?.name || '私信'
+  const peerAvatar = searchString(params.peerAvatar) || knownPeer?.avatarUrl || null
+  const peerUid = Number(searchString(params.peerUid)) || knownPeer?.uid || 0
+  const thread = threadFor(conversationId)
   const [draft, setDraft] = useState('')
-  const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [loadingOlder, setLoadingOlder] = useState(false)
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const [sendError, setSendError] = useState<string | null>(null)
-  const busySend = useRef(false)
-  const listRef = useRef<FlatList<DirectMessage>>(null)
-  const scrollToEndAfterLayout = useRef(false)
-  const beforeCursorRef = useRef<string | null>(null)
-  const hasOlderRef = useRef(false)
-  const loadingOlderRef = useRef(false)
-  const hasLoadedMessagesRef = useRef(false)
-
-  const load = useCallback(async (refresh = false) => {
-    if (!conversationId) {
-      setError('会话不存在或已不可用。')
-      setLoading(false)
-      return
-    }
-    if (refresh) setRefreshing(true)
-    else if (!hasLoadedMessagesRef.current) setLoading(true)
-    setError(null)
-    try {
-      const page = await directMessagesApi.messages(conversationId)
-      hasLoadedMessagesRef.current = true
-      setMessages([...page.messages])
-      beforeCursorRef.current = page.beforeCursor
-      setHasOlder(page.hasOlder)
-      hasOlderRef.current = page.hasOlder
-      scrollToEndAfterLayout.current = true
-      const latest = page.messages[page.messages.length - 1]
-      if (latest) void directMessagesApi.markRead(conversationId, latest.id).catch(() => undefined)
-    } catch (cause) {
-      setError(errorCopy(cause))
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [conversationId])
+  const listRef = useRef<FlatList<ChatMessage>>(null)
+  const nearBottom = useRef(true)
+  const previousCount = useRef(0)
+  const initialScrollPending = useRef(true)
 
   useFocusEffect(useCallback(() => {
-    if (status === 'authenticated') void load()
-  }, [load, status]))
+    if (status !== 'authenticated' || !conversationId) return
+    openConversation(conversationId)
+    return () => closeConversation(conversationId)
+  }, [closeConversation, conversationId, openConversation, status]))
 
-  const loadOlder = useCallback(async () => {
-    const cursor = beforeCursorRef.current
-    if (!conversationId || !cursor || !hasOlderRef.current || loadingOlderRef.current) return
-    loadingOlderRef.current = true
-    setLoadingOlder(true)
-    setSendError(null)
-    try {
-      const page = await directMessagesApi.messages(conversationId, cursor)
-      setMessages((current) => {
-        const known = new Set(current.map((item) => item.id))
-        return [...page.messages.filter((item) => !known.has(item.id)), ...current]
-      })
-      beforeCursorRef.current = page.beforeCursor
-      hasOlderRef.current = page.hasOlder
-      setHasOlder(page.hasOlder)
-    } catch (cause) {
-      setSendError(errorCopy(cause))
-    } finally {
-      loadingOlderRef.current = false
-      setLoadingOlder(false)
+  const scrollToEnd = useCallback((animated: boolean) => {
+    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated }))
+  }, [])
+
+  // New messages land without a reload; only follow them when the reader is
+  // already at the bottom, so paging through history is never hijacked.
+  useEffect(() => {
+    const count = thread.items.length
+    const grew = count > previousCount.current
+    previousCount.current = count
+    if (!grew) return
+    const last = thread.items[count - 1]
+    const ownMessage = Boolean(last && !last.localId && last.senderId === user?.id)
+    if (initialScrollPending.current) {
+      initialScrollPending.current = false
+      scrollToEnd(false)
+      return
     }
-  }, [conversationId])
+    if (nearBottom.current || ownMessage) scrollToEnd(true)
+  }, [scrollToEnd, thread.items, user?.id])
 
-  const send = useCallback(async () => {
+  const send = () => {
     const content = draft.trim()
-    if (!content || !conversationId || busySend.current) return
-    busySend.current = true
-    setSending(true)
+    if (!content || !conversationId) return
+    setDraft('')
     setSendError(null)
-    try {
-      const message = await directMessagesApi.sendText(conversationId, content, Crypto.randomUUID())
-      setMessages((current) => current.some((item) => item.id === message.id) ? current : [...current, message])
-      setDraft('')
-      scrollToEndAfterLayout.current = true
-    } catch (cause) {
-      const copy = cause instanceof ApiError && cause.status === 403
-        ? '互相关注后才能发送私信。'
-        : errorCopy(cause)
-      setSendError(copy)
-    } finally {
-      busySend.current = false
-      setSending(false)
-    }
-  }, [conversationId, draft])
+    nearBottom.current = true
+    void sendMessage(conversationId, content).catch((error) => {
+      setSendError(errorCopy(error))
+    })
+  }
+
+  const retry = (message: ChatMessage) => {
+    if (!message.localId || message.outgoing !== 'failed') return
+    setSendError(null)
+    void retryMessage(conversationId, message.localId).catch((error) => setSendError(errorCopy(error)))
+  }
+
+  const refresh = () => {
+    setRefreshing(true)
+    initialScrollPending.current = true
+    void Promise.all([
+      refreshThread(conversationId),
+      refreshConversations({ silent: true }),
+    ]).finally(() => setRefreshing(false))
+  }
 
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/messages')
   const profileRoute = Number.isInteger(peerUid) && peerUid > 0 ? profileRouteForUid(peerUid) : undefined
 
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后才能查看私信。" /></Screen>
+
+  const empty = !thread.loaded && thread.loading
+  const fatalError = thread.error && !thread.items.length && !thread.loading
 
   return <Screen edges={['top', 'bottom']}>
     <KeyboardAvoidingView style={[styles.root, { backgroundColor: theme.colors.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -149,33 +135,47 @@ export default function DirectMessageScreen() {
         </Pressable> : <Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>{peerName}</Text>}
         <View style={styles.headerBack} />
       </View>
-      {error && !messages.length && !loading ? <View style={styles.center}><ErrorView message={error} onRetry={() => void load(true)} /></View> : null}
-      {loading && !messages.length ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
-      {error && messages.length ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load(true)}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
-      {(!error || messages.length > 0) && !(loading && !messages.length) ? <FlatList
+      {fatalError ? <View style={styles.center}><ErrorView message={thread.error || ''} onRetry={() => void ensureThread(conversationId)} /></View> : null}
+      {empty ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
+      {thread.error && thread.items.length ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: theme.colors.textMuted }]}>{thread.error}</Text><Pressable accessibilityRole="button" onPress={() => void ensureThread(conversationId)}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
+      {!fatalError && !empty ? <FlatList<ChatMessage>
         ref={listRef}
-        data={messages}
+        data={thread.items}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={messages.length ? styles.messageList : styles.emptyMessageList}
+        contentContainerStyle={thread.items.length ? styles.messageList : styles.emptyMessageList}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={hasOlder ? <Pressable accessibilityRole="button" disabled={loadingOlder} onPress={() => void loadOlder()} style={styles.olderButton}>
-          {loadingOlder ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text style={{ color: theme.colors.accent }}>加载更早消息</Text>}
+        onScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+          const distance = contentSize.height - (contentOffset.y + layoutMeasurement.height)
+          nearBottom.current = distance < 90
+        }}
+        scrollEventThrottle={64}
+        ListHeaderComponent={thread.hasOlder ? <Pressable accessibilityRole="button" disabled={thread.loadingOlder} onPress={() => void loadOlder(conversationId)} style={styles.olderButton}>
+          {thread.loadingOlder ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text style={{ color: theme.colors.accent }}>加载更早消息</Text>}
         </Pressable> : null}
         ListEmptyComponent={<Text style={[styles.emptyText, { color: theme.colors.textMuted }]}>还没有消息，互相关注后可以开始聊天。</Text>}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
-        onContentSizeChange={() => {
-          if (!scrollToEndAfterLayout.current) return
-          scrollToEndAfterLayout.current = false
-          requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: false }))
-        }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.colors.accent} />}
         renderItem={({ item }) => {
           const own = item.senderId === user?.id
+          const pending = item.outgoing === 'sending'
+          const failed = item.outgoing === 'failed'
           return <View style={[styles.messageLine, own ? styles.messageLineOwn : styles.messageLinePeer]}>
             {!own ? <Avatar label={peerName} uri={peerAvatar} size={28} /> : null}
-            <View style={[styles.bubble, { backgroundColor: own ? theme.colors.accentSoft : theme.colors.surface, borderColor: theme.colors.border }]}>
+            <Pressable
+              accessibilityRole={failed ? 'button' : undefined}
+              accessibilityLabel={failed ? '发送失败，点击重试' : undefined}
+              disabled={!failed}
+              onPress={() => retry(item)}
+              style={[styles.bubble, {
+                backgroundColor: own ? theme.colors.accentSoft : theme.colors.surface,
+                borderColor: failed ? theme.colors.danger : theme.colors.border,
+                opacity: pending ? 0.55 : 1,
+              }]}
+            >
               <Text style={[styles.messageText, { color: theme.colors.text }]}>{messageText(item)}</Text>
-            </View>
+              {failed ? <Text style={[styles.failedHint, { color: theme.colors.danger }]}>发送失败，点击重试</Text> : null}
+            </Pressable>
             {own ? <Avatar label={user?.nickname || '我'} uri={user?.avatarUrl} size={28} /> : null}
           </View>
         }}
@@ -183,19 +183,18 @@ export default function DirectMessageScreen() {
       <View style={[styles.composer, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
         <TextInput
           accessibilityLabel="输入私信内容"
-          editable={!sending}
           maxLength={1000}
           multiline
           onChangeText={setDraft}
-          onSubmitEditing={() => void send()}
+          onSubmitEditing={send}
           placeholder="发送消息…"
           placeholderTextColor={theme.colors.textMuted}
           returnKeyType="send"
           style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border }]}
           value={draft}
         />
-        <Pressable accessibilityRole="button" accessibilityLabel="发送私信" disabled={!draft.trim() || sending} onPress={() => void send()} style={[styles.sendButton, { backgroundColor: theme.colors.accent, opacity: !draft.trim() || sending ? 0.5 : 1 }]}>
-          <Text style={[styles.sendLabel, { color: theme.colors.mediaOverlayText }]}>{sending ? '发送中' : '发送'}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="发送私信" disabled={!draft.trim()} onPress={send} style={[styles.sendButton, { backgroundColor: theme.colors.accent, opacity: !draft.trim() ? 0.5 : 1 }]}>
+          <Text style={[styles.sendLabel, { color: theme.colors.mediaOverlayText }]}>发送</Text>
         </Pressable>
       </View>
       {sendError ? <Text accessibilityRole="alert" style={[styles.sendError, { color: theme.colors.danger }]}>{sendError}</Text> : null}
@@ -222,6 +221,7 @@ const styles = StyleSheet.create({
   messageLinePeer: { justifyContent: 'flex-start' },
   bubble: { maxWidth: '78%', minHeight: 38, paddingHorizontal: 12, paddingVertical: 9, borderWidth: StyleSheet.hairlineWidth, borderRadius: 3 },
   messageText: { fontSize: 15, lineHeight: 21 },
+  failedHint: { marginTop: 5, fontSize: 11 },
   composer: { paddingHorizontal: 12, paddingVertical: 9, flexDirection: 'row', alignItems: 'flex-end', borderTopWidth: StyleSheet.hairlineWidth, gap: 9 },
   input: { flex: 1, minHeight: 42, maxHeight: 112, paddingHorizontal: 11, paddingTop: 10, paddingBottom: 9, borderWidth: 1, borderRadius: 3, fontSize: 15, lineHeight: 20 },
   sendButton: { minWidth: 54, minHeight: 42, paddingHorizontal: 12, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },

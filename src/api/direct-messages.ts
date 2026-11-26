@@ -63,6 +63,7 @@ function parseMessage(value: unknown): DirectMessage {
     senderId: requiredString(record, 'senderId'),
     createdAt: requiredString(record, 'createdAt'),
     recalled: record.recalled === true,
+    clientMessageId: nullableString(record.clientMessageId),
   }
 }
 
@@ -77,8 +78,10 @@ function parseMessagePage(value: unknown): DirectMessagePage {
   if (!Array.isArray(record.messages)) throw new ApiError(502, 'INVALID_DIRECT_MESSAGE_RESPONSE', '私信消息列表格式无效')
   return {
     messages: record.messages.map(parseMessage),
+    cursor: nullableString(record.cursor),
     beforeCursor: nullableString(record.beforeCursor),
     hasOlder: record.hasOlder === true,
+    hasMore: record.hasMore === true,
     peerLastReadAt: nullableString(record.peerLastReadAt),
   }
 }
@@ -97,6 +100,17 @@ export const directMessagesApi = {
     if (before) params.set('before', before)
     const suffix = params.toString()
     const path = `/api/direct-conversations/${encodeURIComponent(conversationId)}/messages${suffix ? `?${suffix}` : ''}`
+    return parseMessagePage(await apiClient.get<unknown>(path, { authenticated: true }))
+  },
+
+  /**
+   * Server-issued cursor catch-up. Never build `after` locally: the cursor is
+   * the server's `(createdAt, id)` pair, so client clock skew cannot skip
+   * messages.
+   */
+  messagesAfter: async (conversationId: string, after: string): Promise<DirectMessagePage> => {
+    const params = new URLSearchParams({ after })
+    const path = `/api/direct-conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`
     return parseMessagePage(await apiClient.get<unknown>(path, { authenticated: true }))
   },
 

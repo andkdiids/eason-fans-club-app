@@ -125,7 +125,7 @@ test('Chat tab shows the native message list inside the pager instead of remaini
   assert.equal(item?.label, '私信')
   const screen = read('src/components/ActiveSyndromeOverlay.tsx')
   assert.match(screen, /<ActiveMessagesPanel active=\{activeTab === 'chat'\} \/>/)
-  assert.match(read('src/components/active/ActiveMessagesPanel.tsx'), /directMessagesApi\.list\(\)/)
+  assert.match(read('src/components/active/ActiveMessagesPanel.tsx'), /useDirectMessages\(\)/)
 })
 
 test('Today keeps server tasks in order but separates unfinished items before completed items', () => {

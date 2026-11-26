@@ -25,11 +25,21 @@ export type DirectMessage = Readonly<{
   senderId: string
   createdAt: string
   recalled: boolean
+  /**
+   * Echo of the client-generated idempotency key. The server returns it for
+   * every message, which is how a realtime echo and the HTTP send response are
+   * collapsed into a single bubble.
+   */
+  clientMessageId?: string | null
 }>
 
 export type DirectMessagePage = Readonly<{
   messages: readonly DirectMessage[]
+  /** Opaque server cursor for the newest message in this page. */
+  cursor: string | null
   beforeCursor: string | null
   hasOlder: boolean
+  /** True when more messages exist after `cursor` (incremental catch-up). */
+  hasMore?: boolean
   peerLastReadAt: string | null
 }>

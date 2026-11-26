@@ -131,3 +131,12 @@ test('POST_NOTIFICATIONS and notification icon reach the Android manifest via th
   assert.match(appJson, /expo-notifications/)
   assert.match(appJson, /android-icon-monochrome\.png/)
 })
+
+test('a build without push credentials never claims delivery is ready', () => {
+  const ui = read('src/features/push-notifications/NotificationPermissionUI.tsx')
+  // Permission state alone is not proof of delivery: when the EAS project id is
+  // absent, no Expo push token can be minted, so the row says so.
+  assert.match(ui, /const pushServiceConfigured = Boolean\(resolveExpoProjectId\(\)\)/)
+  assert.match(ui, /已开启（推送服务待配置）/)
+  assert.match(ui, /import \{[\s\S]*?resolveExpoProjectId,[\s\S]*?\} from '@\/src\/features\/push-notifications\/device-registration'/)
+})
