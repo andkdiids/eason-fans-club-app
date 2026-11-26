@@ -2,6 +2,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useState } from 'react'
 import { useRouter } from 'expo-router'
 import { Screen } from '@/src/components/Screen'
+import { NotificationSettingsRow } from '@/src/features/push-notifications/NotificationPermissionUI'
 import { useAppTheme } from '@/src/theme'
 import { useAuth } from '@/src/auth/AuthProvider'
 
@@ -46,6 +47,7 @@ export default function ProfileSettingsScreen() {
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
         </Pressable>
+        <NotificationSettingsRow />
         <Pressable accessibilityRole="button" accessibilityLabel="反馈与更新" onPress={() => router.push('/feedback-and-updates')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-feedback-updates">
           <View style={styles.rowCopy}>
             <Text style={[styles.rowTitle, { color: theme.colors.text }]}>反馈与更新</Text>

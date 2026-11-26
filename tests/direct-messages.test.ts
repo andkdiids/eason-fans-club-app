@@ -7,8 +7,8 @@ const source = (path: string) => readFileSync(join(process.cwd(), path), 'utf8')
 
 test('Active private-message entry and Contacts open real authenticated conversation routes', () => {
   const active = source('src/components/ActiveSyndromeOverlay.tsx')
-  const contacts = source('app/contacts.tsx')
-  assert.match(active, /key === 'chat'[\s\S]*?router\.push\('\/messages'\)/)
+  const contacts = source('src/components/active/ActiveContactsPanel.tsx')
+  assert.match(active, /<ActiveMessagesPanel active=\{activeTab === 'chat'\} \/>/)
   assert.match(contacts, /directMessagesApi\.openForUid\(friend\.uid\)/)
   assert.match(contacts, /pathname: '\/messages\/\[conversationId\]'/)
   assert.match(contacts, /error\.code === 'MUTUAL_FOLLOW_REQUIRED'/)
@@ -26,8 +26,9 @@ test('Typed DM adapter reuses the existing protected server contracts and server
 })
 
 test('Conversation list refreshes on return and presents server unread count without fake conversations', () => {
-  const list = source('app/messages/index.tsx')
-  assert.match(list, /useFocusEffect/)
+  const list = source('src/components/active/ActiveMessagesPanel.tsx')
+  const route = source('app/messages/index.tsx')
+  assert.match(route, /<ActiveMessagesPanel active \/>/)
   assert.match(list, /directMessagesApi\.list\(\)/)
   assert.match(list, /item\.unreadCount/)
   assert.match(list, /暂无会话/)

@@ -17,6 +17,7 @@ import {
   type NotificationNavigationStamp,
 } from '@/src/lib/notification-route'
 import type { AppNotification } from '@/src/types/notification'
+import { NotificationPermissionDialog, shouldPresentPermissionDialogOnce } from '@/src/features/push-notifications/NotificationPermissionUI'
 import { useAppTheme } from '@/src/theme'
 
 export default function NotificationsScreen() {
@@ -31,6 +32,14 @@ export default function NotificationsScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const lastNavigationRef = useRef<NotificationNavigationStamp | null>(null)
+  const [permissionDialogVisible, setPermissionDialogVisible] = useState(false)
+
+  useEffect(() => {
+    if (status !== 'authenticated') return
+    void shouldPresentPermissionDialogOnce().then((shouldPresent) => {
+      if (shouldPresent) setPermissionDialogVisible(true)
+    })
+  }, [status])
 
   const load = useCallback(async (nextPage: number, replace: boolean) => {
     if (replace) setRefreshing(true)
@@ -107,6 +116,7 @@ export default function NotificationsScreen() {
           </Pressable>
         }}
       />
+      <NotificationPermissionDialog visible={permissionDialogVisible} onDone={() => setPermissionDialogVisible(false)} />
     </Screen>
   )
 }

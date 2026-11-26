@@ -2,7 +2,7 @@
   "expo": {
     "name": "私家E院",
     "slug": "eason-fans-club",
-    "version": "1.0.0-beta.26",
+    "version": "1.0.0-beta.27",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ecfc",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "fans.ecfc.app",
-      "versionCode": 39,
+      "versionCode": 40,
       "adaptiveIcon": {
         "backgroundColor": "#01131C",
         "backgroundImage": "./assets/images/android-icon-background-full.png",
@@ -74,6 +74,14 @@
         }
       ],
       "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "mode": "production",
+          "color": "#2F80C8",
+          "icon": "./assets/images/android-icon-monochrome.png"
+        }
+      ],
       "./plugins/withMusicLocalPrivacy"
     ],
     "extra": {
