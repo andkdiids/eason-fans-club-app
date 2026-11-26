@@ -14,6 +14,10 @@
     "android": {
       "package": "fans.ecfc.app",
       "versionCode": 40,
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "VIBRATE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#01131C",
         "backgroundImage": "./assets/images/android-icon-background-full.png",
