@@ -34,9 +34,11 @@ test('Phase 4 screens expose real loading, empty/error, retry, and navigation st
   const search = source('app/search.tsx')
   const profile = source('src/components/FullProfileView.tsx')
   const contacts = source('app/contacts.tsx')
+  const contactsPanel = source('src/components/active/ActiveContactsPanel.tsx')
+  assert.match(contacts, /<ActiveContactsPanel active shareText=\{shareText\}/)
   const contactSearch = source('src/lib/contact-search.ts')
   const requests = source('app/friend-requests.tsx')
-  for (const screen of [create, drafts, search, profile, contacts, requests]) {
+  for (const screen of [create, drafts, search, profile, contactsPanel, requests]) {
     assert.match(screen, /ActivityIndicator|Loading|loading/)
     assert.match(screen, /ErrorView|errorMessage/)
     assert.match(screen, /EmptyView|没有|暂无/)
@@ -145,7 +147,7 @@ test('all implemented profile entry points use the canonical public UID route', 
   const search = source('app/search.tsx')
   const postCard = source('src/components/PostCard.tsx')
   const detail = source('app/post/[postId].tsx')
-  const contacts = source('app/contacts.tsx')
+  const contacts = source('src/components/active/ActiveContactsPanel.tsx')
   const requests = source('app/friend-requests.tsx')
   const api = source('src/api/phase4.ts')
   const profileApi = source('src/api/profile.ts')
@@ -199,7 +201,7 @@ test('contact search composes with group scope and preserves recent or A-Z order
 })
 
 test('contacts UI keeps search scoped, race-safe, and preserves friend identity semantics', () => {
-  const contacts = source('app/contacts.tsx')
+  const contacts = source('src/components/active/ActiveContactsPanel.tsx')
   const profile = source('src/components/FullProfileView.tsx')
   assert.match(contacts, /phase4Api\.friends\(selectedGroup, requestedPage, 50\)/)
   assert.doesNotMatch(contacts, /friendsSearch\(search/)

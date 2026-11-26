@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import {
   getActiveQuickAccessItems,
@@ -77,15 +77,14 @@ test('four equal quick actions are returned while New Life remains incomplete', 
   const items = getActiveQuickAccessItems(overview())
   assert.deepEqual(items.map((item) => item.key), ['chat', 'friends', 'today', 'new-life'])
   assert.equal(items.find((item) => item.key === 'today')?.label, '今天只做一件事')
-  const component = read('src/components/ActiveSyndromeOverlay.tsx')
-  assert.match(component, /quickAccess: \{ flexDirection: 'row', alignItems: 'center'/)
-  assert.match(component, /quickAction: \{ flex: 1, minWidth: 0, minHeight: 60/)
-  assert.match(component, /quickLabel: \{ fontSize: 11, lineHeight: 14, minHeight: 28/)
+  const component = read('src/components/active/ActiveTabsHeader.tsx')
+  assert.match(component, /tabs: \{ flexDirection: 'row', alignItems: 'stretch'/)
+  assert.match(component, /tabAction: \{ flex: 1, minWidth: 0, minHeight: 60/)
+  assert.match(component, /tabLabel: \{ fontSize: 11, lineHeight: 14, minHeight: 28/)
   assert.doesNotMatch(component, /quickSlot|borderLeftWidth/)
-  assert.doesNotMatch(component, /quickAccess: \{[^}]*borderBottomWidth/)
-  assert.doesNotMatch(component, /<ErrorView/)
-  assert.match(component, /testID="active-load-error"/)
-  assert.match(component, /handleQuickAccess/)
+  assert.match(component, /testID=\{`active-tab-\$\{item\.key\}`\}/)
+  const screen = read('src/components/ActiveSyndromeOverlay.tsx')
+  assert.match(screen, /<ActiveTabsHeader activeTab=\{activeTab\}/)
 })
 
 test('Active load only says the session expired when auth state confirms it', () => {
@@ -106,25 +105,27 @@ test('New Life quick action disappears when all one-time tasks are done and rema
   assert.equal(isNewLifeComplete(value), true)
   assert.deepEqual(getActiveQuickAccessItems(value).map((item) => item.key), ['chat', 'friends', 'today'])
   assert.equal(getPendingNewLifeClaims(value).length, 2)
-  const component = read('src/components/ActiveSyndromeOverlay.tsx')
+  const component = read('src/components/active/ActiveNewLifePanel.tsx')
   assert.match(component, /testID="active-pending-claims"/)
   assert.match(component, /task\.completed && task\.claimed === false/)
 })
 
-test('Contacts is not a quick action; Friends routes to the existing Contacts screen', () => {
+test('Friends tab selects the in-pager contacts panel while the Contacts route remains available', () => {
   assert.equal(getActiveQuickAccessItems(overview()).some((item) => item.key === ('contacts' as never)), false)
-  const component = read('src/components/ActiveSyndromeOverlay.tsx')
-  assert.match(component, /key === 'friends'[\s\S]*?router\.push\('\/contacts'\)/)
+  const header = read('src/components/active/ActiveTabsHeader.tsx')
+  assert.match(header, /key: 'friends'/)
+  assert.equal(existsSync('app/contacts.tsx'), true)
+  const contacts = read('app/contacts.tsx')
+  assert.match(contacts, /<ActiveContactsPanel active shareText=\{shareText\}/)
 })
 
-test('Chat opens the native message list instead of remaining a placeholder', () => {
+test('Chat tab shows the native message list inside the pager instead of remaining a placeholder', () => {
   const item = getActiveQuickAccessItems(overview()).find((candidate) => candidate.key === 'chat')
   assert.equal(item?.unavailable, undefined)
   assert.equal(item?.label, '私信')
-  const component = read('src/components/ActiveSyndromeOverlay.tsx')
-  assert.match(component, /key === 'chat'[\s\S]*?router\.push\('\/messages'\)/)
-  assert.doesNotMatch(component, /Alert\.alert\('聊天'/)
-  assert.match(read('app/messages/index.tsx'), /directMessagesApi\.list\(\)/)
+  const screen = read('src/components/ActiveSyndromeOverlay.tsx')
+  assert.match(screen, /<ActiveMessagesPanel active=\{activeTab === 'chat'\} \/>/)
+  assert.match(read('src/components/active/ActiveMessagesPanel.tsx'), /directMessagesApi\.list\(\)/)
 })
 
 test('Today keeps server tasks in order but separates unfinished items before completed items', () => {
@@ -132,18 +133,18 @@ test('Today keeps server tasks in order but separates unfinished items before co
   const split = splitTodayTasks(tasks)
   assert.deepEqual(split.unfinished.map((item) => item.code), ['todo-a', 'todo-b'])
   assert.deepEqual(split.completed.map((item) => item.code), ['done-a', 'done-b'])
-  const component = read('src/components/ActiveSyndromeOverlay.tsx')
-  assert.match(component, /TaskGrid tasks=\{unfinished\}/)
+  const component = read('src/components/active/ActiveTodayPanel.tsx')
+  assert.match(component, /TaskGrid tasks=\{unfinished\} onTaskPress=\{onTaskPress\}/)
   assert.match(component, /已完成 \$\{completed\.length\} 项/)
   assert.match(component, /TaskGrid tasks=\{completed\} completed/)
-  assert.match(component, /taskGridRow: \{ minHeight: 44, flexDirection: 'row'/)
+  assert.match(read('src/components/active/ActiveTaskPrimitives.tsx'), /taskGridRow: \{ minHeight: 44, flexDirection: 'row'/)
 })
 
 test('Weekly display uses server completed-days and the next server milestone without a claim action', () => {
   assert.equal(getNextWeeklyMilestone(overview({ completedDays: 2 }))?.days, 3)
   assert.equal(getNextWeeklyMilestone(overview({ completedDays: 3 }))?.days, 5)
   assert.equal(getNextWeeklyMilestone(overview({ completedDays: 7 })), null)
-  const component = read('src/components/ActiveSyndromeOverlay.tsx')
+  const component = read('src/components/active/ActiveTodayPanel.tsx')
   assert.match(component, /overview\.week\.completedDays/)
   assert.match(component, /weeklyMilestone\.days/)
   assert.match(component, /再完成 \$\{Math\.max\(0, weeklyMilestone\.days - overview\.week\.completedDays\)\} 天 · \+\$\{weeklyMilestone\.reward\}/)
@@ -156,7 +157,7 @@ test('1v1 shows only the server LISTEN_DUEL_BRANCH record and a real empty state
   assert.equal(getDailyDuelTask(overview({ passive: [other] })), null)
   const duel = task('LISTEN_DUEL_BRANCH', false, { progress: 2, cap: 5 })
   assert.equal(getDailyDuelTask(overview({ passive: [other, duel] }))?.progress, 2)
-  const component = read('src/components/ActiveSyndromeOverlay.tsx')
+  const component = read('src/components/active/ActiveTodayPanel.tsx')
   assert.match(component, /暂无 1v1 个人记录/)
   assert.match(component, /我的记录/)
   assert.doesNotMatch(component, /对手|匹配成功|虚构战绩/)
@@ -167,5 +168,5 @@ test('New Life task actions use known native routes and claims remain API-driven
   assert.equal(getMobileTaskRoute({ code: 'FIRST_BADGE', actionHref: '/badges' }), '/badges')
   assert.equal(getMobileTaskRoute({ code: 'UNMAPPED', actionHref: '/badges' }), undefined)
   assert.equal(getMobileTaskRoute({ code: 'DAILY_CHECKIN' }), undefined)
-  assert.match(read('src/components/ActiveSyndromeOverlay.tsx'), /dataSource\.claimNewLifeTask\(taskCode\)/)
+  assert.match(read('src/components/active/ActiveNewLifePanel.tsx'), /dataSource\.claimNewLifeTask\(taskCode\)/)
 })
