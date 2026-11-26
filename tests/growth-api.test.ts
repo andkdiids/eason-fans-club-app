@@ -24,11 +24,14 @@ test('Growth adapter uses the production GET and authenticated shared API client
 test('Growth claim follows the Web taskCode contract and never claims weekly milestones from Mobile UI', () => {
   const api = read('src/api/growth.ts')
   const overlay = read('src/components/ActiveSyndromeOverlay.tsx')
+  const newLife = read('src/components/active/ActiveNewLifePanel.tsx')
+  const primitives = read('src/components/active/ActiveTaskPrimitives.tsx')
   assert.match(api, /apiClient\.post<unknown>\('\/api\/growth\/claim', \{ taskCode \}/)
-  assert.match(overlay, /task\.completed && task\.claimed === false/)
-  assert.match(overlay, /accessibilityLabel="领取"/)
-  assert.match(overlay, /dataSource\.claimNewLifeTask/)
-  assert.doesNotMatch(overlay, /apiClient\.post/)
+  assert.match(newLife, /task\.completed && task\.claimed === false/)
+  assert.match(primitives, /accessibilityLabel="领取"/)
+  assert.match(newLife, /dataSource\.claimNewLifeTask/)
+  assert.doesNotMatch(newLife, /apiClient\.post/)
+  assert.match(overlay, /dataSource = growthApi/)
   assert.doesNotMatch(overlay, /milestone\.days[\s\S]{0,200}onPress/)
 })
 
