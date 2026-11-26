@@ -1,60 +1,45 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
-import { directMessagesApi } from '@/src/api/direct-messages'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
+import { useDirectMessages } from '@/src/features/direct-messages/DirectMessageProvider'
 import { formatServerDate } from '@/src/lib/date'
 import type { DirectConversation } from '@/src/types/directMessages'
 import { useAppTheme } from '@/src/theme'
 
-function errorCopy(error: unknown) {
-  if (error instanceof ApiError && error.status === 401) return '登录状态已失效，请重新登录。'
-  return getUserFacingErrorMessage(error, '私信暂时无法加载')
-}
-
+/**
+ * Conversation list. Rows come from the app-level direct message store, so a
+ * message that arrives while the user is anywhere else in the app is already on
+ * screen the moment this panel is visible — no focus-triggered refetch needed.
+ */
 export function ActiveMessagesPanel({ active }: { active: boolean }) {
   const theme = useAppTheme()
   const router = useRouter()
   const { status } = useAuth()
-  const [items, setItems] = useState<DirectConversation[]>([])
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const requestSerial = useRef(0)
-  const hasItemsRef = useRef(false)
-  const hasLoadedRef = useRef(false)
-
-  const load = useCallback(async (refresh = false) => {
-    const serial = ++requestSerial.current
-    if (refresh) setRefreshing(true)
-    else if (!hasItemsRef.current) setLoading(true)
-    setError(null)
-    try {
-      const conversations = await directMessagesApi.list()
-      if (serial === requestSerial.current) {
-        hasItemsRef.current = conversations.length > 0
-        setItems(conversations)
-      }
-    } catch (cause) {
-      if (serial === requestSerial.current) setError(errorCopy(cause))
-    } finally {
-      if (serial === requestSerial.current) {
-        setLoading(false)
-        setRefreshing(false)
-      }
-    }
-  }, [])
+  const {
+    conversations,
+    conversationsLoading,
+    conversationsRefreshing,
+    conversationsError,
+    refreshConversations,
+  } = useDirectMessages()
+  const wasActive = useRef(false)
+  const hasItems = conversations.length > 0
 
   useEffect(() => {
     if (status !== 'authenticated') return
-    if (!active && hasLoadedRef.current) return
-    hasLoadedRef.current = true
-    void load()
-  }, [active, load, status])
+    if (!active) {
+      wasActive.current = false
+      return
+    }
+    if (wasActive.current) return
+    wasActive.current = true
+    // Revalidate quietly on tab entry; the store already holds the live list.
+    void refreshConversations({ silent: hasItems })
+  }, [active, hasItems, refreshConversations, status])
 
   if (status !== 'authenticated') {
     return <View style={styles.root} testID="active-messages-panel">
@@ -62,15 +47,17 @@ export function ActiveMessagesPanel({ active }: { active: boolean }) {
     </View>
   }
 
+  const firstLoad = conversationsLoading && !hasItems
+
   return <View style={[styles.root, { backgroundColor: theme.colors.background }]} testID="active-messages-panel">
-    {error && items.length ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load(true)}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
-    <FlatList
-      contentContainerStyle={items.length ? styles.list : styles.emptyList}
-      data={items}
+    {conversationsError && hasItems ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: theme.colors.textMuted }]}>{conversationsError}</Text><Pressable accessibilityRole="button" onPress={() => void refreshConversations()}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
+    <FlatList<DirectConversation>
+      contentContainerStyle={hasItems ? styles.list : styles.emptyList}
+      data={conversations}
       keyExtractor={(item) => item.id}
-      ListEmptyComponent={loading ? <ActivityIndicator color={theme.colors.accent} style={styles.spinner} /> : error ? <ErrorView message={error} onRetry={() => void load(true)} /> : <EmptyView message="暂无会话" />}
-      onRefresh={() => void load(true)}
-      refreshing={refreshing}
+      ListEmptyComponent={firstLoad ? <ActivityIndicator color={theme.colors.accent} style={styles.spinner} /> : conversationsError ? <ErrorView message={conversationsError} onRetry={() => void refreshConversations()} /> : <EmptyView message="暂无会话" />}
+      onRefresh={() => void refreshConversations()}
+      refreshing={conversationsRefreshing}
       renderItem={({ item }) => {
         const preview = item.latestMessage?.preview || '暂无消息'
         const time = item.latestMessage?.createdAt || item.lastMessageAt

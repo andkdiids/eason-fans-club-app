@@ -15,15 +15,21 @@ import {
   type PushNavigationPayload,
 } from '@/src/features/push-notifications/push-deep-link'
 
+import { shouldSuppressForegroundBanner } from '@/src/features/direct-messages/active-conversation'
+
 // Foreground Android notifications render through the system notification tray
-// (heads-up) so behaviour matches background delivery exactly.
+// (heads-up) so behaviour matches background delivery exactly — except for a
+// direct message the reader is already looking at, which is already on screen.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const suppressed = shouldSuppressForegroundBanner(notification.request.content.data)
+    return {
+      shouldShowBanner: !suppressed,
+      shouldShowList: !suppressed,
+      shouldPlaySound: !suppressed,
+      shouldSetBadge: false,
+    }
+  },
 })
 
 function pushPayloadFromResponse(response: Notifications.NotificationResponse): PushNavigationPayload | null {

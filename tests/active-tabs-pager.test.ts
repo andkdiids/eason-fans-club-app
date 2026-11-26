@@ -55,11 +55,15 @@ test('Pager scrolls follow finger via scroll offset, not instant jumps', () => {
 test('Panels load once when first activated and keep their own refresh handles', () => {
   const messages = read('src/components/active/ActiveMessagesPanel.tsx')
   const contacts = read('src/components/active/ActiveContactsPanel.tsx')
-  for (const panel of [messages, contacts]) {
-    assert.match(panel, /hasLoadedRef\.current/)
-    assert.match(panel, /if \(!active && hasLoadedRef\.current\) return/)
-    assert.match(panel, /onRefresh=\{\(\) => void load\(true\)\}/)
-  }
+  // Chat reads the app-level store, so it only revalidates once per activation.
+  assert.match(messages, /const wasActive = useRef\(false\)/)
+  assert.match(messages, /if \(wasActive\.current\) return/)
+  assert.match(messages, /refreshConversations\(\{ silent: hasItems \}\)/)
+  assert.match(messages, /onRefresh=\{\(\) => void refreshConversations\(\)\}/)
+  // Contacts owns its own loader and refresh handle.
+  assert.match(contacts, /hasLoadedRef\.current/)
+  assert.match(contacts, /if \(!active && hasLoadedRef\.current\) return/)
+  assert.match(contacts, /onRefresh=\{\(\) => void load\(true\)\}/)
 })
 
 test('Today and New Life panels preserve expansion state locally and share parent data', () => {
