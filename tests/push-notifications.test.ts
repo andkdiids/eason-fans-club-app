@@ -77,9 +77,11 @@ test('notification types map onto dedicated Android channels', () => {
 
 test('push registration reports unconfigured until the Expo/FCM credentials exist', () => {
   // No eas.projectId is shipped in app.json: the token path must refuse to
-  // fake a registration instead of pretending remote push works.
+  // fake a registration instead of pretending remote push works. The system
+  // permission request must still happen first — see push-permission-flow.
   const registration = read('src/features/push-notifications/device-registration.ts')
-  assert.match(registration, /if \(!projectId\) return \{ outcome: 'unconfigured'/)
+  assert.match(registration, /const projectId = resolveExpoProjectId\(\)\s*\n\s*if \(!projectId\) \{/)
+  assert.match(registration, /outcome: 'unconfigured'/)
   const appJson = JSON.parse(read('app.json')).expo
   const plugin = appJson.plugins.find((entry: unknown) => Array.isArray(entry) && entry[0] === 'expo-notifications')
   assert.ok(plugin)
@@ -133,10 +135,15 @@ test('POST_NOTIFICATIONS and notification icon reach the Android manifest via th
 })
 
 test('a build without push credentials never claims delivery is ready', () => {
-  const ui = read('src/features/push-notifications/NotificationPermissionUI.tsx')
+  const service = read('src/features/push-notifications/service-status.ts')
   // Permission state alone is not proof of delivery: when the EAS project id is
-  // absent, no Expo push token can be minted, so the row says so.
-  assert.match(ui, /const pushServiceConfigured = Boolean\(resolveExpoProjectId\(\)\)/)
-  assert.match(ui, /已开启（推送服务待配置）/)
+  // absent, no Expo push token can be minted, so the status says so.
+  assert.match(service, /title: '推送服务未配置'/)
+  assert.match(service, /未包含推送配置/)
+  const ui = read('src/features/push-notifications/NotificationPermissionUI.tsx')
+  assert.match(ui, /已开启（推送待配置）/)
   assert.match(ui, /import \{[\s\S]*?resolveExpoProjectId,[\s\S]*?\} from '@\/src\/features\/push-notifications\/device-registration'/)
+  const page = read('app/notification-settings.tsx')
+  assert.match(page, /summarizePushService/)
+  assert.match(page, /推送服务/)
 })
