@@ -6,6 +6,7 @@ import {
   getNotificationPermissionStatus,
   openSystemNotificationSettings,
   registerPushForCurrentUser,
+  resolveExpoProjectId,
 } from '@/src/features/push-notifications/device-registration'
 
 const PROMPT_DEFERRED_KEY = 'ecfc_push_prompt_deferred'
@@ -85,6 +86,9 @@ export function NotificationSettingsRow() {
   const theme = useAppTheme()
   const [state, setState] = useState<NotificationPermissionState>('unknown')
   const [busy, setBusy] = useState(false)
+  // Permission can be granted while this build has no push credentials. Saying
+  // "已开启" alone would claim delivery that cannot happen.
+  const pushServiceConfigured = Boolean(resolveExpoProjectId())
 
   useEffect(() => {
     let active = true
@@ -113,9 +117,13 @@ export function NotificationSettingsRow() {
     }
   }
 
+  const stateLabel = state === 'granted' && !pushServiceConfigured
+    ? '已开启（推送服务待配置）'
+    : notificationPermissionLabel(state)
+
   return <Pressable
     accessibilityRole="button"
-    accessibilityLabel={`消息通知，${notificationPermissionLabel(state)}`}
+    accessibilityLabel={`消息通知，${stateLabel}`}
     onPress={() => void onPress()}
     style={[styles.settingsRow, { borderBottomColor: theme.colors.border }]}
     testID="push-settings-row"
@@ -124,7 +132,7 @@ export function NotificationSettingsRow() {
       <Text style={[styles.settingsTitle, { color: theme.colors.text }]}>消息通知</Text>
       <Text style={[styles.settingsDescription, { color: theme.colors.textMuted }]}>管理私信、好友申请与顺大师系统推送</Text>
     </View>
-    <Text style={[styles.settingsState, { color: theme.colors.textMuted }]}>{busy ? '处理中…' : notificationPermissionLabel(state)}</Text>
+    <Text style={[styles.settingsState, { color: theme.colors.textMuted }]}>{busy ? '处理中…' : stateLabel}</Text>
     <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
   </Pressable>
 }
