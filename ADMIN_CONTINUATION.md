@@ -1,5 +1,13 @@
 # Android 管理中心续开发
 
+## 本次发布候选（覆盖以下历史队列）
+
+- 本轮只收尾日常管理及发布前顺大师修复。延后勋章、顺大师后台及其他未接入模块。随意门、演唱会、话题、活动中心为 OUT_OF_SCOPE。
+- Android PR #30：顺大师头像提交 b49f8a1，已运行 14 项顺大师交互测试。原生日常管理接入现有后台补签和记录接口，支持按日期、用户、类型查看记录。
+- Web PR #179：顺大师 Bearer 路由修复提交 ec93cc42。补签与留言合计 62 项本地定向测试通过。隔离 HTTP/MySQL 用例接入 GitHub Actions。
+- 两端最新提交和检查以现有 PR 为准。真实设备：ADB 未列出设备。生产部署与 APK 发布须等待必要 CI 和真机验收。
+- 恢复操作：查看两端最新 CI。Web 日志检查真实 HTTP 用例中的匿名性、跨来源拒绝、补签及审计。连接授权测试设备，用隔离账号验证顺大师收发留言、候选头像和日常管理。通过后按既有发布门槛推进。
+
 ## 当前阶段
 
 第一阶段：门诊部和举报。Android 草稿 PR #30，分支 feat/native-admin-parity。Web 草稿 PR #179，分支 audit/admin-native-contracts。复用 worktrees 下的 admin-native-mobile-20261127 和 admin-native-web-20261127。

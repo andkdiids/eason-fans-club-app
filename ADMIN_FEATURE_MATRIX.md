@@ -1,5 +1,11 @@
 # Web 后台与 Android 管理功能矩阵
 
+## 本次发布范围
+
+- 本次新增：日常管理（每日挂号管理的用户搜索、漏签预览、补签、记录检索及审计回读）。现有原生后台保留。发布前还需完成顺大师匿名留言读写与候选头像回归。
+- 后续版本：勋章管理、顺大师后台及其他尚未接入的管理能力。
+- 永久排除：随意门、演唱会、话题、活动中心的 Android 管理入口和原生功能，状态为 OUT_OF_SCOPE。
+
 Web main: 3059be86e606fb6f7f523d73e278d080b2dbc98c
 Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 
@@ -35,7 +41,7 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /admin/birthdays | app/admin/birthdays/page.tsx | 待核查 | 未验证 |
  | /admin/cantonese | app/admin/cantonese/page.tsx | 待核查 | 未验证 |
  | /admin/changelog | app/admin/changelog/page.tsx | 待核查 | 未验证 |
- | /admin/checkin-makeup | app/admin/checkin-makeup/page.tsx | 待核查 | 未验证 |
+ | /admin/checkin-makeup | app/admin/checkin-makeup/page.tsx | IMPLEMENTED · /admin/daily | 待真实 HTTP/MySQL 和真机 |
  | /admin/clinic | app/admin/clinic/page.tsx | 待核查 | 未验证 |
  | /admin/concerts/discussions | app/admin/concerts/discussions/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /admin/concerts | app/admin/concerts/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
@@ -237,9 +243,9 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /api/admin/changelog/[id] | DELETE | app/admin/changelog/AdminChangelogPanel.tsx | requireAdmin('changelog_manage') | 待核查 | message<br>ok | 待核查 | src/api/admin-workbench.ts | 未验证 |
  | /api/admin/changelog | GET | app/admin/changelog/AdminChangelogPanel.tsx | requireAdmin('changelog_manage') | 待核查 | changelogs | 待核查 | src/api/admin-workbench.ts | 未验证 |
  | /api/admin/changelog | POST | app/admin/changelog/AdminChangelogPanel.tsx | requireAdmin('changelog_manage') | 待核查 | message<br>changelog | 待核查 | src/api/admin-workbench.ts | 未验证 |
- | /api/admin/checkin-makeup/records | GET | app/admin/checkin-makeup/AdminCheckInMakeupRecords.tsx | requireAdmin('checkin_manage') | q<br>type<br>targetDateKey<br>targetDate<br>page<br>pageSize | records | 待核查 | 待核查 | 未验证 |
- | /api/admin/checkin-makeup | GET | app/admin/checkin-makeup/AdminCheckInMakeup.tsx<br>app/admin/checkin-makeup/AdminCheckInMakeupRecords.tsx | requireAdmin('checkin_manage') | userId<br>targetDateKey<br>targetDate<br>rangeDays<br>q | message<br>user<br>users | 待核查 | 待核查 | 未验证 |
- | /api/admin/checkin-makeup | POST | app/admin/checkin-makeup/AdminCheckInMakeup.tsx<br>app/admin/checkin-makeup/AdminCheckInMakeupRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('checkin_manage') | dates | message | 待核查 | 待核查 | 未验证 |
+ | /api/admin/checkin-makeup/records | GET | app/admin/checkin-makeup/AdminCheckInMakeupRecords.tsx | requireAdmin('checkin_manage', request) | q<br>type<br>targetDateKey<br>targetDate<br>page<br>pageSize | records | 待核查 | IMPLEMENTED · /admin/daily | 待真实 HTTP/MySQL 和真机 |
+ | /api/admin/checkin-makeup | GET | app/admin/checkin-makeup/AdminCheckInMakeup.tsx<br>app/admin/checkin-makeup/AdminCheckInMakeupRecords.tsx | requireAdmin('checkin_manage', request) | userId<br>targetDateKey<br>targetDate<br>rangeDays<br>q | message<br>user<br>users | 待核查 | IMPLEMENTED · /admin/daily | 待真实 HTTP/MySQL 和真机 |
+ | /api/admin/checkin-makeup | POST | app/admin/checkin-makeup/AdminCheckInMakeup.tsx<br>app/admin/checkin-makeup/AdminCheckInMakeupRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('checkin_manage', request) | dates | message | 待核查 | IMPLEMENTED · /admin/daily | 待真实 HTTP/MySQL 和真机 |
  | /api/admin/clinic | GET | components/clinic/ClinicAdminPanel.tsx | requireAdmin('clinic_manage') | tab<br>page | 待核查 | 待核查 | 待核查 | 未验证 |
  | /api/admin/clinic | PATCH | components/clinic/ClinicAdminPanel.tsx | requireAdmin('clinic_manage') | reportId<br>status<br>id<br>target | ok | 待核查 | 待核查 | 未验证 |
  | /api/admin/concert-discussions/[commentId] | DELETE | app/admin/concerts/discussions/ConcertDiscussionAdminManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('activity_manage', request) | 待核查 | message<br>deleted | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |

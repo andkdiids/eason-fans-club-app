@@ -5,6 +5,7 @@ export const nativeAdminScope = { activities: false, topics: false } as const
 export type AdminMobileModuleId =
   | 'clinic'
   | 'clinic-rankings'
+  | 'daily-admin'
   | 'replies'
   | 'posts'
   | 'content-safety'
