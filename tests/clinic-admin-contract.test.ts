@@ -20,3 +20,8 @@ test('Clinic mutations occur inside confirmation and reject duplicate submission
   assert.match(screen, /Alert.alert[\s\S]*text: '确认'[\s\S]*if \(saving.current\) return[\s\S]*clinicAdminApi.update\(change\)/)
   assert.doesNotMatch(screen, /WebView|consultationCount\s*-=/)
 })
+
+test('Reported consultation removal sends only the report identifier through confirmation', () => {
+  const screen = readFileSync('app/admin/clinic.tsx', 'utf8')
+  assert.match(screen, /consultation\?\.status === 'ACTIVE'[\s\S]*confirm\('确认删除被举报会诊', \{\s*action: 'remove-reported-consultation', reportId: report.id,\s*\}\)/)
+})

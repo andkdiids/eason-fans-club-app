@@ -57,7 +57,10 @@ export default function ClinicAdminScreen() {
 
   const confirm = (title: string, change: ClinicChange) => {
     if (busy || loading || denied || access !== 'allowed') return
-    Alert.alert(title, '确认后由服务器执行，请核对目标记录和状态。', [
+    const message = 'action' in change && change.action === 'remove-reported-consultation'
+      ? '会诊将从有效统计及排行榜移除，举报将标记为已处理。系统会记录本次操作。'
+      : '确认后由服务器执行，请核对目标记录和状态。'
+    Alert.alert(title, message, [
       { text: '取消', style: 'cancel' },
       { text: '确认', style: 'destructive', onPress: () => {
         if (saving.current) return
@@ -116,6 +119,9 @@ export default function ClinicAdminScreen() {
               <Text style={{ color: theme.colors.textMuted }}>{item.id} · {item.status}</Text>
               {report ? <Text style={{ color: theme.colors.textMuted }}>{report.reason}{report.detail ? ' · ' + report.detail : ''}</Text> : null}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                {report?.consultation?.status === 'ACTIVE' ? button('删除被举报会诊', () => confirm('确认删除被举报会诊', {
+                  action: 'remove-reported-consultation', reportId: report.id,
+                }), busy || loading) : null}
                 {report ? ([
                   ['标记已处理', 'RESOLVED'], ['驳回', 'REJECTED'], ['恢复待处理', 'PENDING'],
                 ] as const).map(([title, status]) => button(title, () => confirm(title, { action: 'report', reportId: report.id, status }), busy || loading || report.status === status))

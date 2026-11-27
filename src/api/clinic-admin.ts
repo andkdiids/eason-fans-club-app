@@ -13,6 +13,7 @@ type ClinicPage = { tab: ClinicTab; page: number; totalPages: number; items: (Co
 export type ClinicItem = ClinicPage['items'][number]
 export type ClinicChange =
   | { action: 'report'; reportId: string; status: ClinicReportStatus }
+  | { action: 'remove-reported-consultation'; reportId: string }
   | { target: 'record' | 'consultation'; id: string; status: ClinicContentStatus }
 
 const endpoint = '/api/admin/clinic'
