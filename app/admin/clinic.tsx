@@ -113,10 +113,25 @@ export default function ClinicAdminScreen() {
           </Pressable> : null}
           renderItem={({ item }) => {
             const report = 'reason' in item ? item : null
-            const content = 'content' in item ? item.content : item.consultation?.content || item.record?.content || '关联内容不可用'
+            const target = 'content' in item ? item : item.consultation ?? item.record
+            const counts = target && [
+              target.consultationCount != null && `会诊 ${target.consultationCount}`,
+              target.aspirinCount != null && `药丸 ${target.aspirinCount}`,
+              target.mouthpieceCount != null && `嘴替 ${target.mouthpieceCount}`,
+              target.reportCount != null && `举报 ${target.reportCount}`,
+            ].filter(Boolean).join(' · ')
             return <View style={{ borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, borderRadius: 8, padding: 12, marginBottom: 10 }}>
-              <Text style={{ color: theme.colors.text }}>{content}</Text>
+              <Text style={{ color: theme.colors.text }}>{target?.content || '关联内容不可用'}</Text>
               <Text style={{ color: theme.colors.textMuted }}>{item.id} · {item.status}</Text>
+              {item.createdAt ? <Text style={{ color: theme.colors.textMuted }}>{new Date(item.createdAt).toLocaleString('zh-CN')}</Text> : null}
+              {target?.identityMode ? <Text style={{ color: theme.colors.textMuted }}>
+                前台身份：{target.identityMode === 'ANONYMOUS' ? target.publicDisplayName || '匿名' : target.author?.nickname || '公开'}
+              </Text> : null}
+              {target?.author ? <Text style={{ color: theme.colors.textMuted }}>作者：{target.author.nickname || '用户'}（UID {target.author.uid}）</Text> : null}
+              {report?.reporter ? <Text style={{ color: theme.colors.textMuted }}>举报人：{report.reporter.nickname || '用户'}（UID {report.reporter.uid}）</Text> : null}
+              {target?.categoryLabel ? <Text style={{ color: theme.colors.textMuted }}>{[target.categoryLabel, target.needLabel].filter(Boolean).join(' · ')}</Text> : null}
+              {target?.recordId ? <Text style={{ color: theme.colors.textMuted }}>所属病例：{target.recordId}</Text> : null}
+              {counts ? <Text style={{ color: theme.colors.textMuted }}>{counts}</Text> : null}
               {report ? <Text style={{ color: theme.colors.textMuted }}>{report.reason}{report.detail ? ' · ' + report.detail : ''}</Text> : null}
               {report?.handledBy && report.handledAt ? <Text style={{ color: theme.colors.textMuted }}>
                 最近处理：{report.handledBy.nickname || '管理员'}（UID {report.handledBy.uid}） · {new Date(report.handledAt).toLocaleString('zh-CN')}

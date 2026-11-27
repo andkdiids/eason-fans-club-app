@@ -4,11 +4,16 @@ export type ClinicTab = 'records' | 'consultations' | 'reports'
 export type ClinicContentStatus = 'ACTIVE' | 'HIDDEN' | 'DELETED' | 'REMOVED'
 export type ClinicReportStatus = 'PENDING' | 'RESOLVED' | 'REJECTED'
 type Person = { uid: number; nickname: string | null }
-type Content = { id: string; content: string; status: ClinicContentStatus; author?: Person }
+type Content = {
+  id: string; content: string; status: ClinicContentStatus; author?: Person
+  identityMode?: string; publicDisplayName?: string; createdAt?: string
+  categoryLabel?: string; needLabel?: string; recordId?: string
+  aspirinCount?: number; consultationCount?: number; mouthpieceCount?: number; reportCount?: number
+}
 type Report = {
   id: string; reason: string; detail: string | null; status: ClinicReportStatus
   record: Content | null; consultation: Content | null; reporter: Person
-  handledBy: Person | null; handledAt: string | null
+  createdAt: string; handledBy: Person | null; handledAt: string | null
 }
 type ClinicPage = { tab: ClinicTab; page: number; totalPages: number; items: (Content | Report)[] }
 export type ClinicItem = ClinicPage['items'][number]

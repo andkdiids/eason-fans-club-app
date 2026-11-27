@@ -474,6 +474,7 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | Web 操作 | Android 页面与客户端 | 鉴权和契约 | 风险与确认 | 实施和验证 |
 |---|---|---|---|---|
 | 病例、会诊、举报列表 | app/admin/clinic.tsx，clinicAdminApi.list | GET /api/admin/clinic，clinic_manage；tab、page → items、page、totalPages | 只读 | IMPLEMENTED；真机待验 |
+| 查看门诊审核上下文 | app/admin/clinic.tsx，clinicAdminApi.list | GET /api/admin/clinic；clinic_manage；作者、前台身份、举报人、时间、类别、关联病例及计数 | 只读；管理员权限内显示实际身份 | IMPLEMENTED；真机待验 |
 | 病例 / 会诊状态调整 | app/admin/clinic.tsx，clinicAdminApi.update | PATCH /api/admin/clinic；target、id、status | 删除和下架等状态均二次确认；病例恢复不会自动恢复关联会诊；服务端审计 | IMPLEMENTED；隔离写入与真机待验 |
 | 举报状态调整 | app/admin/clinic.tsx，clinicAdminApi.update | PATCH /api/admin/clinic；action=report、reportId、status | 二次确认；记录处理人和审计 | IMPLEMENTED；隔离写入与真机待验 |
 | 查看举报最近处理记录 | app/admin/clinic.tsx，clinicAdminApi.list | GET /api/admin/clinic?tab=reports；clinic_manage；handledBy、handledAt | 只读；完整操作历史另行核查 | IMPLEMENTED；真机待验 |
