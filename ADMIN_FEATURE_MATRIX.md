@@ -490,3 +490,4 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | 其他资料字段与安全操作 | 原有用户工作台 | 联系信息、登录账号、生日、性别、隐私、头像等须逐项核对移动端权限和表单 | 未完整接入 |
 | 用户操作时间线 | 原生用户详情 → 查看操作记录 | GET /api/admin/user-operations，view=timeline，projection=mobile；user_manage；时间筛选、倒序分页、刷新、受限审计字段 | IMPLEMENTED；只读，无需确认；真实 HTTP 与真机待验 |
 | 生日显示及勋章偏好 | 原生用户资料开关 | GET profile-edit、PATCH updateMobileProfile；user_manage；公开生日、展示勋章动态、接收勋章进度提醒 | IMPLEMENTED；二次确认、并发版本检查及现有审计；隔离 HTTP、真机待验 |
+| 生日月日、性别与地区编辑 | 原生用户详情表单 | GET profile-edit、PATCH updateMobileProfile；user_manage；沿用 Web 性别枚举、国家及行政区数据，支持清除和保存后回读 | IMPLEMENTED；生日勋章重算、二次确认、并发保护、服务端审计；本地定向通过，隔离 HTTP 与真机待验 |

@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage,  ApiError, apiClient  } from '@/src/api/client'
 import { adminDirectorySearchPath, type AdminMobileModuleId } from '@/src/api/admin-center'
 import { adminWorkbenchApi, profileSettings } from '@/src/api/admin-workbench'
+import { buildProfileIdentityPatch, profileIdentityDraft } from '@/src/lib/admin-profile-identity'
 import { AdminRecordActionSheet, type AdminActionKind } from '@/src/components/admin/AdminRecordActionSheet'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
@@ -255,9 +256,9 @@ export default function AdminModuleScreen() {
       if (detailRequest !== detailSequence.current) return
       const root = isRecord(result) ? result : {}
       const next = isRecord(root.preview) ? root.preview : isRecord(root.feedback) ? root.feedback : isRecord(root.user) ? root.user : root
-      setSelectedDetail(next)
+      setSelectedDetail(moduleId === 'users' ? { ...next, profileOptions: root.options } : next)
       if (moduleId === 'users') {
-        setActionDraft(current => ({ ...current, nickname: textValue(next.nickname), bio: textValue(next.bio) }))
+        setActionDraft(current => ({ ...current, ...profileIdentityDraft(next), nickname: textValue(next.nickname), bio: textValue(next.bio) }))
       }
       if (moduleId === 'updates-feedback' && typeof next.status === 'string') setDraftValue('status', next.status)
     }).catch((cause: unknown) => {
@@ -299,17 +300,19 @@ export default function AdminModuleScreen() {
           const bio = actionDraft.bio?.trim() || ''
           const nicknameChanged = nickname !== textValue(selectedDetail?.nickname)
           const bioChanged = bio !== textValue(selectedDetail?.bio)
+          const identityPatch = buildProfileIdentityPatch(selectedDetail ?? {}, actionDraft)
           const changedSettings = profileSettings.filter(([key]) =>
             typeof selectedDetail?.[key] === 'boolean'
               && (actionDraft[key] === 'true' || actionDraft[key] === 'false')
               && actionDraft[key] !== String(selectedDetail[key]))
           if (nicknameChanged && (Array.from(nickname).length < 2 || Array.from(nickname).length > 16 || !/^[\p{Script=Han}A-Za-z0-9_]{2,16}$/u.test(nickname.normalize('NFKC')))) throw new Error('昵称须为 2–16 个中文、英文字母、数字或下划线')
           if (bio.length > 300) throw new Error('个人简介不能超过 300 个字符')
-          if (!nicknameChanged && !bioChanged && !changedSettings.length) throw new Error('用户资料未发生变化')
+          if (!nicknameChanged && !bioChanged && !changedSettings.length && !Object.keys(identityPatch).length) throw new Error('用户资料未发生变化')
           result = await adminWorkbenchApi.updateUserProfile(itemId, {
             expectedUpdatedAt,
             ...(nicknameChanged ? { nickname } : {}),
             ...(bioChanged ? { bio } : {}),
+            ...identityPatch,
             ...Object.fromEntries(changedSettings.map(([key]) => [key, actionDraft[key] === 'true'])),
             reason: actionDraft.reason?.trim(),
           })
@@ -317,9 +320,10 @@ export default function AdminModuleScreen() {
           const refreshed = await adminWorkbenchApi.userDetail(itemId)
           if (!isRecord(refreshed) || !isRecord(refreshed.user)) throw new Error('资料已保存，请重新打开以读取最新资料')
           const updatedUser = refreshed.user
-          setSelectedDetail(updatedUser)
+          setSelectedDetail({ ...updatedUser, profileOptions: refreshed.options })
           setActionDraft(current => ({
             ...current,
+            ...profileIdentityDraft(updatedUser),
             ...Object.fromEntries(profileSettings.map(([key]) => [key, typeof updatedUser[key] === 'boolean' ? String(updatedUser[key]) : ''])),
             nickname: textValue(updatedUser.nickname),
             bio: textValue(updatedUser.bio),
@@ -447,7 +451,7 @@ export default function AdminModuleScreen() {
   const onAdminAction = (action: AdminActionKind) => {
     const confirmations: Partial<Record<AdminActionKind, [string, string]>> = {
       reward: ['确认发放奖励', '将按填写金额发放挂号费/经验值，并记录操作原因。'],
-      'user-profile-save': ['确认保存用户资料', '系统将记录修改内容及操作人。'],
+      'user-profile-save': ['确认保存用户资料', '系统将记录本次操作。若修改生日，服务器会重算生日及星座勋章。'],
       'user-ban': ['确认封禁账号', '该用户将暂时无法登录，系统会记录操作人和原因。'],
       'user-unban': ['确认解除封禁', '该账号会恢复为正常状态，并记录本次操作。'],
       'admin-save': ['确认保存管理员权限', '这会按当前勾选项更新该管理员权限，并检查操作人权限。'],

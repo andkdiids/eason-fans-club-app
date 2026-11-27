@@ -4,6 +4,8 @@ import type { AdminMobileModuleId } from '@/src/api/admin-center'
 import { profileSettings } from '@/src/api/admin-workbench'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { AdminUserTimeline } from '@/src/components/admin/AdminUserTimeline'
+import { AdminProfileIdentityFields, type ProfileIdentityOptions } from '@/src/components/admin/AdminProfileIdentityFields'
+import { profileIdentityDraft } from '@/src/lib/admin-profile-identity'
 import { useAppTheme } from '@/src/theme'
 
 export type AdminActionKind = 'reward' | 'user-profile-save' | 'user-ban' | 'user-unban' | 'admin-save' | 'admin-remove' | 'refund' | 'verify-preview' | 'verify-redeem' | 'lyric-save' | 'lyric-delete' | 'badge-toggle' | 'badge-owners' | 'badge-grant' | 'badge-revoke' | 'topic-save' | 'feedback-status' | 'feedback-reply' | 'changelog-save' | 'changelog-publish' | 'changelog-delete' | 'campaign-status' | 'campaign-detail' | 'campaign-draws'
@@ -45,7 +47,7 @@ function text(value: unknown) {
 function detailEntries(item: Record<string, unknown> | null, detail: Record<string, unknown> | null) {
   const merged = { ...(item || {}), ...(detail || {}) }
   return Object.entries(merged).flatMap(([key, value]) => {
-    if (/password|secret|token|authorization|cookie|hash/i.test(key) || value == null) return []
+    if (key === 'profileOptions' || /password|secret|token|authorization|cookie|hash/i.test(key) || value == null) return []
     if (['id', 'User', 'Profile', 'author', 'user'].includes(key) && typeof value === 'object') return []
     const rendered = text(value) || (typeof value === 'object' ? JSON.stringify(value) : '')
     return rendered ? [[key, rendered.slice(0, 900)] as [string, string]] : []
@@ -56,6 +58,8 @@ export function AdminRecordActionSheet(props: Props) {
   const { visible, moduleId, title, item, detail, draft, busy, error, message, permissions, onChange, onTogglePermission, onAction, onClose } = props
   const theme = useAppTheme()
   const id = text(item?.id)
+  const profileOptions = detail?.profileOptions as ProfileIdentityOptions | undefined
+  const identityChanged = detail && Object.entries(profileIdentityDraft(detail)).some(([key, value]) => draft[key] !== undefined && draft[key] !== value)
   const { user, status } = useAuth()
   const [timeline, setTimeline] = useState<{ accountId: string; targetId: string; days: number } | null>(null)
   const showTimeline = visible && moduleId === 'users' && status === 'authenticated'
@@ -118,6 +122,7 @@ export function AdminRecordActionSheet(props: Props) {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           {moduleId === 'users' && status === 'authenticated' && user?.id && id ? <Action label="查看操作记录" busy={busy}
             onPress={() => setTimeline({ accountId: user.id, targetId: id, days: 30 })} /> : null}
+          {moduleId === 'users' && profileOptions ? <AdminProfileIdentityFields key={id} options={profileOptions} draft={draft} busy={busy} onChange={onChange} /> : null}
           {moduleId === 'users' && typeof detail?.updatedAt === 'string' ? profileSettings.map(([key, label]) =>
             typeof detail[key] === 'boolean' ? <View key={key} style={styles.switchRow}>
               <Text style={[styles.label, { color: theme.colors.text }]}>{label}</Text>
@@ -144,7 +149,7 @@ export function AdminRecordActionSheet(props: Props) {
         <View style={[styles.actions, { borderTopColor: theme.colors.border }]}>
           {moduleId === 'users' ? <>
             {typeof detail?.updatedAt === 'string' ? <Action label="保存资料" busy={busy}
-              disabled={!id || (draft.nickname === text(detail.nickname) && draft.bio === text(detail.bio)
+              disabled={!id || (!identityChanged && draft.nickname === text(detail.nickname) && draft.bio === text(detail.bio)
                 && !profileSettings.some(([key]) => draft[key] !== undefined && draft[key] !== String(detail[key])))}
               onPress={() => onAction('user-profile-save')} /> : null}
             <Action label="发放奖励" disabled={!draft.reason?.trim() || (!Number(draft.experienceAmount || 0) && !Number(draft.registrationFeeAmount || 0))} busy={busy} onPress={() => onAction('reward')} />
