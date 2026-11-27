@@ -35,3 +35,15 @@ test('Native profile edit reads the version, confirms the mutation and re-reads 
   assert.match(workbench, /'user-profile-save': \['确认保存用户资料'/)
   assert.match(workbench, /cause.status === 409/)
 })
+
+test('Native user operation history is keyed to the administrator, target and range', () => {
+  const sheet = readFileSync('src/components/admin/AdminRecordActionSheet.tsx', 'utf8')
+  const list = readFileSync('src/components/admin/AdminUserTimeline.tsx', 'utf8')
+  const client = readFileSync('src/api/admin-user-timeline.ts', 'utf8')
+  assert.match(sheet, /timeline\?\.accountId === user\?\.id && timeline\?\.targetId === id/)
+  assert.match(sheet, /key=\{JSON.stringify\(\[timeline.accountId, timeline.targetId, timeline.days\]\)\}/)
+  assert.match(list, /cause.status === 401 \|\| cause.status === 403[\s\S]*setEvents\(\[\]\)/)
+  assert.match(list, /unique.set\(event.id, event\)/)
+  assert.match(client, /view: 'timeline', projection: 'mobile'/)
+  assert.match(client, /authenticated: true/)
+})

@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import type { AdminMobileModuleId } from '@/src/api/admin-center'
+import { useAuth } from '@/src/auth/AuthProvider'
+import { AdminUserTimeline } from '@/src/components/admin/AdminUserTimeline'
 import { useAppTheme } from '@/src/theme'
 
 export type AdminActionKind = 'reward' | 'user-profile-save' | 'user-ban' | 'user-unban' | 'admin-save' | 'admin-remove' | 'refund' | 'verify-preview' | 'verify-redeem' | 'lyric-save' | 'lyric-delete' | 'badge-toggle' | 'badge-owners' | 'badge-grant' | 'badge-revoke' | 'topic-save' | 'feedback-status' | 'feedback-reply' | 'changelog-save' | 'changelog-publish' | 'changelog-delete' | 'campaign-status' | 'campaign-detail' | 'campaign-draws'
@@ -52,6 +55,14 @@ export function AdminRecordActionSheet(props: Props) {
   const { visible, moduleId, title, item, detail, draft, busy, error, message, permissions, onChange, onTogglePermission, onAction, onClose } = props
   const theme = useAppTheme()
   const id = text(item?.id)
+  const { user, status } = useAuth()
+  const [timeline, setTimeline] = useState<{ accountId: string; targetId: string; days: number } | null>(null)
+  const showTimeline = visible && moduleId === 'users' && status === 'authenticated'
+    && timeline?.accountId === user?.id && timeline?.targetId === id
+  const close = () => {
+    if (showTimeline) setTimeline(null)
+    else onClose()
+  }
   const createMode = !id && (moduleId === 'entertainment' || moduleId === 'content' || moduleId === 'updates-feedback')
   const fields: { key: string; label: string; placeholder: string; multiline?: boolean; keyboardType?: 'default' | 'number-pad' }[] =
     moduleId === 'users' ? [
@@ -83,16 +94,29 @@ export function AdminRecordActionSheet(props: Props) {
     ]) : []
   const entries = detailEntries(item, detail)
 
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+  return <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
     <View style={[styles.scrim, { backgroundColor: theme.colors.modalScrim }]}>
       <View style={[styles.sheet, { backgroundColor: theme.colors.surface }]}>
         <View style={styles.sheetHeader}>
-          <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text }]} numberOfLines={2}>{title}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="关闭详情" onPress={onClose} disabled={busy} style={styles.close}><Text style={{ color: theme.colors.textMuted, fontSize: 20 }}>×</Text></Pressable>
+          <Text accessibilityRole="header" style={[styles.title, { color: theme.colors.text }]} numberOfLines={2}>{showTimeline ? '用户操作记录' : title}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={showTimeline ? '返回详情' : '关闭详情'} onPress={close} disabled={busy} style={styles.close}><Text style={{ color: theme.colors.textMuted, fontSize: 20 }}>{showTimeline ? '‹' : '×'}</Text></Pressable>
         </View>
+        {showTimeline && timeline ? <>
+          <View style={[styles.actions, { borderTopColor: theme.colors.border }]}>
+            {[7, 30, 90].map(days => <Pressable key={days} accessibilityRole="button"
+              accessibilityState={{ selected: timeline.days === days }}
+              onPress={() => setTimeline({ ...timeline, days })}
+              style={[styles.permission, { borderColor: theme.colors.border, backgroundColor: timeline.days === days ? theme.colors.surfaceMuted : 'transparent' }]}>
+              <Text style={{ color: theme.colors.text }}>近 {days} 天</Text>
+            </Pressable>)}
+          </View>
+          <AdminUserTimeline key={JSON.stringify([timeline.accountId, timeline.targetId, timeline.days])} userId={id} days={timeline.days} />
+        </> : <>
         {error ? <Text accessibilityRole="alert" style={[styles.notice, { color: theme.colors.danger }]}>{error}</Text> : null}
         {message ? <Text style={[styles.notice, { color: theme.colors.success }]}>{message}</Text> : null}
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+          {moduleId === 'users' && status === 'authenticated' && user?.id && id ? <Action label="查看操作记录" busy={busy}
+            onPress={() => setTimeline({ accountId: user.id, targetId: id, days: 30 })} /> : null}
           {entries.map(([key, value]) => <View key={key} style={[styles.detailRow, { borderBottomColor: theme.colors.border }]}><Text style={[styles.detailKey, { color: theme.colors.textMuted }]}>{key}</Text><Text selectable style={[styles.detailValue, { color: theme.colors.text }]}>{value}</Text></View>)}
           {moduleId === 'admins' ? <>
             <Text style={[styles.helper, { color: theme.colors.textMuted }]}>保存后将按所选项目更新权限；不能提升自己或修改无权管理的范围。</Text>
@@ -128,6 +152,7 @@ export function AdminRecordActionSheet(props: Props) {
             ? <><Action label={id ? '保存更新' : '创建更新'} disabled={!draft.title?.trim() || !draft.content?.trim()} busy={busy} onPress={() => onAction('changelog-save')} /><Action label="发布/下架" disabled={!id || !draft.status} busy={busy} onPress={() => onAction('changelog-publish')} /><Action label="删除草稿" destructive disabled={!id || draft.status !== 'DRAFT'} busy={busy} onPress={() => onAction('changelog-delete')} /></>
             : <><Action label="更新状态" disabled={!id || !draft.status} busy={busy} onPress={() => onAction('feedback-status')} /><Action label="发送回复" disabled={!id || !draft.reply?.trim()} busy={busy} onPress={() => onAction('feedback-reply')} /></>) : null}
         </View>
+        </>}
       </View>
     </View>
   </Modal>
