@@ -1,6 +1,7 @@
 import { ApiError, apiClient } from '@/src/api/client'
 
 export type AdminMobileModuleId =
+  | 'clinic'
   | 'content-safety'
   | 'users'
   | 'dashboard'

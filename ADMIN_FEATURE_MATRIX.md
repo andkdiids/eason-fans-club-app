@@ -468,3 +468,13 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 
 
 静态计数：79 个页面，370 个显式 HTTP 方法。
+
+## 门诊部首批接入
+
+| Web 操作 | Android 页面与客户端 | 鉴权和契约 | 风险与确认 | 实施和验证 |
+|---|---|---|---|---|
+| 病例、会诊、举报列表 | app/admin/clinic.tsx，clinicAdminApi.list | GET /api/admin/clinic，clinic_manage；tab、page → items、page、totalPages | 只读 | IMPLEMENTED；真机待验 |
+| 病例 / 会诊状态调整 | app/admin/clinic.tsx，clinicAdminApi.update | PATCH /api/admin/clinic；target、id、status | 删除和下架等状态均二次确认；病例恢复不会自动恢复关联会诊；服务端审计 | IMPLEMENTED；隔离写入与真机待验 |
+| 举报状态调整 | app/admin/clinic.tsx，clinicAdminApi.update | PATCH /api/admin/clinic；action=report、reportId、status | 二次确认；记录处理人和审计 | IMPLEMENTED；隔离写入与真机待验 |
+
+会诊榜、门诊勋章、其他举报来源和全量后台模块仍待对照，当前不计算功能覆盖率。

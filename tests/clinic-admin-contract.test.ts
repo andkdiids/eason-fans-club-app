@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+test('Clinic admin uses the permission-scoped center and shared admin endpoint', () => {
+  const center = readFileSync('app/admin.tsx', 'utf8')
+  const screen = readFileSync('app/admin/clinic.tsx', 'utf8')
+  const api = readFileSync('src/api/clinic-admin.ts', 'utf8')
+  assert.match(center, /module.id === 'clinic'.*\/admin\/clinic/)
+  assert.match(screen, /useNativeAdminAccess\(\)/)
+  assert.match(screen, /cause.status === 401 \|\| cause.status === 403/)
+  assert.match(api, /const endpoint = '\/api\/admin\/clinic'/)
+  assert.match(api, /new URLSearchParams\(\{ tab, page: String\(page\) \}\)/)
+  assert.match(api, /authenticated: true/)
+  assert.match(api, /apiClient.patch<.*>\(endpoint, change, authenticated\)/)
+})
+
+test('Clinic mutations occur inside confirmation and reject duplicate submissions', () => {
+  const screen = readFileSync('app/admin/clinic.tsx', 'utf8')
+  assert.match(screen, /Alert.alert[\s\S]*text: '确认'[\s\S]*if \(saving.current\) return[\s\S]*clinicAdminApi.update\(change\)/)
+  assert.doesNotMatch(screen, /WebView|consultationCount\s*-=/)
+})
