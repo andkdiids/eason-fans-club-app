@@ -1,5 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter, Stack } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
+import { Avatar } from '@/src/components/Avatar'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -670,7 +671,7 @@ export default function ShunMasterScreen() {
                 <Text style={[styles.cardTitle, { color: theme.colors.text }]}>{`调查 · ${capture.data.mode} 选一`}</Text>
                 <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>候选人由系统随机给出，猜中即可追回挂号费。</Text>
                 {capture.data.candidates.map(person => (
-                  <PrimaryButton key={person.uid} title={person.nickname} onPress={() => guess(person.uid)} disabled={busy} />
+                  <PrimaryButton key={person.uid} title={person.nickname} candidateAvatar={{ uri: person.avatarUrl }} onPress={() => guess(person.uid)} disabled={busy} />
                 ))}
                 {busy ? <ActivityIndicator color={theme.colors.accent} style={styles.inlineLoader} /> : null}
                 {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
@@ -811,11 +812,16 @@ function Stat({ label, value }: { label: string; value?: number }) {
   </View>
 }
 
-function PrimaryButton({ title, onPress, disabled = false }: { title: string; onPress: () => void; disabled?: boolean }) {
+function PrimaryButton({ title, onPress, disabled = false, candidateAvatar }: {
+  title: string; onPress: () => void; disabled?: boolean; candidateAvatar?: { uri: string | null }
+}) {
   const theme = useAppTheme()
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 }]}>
-    <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>
+    {candidateAvatar ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <Avatar key={candidateAvatar.uri || 'fallback'} uri={candidateAvatar.uri} label={title} size={30} />
+      <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>
+    </View> : <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>}
   </Pressable>
 }
 
