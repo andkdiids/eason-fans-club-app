@@ -23,6 +23,15 @@ export const adminReviewsApi = {
     }
   },
   remove: async (sourceId: string, sourceType: ReviewSourceType): Promise<void> => {
+    if (sourceType === 'POST') {
+      const result = await apiClient.post<{ deletedIds: string[]; errors: { code: string; message: string }[] }>(
+        '/api/admin/posts/bulk-delete', { postIds: [sourceId] }, { authenticated: true },
+      )
+      if (result.deletedIds?.includes(sourceId)) return
+      const error = result.errors?.[0]
+      const conflict = error?.code === 'POST_ALREADY_DELETED' || error?.code === 'POST_NOT_FOUND'
+      throw new ApiError(conflict ? 409 : 500, error?.code || 'POST_DELETE_FAILED', error?.message || '删除失败，请刷新后重试')
+    }
     const query = new URLSearchParams({ sourceType, sourceId })
     await apiClient.delete(`/api/admin/review?${query.toString()}`, { authenticated: true })
   },

@@ -100,6 +100,7 @@ test('pending detail alone exposes confirmed approve and reason-required reject'
   assert.match(api, /apiClient\.patch<unknown>\('\/api\/admin\/review'/)
   assert.match(api, /sourceType, sourceId, decision/)
   assert.match(api, /apiClient\.delete\(`/)
+  assert.match(api, /\/api\/admin\/posts\/bulk-delete', \{ postIds: \[sourceId\] \}, \{ authenticated: true \}/)
   assert.match(api, /new URLSearchParams\(\{ sourceType, sourceId \}\)/)
   assert.match(detail, /item\.status === 'PENDING' \? <View/)
   assert.match(detail, /Alert\.alert\('通过审核'/)
