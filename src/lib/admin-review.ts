@@ -12,6 +12,7 @@ export type AdminReviewItem = {
   status: ReviewStatus | 'VIOLATION'
   publishedAt?: string
   contentType?: string
+  editVersion?: string
   reports?: { id: string; status: string; reason: string }[]
   title: string
   body: string
@@ -67,6 +68,7 @@ function parseItem(value: unknown): AdminReviewItem | null {
     rejectReason: optionalText(row.rejectReason),
     publishedAt: optionalText(row.publishedAt) ?? undefined,
     contentType: optionalText(row.contentType) ?? undefined,
+    editVersion: optionalText(row.editVersion) ?? undefined,
     reports: Array.isArray(row.reports) ? row.reports.flatMap(entry => {
       const report = record(entry)
       return report && typeof report.id === 'string' && typeof report.status === 'string' && typeof report.reason === 'string'

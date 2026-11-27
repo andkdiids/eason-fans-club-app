@@ -60,4 +60,10 @@ export const adminReviewsApi = {
     const query = new URLSearchParams({ sourceType, sourceId })
     await apiClient.delete(`/api/admin/review?${query.toString()}`, { authenticated: true })
   },
+  revokeApprovedPost: (postId: string, rejectionReason: string) => apiClient.patch(
+    '/api/admin/posts/review', { postId, status: 'REJECTED', expectedStatus: 'APPROVED', rejectionReason }, { authenticated: true },
+  ),
+  editApprovedSalon: (postId: string, expectedApprovedVersion: string, title: string, content: string) => apiClient.patch(
+    '/api/admin/salon', { postId, action: 'update', expectedApprovedVersion, title, content }, { authenticated: true },
+  ),
 }

@@ -29,11 +29,14 @@ export default function AdminReviewDetailScreen() {
   const busyRef = useRef(false)
   const [rejectOpen, setRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
+  const [salonDraft, setSalonDraft] = useState<{ title: string; content: string } | null>(null)
+  const canRevoke = managedPost && item?.sourceType === 'POST' && item.status === 'APPROVED'
   const handleError = useCallback((cause: unknown, fallback: string) => {
     if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
       setItem(null)
       setRejectOpen(false)
       setRejectReason('')
+      setSalonDraft(null)
     }
     setError(getUserFacingErrorMessage(cause, fallback))
   }, [])
@@ -54,16 +57,18 @@ export default function AdminReviewDetailScreen() {
   useEffect(() => { void load() }, [load])
 
   const decide = useCallback(async (decision: ReviewDecision, reason = '') => {
-    if (!item || item.status !== 'PENDING' || busyRef.current) return
+    if (!item || (item.status !== 'PENDING' && !(canRevoke && decision === 'REJECT')) || busyRef.current) return
     busyRef.current = true
     setBusy(true)
     setError(null)
     try {
-      await adminReviewsApi.decide(item.id, item.sourceType, decision, reason)
+      if (canRevoke) await adminReviewsApi.revokeApprovedPost(item.id, reason)
+      else await adminReviewsApi.decide(item.id, item.sourceType, decision, reason)
       publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision })
       setRejectOpen(false)
       if (Platform.OS === 'android') ToastAndroid.show(decision === 'APPROVE' ? '已通过审核' : '已拒绝', ToastAndroid.SHORT)
-      if (router.canGoBack()) router.back()
+      if (canRevoke) await load()
+      else if (router.canGoBack()) router.back()
       else router.replace({ pathname: '/admin/reviews', params: managedPost ? { mode: 'posts' } : {} })
     } catch (cause) {
       handleError(cause, '审核操作失败，请重试')
@@ -72,7 +77,28 @@ export default function AdminReviewDetailScreen() {
       busyRef.current = false
       setBusy(false)
     }
-  }, [item, load, router, handleError, managedPost])
+  }, [item, load, router, handleError, managedPost, canRevoke])
+
+  const saveSalon = () => {
+    if (!item?.editVersion || item.sourceType !== 'SALON' || item.status !== 'APPROVED' || !salonDraft || busyRef.current) return
+    const { id, editVersion } = item
+    const { title, content } = salonDraft
+    Alert.alert('保存沙龙作品', '确认更新标题和正文？作品将保持已通过状态。', [
+      { text: '取消', style: 'cancel' },
+      { text: '保存', onPress: () => {
+        if (busyRef.current) return
+        busyRef.current = true
+        setBusy(true)
+        void adminReviewsApi.editApprovedSalon(id, editVersion, title.trim(), content.trim()).then(async () => {
+          setSalonDraft(null)
+          await load()
+        }).catch((cause: unknown) => {
+          handleError(cause, '作品保存失败')
+          if (cause instanceof ApiError && cause.status === 409) { setSalonDraft(null); void load() }
+        }).finally(() => { busyRef.current = false; setBusy(false) })
+      } },
+    ])
+  }
 
   const approve = () => Alert.alert('通过审核', '确认通过这项内容吗？', [
     { text: '取消', style: 'cancel' },
@@ -114,6 +140,16 @@ export default function AdminReviewDetailScreen() {
               <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatTime(event.createdAt)}{event.reason ? ` · ${event.reason}` : ''}</Text>
             </View>)}
           </View> : null}
+          {item.sourceType === 'SALON' && item.status === 'APPROVED' && item.editVersion ? salonDraft ? <View style={{ gap: 8 }}>
+            <TextInput accessibilityLabel="沙龙标题" value={salonDraft.title} maxLength={200} editable={!busy}
+              onChangeText={title => setSalonDraft({ ...salonDraft, title })} style={{ color: theme.colors.text, borderWidth: 1, borderColor: theme.colors.border, padding: 8 }} />
+            <TextInput accessibilityLabel="沙龙正文" value={salonDraft.content} maxLength={5000} editable={!busy} multiline
+              onChangeText={content => setSalonDraft({ ...salonDraft, content })} style={{ color: theme.colors.text, borderWidth: 1, borderColor: theme.colors.border, padding: 8 }} />
+            <Pressable accessibilityRole="button" disabled={busy || (salonDraft.title === item.title && salonDraft.content === item.body)} onPress={saveSalon}><Text style={{ color: theme.colors.accent }}>保存</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSalonDraft(null)}><Text style={{ color: theme.colors.textMuted }}>取消编辑</Text></Pressable>
+          </View> : <Pressable accessibilityRole="button" onPress={() => setSalonDraft({ title: item.title, content: item.body })}>
+            <Text style={{ color: theme.colors.accent }}>编辑标题和正文</Text>
+          </Pressable> : null}
           {error ? <Text style={[styles.message, { color: theme.colors.danger }]}>{error}</Text> : null}
         </ScrollView>
         {item.status === 'PENDING' ? <View style={[styles.actions, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
@@ -122,10 +158,13 @@ export default function AdminReviewDetailScreen() {
             <Pressable accessibilityRole="button" disabled={busy} onPress={remove} style={[styles.action, { borderColor: theme.colors.danger }]}><Text style={[styles.actionText, { color: theme.colors.danger }]}>删除</Text></Pressable>
         </View> : null}
         {managedPost && item.status !== 'PENDING' ? <View style={[styles.actions, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+          {canRevoke ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setRejectReason(''); setRejectOpen(true) }} style={styles.action}>
+            <Text style={[styles.actionText, { color: theme.colors.danger }]}>撤销通过</Text>
+          </Pressable> : null}
           <Pressable accessibilityRole="button" disabled={busy} onPress={remove} style={[styles.action, { borderColor: theme.colors.danger }]}><Text style={[styles.actionText, { color: theme.colors.danger }]}>删除帖子</Text></Pressable>
         </View> : null}
       </> : null}
-      <Modal visible={rejectOpen && access === 'allowed' && item?.status === 'PENDING'} transparent animationType="fade" onRequestClose={() => setRejectOpen(false)}>
+      <Modal visible={rejectOpen && access === 'allowed' && (item?.status === 'PENDING' || canRevoke)} transparent animationType="fade" onRequestClose={() => setRejectOpen(false)}>
         <View style={[styles.modalScrim, { backgroundColor: theme.colors.modalScrim }]}>
           <View style={[styles.dialog, { backgroundColor: theme.colors.surface }]}>
             <Text style={[styles.dialogTitle, { color: theme.colors.text }]}>拒绝帖子</Text>

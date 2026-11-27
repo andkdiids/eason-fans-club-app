@@ -5,6 +5,8 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 
 静态源码索引。调用引用不代表功能已实现或通过验收。动态操作、风险、服务层契约与独立管理入口需逐项核查。
 
+随意门的 Android 管理入口、原生页面及接口接入均为 OUT_OF_SCOPE。下列路径保留用于 Web 功能索引。
+
 ## 页面
 
 | Web 页面 | 源文件 | Android 同路径线索 | 验收 |
@@ -19,7 +21,7 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /admin/admins/[uid] | app/admin/admins/[uid]/page.tsx | 待核查 | 未验证 |
  | /admin/admins | app/admin/admins/page.tsx | 待核查 | 未验证 |
  | /admin/angel-gift | app/admin/angel-gift/page.tsx | app/admin/angel-gift.tsx | 未验证 |
- | /admin/anywhere-door | app/admin/anywhere-door/page.tsx | 待核查 | 未验证 |
+ | /admin/anywhere-door | app/admin/anywhere-door/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /admin/appearance | app/admin/appearance/page.tsx | 待核查 | 未验证 |
  | /admin/badges/analytics | app/admin/badges/analytics/page.tsx | 待核查 | 未验证 |
  | /admin/badges | app/admin/badges/page.tsx | 待核查 | 未验证 |
@@ -157,20 +159,20 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /api/admin/angel-gift/prizes/[prizeId] | PATCH | app/admin/angel-gift/AngelGiftAdminManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('angel_gift_manage') | 待核查 | ok | 待核查 | src/api/admin-workbench.ts | 未验证 |
  | /api/admin/angel-gift/prizes/[prizeId] | DELETE | app/admin/angel-gift/AngelGiftAdminManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('angel_gift_manage') | 待核查 | ok | 待核查 | src/api/admin-workbench.ts | 未验证 |
  | /api/admin/angel-gift/visual-image | POST | components/AngelGiftImageUploader.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('angel_gift_manage') | 待核查 | message<br>url | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/avatar | GET | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | requireAdmin('social_manage') | 待核查 | avatar<br>message | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/avatar | POST | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | 待核查 | 待核查 | message<br>code<br>avatar | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/avatar | DELETE | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | 待核查 | 待核查 | avatar<br>code<br>message | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/logs | GET | 待核查 | requireAdmin('social_manage') | 待核查 | logs | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/posts/[postId] | PATCH | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx<br>app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | 待核查 | message<br>code<br>post | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/posts/manual/[postId] | DELETE | app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | 待核查 | code<br>deleted | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/posts/manual/media | POST | app/admin/anywhere-door/ManualPostForm.tsx | 待核查 | 待核查 | code<br>message<br>media | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/posts/manual/media | DELETE | app/admin/anywhere-door/ManualPostForm.tsx | 待核查 | 待核查 | code<br>deleted | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/posts/manual | POST | app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | 待核查 | code<br>message<br>result | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/posts/manual | GET | app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | requireAdmin('social_manage') | page | items<br>message | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/posts | GET | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx<br>app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | requireAdmin('social_manage') | status<br>page | message | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/settings | GET | 待核查 | requireAdmin('social_manage') | 待核查 | settings | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/status | GET | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | requireAdmin('social_manage') | 待核查 | status<br>message | 待核查 | 待核查 | 未验证 |
- | /api/admin/anywhere-door/sync | POST | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | baseline | code<br>result<br>message | 待核查 | 待核查 | 未验证 |
+ | /api/admin/anywhere-door/avatar | GET | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | requireAdmin('social_manage') | 待核查 | avatar<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/avatar | POST | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | 待核查 | 待核查 | message<br>code<br>avatar | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/avatar | DELETE | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | 待核查 | 待核查 | avatar<br>code<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/logs | GET | 待核查 | requireAdmin('social_manage') | 待核查 | logs | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/posts/[postId] | PATCH | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx<br>app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | 待核查 | message<br>code<br>post | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/posts/manual/[postId] | DELETE | app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | 待核查 | code<br>deleted | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/posts/manual/media | POST | app/admin/anywhere-door/ManualPostForm.tsx | 待核查 | 待核查 | code<br>message<br>media | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/posts/manual/media | DELETE | app/admin/anywhere-door/ManualPostForm.tsx | 待核查 | 待核查 | code<br>deleted | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/posts/manual | POST | app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | 待核查 | code<br>message<br>result | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/posts/manual | GET | app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | requireAdmin('social_manage') | page | items<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/posts | GET | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx<br>app/admin/anywhere-door/ManualPostForm.tsx<br>app/admin/anywhere-door/ManualPostRecords.tsx | requireAdmin('social_manage') | status<br>page | message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/settings | GET | 待核查 | requireAdmin('social_manage') | 待核查 | settings | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/status | GET | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | requireAdmin('social_manage') | 待核查 | status<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/anywhere-door/sync | POST | app/admin/anywhere-door/AnywhereDoorAdminClient.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('social_manage') | baseline | code<br>result<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /api/admin/appearance | GET | app/admin/appearance/AppearanceForm.tsx<br>app/admin/visuals/VisualManager.tsx | requireAdmin('site_config_manage') | 待核查 | config | 待核查 | 待核查 | 未验证 |
  | /api/admin/appearance | PATCH | app/admin/appearance/AppearanceForm.tsx<br>app/admin/visuals/VisualManager.tsx | requireAdmin('site_config_manage') | 待核查 | message<br>config | 待核查 | 待核查 | 未验证 |
  | /api/admin/badges/[badgeId]/backfill | POST | app/admin/badges/BadgeAdminManager.tsx<br>app/admin/badges/BirthdayHistoryBackfill.tsx | requireAdmin('achievement_manage') | cursor | message<br>summary | 待核查 | app/admin/module/[module].tsx<br>src/api/admin-workbench.ts | 未验证 |
@@ -417,7 +419,7 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /api/admin/users/[userId]/security-recovery | PATCH | components/AdminUserProfileEditor.tsx<br>components/AdminUsersManager.tsx<br>components/SuperAdminUserActions.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('account_security_manage') | securityQuestionRecoveryEnabled | message | 待核查 | src/api/admin-workbench.ts | 未验证 |
  | /api/admin/users/[userId]/uid | PATCH | components/AdminUserProfileEditor.tsx<br>components/AdminUsersManager.tsx<br>components/SuperAdminUserActions.tsx | rejectInvalidRequestOrigin(request)<br>requireSuperAdmin() | 待核查 | message<br>user | 待核查 | src/api/admin-workbench.ts | 未验证 |
  | /api/admin/users | GET | components/AdminUserProfileEditor.tsx<br>components/AdminUsersManager.tsx<br>components/SuperAdminUserActions.tsx | requireAdmin('user_manage') | q<br>sort<br>page<br>limit<br>client | users | 待核查 | src/api/admin-workbench.ts | 未验证 |
- | /api/anywhere-door/comments/[commentId] | DELETE | components/anywhere-door/AnywhereDoorCommentPanel.tsx | rejectInvalidRequestOrigin(request)<br>requireUser()<br>hasAdminPermission(guard.user, 'social_manage') | 待核查 | ok<br>message | 待核查 | 待核查 | 未验证 |
+ | /api/anywhere-door/comments/[commentId] | DELETE | components/anywhere-door/AnywhereDoorCommentPanel.tsx | rejectInvalidRequestOrigin(request)<br>requireUser()<br>hasAdminPermission(guard.user, 'social_manage') | 待核查 | ok<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /api/clinic/[recordId]/consultations | GET | components/clinic/ClinicAdminPanel.tsx<br>components/clinic/ClinicComposer.tsx<br>components/clinic/ClinicDetailClient.tsx<br>components/clinic/ClinicHomeClient.tsx<br>components/clinic/ClinicReportDialog.tsx | hasAdminPermission(viewer, 'clinic_manage') | 待核查 | ok | 待核查 | 待核查 | 未验证 |
  | /api/clinic/[recordId]/consultations | POST | components/clinic/ClinicAdminPanel.tsx<br>components/clinic/ClinicComposer.tsx<br>components/clinic/ClinicDetailClient.tsx<br>components/clinic/ClinicHomeClient.tsx<br>components/clinic/ClinicReportDialog.tsx | requireUser()<br>hasAdminPermission(guard.user, 'clinic_manage') | content | 待核查 | 待核查 | 待核查 | 未验证 |
  | /api/clinic/[recordId] | GET | components/clinic/ClinicAdminPanel.tsx<br>components/clinic/ClinicComposer.tsx<br>components/clinic/ClinicDetailClient.tsx<br>components/clinic/ClinicHomeClient.tsx<br>components/clinic/ClinicReportDialog.tsx | hasAdminPermission(viewer, 'clinic_manage') | 待核查 | ok | 待核查 | 待核查 | 未验证 |
@@ -498,10 +500,12 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 
 | Web 操作 | Android | 契约及验证 |
 |---|---|---|
-| 读取、通过、驳回、删除统一审核记录 | 原生审核详情 | 复用 /api/admin/review；401/403 清除详情及拒绝原因；原确认及提交保护保留。IMPLEMENTED，需完整 CI 和真机验证；独立帖子、评论和随意门操作另行对照。 |
+| 读取、通过、驳回、删除统一审核记录 | 原生审核详情 | 复用 /api/admin/review；401/403 清除详情及拒绝原因；原确认及提交保护保留。IMPLEMENTED，需完整 CI 和真机验证；独立帖子与评论操作另行对照。 |
 | 搜索审核记录、查看帖子审核历史 | 原生审核中心及帖子详情 | GET /api/admin/review 的 keyword 和 targetId；保留现有来源权限，审计从 Web 既有记录读取；列表继续支持状态和类型筛选 | IMPLEMENTED；真实 HTTP 和设备待验 |
 | 普通评论查询、举报与审计查看、删除 | 原生后台 → 评论管理 | GET/DELETE /api/admin/replies；reply_manage；复用普通评论删除事务及既有审计，二次确认，409 刷新，401/403 清数据 | IMPLEMENTED；隔离权限、并发删除和审计测试已接入，待 CI 和真机；举报处理动作仍未接入 |
 | 从审核详情删除待审帖子 | 原生帖子审核详情 | POST /api/admin/posts/bulk-delete，post_manage；单条请求复用 Web 软删除及审计 | IMPLEMENTED；确认和提交保护；独立列表、状态操作和真机待续 |
 | 独立帖子查询与详情 | 原生后台 → 帖子管理 | GET /api/admin/posts/review，post_manage；启用 Web 既有审核状态、内容类型、关键词、分页以及精确帖子详情；详情显示举报与审核历史 | IMPLEMENTED；定向通过，最新隔离 HTTP 和真机待验；删除使用现有服务，恢复与其他状态变更未接入 |
 | 普通举报状态写入 | 暂无 | Report 模型有状态，但当前未找到普通帖子或评论举报的完整管理状态迁移与审计契约 | BLOCKED；保留只读，继续其他模块 |
 | 按 Salon 分类筛选审核队列 | 原生审核中心 → 沙龙 | GET /api/admin/review?type=SALON&salonCategory；沿用服务端分类解析并同步过滤列表与计数 | IMPLEMENTED；继续复用 Salon 原有审核和删除；编辑与诊断功能未验收 |
+| 撤销已通过帖子的审核 | 原生帖子详情 | PATCH /api/admin/posts/review；post_manage；服务端锁内核对 APPROVED，拒绝原因必填 | IMPLEMENTED；复用审计及现有状态迁移；完整 CI 与隔离写入待验 |
+| 编辑已通过的 Salon 标题与正文 | 原生 Salon 审核详情 | PATCH /api/admin/salon；post_manage；确认后保存，服务端锁内核对状态及版本 | IMPLEMENTED；沿用服务端编辑、审计及回读；分类和场次编辑待续 |
