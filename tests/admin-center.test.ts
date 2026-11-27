@@ -3,6 +3,13 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { adminDirectorySearchPath } from '@/src/api/admin-center'
 
+test('descending UID sort is scoped to the native user directory', () => {
+  const path = adminDirectorySearchPath('users', 'UID-21', 2, true)
+  assert.ok(path?.includes('sort=uid_desc'))
+  assert.ok(!adminDirectorySearchPath('admins', 'UID-21', 2, true)?.includes('sort='))
+  assert.equal(adminDirectorySearchPath('users', ' ', 1, true), null)
+})
+
 test('user and administrator directories make no request for an empty query', () => {
   assert.equal(adminDirectorySearchPath('admins', ''), null)
   assert.equal(adminDirectorySearchPath('admins', '   '), null)

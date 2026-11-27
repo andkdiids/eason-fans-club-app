@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import type { AdminMobileModuleId } from '@/src/api/admin-center'
+import { nativeAdminScope, type AdminMobileModuleId } from '@/src/api/admin-center'
 import { adminWorkbenchApi, profileSettings } from '@/src/api/admin-workbench'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { AdminUserTimeline } from '@/src/components/admin/AdminUserTimeline'
@@ -90,7 +90,7 @@ export function AdminRecordActionSheet(props: Props) {
     ] : moduleId === 'badges' ? [
       { key: 'targetUid', label: '目标 UID', placeholder: '输入用户 UID', keyboardType: 'number-pad' },
       { key: 'reason', label: '操作原因', placeholder: '手动补发或撤销时必填', multiline: true },
-    ] : moduleId === 'content' ? [
+    ] : moduleId === 'content' && nativeAdminScope.topics ? [
       { key: 'name', label: '话题名称', placeholder: '中文、英文、数字或下划线' },
       { key: 'description', label: '话题说明', placeholder: '选填', multiline: true },
     ] : moduleId === 'admins' ? [
@@ -140,7 +140,7 @@ export function AdminRecordActionSheet(props: Props) {
           </> : null}
           {fields.map((field) => <View key={field.key} style={styles.fieldBlock}><Text style={[styles.label, { color: theme.colors.text }]}>{field.label}</Text><TextInput accessibilityLabel={field.label} value={draft[field.key] || ''} onChangeText={(value) => onChange(field.key, value)} placeholder={field.placeholder} placeholderTextColor={theme.colors.textMuted} keyboardType={field.keyboardType || 'default'} multiline={field.multiline} maxLength={field.key === 'text' ? 80 : 2000} style={[styles.input, field.multiline && styles.multiline, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.background }]} /></View>)}
           {moduleId === 'entertainment' ? <View style={styles.switchRow}><Text style={[styles.label, { color: theme.colors.text }]}>在每日处方中启用</Text><Switch value={draft.enabled !== 'false'} onValueChange={(value) => onChange('enabled', String(value))} /></View> : null}
-          {moduleId === 'content' && (id ? draft.isOfficial !== undefined : true) ? <View style={styles.switchRow}>
+          {nativeAdminScope.topics && moduleId === 'content' && (id ? draft.isOfficial !== undefined : true) ? <View style={styles.switchRow}>
             <Text style={[styles.label, { color: theme.colors.text }]}>官方话题</Text>
             <Switch accessibilityLabel="官方话题" disabled={busy} value={draft.isOfficial === 'true'} onValueChange={value => onChange('isOfficial', String(value))} />
           </View> : null}
@@ -168,7 +168,7 @@ export function AdminRecordActionSheet(props: Props) {
           {moduleId === 'materials' ? <><Action label="查询核销码" disabled={!draft.verifyToken?.trim()} busy={busy} onPress={() => onAction('verify-preview')} /><Action label="确认核销" destructive disabled={!draft.verifyToken?.trim()} busy={busy} onPress={() => onAction('verify-redeem')} /><Action label="退款" destructive disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('refund')} /></> : null}
           {moduleId === 'entertainment' ? <><Action label={id ? '保存歌词' : '新增歌词'} disabled={!draft.songTitle?.trim() || !draft.text?.trim()} busy={busy} onPress={() => onAction('lyric-save')} /><Action label="删除歌词" destructive disabled={!id} busy={busy} onPress={() => onAction('lyric-delete')} /></> : null}
           {moduleId === 'badges' ? <><Action label="查看持有用户" disabled={!id} busy={busy} onPress={() => onAction('badge-owners')} /><Action label="启用状态切换" disabled={!id} busy={busy} onPress={() => onAction('badge-toggle')} /><Action label="发放勋章" disabled={!id || !draft.targetUid?.trim() || !draft.reason?.trim()} busy={busy} onPress={() => onAction('badge-grant')} /><Action label="撤销勋章" destructive disabled={!id || !draft.targetUid?.trim()} busy={busy} onPress={() => onAction('badge-revoke')} /></> : null}
-          {moduleId === 'content' ? <Action label={id ? '保存话题' : '创建话题'} disabled={!draft.name?.trim()} busy={busy} onPress={() => onAction('topic-save')} /> : null}
+          {nativeAdminScope.topics && moduleId === 'content' ? <Action label={id ? '保存话题' : '创建话题'} disabled={!draft.name?.trim()} busy={busy} onPress={() => onAction('topic-save')} /> : null}
           {moduleId === 'updates-feedback' ? (text(item?.type) === 'UPDATE' || createMode
             ? <><Action label={id ? '保存更新' : '创建更新'} disabled={!draft.title?.trim() || !draft.content?.trim()} busy={busy} onPress={() => onAction('changelog-save')} /><Action label="发布/下架" disabled={!id || !draft.status} busy={busy} onPress={() => onAction('changelog-publish')} /><Action label="删除草稿" destructive disabled={!id || draft.status !== 'DRAFT'} busy={busy} onPress={() => onAction('changelog-delete')} /></>
             : <><Action label="更新状态" disabled={!id || !draft.status} busy={busy} onPress={() => onAction('feedback-status')} /><Action label="发送回复" disabled={!id || !draft.reply?.trim()} busy={busy} onPress={() => onAction('feedback-reply')} /></>) : null}

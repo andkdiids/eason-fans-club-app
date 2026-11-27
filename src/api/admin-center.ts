@@ -1,7 +1,10 @@
 import { ApiError, apiClient } from '@/src/api/client'
 
+export const nativeAdminScope = { activities: false, topics: false } as const
+
 export type AdminMobileModuleId =
   | 'clinic'
+  | 'clinic-rankings'
   | 'replies'
   | 'posts'
   | 'content-safety'
@@ -40,11 +43,12 @@ export const adminCenterApi = {
 }
 
 /** Returns null for an empty query so directory screens cannot accidentally list every record. */
-export function adminDirectorySearchPath(kind: 'users' | 'admins', query: string, page = 1) {
+export function adminDirectorySearchPath(kind: 'users' | 'admins', query: string, page = 1, newestFirst = false) {
   const normalized = query.trim()
   if (!normalized) return null
   const params = new URLSearchParams({ q: normalized, page: String(Math.max(1, Math.floor(page))) })
   if (kind === 'users') { params.set('limit', '20'); params.set('client', 'mobile') }
   else params.set('pageSize', '20')
+  if (kind === 'users' && newestFirst) params.set('sort', 'uid_desc')
   return `/api/admin/${kind}?${params.toString()}`
 }

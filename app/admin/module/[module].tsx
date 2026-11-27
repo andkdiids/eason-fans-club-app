@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage,  ApiError, apiClient  } from '@/src/api/client'
-import { adminDirectorySearchPath, type AdminMobileModuleId } from '@/src/api/admin-center'
+import { adminDirectorySearchPath, nativeAdminScope, type AdminMobileModuleId } from '@/src/api/admin-center'
 import { adminWorkbenchApi, profileSettings } from '@/src/api/admin-workbench'
 import { buildProfileIdentityPatch, profileIdentityDraft } from '@/src/lib/admin-profile-identity'
 import { AdminRecordActionSheet, type AdminActionKind } from '@/src/components/admin/AdminRecordActionSheet'
@@ -101,6 +101,7 @@ export default function AdminModuleScreen() {
   const definition = moduleId ? MODULES[moduleId] : null
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
+  const [newestFirst, setNewestFirst] = useState(false)
   const [page, setPage] = useState(1)
   const [payload, setPayload] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
@@ -153,7 +154,7 @@ export default function AdminModuleScreen() {
       let result: unknown
       if (moduleId === 'dashboard') result = await apiClient.get('/api/admin/dashboard', { authenticated: true })
       else if (moduleId === 'users' || moduleId === 'admins') {
-        const path = adminDirectorySearchPath(moduleId, normalized, nextPage)
+        const path = adminDirectorySearchPath(moduleId, normalized, nextPage, newestFirst)
         if (!path) return
         result = await apiClient.get(path, { authenticated: true })
       } else if (moduleId === 'content') result = contentView === 'topics'
@@ -185,14 +186,23 @@ export default function AdminModuleScreen() {
       setPage(nextPage)
       setSearchApplied(true)
     } catch (cause) {
-      if (requestId === requestSequence.current) setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有此模块权限' : getUserFacingErrorMessage(cause, '管理数据暂时无法读取'))
+      if (requestId === requestSequence.current) {
+        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+          setPayload(null)
+          setSelectedItem(null)
+          setSelectedDetail(null)
+          setActionDraft({})
+          setRecordSheetOpen(false)
+        }
+        setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有此模块权限' : getUserFacingErrorMessage(cause, '管理数据暂时无法读取'))
+      }
     } finally {
       if (requestId === requestSequence.current) {
         setLoading(false)
         setRefreshing(false)
       }
     }
-  }, [contentView, moduleId, query, queryRequiredNow, status, updatesView])
+  }, [contentView, moduleId, newestFirst, query, queryRequiredNow, status, updatesView])
 
   useEffect(() => {
     if (queryRequiredNow && !query.trim() && !status) {
@@ -497,7 +507,7 @@ export default function AdminModuleScreen() {
           <Text style={[styles.description, { color: theme.colors.textMuted }]}>{definition.description}</Text>
           {moduleId === 'content' ? <>
             <Pressable accessibilityRole="button" onPress={() => router.push('/admin/reviews')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>帖子及其他内容审核</Text><Text style={{ color: theme.colors.textMuted }}>›</Text></Pressable>
-            <View style={styles.statusRow}>{[['boards','板块'],['topics','话题活动']].map(([value,label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: contentView === value }} onPress={() => { setContentView(value as 'boards'|'topics'); setPayload(null); setError(null) }} style={[styles.statusChip,{borderColor:theme.colors.border,backgroundColor:contentView===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:contentView===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}{contentView === 'topics' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.statusChip,{borderColor:theme.colors.accent}]}><Text style={{color:theme.colors.accent}}>＋ 新建话题</Text></Pressable> : null}</View>
+            {nativeAdminScope.topics ? <View style={styles.statusRow}>{[['boards','板块'],['topics','话题活动']].map(([value,label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: contentView === value }} onPress={() => { setContentView(value as 'boards'|'topics'); setPayload(null); setError(null) }} style={[styles.statusChip,{borderColor:theme.colors.border,backgroundColor:contentView===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:contentView===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}{contentView === 'topics' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.statusChip,{borderColor:theme.colors.accent}]}><Text style={{color:theme.colors.accent}}>＋ 新建话题</Text></Pressable> : null}</View> : null}
           </> : null}
           {moduleId === 'content-safety' ? <Pressable accessibilityRole="button" onPress={() => router.push('/admin/reviews')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>打开审核中心</Text><Text style={{ color: theme.colors.textMuted }}>›</Text></Pressable> : null}
           {moduleId === 'admins' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>＋ 添加管理员</Text><Text style={{ color: theme.colors.textMuted }}>先搜索用户并打开其记录，可直接编辑权限</Text></Pressable> : null}
@@ -511,6 +521,17 @@ export default function AdminModuleScreen() {
               <TextInput accessibilityLabel={`搜索${title}`} value={query} onChangeText={setQuery} onSubmitEditing={() => { setPage(1); void load(1, false, query, status) }} returnKeyType="search" maxLength={80} placeholder={moduleId === 'users' || moduleId === 'admins' ? 'UID、昵称或用户名' : '搜索关键词'} placeholderTextColor={theme.colors.textMuted} style={[styles.searchInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} />
               <Pressable accessibilityRole="button" accessibilityLabel={`搜索${title}`} disabled={!query.trim() && !status} onPress={() => { setPage(1); void load(1, false, query, status) }} style={[styles.searchButton, { backgroundColor: theme.colors.accent, opacity: !query.trim() && !status ? 0.45 : 1 }]}><Text style={styles.searchButtonText}>搜索</Text></Pressable>
             </View>
+            {moduleId === 'users' ? <Pressable accessibilityRole="button" onPress={() => {
+              requestSequence.current += 1
+              setNewestFirst(value => !value)
+              setPayload(null)
+              setSearchApplied(false)
+              setPage(1)
+              setLoading(false)
+              setRefreshing(false)
+            }} style={styles.statusChip}>
+              <Text style={{ color: theme.colors.textMuted }}>{newestFirst ? 'UID 从大到小 · 点击切换' : 'UID 从小到大 · 点击切换'}</Text>
+            </Pressable> : null}
             {(moduleId === 'materials' || (moduleId === 'updates-feedback' && updatesView === 'feedback')) ? <View style={styles.statusRow}>{(moduleId === 'materials'
               ? [['', '全部'], ['SUCCESS', '待核销'], ['REDEEMED', '已核销'], ['CANCELLED', '已取消'], ['EXPIRED', '已过期'], ['REFUNDED', '已退款']]
               : [['', '全部'], ['OPEN', '待处理'], ['PROCESSING', '处理中'], ['REPLIED', '已回复'], ['RESOLVED', '已解决']]
