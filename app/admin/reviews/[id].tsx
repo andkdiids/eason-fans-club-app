@@ -28,6 +28,14 @@ export default function AdminReviewDetailScreen() {
   const busyRef = useRef(false)
   const [rejectOpen, setRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
+  const handleError = useCallback((cause: unknown, fallback: string) => {
+    if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+      setItem(null)
+      setRejectOpen(false)
+      setRejectReason('')
+    }
+    setError(getUserFacingErrorMessage(cause, fallback))
+  }, [])
 
   const load = useCallback(async () => {
     if (access !== 'allowed' || !sourceId) return
@@ -36,11 +44,11 @@ export default function AdminReviewDetailScreen() {
     try {
       setItem(await adminReviewsApi.detail(sourceId, sourceType))
     } catch (cause) {
-      setError(getUserFacingErrorMessage(cause, '审核内容加载失败'))
+      handleError(cause, '审核内容加载失败')
     } finally {
       setLoading(false)
     }
-  }, [access, sourceId, sourceType])
+  }, [access, sourceId, sourceType, handleError])
 
   useEffect(() => { void load() }, [load])
 
@@ -57,13 +65,13 @@ export default function AdminReviewDetailScreen() {
       if (router.canGoBack()) router.back()
       else router.replace('/admin/reviews')
     } catch (cause) {
-      setError(getUserFacingErrorMessage(cause, '审核操作失败，请重试'))
+      handleError(cause, '审核操作失败，请重试')
       if (cause instanceof ApiError && cause.status === 409) void load()
     } finally {
       busyRef.current = false
       setBusy(false)
     }
-  }, [item, load, router])
+  }, [item, load, router, handleError])
 
   const approve = () => Alert.alert('通过审核', '确认通过这项内容吗？', [
     { text: '取消', style: 'cancel' },
@@ -71,7 +79,7 @@ export default function AdminReviewDetailScreen() {
   ])
   const remove = () => Alert.alert('删除审核内容', '确认删除这项内容吗？此操作无法撤回。', [
     { text: '取消', style: 'cancel' },
-    { text: '删除', style: 'destructive', onPress: () => { void (async () => { if (busyRef.current || !item) return; busyRef.current = true; setBusy(true); setError(null); try { await adminReviewsApi.remove(item.id, item.sourceType); publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision: 'REJECT' }); router.replace('/admin/reviews') } catch (cause) { setError(getUserFacingErrorMessage(cause, '删除失败')) } finally { busyRef.current = false; setBusy(false) } })() } },
+    { text: '删除', style: 'destructive', onPress: () => { void (async () => { if (busyRef.current || !item) return; busyRef.current = true; setBusy(true); setError(null); try { await adminReviewsApi.remove(item.id, item.sourceType); publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision: 'REJECT' }); router.replace('/admin/reviews') } catch (cause) { handleError(cause, '删除失败') } finally { busyRef.current = false; setBusy(false) } })() } },
   ])
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin/reviews')
 
