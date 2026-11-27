@@ -2,7 +2,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View
 import type { AdminMobileModuleId } from '@/src/api/admin-center'
 import { useAppTheme } from '@/src/theme'
 
-export type AdminActionKind = 'reward' | 'user-ban' | 'user-unban' | 'admin-save' | 'admin-remove' | 'refund' | 'verify-preview' | 'verify-redeem' | 'lyric-save' | 'lyric-delete' | 'badge-toggle' | 'badge-owners' | 'badge-grant' | 'badge-revoke' | 'topic-save' | 'feedback-status' | 'feedback-reply' | 'changelog-save' | 'changelog-publish' | 'changelog-delete' | 'campaign-status' | 'campaign-detail' | 'campaign-draws'
+export type AdminActionKind = 'reward' | 'user-profile-save' | 'user-ban' | 'user-unban' | 'admin-save' | 'admin-remove' | 'refund' | 'verify-preview' | 'verify-redeem' | 'lyric-save' | 'lyric-delete' | 'badge-toggle' | 'badge-owners' | 'badge-grant' | 'badge-revoke' | 'topic-save' | 'feedback-status' | 'feedback-reply' | 'changelog-save' | 'changelog-publish' | 'changelog-delete' | 'campaign-status' | 'campaign-detail' | 'campaign-draws'
 
 type Props = Readonly<{
   visible: boolean
@@ -55,6 +55,10 @@ export function AdminRecordActionSheet(props: Props) {
   const createMode = !id && (moduleId === 'entertainment' || moduleId === 'content' || moduleId === 'updates-feedback')
   const fields: { key: string; label: string; placeholder: string; multiline?: boolean; keyboardType?: 'default' | 'number-pad' }[] =
     moduleId === 'users' ? [
+      ...(typeof detail?.updatedAt === 'string' ? [
+        { key: 'nickname', label: '昵称', placeholder: '2–16 个字符' },
+        { key: 'bio', label: '个人简介', placeholder: '最多 300 个字符', multiline: true },
+      ] : []),
       { key: 'registrationFeeAmount', label: '挂号费奖励', placeholder: '正整数；留空为 0', keyboardType: 'number-pad' },
       { key: 'experienceAmount', label: '经验值奖励', placeholder: '正整数；留空为 0', keyboardType: 'number-pad' },
       { key: 'reason', label: '操作原因', placeholder: '必填，保留在操作记录中', multiline: true },
@@ -108,6 +112,9 @@ export function AdminRecordActionSheet(props: Props) {
         </ScrollView>
         <View style={[styles.actions, { borderTopColor: theme.colors.border }]}>
           {moduleId === 'users' ? <>
+            {typeof detail?.updatedAt === 'string' ? <Action label="保存资料" busy={busy}
+              disabled={!id || (draft.nickname === text(detail.nickname) && draft.bio === text(detail.bio))}
+              onPress={() => onAction('user-profile-save')} /> : null}
             <Action label="发放奖励" disabled={!draft.reason?.trim() || (!Number(draft.experienceAmount || 0) && !Number(draft.registrationFeeAmount || 0))} busy={busy} onPress={() => onAction('reward')} />
             {text(item?.status) === 'ACTIVE' ? <Action label="封禁账号" destructive disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('user-ban')} /> : null}
             {text(item?.status) === 'BANNED' ? <Action label="解除封禁" disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('user-unban')} /> : null}

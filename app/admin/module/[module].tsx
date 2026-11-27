@@ -117,6 +117,7 @@ export default function AdminModuleScreen() {
   const [adminPermissions, setAdminPermissions] = useState<string[]>([])
   const [recordSheetOpen, setRecordSheetOpen] = useState(false)
   const actionBusyRef = useRef(false)
+  const detailSequence = useRef(0)
   const requestSequence = useRef(0)
 
   const queryRequired = moduleId === 'users' || moduleId === 'admins' || moduleId === 'materials' || moduleId === 'badges' || moduleId === 'entertainment' || moduleId === 'updates-feedback'
@@ -215,6 +216,7 @@ export default function AdminModuleScreen() {
 
   const setDraftValue = (key: string, value: string) => setActionDraft((current) => ({ ...current, [key]: value }))
   const openRecord = (item: RecordItem) => {
+    const detailRequest = ++detailSequence.current
     setSelectedItem(item)
     setSelectedDetail(null)
     setActionError(null)
@@ -250,11 +252,22 @@ export default function AdminModuleScreen() {
     if (moduleId === 'users') request = adminWorkbenchApi.userDetail(id)
     else if (moduleId === 'updates-feedback' && updatesView === 'feedback') request = adminWorkbenchApi.feedbackDetail(id)
     if (request) void request.then((result) => {
+      if (detailRequest !== detailSequence.current) return
       const root = isRecord(result) ? result : {}
       const next = isRecord(root.preview) ? root.preview : isRecord(root.feedback) ? root.feedback : isRecord(root.user) ? root.user : root
       setSelectedDetail(next)
+      if (moduleId === 'users') {
+        setActionDraft(current => ({ ...current, nickname: textValue(next.nickname), bio: textValue(next.bio) }))
+      }
       if (moduleId === 'updates-feedback' && typeof next.status === 'string') setDraftValue('status', next.status)
-    }).catch((cause: unknown) => setActionError(getUserFacingErrorMessage(cause, '详情读取失败')))
+    }).catch((cause: unknown) => {
+      if (detailRequest !== detailSequence.current) return
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        setSelectedItem(null)
+        setActionDraft({})
+      }
+      setActionError(getUserFacingErrorMessage(cause, '详情读取失败'))
+    })
   }
 
   const openCreate = () => {
@@ -279,6 +292,30 @@ export default function AdminModuleScreen() {
     try {
       let result: unknown = null
       switch (action) {
+        case 'user-profile-save': {
+          const expectedUpdatedAt = textValue(selectedDetail?.updatedAt)
+          if (!itemId || !expectedUpdatedAt) throw new Error('请重新打开并读取用户资料')
+          const nickname = actionDraft.nickname?.trim() || ''
+          const bio = actionDraft.bio?.trim() || ''
+          const nicknameChanged = nickname !== textValue(selectedDetail?.nickname)
+          const bioChanged = bio !== textValue(selectedDetail?.bio)
+          if (nicknameChanged && (Array.from(nickname).length < 2 || Array.from(nickname).length > 16 || !/^[\p{Script=Han}A-Za-z0-9_]{2,16}$/u.test(nickname.normalize('NFKC')))) throw new Error('昵称须为 2–16 个中文、英文字母、数字或下划线')
+          if (bio.length > 300) throw new Error('个人简介不能超过 300 个字符')
+          if (!nicknameChanged && !bioChanged) throw new Error('用户资料未发生变化')
+          result = await adminWorkbenchApi.updateUserProfile(itemId, {
+            expectedUpdatedAt,
+            ...(nicknameChanged ? { nickname } : {}),
+            ...(bioChanged ? { bio } : {}),
+            reason: actionDraft.reason?.trim(),
+          })
+          setSelectedDetail(null)
+          const refreshed = await adminWorkbenchApi.userDetail(itemId)
+          if (!isRecord(refreshed) || !isRecord(refreshed.user)) throw new Error('资料已保存，请重新打开以读取最新资料')
+          const updatedUser = refreshed.user
+          setSelectedDetail(updatedUser)
+          setActionDraft(current => ({ ...current, nickname: textValue(updatedUser.nickname), bio: textValue(updatedUser.bio) }))
+          break
+        }
         case 'reward': {
           if (!selectedItem || !actionDraft.reason?.trim()) throw new Error('请先选择用户并填写操作原因')
           const registrationFeeAmount = Number(actionDraft.registrationFeeAmount || 0)
@@ -379,6 +416,17 @@ export default function AdminModuleScreen() {
       if (action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
       await load(page, true)
     } catch (cause) {
+      if (action === 'user-profile-save' && cause instanceof ApiError) {
+        if (cause.status === 401 || cause.status === 403) {
+          setSelectedItem(null)
+          setSelectedDetail(null)
+          setActionDraft({})
+        }
+        if (cause.status === 409) {
+          setActionError('资料存在并发冲突，请关闭详情并重新读取后再编辑。')
+          return
+        }
+      }
       setActionError(getUserFacingErrorMessage(cause, '操作失败，请重试'))
     } finally {
       actionBusyRef.current = false
@@ -389,6 +437,7 @@ export default function AdminModuleScreen() {
   const onAdminAction = (action: AdminActionKind) => {
     const confirmations: Partial<Record<AdminActionKind, [string, string]>> = {
       reward: ['确认发放奖励', '将按填写金额发放挂号费/经验值，并记录操作原因。'],
+      'user-profile-save': ['确认保存用户资料', '系统将记录修改内容及操作人。'],
       'user-ban': ['确认封禁账号', '该用户将暂时无法登录，系统会记录操作人和原因。'],
       'user-unban': ['确认解除封禁', '该账号会恢复为正常状态，并记录本次操作。'],
       'admin-save': ['确认保存管理员权限', '这会按当前勾选项更新该管理员权限，并检查操作人权限。'],

@@ -481,3 +481,10 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | 删除被举报会诊并处理举报 | app/admin/clinic.tsx，clinicAdminApi.update | PATCH /api/admin/clinic；action=remove-reported-consultation、reportId → id、status；clinic_manage | 二次确认；服务端从举报解析目标，使用现有删除和审计逻辑；涉及榜单统计 | IMPLEMENTED；静态契约、隔离写入及真机分别记录 |
 
 会诊榜、门诊勋章、其他举报来源和全量后台模块仍待对照，当前不计算功能覆盖率。
+
+## 用户管理
+
+| Web 操作 | Android 页面与客户端 | 契约及权限 | 状态 |
+|---|---|---|---|
+| 读取、编辑昵称及简介 | 原生用户工作台及操作面板，adminWorkbenchApi | GET profile-edit 返回用户 ID、UID、昵称、简介及版本；PATCH updateMobileProfile 向同一服务提交版本及变更字段；user_manage；确认、审计、冲突回读 | IMPLEMENTED；定向源码契约已加入，隔离写入及真机待验 |
+| 其他资料字段与安全操作 | 原有用户工作台 | 联系信息、登录账号、生日、性别、隐私、头像等须逐项核对移动端权限和表单 | 未完整接入 |

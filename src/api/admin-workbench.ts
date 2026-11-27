@@ -3,7 +3,9 @@ import { apiClient } from '@/src/api/client'
 const auth = { authenticated: true } as const
 
 export const adminWorkbenchApi = {
-  userDetail: (id: string) => apiClient.get<unknown>(`/api/admin/users/${encodeURIComponent(id)}`, auth),
+  userDetail: (id: string) => apiClient.get<unknown>(`/api/admin/users/${encodeURIComponent(id)}?view=profile-edit`, auth),
+  updateUserProfile: (id: string, body: { nickname?: string; bio?: string; reason?: string; expectedUpdatedAt: string }) =>
+    apiClient.patch<{ message: string }>(`/api/admin/users/${encodeURIComponent(id)}`, { action: 'updateMobileProfile', ...body }, auth),
   updateUserStatus: (id: string, action: 'ban' | 'unban', reason: string) => apiClient.patch<unknown>(`/api/admin/users/${encodeURIComponent(id)}`, { action, reason }, auth),
   rewardUserLookup: (query: string) => apiClient.get<unknown>(`/api/admin/user-rewards/users?q=${encodeURIComponent(query.trim())}`, auth),
   grantUserReward: (body: Record<string, unknown>) => apiClient.post<unknown>('/api/admin/user-rewards', body, auth),

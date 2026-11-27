@@ -25,3 +25,13 @@ test('Reported consultation removal sends only the report identifier through con
   const screen = readFileSync('app/admin/clinic.tsx', 'utf8')
   assert.match(screen, /consultation\?\.status === 'ACTIVE'[\s\S]*confirm\('确认删除被举报会诊', \{\s*action: 'remove-reported-consultation', reportId: report.id,\s*\}\)/)
 })
+
+test('Native profile edit reads the version, confirms the mutation and re-reads the saved profile', () => {
+  const client = readFileSync('src/api/admin-workbench.ts', 'utf8')
+  const workbench = readFileSync('app/admin/module/[module].tsx', 'utf8')
+  assert.match(client, /view=profile-edit/)
+  assert.match(client, /action: 'updateMobileProfile'/)
+  assert.match(workbench, /case 'user-profile-save'[\s\S]*selectedDetail\?\.updatedAt[\s\S]*updateUserProfile[\s\S]*await adminWorkbenchApi.userDetail\(itemId\)/)
+  assert.match(workbench, /'user-profile-save': \['确认保存用户资料'/)
+  assert.match(workbench, /cause.status === 409/)
+})
