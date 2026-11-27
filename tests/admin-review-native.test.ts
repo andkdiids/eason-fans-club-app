@@ -25,6 +25,8 @@ test('post review detail preserves server audit records and ignores incomplete r
     id: history.id, action: history.action, actorName: history.actorName, createdAt: history.createdAt, reason: history.rejectionReason,
   }])
   assert.match(api, /query.set\('keyword', keyword.trim\(\)\)/)
+  assert.match(api, /type === 'SALON' && salonCategory/)
+  assert.match(api, /\/api\/admin\/posts\/review\?/)
 })
 
 function pagePayload(items: unknown[] = [post]) {

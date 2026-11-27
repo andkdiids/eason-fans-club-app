@@ -39,6 +39,7 @@ function ReviewWorkbench({ postsOnly }: { postsOnly: boolean }) {
   const access = useNativeAdminAccess()
   const [tab, setTab] = useState<PostManagementStatus>(postsOnly ? 'ALL' : 'PENDING')
   const [contentType, setContentType] = useState('')
+  const [salonCategory, setSalonCategory] = useState('')
   const tabs = postsOnly ? [
     { status: 'ALL' as const, label: '全部', empty: '暂无帖子' }, ...TABS,
     { status: 'VIOLATION' as const, label: '违规', empty: '暂无违规帖子' },
@@ -64,7 +65,7 @@ function ReviewWorkbench({ postsOnly }: { postsOnly: boolean }) {
     try {
       const result = postsOnly
         ? await adminReviewsApi.posts(status, nextPage, keyword, contentType)
-        : await adminReviewsApi.list(status === 'VIOLATION' ? 'ALL' : status, nextPage, type, undefined, keyword)
+        : await adminReviewsApi.list(status === 'VIOLATION' ? 'ALL' : status, nextPage, type, undefined, keyword, salonCategory)
       if (id !== requestId.current) return
       setPage((current) => mode === 'more' && current ? {
         ...result,
@@ -83,7 +84,7 @@ function ReviewWorkbench({ postsOnly }: { postsOnly: boolean }) {
         setLoadingMore(false)
       }
     }
-  }, [sourceType, keyword, postsOnly, contentType])
+  }, [sourceType, keyword, postsOnly, contentType, salonCategory])
 
   useEffect(() => {
     if (access !== 'allowed') return
@@ -145,6 +146,13 @@ function ReviewWorkbench({ postsOnly }: { postsOnly: boolean }) {
         <View style={[styles.tabs, { borderBottomColor: theme.colors.border }]}>
           {tabs.map((entry) => <Pressable key={entry.status} accessibilityRole="tab" accessibilityState={{ selected: tab === entry.status }} onPress={() => selectTab(entry.status)} style={[styles.tab, tab === entry.status && { borderBottomColor: theme.colors.accent }]}><Text style={[styles.tabLabel, { color: tab === entry.status ? theme.colors.accent : theme.colors.textMuted }]}>{entry.label}{entry.status === 'PENDING' && page ? ` ${page.counts.pending}` : ''}</Text></Pressable>)}
         </View>
+        {!postsOnly && sourceType === 'SALON' ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sourceTabs}>
+          {[['', '全部分类'], ['CONCERT', '演唱会记录'], ['MOBILE_WALLPAPER', '手机壁纸'], ['DESKTOP_WALLPAPER', '电脑壁纸'], ['TIME_TRAVEL', '时光倒流二十年']].map(([value, label]) =>
+            <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: salonCategory === value }}
+              onPress={() => setSalonCategory(value)} style={styles.sourceTab}>
+              <Text style={{ color: salonCategory === value ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text>
+            </Pressable>)}
+        </ScrollView> : null}
         {loading && !page ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
         {error && !page ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={refresh} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
         {page ? <FlatList

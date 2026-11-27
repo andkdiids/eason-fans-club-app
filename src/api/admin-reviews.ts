@@ -26,10 +26,11 @@ export const adminReviewsApi = {
     }))
     return normalizeAdminReviewPage({ ...result, items, targetItem: postId ? items.find(item => item.sourceId === postId) : null, types: ['POST'] })
   },
-  list: (status: ReviewStatus | 'ALL', page = 1, type: ReviewSourceType | 'ALL' = 'ALL', targetId?: string, keyword = ''): Promise<AdminReviewPage> => {
+  list: (status: ReviewStatus | 'ALL', page = 1, type: ReviewSourceType | 'ALL' = 'ALL', targetId?: string, keyword = '', salonCategory = ''): Promise<AdminReviewPage> => {
     const query = new URLSearchParams({ type, status, page: String(Math.max(1, page)) })
     if (targetId) query.set('targetId', targetId)
     if (keyword.trim()) query.set('keyword', keyword.trim())
+    if (type === 'SALON' && salonCategory) query.set('salonCategory', salonCategory)
     return apiClient.get<unknown>(`/api/admin/review?${query.toString()}`, { authenticated: true }).then(normalizeAdminReviewPage)
   },
   detail: async (sourceId: string, sourceType: ReviewSourceType, managedPost = false): Promise<AdminReviewItem> => {

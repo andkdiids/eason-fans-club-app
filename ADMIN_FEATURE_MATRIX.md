@@ -504,3 +504,4 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | 从审核详情删除待审帖子 | 原生帖子审核详情 | POST /api/admin/posts/bulk-delete，post_manage；单条请求复用 Web 软删除及审计 | IMPLEMENTED；确认和提交保护；独立列表、状态操作和真机待续 |
 | 独立帖子查询与详情 | 原生后台 → 帖子管理 | GET /api/admin/posts/review，post_manage；启用 Web 既有审核状态、内容类型、关键词、分页以及精确帖子详情；详情显示举报与审核历史 | IMPLEMENTED；定向通过，最新隔离 HTTP 和真机待验；删除使用现有服务，恢复与其他状态变更未接入 |
 | 普通举报状态写入 | 暂无 | Report 模型有状态，但当前未找到普通帖子或评论举报的完整管理状态迁移与审计契约 | BLOCKED；保留只读，继续其他模块 |
+| 按 Salon 分类筛选审核队列 | 原生审核中心 → 沙龙 | GET /api/admin/review?type=SALON&salonCategory；沿用服务端分类解析并同步过滤列表与计数 | IMPLEMENTED；继续复用 Salon 原有审核和删除；编辑与诊断功能未验收 |
