@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { adminReviewsApi } from '@/src/api/admin-reviews'
 import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
 import { Screen } from '@/src/components/Screen'
+import { useAuth } from '@/src/auth/AuthProvider'
+import type { PostManagementStatus } from '@/src/lib/admin-review'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
 import { type AdminReviewItem, type AdminReviewPage, type ReviewSourceType, type ReviewStatus, reviewPageAfterDecision } from '@/src/lib/admin-review'
 import { subscribeAdminReviewDecision } from '@/src/lib/admin-review-events'
@@ -25,10 +27,22 @@ function formatTime(value: string) {
 }
 
 export default function AdminReviewsScreen() {
+  const { user, status } = useAuth()
+  const { mode } = useLocalSearchParams<{ mode?: string }>()
+  if (status !== 'authenticated' || !user?.id) return <Screen />
+  return <ReviewWorkbench key={JSON.stringify([user.id, mode])} postsOnly={mode === 'posts'} />
+}
+
+function ReviewWorkbench({ postsOnly }: { postsOnly: boolean }) {
   const router = useRouter()
   const theme = useAppTheme()
   const access = useNativeAdminAccess()
-  const [tab, setTab] = useState<ReviewStatus>('PENDING')
+  const [tab, setTab] = useState<PostManagementStatus>(postsOnly ? 'ALL' : 'PENDING')
+  const [contentType, setContentType] = useState('')
+  const tabs = postsOnly ? [
+    { status: 'ALL' as const, label: '全部', empty: '暂无帖子' }, ...TABS,
+    { status: 'VIOLATION' as const, label: '违规', empty: '暂无违规帖子' },
+  ] : TABS
   const [sourceType, setSourceType] = useState<ReviewSourceType | 'ALL'>('ALL')
   const [page, setPage] = useState<AdminReviewPage | null>(null)
   const [loading, setLoading] = useState(false)
@@ -40,7 +54,7 @@ export default function AdminReviewsScreen() {
   const requestId = useRef(0)
   const busy = useRef(false)
 
-  const load = useCallback(async (status: ReviewStatus, nextPage: number, mode: 'initial' | 'refresh' | 'more', type = sourceType) => {
+  const load = useCallback(async (status: PostManagementStatus, nextPage: number, mode: 'initial' | 'refresh' | 'more', type = sourceType) => {
     if (busy.current && mode === 'more') return
     const id = ++requestId.current
     busy.current = true
@@ -48,7 +62,9 @@ export default function AdminReviewsScreen() {
     if (mode === 'refresh') setRefreshing(true)
     if (mode === 'more') setLoadingMore(true)
     try {
-      const result = await adminReviewsApi.list(status, nextPage, type, undefined, keyword)
+      const result = postsOnly
+        ? await adminReviewsApi.posts(status, nextPage, keyword, contentType)
+        : await adminReviewsApi.list(status === 'VIOLATION' ? 'ALL' : status, nextPage, type, undefined, keyword)
       if (id !== requestId.current) return
       setPage((current) => mode === 'more' && current ? {
         ...result,
@@ -67,7 +83,7 @@ export default function AdminReviewsScreen() {
         setLoadingMore(false)
       }
     }
-  }, [sourceType, keyword])
+  }, [sourceType, keyword, postsOnly, contentType])
 
   useEffect(() => {
     if (access !== 'allowed') return
@@ -84,7 +100,7 @@ export default function AdminReviewsScreen() {
   const loadMore = useCallback(() => {
     if (access === 'allowed' && page?.hasMore && !loading && !refreshing && !loadingMore && !busy.current) void load(tab, page.page + 1, 'more')
   }, [access, load, loading, loadingMore, page, refreshing, tab])
-  const selectTab = (next: ReviewStatus) => {
+  const selectTab = (next: PostManagementStatus) => {
     if (next === tab) return
     requestId.current += 1
     busy.current = false
@@ -94,7 +110,7 @@ export default function AdminReviewsScreen() {
   }
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin')
 
-  const renderItem = ({ item }: { item: AdminReviewItem }) => <Pressable accessibilityRole="button" accessibilityLabel={`查看审核内容 ${item.title || '无标题内容'}`} onPress={() => router.push({ pathname: '/admin/reviews/[id]', params: { id: item.id, sourceType: item.sourceType } })} style={[styles.item, { borderBottomColor: theme.colors.border }]}>
+  const renderItem = ({ item }: { item: AdminReviewItem }) => <Pressable accessibilityRole="button" accessibilityLabel={`查看审核内容 ${item.title || '无标题内容'}`} onPress={() => router.push({ pathname: '/admin/reviews/[id]', params: { id: item.id, sourceType: item.sourceType, ...(postsOnly ? { mode: "posts" } : {}) } })} style={[styles.item, { borderBottomColor: theme.colors.border }]}>
     {item.author.avatarUrl ? <Image source={{ uri: item.author.avatarUrl }} style={styles.avatar} /> : <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={{ color: theme.colors.textMuted }}>{item.author.name.slice(0, 1)}</Text></View>}
     <View style={styles.itemBody}>
       <Text numberOfLines={1} style={[styles.meta, { color: theme.colors.textMuted }]}>{item.author.name} · {formatTime(item.createdAt)}</Text>
@@ -109,7 +125,7 @@ export default function AdminReviewsScreen() {
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回后台管理" onPress={goBack} style={styles.back}><Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text></Pressable>
-        <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>审核中心</Text>
+        <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>{postsOnly ? '帖子管理' : '审核中心'}</Text>
         <View style={styles.back} />
       </View>
       {access === 'allowed' ? <>
@@ -122,10 +138,12 @@ export default function AdminReviewsScreen() {
           </Pressable>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sourceTabs}>
-          {SOURCES.map((entry) => <Pressable key={entry.type} accessibilityRole="tab" accessibilityState={{ selected: sourceType === entry.type }} onPress={() => { if (entry.type === sourceType) return; requestId.current += 1; busy.current = false; setPage(null); setError(null); setSourceType(entry.type) }} style={[styles.sourceTab, { borderColor: theme.colors.border, backgroundColor: sourceType === entry.type ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: sourceType === entry.type ? theme.colors.text : theme.colors.textMuted }}>{entry.label}</Text></Pressable>)}
+          {postsOnly ? [['', '全部内容'], ['NORMAL', '普通'], ['IMAGE', '图片'], ['VIDEO', '视频'], ['POLL', '投票'], ['ARTICLE', '文章']].map(([value,label]) =>
+            <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: contentType === value }} onPress={() => setContentType(value)} style={styles.sourceTab}><Text style={{ color: contentType === value ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>
+          ) : SOURCES.map((entry) => <Pressable key={entry.type} accessibilityRole="tab" accessibilityState={{ selected: sourceType === entry.type }} onPress={() => { if (entry.type === sourceType) return; requestId.current += 1; busy.current = false; setPage(null); setError(null); setSourceType(entry.type) }} style={[styles.sourceTab, { borderColor: theme.colors.border, backgroundColor: sourceType === entry.type ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: sourceType === entry.type ? theme.colors.text : theme.colors.textMuted }}>{entry.label}</Text></Pressable>)}
         </ScrollView>
         <View style={[styles.tabs, { borderBottomColor: theme.colors.border }]}>
-          {TABS.map((entry) => <Pressable key={entry.status} accessibilityRole="tab" accessibilityState={{ selected: tab === entry.status }} onPress={() => selectTab(entry.status)} style={[styles.tab, tab === entry.status && { borderBottomColor: theme.colors.accent }]}><Text style={[styles.tabLabel, { color: tab === entry.status ? theme.colors.accent : theme.colors.textMuted }]}>{entry.label}{entry.status === 'PENDING' && page ? ` ${page.counts.pending}` : ''}</Text></Pressable>)}
+          {tabs.map((entry) => <Pressable key={entry.status} accessibilityRole="tab" accessibilityState={{ selected: tab === entry.status }} onPress={() => selectTab(entry.status)} style={[styles.tab, tab === entry.status && { borderBottomColor: theme.colors.accent }]}><Text style={[styles.tabLabel, { color: tab === entry.status ? theme.colors.accent : theme.colors.textMuted }]}>{entry.label}{entry.status === 'PENDING' && page ? ` ${page.counts.pending}` : ''}</Text></Pressable>)}
         </View>
         {loading && !page ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
         {error && !page ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={refresh} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
@@ -137,7 +155,7 @@ export default function AdminReviewsScreen() {
           onEndReachedThreshold={0.35}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.colors.accent} />}
           ListHeaderComponent={error ? <Pressable onPress={refresh} style={styles.footer}><Text style={{ color: theme.colors.accent }}>{error} · 点击重试</Text></Pressable> : null}
-          ListEmptyComponent={<View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{TABS.find((entry) => entry.status === tab)?.empty}</Text></View>}
+          ListEmptyComponent={<View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{tabs.find((entry) => entry.status === tab)?.empty}</Text></View>}
           ListFooterComponent={loadingMore ? <ActivityIndicator style={styles.footer} color={theme.colors.accent} /> : null}
           contentContainerStyle={styles.list}
         /> : null}

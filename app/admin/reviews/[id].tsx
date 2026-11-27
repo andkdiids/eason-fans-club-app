@@ -16,7 +16,8 @@ function formatTime(value: string) {
 
 export default function AdminReviewDetailScreen() {
   const router = useRouter()
-  const { id: rawId, sourceType: rawSourceType } = useLocalSearchParams<{ id: string; sourceType?: string }>()
+  const { id: rawId, sourceType: rawSourceType, mode } = useLocalSearchParams<{ id: string; sourceType?: string; mode?: string }>()
+  const managedPost = mode === 'posts'
   const sourceId = typeof rawId === 'string' ? rawId : ''
   const sourceType = (['POST', 'SALON', 'CREATION', 'STICKER', 'CONCERT', 'TODAY'].includes(rawSourceType || '') ? rawSourceType : 'POST') as ReviewSourceType
   const theme = useAppTheme()
@@ -42,13 +43,13 @@ export default function AdminReviewDetailScreen() {
     setLoading(true)
     setError(null)
     try {
-      setItem(await adminReviewsApi.detail(sourceId, sourceType))
+      setItem(await adminReviewsApi.detail(sourceId, sourceType, managedPost))
     } catch (cause) {
       handleError(cause, '审核内容加载失败')
     } finally {
       setLoading(false)
     }
-  }, [access, sourceId, sourceType, handleError])
+  }, [access, sourceId, sourceType, handleError, managedPost])
 
   useEffect(() => { void load() }, [load])
 
@@ -63,7 +64,7 @@ export default function AdminReviewDetailScreen() {
       setRejectOpen(false)
       if (Platform.OS === 'android') ToastAndroid.show(decision === 'APPROVE' ? '已通过审核' : '已拒绝', ToastAndroid.SHORT)
       if (router.canGoBack()) router.back()
-      else router.replace('/admin/reviews')
+      else router.replace({ pathname: '/admin/reviews', params: managedPost ? { mode: 'posts' } : {} })
     } catch (cause) {
       handleError(cause, '审核操作失败，请重试')
       if (cause instanceof ApiError && cause.status === 409) void load()
@@ -71,7 +72,7 @@ export default function AdminReviewDetailScreen() {
       busyRef.current = false
       setBusy(false)
     }
-  }, [item, load, router, handleError])
+  }, [item, load, router, handleError, managedPost])
 
   const approve = () => Alert.alert('通过审核', '确认通过这项内容吗？', [
     { text: '取消', style: 'cancel' },
@@ -79,7 +80,7 @@ export default function AdminReviewDetailScreen() {
   ])
   const remove = () => Alert.alert('删除审核内容', '确认删除这项内容吗？此操作无法撤回。', [
     { text: '取消', style: 'cancel' },
-    { text: '删除', style: 'destructive', onPress: () => { void (async () => { if (busyRef.current || !item) return; busyRef.current = true; setBusy(true); setError(null); try { await adminReviewsApi.remove(item.id, item.sourceType); publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision: 'REJECT' }); router.replace('/admin/reviews') } catch (cause) { handleError(cause, '删除失败') } finally { busyRef.current = false; setBusy(false) } })() } },
+    { text: '删除', style: 'destructive', onPress: () => { void (async () => { if (busyRef.current || !item) return; busyRef.current = true; setBusy(true); setError(null); try { await adminReviewsApi.remove(item.id, item.sourceType); publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision: 'REJECT' }); router.replace({ pathname: '/admin/reviews', params: managedPost ? { mode: 'posts' } : {} }) } catch (cause) { handleError(cause, '删除失败'); if (cause instanceof ApiError && cause.status === 409) { setItem(null); void load() } } finally { busyRef.current = false; setBusy(false) } })() } },
   ])
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin/reviews')
 
@@ -100,6 +101,8 @@ export default function AdminReviewDetailScreen() {
             <View style={styles.authorCopy}><Text style={[styles.authorName, { color: theme.colors.text }]}>{item.author.name}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatTime(item.createdAt)}</Text></View>
           </View>
           <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{item.sourceType} · {item.category || '未分类'}</Text>
+          {managedPost ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{item.status} · {item.contentType || '帖子'}{item.publishedAt ? ` · 发布于 ${formatTime(item.publishedAt)}` : ''}</Text> : null}
+          {item.reports?.map(report => <Text key={report.id} style={[styles.meta, { color: theme.colors.textMuted }]}>举报 · {report.status} · {report.reason}</Text>)}
           {item.title ? <Text style={[styles.title, { color: theme.colors.text }]}>{item.title}</Text> : null}
           <Text style={[styles.body, { color: theme.colors.text }]}>{item.body || '暂无正文'}</Text>
           {item.media.map((media) => <Image key={media.id} source={{ uri: media.src }} resizeMode="contain" style={[styles.media, { backgroundColor: theme.colors.surfaceMuted }]} accessibilityLabel="帖子审核图片" />)}
@@ -117,6 +120,9 @@ export default function AdminReviewDetailScreen() {
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setRejectReason(''); setRejectOpen(true) }} style={[styles.action, { borderColor: theme.colors.danger }]}><Text style={[styles.actionText, { color: theme.colors.danger }]}>拒绝</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={busy} onPress={approve} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={[styles.actionText, { color: theme.colors.mediaOverlayText }]}>{busy ? '处理中…' : '通过'}</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={busy} onPress={remove} style={[styles.action, { borderColor: theme.colors.danger }]}><Text style={[styles.actionText, { color: theme.colors.danger }]}>删除</Text></Pressable>
+        </View> : null}
+        {managedPost && item.status !== 'PENDING' ? <View style={[styles.actions, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={remove} style={[styles.action, { borderColor: theme.colors.danger }]}><Text style={[styles.actionText, { color: theme.colors.danger }]}>删除帖子</Text></Pressable>
         </View> : null}
       </> : null}
       <Modal visible={rejectOpen && access === 'allowed' && item?.status === 'PENDING'} transparent animationType="fade" onRequestClose={() => setRejectOpen(false)}>

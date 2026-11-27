@@ -15,6 +15,12 @@ type Reply = {
 }
 const path = '/api/admin/replies'
 
+function Button({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
+  const theme = useAppTheme()
+  return <Pressable accessibilityRole="button" disabled={disabled}
+    onPress={onPress} style={{ padding: 8, opacity: disabled ? 0.5 : 1 }}><Text style={{ color: theme.colors.accent }}>{label}</Text></Pressable>
+}
+
 function ReplyWorkbench() {
   const theme = useAppTheme()
   const [items, setItems] = useState<Reply[]>([])
@@ -82,8 +88,6 @@ function ReplyWorkbench() {
       }).finally(() => { mutation.current = false; setSaving(false) })
     } },
   ])
-  const button = (label: string, onPress: () => void, disabled = false) => <Pressable key={label} accessibilityRole="button" disabled={disabled}
-    onPress={onPress} style={{ padding: 8, opacity: disabled ? 0.5 : 1 }}><Text style={{ color: theme.colors.accent }}>{label}</Text></Pressable>
   return <FlatList data={items} keyExtractor={item => item.id} refreshing={loading} onRefresh={() => { if (!saving) void load() }}
     contentContainerStyle={{ padding: 16, gap: 10 }}
     ListHeaderComponent={<View style={{ gap: 6 }}>
@@ -91,21 +95,21 @@ function ReplyWorkbench() {
         value={query} onChangeText={setQuery} editable={!saving} maxLength={80} returnKeyType="search"
         onSubmitEditing={() => setKeyword(query.trim())} style={{ padding: 8, color: theme.colors.text, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 }} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {button('搜索', () => { if (query.trim() === keyword) void load(); else setKeyword(query.trim()) }, saving)}
+        <Button label="搜索" onPress={() => { if (query.trim() === keyword) void load(); else setKeyword(query.trim()) }} disabled={saving} />
         {([['active', '未删除'], ['deleted', '已删除'], ['all', '全部']] as const).map(([value, label]) =>
-          button(label, () => { setItems([]); setSelected(''); setReason(''); setCursor({ page: 1, hasMore: false }); setState(value) }, state === value || saving))}
-        {button(reported ? '取消举报筛选' : '仅被举报', () => { setItems([]); setSelected(''); setReason(''); setCursor({ page: 1, hasMore: false }); setReported(value => !value) }, saving)}
+          <Button key={value} label={label} onPress={() => { setItems([]); setSelected(''); setReason(''); setCursor({ page: 1, hasMore: false }); setState(value) }} disabled={state === value || saving} />)}
+        <Button label={reported ? '取消举报筛选' : '仅被举报'} onPress={() => { setItems([]); setSelected(''); setReason(''); setCursor({ page: 1, hasMore: false }); setReported(value => !value) }} disabled={saving} />
       </View>
       {error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{error}</Text> : null}
     </View>}
     ListEmptyComponent={!loading && !error ? <Text style={{ color: theme.colors.textMuted }}>暂无评论</Text> : null}
-    ListFooterComponent={error ? button('重试', () => { void load() }, loading || saving) : cursor.hasMore ? button('加载更多', () => { void load(cursor.page + 1) }, loading || saving) : null}
+    ListFooterComponent={error ? <Button label="重试" onPress={() => { void load() }} disabled={loading || saving} /> : cursor.hasMore ? <Button label="加载更多" onPress={() => { void load(cursor.page + 1) }} disabled={loading || saving} /> : null}
     renderItem={({ item }) => <View style={{ borderWidth: 1, borderRadius: 8, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, padding: 12, gap: 5 }}>
       <Text style={{ color: theme.colors.text }}>{item.User.nickname || '用户'} · UID {item.User.uid}</Text>
       <Text style={{ color: theme.colors.textMuted }}>{item.Post.title || item.Post.id} · {new Date(item.createdAt).toLocaleString('zh-CN')}</Text>
       <Text style={{ color: theme.colors.textMuted }}>{item.isDeleted ? '已删除' : item.moderationStatus}</Text>
       <Text numberOfLines={selected === item.id ? undefined : 3} style={{ color: theme.colors.text }}>{item.content}</Text>
-      {button(selected === item.id ? '收起详情' : '查看详情', () => { setSelected(selected === item.id ? '' : item.id); setReason('') }, saving)}
+      <Button label={selected === item.id ? '收起详情' : '查看详情'} onPress={() => { setSelected(selected === item.id ? '' : item.id); setReason('') }} disabled={saving} />
       {selected === item.id ? <>
         {item.moderationReason ? <Text style={{ color: theme.colors.textMuted }}>{item.moderationReason}</Text> : null}
         {item.Report.map(report => <Text key={report.id} style={{ color: theme.colors.textMuted }}>举报 · {report.status} · {report.reason}</Text>)}
@@ -113,7 +117,7 @@ function ReplyWorkbench() {
         {!item.isDeleted ? <>
           <TextInput accessibilityLabel="删除原因" placeholder="删除原因" placeholderTextColor={theme.colors.textMuted} value={reason}
             editable={!saving} maxLength={180} onChangeText={setReason} style={{ padding: 8, color: theme.colors.text, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8 }} />
-          {button('删除评论', () => remove(item), saving || !reason.trim())}
+          <Button label="删除评论" onPress={() => remove(item)} disabled={saving || !reason.trim()} />
         </> : null}
       </> : null}
     </View>}

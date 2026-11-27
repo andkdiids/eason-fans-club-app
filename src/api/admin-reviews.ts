@@ -1,15 +1,39 @@
 import { ApiError, apiClient } from '@/src/api/client'
-import { normalizeAdminReviewPage, type AdminReviewItem, type AdminReviewPage, type ReviewDecision, type ReviewSourceType, type ReviewStatus } from '@/src/lib/admin-review'
+import { normalizeAdminReviewPage, type AdminReviewItem, type AdminReviewPage, type PostManagementStatus, type ReviewDecision, type ReviewSourceType, type ReviewStatus } from '@/src/lib/admin-review'
+
+type ManagedPost = {
+  id: string; title: string; content: string; summary: string | null; moderationStatus: string; contentType: string
+  createdAt: string; publishedAt: string | null; rejectionReason: string | null
+  User: { uid: number; nickname: string | null; Profile: { displayName: string; avatarUrl: string | null } | null }
+  Board: { name: string }; PostMedia: { id: string; url: string | null }[]
+  PostModerationHistory: unknown[]; reports?: unknown[]
+}
 
 export const adminReviewsApi = {
+  posts: async (status: PostManagementStatus, page: number, keyword = '', contentType = '', postId?: string): Promise<AdminReviewPage> => {
+    const query = new URLSearchParams({ status, page: String(page), keyword, contentType })
+    if (postId) query.set('postId', postId)
+    const result = await apiClient.get<{ posts: ManagedPost[]; page: number; hasMore: boolean; total: number }>(
+      '/api/admin/posts/review?' + query, { authenticated: true },
+    )
+    const items = result.posts.map(post => ({
+      sourceId: post.id, sourceType: 'POST', status: post.moderationStatus, title: post.title, body: post.content,
+      summary: post.summary || post.content, category: post.Board.name, createdAt: post.createdAt,
+      publishedAt: post.publishedAt, contentType: post.contentType, rejectReason: post.rejectionReason,
+      author: { name: post.User.Profile?.displayName || post.User.nickname, uid: post.User.uid, avatarUrl: post.User.Profile?.avatarUrl },
+      media: post.PostMedia.map(media => ({ id: media.id, src: media.url })),
+      history: post.PostModerationHistory, reports: post.reports,
+    }))
+    return normalizeAdminReviewPage({ ...result, items, targetItem: postId ? items.find(item => item.sourceId === postId) : null, types: ['POST'] })
+  },
   list: (status: ReviewStatus | 'ALL', page = 1, type: ReviewSourceType | 'ALL' = 'ALL', targetId?: string, keyword = ''): Promise<AdminReviewPage> => {
     const query = new URLSearchParams({ type, status, page: String(Math.max(1, page)) })
     if (targetId) query.set('targetId', targetId)
     if (keyword.trim()) query.set('keyword', keyword.trim())
     return apiClient.get<unknown>(`/api/admin/review?${query.toString()}`, { authenticated: true }).then(normalizeAdminReviewPage)
   },
-  detail: async (sourceId: string, sourceType: ReviewSourceType): Promise<AdminReviewItem> => {
-    const page = await adminReviewsApi.list('ALL', 1, sourceType, sourceId)
+  detail: async (sourceId: string, sourceType: ReviewSourceType, managedPost = false): Promise<AdminReviewItem> => {
+    const page = managedPost && sourceType === 'POST' ? await adminReviewsApi.posts('ALL', 1, '', '', sourceId) : await adminReviewsApi.list('ALL', 1, sourceType, sourceId)
     if (!page.targetItem || page.targetItem.id !== sourceId) throw new ApiError(404, 'REVIEW_NOT_FOUND', '审核内容不存在或已删除')
     return page.targetItem
   },

@@ -502,3 +502,5 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | 搜索审核记录、查看帖子审核历史 | 原生审核中心及帖子详情 | GET /api/admin/review 的 keyword 和 targetId；保留现有来源权限，审计从 Web 既有记录读取；列表继续支持状态和类型筛选 | IMPLEMENTED；真实 HTTP 和设备待验 |
 | 普通评论查询、举报与审计查看、删除 | 原生后台 → 评论管理 | GET/DELETE /api/admin/replies；reply_manage；复用普通评论删除事务及既有审计，二次确认，409 刷新，401/403 清数据 | IMPLEMENTED；隔离权限、并发删除和审计测试已接入，待 CI 和真机；举报处理动作仍未接入 |
 | 从审核详情删除待审帖子 | 原生帖子审核详情 | POST /api/admin/posts/bulk-delete，post_manage；单条请求复用 Web 软删除及审计 | IMPLEMENTED；确认和提交保护；独立列表、状态操作和真机待续 |
+| 独立帖子查询与详情 | 原生后台 → 帖子管理 | GET /api/admin/posts/review，post_manage；启用 Web 既有审核状态、内容类型、关键词、分页以及精确帖子详情；详情显示举报与审核历史 | IMPLEMENTED；定向通过，最新隔离 HTTP 和真机待验；删除使用现有服务，恢复与其他状态变更未接入 |
+| 普通举报状态写入 | 暂无 | Report 模型有状态，但当前未找到普通帖子或评论举报的完整管理状态迁移与审计契约 | BLOCKED；保留只读，继续其他模块 |
