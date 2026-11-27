@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildProfileIdentityPatch } from '../src/lib/admin-profile-identity.ts'
+import { buildProfileIdentityPatch } from '../src/lib/admin-profile-identity'
 
 const user = {
   birthMonth: 2, birthDay: 29, gender: 'CUSTOM', customGender: '自定义',

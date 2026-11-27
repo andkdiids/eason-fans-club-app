@@ -425,7 +425,12 @@ export default function AdminModuleScreen() {
       }
       const root = isRecord(result) ? result : {}
       const next = isRecord(root.user) ? root.user : isRecord(root.feedback) ? root.feedback : isRecord(root.preview) ? root.preview : null
-      if (next) setSelectedDetail(next)
+      if (next && (action === 'user-ban' || action === 'user-unban')) {
+        setSelectedItem(current => current?.id === next.id ? { ...current, ...next } : current)
+        setSelectedDetail(current => current?.id === next.id ? { ...current, ...next } : current)
+      } else if (next) {
+        setSelectedDetail(next)
+      }
       setActionMessage(textValue(root.message) || '操作已完成')
       if (action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
       await load(page, true)
