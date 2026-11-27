@@ -103,7 +103,11 @@ export default function ClinicAdminScreen() {
         {error ? <Text accessibilityRole="alert" style={{ color: theme.colors.textMuted }}>{error}</Text> : null}
         <FlatList data={items} keyExtractor={item => item.id} refreshing={loading} onRefresh={() => { void load(1) }}
           ListEmptyComponent={!loading ? <Text style={{ color: theme.colors.textMuted }}>暂无记录</Text> : null}
-          ListFooterComponent={page > 0 && page < totalPages ? button('加载更多', () => { void load(page + 1) }, loading || busy) : null}
+          ListFooterComponent={page > 0 && page < totalPages ? <Pressable
+            accessibilityRole="button" disabled={loading || busy} onPress={() => { void load(page + 1) }}
+            style={{ paddingVertical: 10, paddingHorizontal: 10, opacity: loading || busy ? 0.5 : 1 }}>
+            <Text style={{ color: theme.colors.accent }}>加载更多</Text>
+          </Pressable> : null}
           renderItem={({ item }) => {
             const report = 'reason' in item ? item : null
             const content = 'content' in item ? item.content : item.consultation?.content || item.record?.content || '关联内容不可用'
