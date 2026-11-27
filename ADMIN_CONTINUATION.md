@@ -16,6 +16,8 @@ Web 定向回归 39 项通过，覆盖现有计数规则、源码契约及权限
 
 ## 下一项
 
+用户时间线功能提交 Android effbfcf、Web 57dc7bed 后，继续接入生日显示及两个勋章偏好开关。两端最新提交以现有草稿 PR HEAD 为准。下一项核对 Web 用户详情中的生日、性别和地区编辑，复用各自验证，分别处理敏感账号变更。隔离 HTTP/MySQL 和完整 Mobile checks 仍需读最新终态。
+
 用户时间线已接入原生资料面板。按账号、目标及时间范围隔离组件状态，401/403 清除列表，使用受限的移动审计响应。此批本地 Android 定向 8 项、Web 定向 10 项通过。先前 Web Unified 45939751752 通过；MySQL 45939751677 的并发断言通过，审计断言错误读取 UserOperationLog，已修正至真实写入表 AdminActionLog，并加入时间线端到端契约断言。检查当前 PR HEAD 的 Mobile、Unified 和隔离 MySQL/HTTP 终态。下一实施项：补齐用户普通资料中的生日可见性、勋章动态及提醒设置，再独立核对身份字段和受控账号操作。真机与发布仍待验收。
 
 恢复检查点：Android 用户资料功能提交 615d9bd0ec6663c260125c6be7e9eec3f565ef53，Mobile checks 45939626800。Web 资料和真实 HTTP 回归最新提交 adfc82f461658eb8afda8c7f5e31d04b67ea658c，隔离 MySQL/HTTP Run 45939751677，Unified Run 45939751752。本地 Android 7 项通过，Web 10 项通过、9 项隔离用例跳过。下一个独立能力是用户操作时间线，复用 GET /api/admin/user-operations?view=timeline，服务端权限 user_manage，保留分页、分类、时间范围与限流。

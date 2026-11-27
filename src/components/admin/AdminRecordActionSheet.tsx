@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import type { AdminMobileModuleId } from '@/src/api/admin-center'
+import { profileSettings } from '@/src/api/admin-workbench'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { AdminUserTimeline } from '@/src/components/admin/AdminUserTimeline'
 import { useAppTheme } from '@/src/theme'
@@ -117,6 +118,12 @@ export function AdminRecordActionSheet(props: Props) {
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           {moduleId === 'users' && status === 'authenticated' && user?.id && id ? <Action label="查看操作记录" busy={busy}
             onPress={() => setTimeline({ accountId: user.id, targetId: id, days: 30 })} /> : null}
+          {moduleId === 'users' && typeof detail?.updatedAt === 'string' ? profileSettings.map(([key, label]) =>
+            typeof detail[key] === 'boolean' ? <View key={key} style={styles.switchRow}>
+              <Text style={[styles.label, { color: theme.colors.text }]}>{label}</Text>
+              <Switch accessibilityLabel={label} disabled={busy} value={(draft[key] ?? String(detail[key])) === 'true'}
+                onValueChange={value => onChange(key, String(value))} />
+            </View> : null) : null}
           {entries.map(([key, value]) => <View key={key} style={[styles.detailRow, { borderBottomColor: theme.colors.border }]}><Text style={[styles.detailKey, { color: theme.colors.textMuted }]}>{key}</Text><Text selectable style={[styles.detailValue, { color: theme.colors.text }]}>{value}</Text></View>)}
           {moduleId === 'admins' ? <>
             <Text style={[styles.helper, { color: theme.colors.textMuted }]}>保存后将按所选项目更新权限；不能提升自己或修改无权管理的范围。</Text>
@@ -137,7 +144,8 @@ export function AdminRecordActionSheet(props: Props) {
         <View style={[styles.actions, { borderTopColor: theme.colors.border }]}>
           {moduleId === 'users' ? <>
             {typeof detail?.updatedAt === 'string' ? <Action label="保存资料" busy={busy}
-              disabled={!id || (draft.nickname === text(detail.nickname) && draft.bio === text(detail.bio))}
+              disabled={!id || (draft.nickname === text(detail.nickname) && draft.bio === text(detail.bio)
+                && !profileSettings.some(([key]) => draft[key] !== undefined && draft[key] !== String(detail[key])))}
               onPress={() => onAction('user-profile-save')} /> : null}
             <Action label="发放奖励" disabled={!draft.reason?.trim() || (!Number(draft.experienceAmount || 0) && !Number(draft.registrationFeeAmount || 0))} busy={busy} onPress={() => onAction('reward')} />
             {text(item?.status) === 'ACTIVE' ? <Action label="封禁账号" destructive disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('user-ban')} /> : null}

@@ -2,9 +2,16 @@ import { apiClient } from '@/src/api/client'
 
 const auth = { authenticated: true } as const
 
+export const profileSettings = [
+  ['birthdayPublic', '公开生日'],
+  ['showBadgeActivity', '展示勋章动态'],
+  ['showBadgeProgressNotifications', '接收勋章进度提醒'],
+] as const
+type ProfileSettings = Partial<Record<typeof profileSettings[number][0], boolean>>
+
 export const adminWorkbenchApi = {
   userDetail: (id: string) => apiClient.get<unknown>(`/api/admin/users/${encodeURIComponent(id)}?view=profile-edit`, auth),
-  updateUserProfile: (id: string, body: { nickname?: string; bio?: string; reason?: string; expectedUpdatedAt: string }) =>
+  updateUserProfile: (id: string, body: ProfileSettings & { nickname?: string; bio?: string; reason?: string; expectedUpdatedAt: string }) =>
     apiClient.patch<{ message: string }>(`/api/admin/users/${encodeURIComponent(id)}`, { action: 'updateMobileProfile', ...body }, auth),
   updateUserStatus: (id: string, action: 'ban' | 'unban', reason: string) => apiClient.patch<unknown>(`/api/admin/users/${encodeURIComponent(id)}`, { action, reason }, auth),
   rewardUserLookup: (query: string) => apiClient.get<unknown>(`/api/admin/user-rewards/users?q=${encodeURIComponent(query.trim())}`, auth),

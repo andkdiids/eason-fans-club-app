@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleS
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage,  ApiError, apiClient  } from '@/src/api/client'
 import { adminDirectorySearchPath, type AdminMobileModuleId } from '@/src/api/admin-center'
-import { adminWorkbenchApi } from '@/src/api/admin-workbench'
+import { adminWorkbenchApi, profileSettings } from '@/src/api/admin-workbench'
 import { AdminRecordActionSheet, type AdminActionKind } from '@/src/components/admin/AdminRecordActionSheet'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
@@ -299,13 +299,18 @@ export default function AdminModuleScreen() {
           const bio = actionDraft.bio?.trim() || ''
           const nicknameChanged = nickname !== textValue(selectedDetail?.nickname)
           const bioChanged = bio !== textValue(selectedDetail?.bio)
+          const changedSettings = profileSettings.filter(([key]) =>
+            typeof selectedDetail?.[key] === 'boolean'
+              && (actionDraft[key] === 'true' || actionDraft[key] === 'false')
+              && actionDraft[key] !== String(selectedDetail[key]))
           if (nicknameChanged && (Array.from(nickname).length < 2 || Array.from(nickname).length > 16 || !/^[\p{Script=Han}A-Za-z0-9_]{2,16}$/u.test(nickname.normalize('NFKC')))) throw new Error('昵称须为 2–16 个中文、英文字母、数字或下划线')
           if (bio.length > 300) throw new Error('个人简介不能超过 300 个字符')
-          if (!nicknameChanged && !bioChanged) throw new Error('用户资料未发生变化')
+          if (!nicknameChanged && !bioChanged && !changedSettings.length) throw new Error('用户资料未发生变化')
           result = await adminWorkbenchApi.updateUserProfile(itemId, {
             expectedUpdatedAt,
             ...(nicknameChanged ? { nickname } : {}),
             ...(bioChanged ? { bio } : {}),
+            ...Object.fromEntries(changedSettings.map(([key]) => [key, actionDraft[key] === 'true'])),
             reason: actionDraft.reason?.trim(),
           })
           setSelectedDetail(null)
@@ -313,7 +318,12 @@ export default function AdminModuleScreen() {
           if (!isRecord(refreshed) || !isRecord(refreshed.user)) throw new Error('资料已保存，请重新打开以读取最新资料')
           const updatedUser = refreshed.user
           setSelectedDetail(updatedUser)
-          setActionDraft(current => ({ ...current, nickname: textValue(updatedUser.nickname), bio: textValue(updatedUser.bio) }))
+          setActionDraft(current => ({
+            ...current,
+            ...Object.fromEntries(profileSettings.map(([key]) => [key, typeof updatedUser[key] === 'boolean' ? String(updatedUser[key]) : ''])),
+            nickname: textValue(updatedUser.nickname),
+            bio: textValue(updatedUser.bio),
+          }))
           break
         }
         case 'reward': {

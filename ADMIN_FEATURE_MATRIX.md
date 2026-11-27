@@ -489,3 +489,4 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | 读取、编辑昵称及简介 | 原生用户工作台及操作面板，adminWorkbenchApi | GET profile-edit 返回用户 ID、UID、昵称、简介及版本；PATCH updateMobileProfile 向同一服务提交版本及变更字段；user_manage；确认、审计、冲突回读 | IMPLEMENTED；定向源码契约已加入，隔离写入及真机待验 |
 | 其他资料字段与安全操作 | 原有用户工作台 | 联系信息、登录账号、生日、性别、隐私、头像等须逐项核对移动端权限和表单 | 未完整接入 |
 | 用户操作时间线 | 原生用户详情 → 查看操作记录 | GET /api/admin/user-operations，view=timeline，projection=mobile；user_manage；时间筛选、倒序分页、刷新、受限审计字段 | IMPLEMENTED；只读，无需确认；真实 HTTP 与真机待验 |
+| 生日显示及勋章偏好 | 原生用户资料开关 | GET profile-edit、PATCH updateMobileProfile；user_manage；公开生日、展示勋章动态、接收勋章进度提醒 | IMPLEMENTED；二次确认、并发版本检查及现有审计；隔离 HTTP、真机待验 |
