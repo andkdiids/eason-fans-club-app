@@ -104,6 +104,13 @@ export default function AdminReviewDetailScreen() {
           <Text style={[styles.body, { color: theme.colors.text }]}>{item.body || '暂无正文'}</Text>
           {item.media.map((media) => <Image key={media.id} source={{ uri: media.src }} resizeMode="contain" style={[styles.media, { backgroundColor: theme.colors.surfaceMuted }]} accessibilityLabel="帖子审核图片" />)}
           {item.status === 'REJECTED' && item.rejectReason ? <View style={[styles.reason, { borderColor: theme.colors.border }]}><Text style={[styles.reasonTitle, { color: theme.colors.danger }]}>拒绝原因</Text><Text style={[styles.body, { color: theme.colors.text }]}>{item.rejectReason}</Text></View> : null}
+          {item.history?.length ? <View style={[styles.reason, { borderColor: theme.colors.border }]}>
+            <Text style={[styles.reasonTitle, { color: theme.colors.text }]}>审核记录</Text>
+            {item.history.map(event => <View key={event.id} style={{ paddingVertical: 6 }}>
+              <Text style={[styles.body, { color: theme.colors.text }]}>{event.actorName} · {event.action}</Text>
+              <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatTime(event.createdAt)}{event.reason ? ` · ${event.reason}` : ''}</Text>
+            </View>)}
+          </View> : null}
           {error ? <Text style={[styles.message, { color: theme.colors.danger }]}>{error}</Text> : null}
         </ScrollView>
         {item.status === 'PENDING' ? <View style={[styles.actions, { borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>

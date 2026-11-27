@@ -499,3 +499,4 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | Web 操作 | Android | 契约及验证 |
 |---|---|---|
 | 读取、通过、驳回、删除统一审核记录 | 原生审核详情 | 复用 /api/admin/review；401/403 清除详情及拒绝原因；原确认及提交保护保留。IMPLEMENTED，需完整 CI 和真机验证；独立帖子、评论和随意门操作另行对照。 |
+| 搜索审核记录、查看帖子审核历史 | 原生审核中心及帖子详情 | GET /api/admin/review 的 keyword 和 targetId；保留现有来源权限，审计从 Web 既有记录读取；列表继续支持状态和类型筛选 | IMPLEMENTED；真实 HTTP 和设备待验 |

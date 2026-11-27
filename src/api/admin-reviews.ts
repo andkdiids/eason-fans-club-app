@@ -2,9 +2,10 @@ import { ApiError, apiClient } from '@/src/api/client'
 import { normalizeAdminReviewPage, type AdminReviewItem, type AdminReviewPage, type ReviewDecision, type ReviewSourceType, type ReviewStatus } from '@/src/lib/admin-review'
 
 export const adminReviewsApi = {
-  list: (status: ReviewStatus | 'ALL', page = 1, type: ReviewSourceType | 'ALL' = 'ALL', targetId?: string): Promise<AdminReviewPage> => {
+  list: (status: ReviewStatus | 'ALL', page = 1, type: ReviewSourceType | 'ALL' = 'ALL', targetId?: string, keyword = ''): Promise<AdminReviewPage> => {
     const query = new URLSearchParams({ type, status, page: String(Math.max(1, page)) })
     if (targetId) query.set('targetId', targetId)
+    if (keyword.trim()) query.set('keyword', keyword.trim())
     return apiClient.get<unknown>(`/api/admin/review?${query.toString()}`, { authenticated: true }).then(normalizeAdminReviewPage)
   },
   detail: async (sourceId: string, sourceType: ReviewSourceType): Promise<AdminReviewItem> => {

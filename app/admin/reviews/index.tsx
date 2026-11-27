@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
-import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { adminReviewsApi } from '@/src/api/admin-reviews'
 import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
 import { Screen } from '@/src/components/Screen'
@@ -35,6 +35,8 @@ export default function AdminReviewsScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [keyword, setKeyword] = useState('')
   const requestId = useRef(0)
   const busy = useRef(false)
 
@@ -46,12 +48,16 @@ export default function AdminReviewsScreen() {
     if (mode === 'refresh') setRefreshing(true)
     if (mode === 'more') setLoadingMore(true)
     try {
-      const result = await adminReviewsApi.list(status, nextPage, type)
+      const result = await adminReviewsApi.list(status, nextPage, type, undefined, keyword)
       if (id !== requestId.current) return
-      setPage((current) => mode === 'more' && current ? { ...result, items: [...current.items, ...result.items] } : result)
+      setPage((current) => mode === 'more' && current ? {
+        ...result,
+        items: [...new Map([...current.items, ...result.items].map(item => [`${item.sourceType}:${item.id}`, item])).values()],
+      } : result)
       setError(null)
     } catch (cause) {
       if (id !== requestId.current) return
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setPage(null)
       setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有帖子审核权限' : getUserFacingErrorMessage(cause, '审核列表加载失败'))
     } finally {
       if (id === requestId.current) {
@@ -61,7 +67,7 @@ export default function AdminReviewsScreen() {
         setLoadingMore(false)
       }
     }
-  }, [sourceType])
+  }, [sourceType, keyword])
 
   useEffect(() => {
     if (access !== 'allowed') return
@@ -107,6 +113,14 @@ export default function AdminReviewsScreen() {
         <View style={styles.back} />
       </View>
       {access === 'allowed' ? <>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 }}>
+          <TextInput accessibilityLabel="搜索审核内容" placeholder="标题、正文、作者或 UID" placeholderTextColor={theme.colors.textMuted}
+            value={query} onChangeText={setQuery} onSubmitEditing={() => setKeyword(query.trim())} maxLength={80} returnKeyType="search"
+            style={{ flex: 1, borderWidth: 1, borderRadius: 8, borderColor: theme.colors.border, padding: 8, color: theme.colors.text }} />
+          <Pressable accessibilityRole="button" onPress={() => setKeyword(query.trim())} style={{ padding: 8 }}>
+            <Text style={{ color: theme.colors.accent }}>搜索</Text>
+          </Pressable>
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sourceTabs}>
           {SOURCES.map((entry) => <Pressable key={entry.type} accessibilityRole="tab" accessibilityState={{ selected: sourceType === entry.type }} onPress={() => { if (entry.type === sourceType) return; requestId.current += 1; busy.current = false; setPage(null); setError(null); setSourceType(entry.type) }} style={[styles.sourceTab, { borderColor: theme.colors.border, backgroundColor: sourceType === entry.type ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: sourceType === entry.type ? theme.colors.text : theme.colors.textMuted }}>{entry.label}</Text></Pressable>)}
         </ScrollView>
@@ -117,7 +131,7 @@ export default function AdminReviewsScreen() {
         {error && !page ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={refresh} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
         {page ? <FlatList
           data={page.items}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => `${item.sourceType}:${item.id}`}
           renderItem={renderItem}
           onEndReached={loadMore}
           onEndReachedThreshold={0.35}

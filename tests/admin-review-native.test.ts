@@ -18,6 +18,15 @@ const post = {
   media: [{ id: 'image-1', src: 'https://media.ecfc.fans/image.webp' }],
 }
 
+test('post review detail preserves server audit records and ignores incomplete rows', () => {
+  const history = { id: 'event-1', action: 'REJECT_POST', actorName: '审核员', createdAt: post.createdAt, rejectionReason: '审核原因' }
+  const page = normalizeAdminReviewPage({ ...pagePayload(), targetItem: { ...post, history: [history, { id: 'broken' }] } })
+  assert.deepEqual(page.targetItem?.history, [{
+    id: history.id, action: history.action, actorName: history.actorName, createdAt: history.createdAt, reason: history.rejectionReason,
+  }])
+  assert.match(api, /query.set\('keyword', keyword.trim\(\)\)/)
+})
+
 function pagePayload(items: unknown[] = [post]) {
   return {
     items, targetItem: post, page: 1, total: 1, hasMore: false,

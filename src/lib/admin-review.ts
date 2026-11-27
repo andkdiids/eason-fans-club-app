@@ -17,6 +17,7 @@ export type AdminReviewItem = {
   rejectReason: string | null
   author: { name: string; uid: number | null; avatarUrl: string | null }
   media: { id: string; src: string }[]
+  history?: { id: string; action: string; actorName: string; createdAt: string; reason: string | null }[]
 }
 
 export type AdminReviewPage = {
@@ -70,6 +71,14 @@ function parseItem(value: unknown): AdminReviewItem | null {
       const src = resolveMediaUrl(optionalText(image?.src))
       return image && typeof image.id === 'string' && src ? [{ id: image.id, src }] : []
     }) : [],
+    history: Array.isArray(row.history) ? row.history.flatMap(entry => {
+      const event = record(entry)
+      if (!event || typeof event.id !== 'string' || typeof event.action !== 'string' || typeof event.createdAt !== 'string') return []
+      return [{
+        id: event.id, action: event.action, createdAt: event.createdAt,
+        actorName: optionalText(event.actorName) ?? '管理员', reason: optionalText(event.rejectionReason),
+      }]
+    }) : undefined,
   }
 }
 
