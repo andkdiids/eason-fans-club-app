@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import type { AdminMobileModuleId } from '@/src/api/admin-center'
-import { profileSettings } from '@/src/api/admin-workbench'
+import { adminWorkbenchApi, profileSettings } from '@/src/api/admin-workbench'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { AdminUserTimeline } from '@/src/components/admin/AdminUserTimeline'
 import { AdminProfileIdentityFields, type ProfileIdentityOptions } from '@/src/components/admin/AdminProfileIdentityFields'
@@ -27,18 +27,6 @@ type Props = Readonly<{
   onClose: () => void
 }>
 
-const PERMISSIONS = [
-  ['user_delete', '永久删除用户'], ['user_manage', '用户管理'], ['post_manage', '帖子管理'], ['reply_manage', '回复管理'],
-  ['clinic_manage', '门诊部管理'], ['board_manage', '板块管理'], ['checkin_manage', '每日挂号管理'], ['daily_message_manage', '病友留言管理'],
-  ['activity_manage', '活动管理'], ['activity_lottery_shipping', '活动抽奖发货'], ['material_redemption_manage', '物料兑换'], ['music_manage', 'EasMusic 管理'],
-  ['rating_manage', '歌颂管理'], ['entertainment_manage', '娱乐中心'], ['achievement_manage', '成就勋章'], ['angel_gift_manage', '天使的礼物'],
-  ['culture_manage', '文化馆'], ['home_manage', '首页装修'], ['today_manage', '今日内容'], ['nav_manage', '导航管理'], ['studio_manage', '创作审核'],
-  ['site_config_manage', '网站外观'], ['account_security_manage', '账号安全'], ['feedback_manage', '反馈管理'], ['changelog_manage', '更新日志'],
-  ['notification_manage', '全站通知'], ['stats_view', '数据统计'], ['admin_manage', '管理员管理'], ['growth_manage', '成长系统'],
-  ['user_reward_manage', '用户奖励'], ['birthday_messages_manage', '生日文案'], ['sticker_manage', '表情包'], ['banned_word_manage', '违禁词'],
-  ['beta_access_manage', '内测准入'], ['cantonese_review', '粤语课程审核'],
-] as const
-
 function text(value: unknown) {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
   return ''
@@ -61,6 +49,21 @@ export function AdminRecordActionSheet(props: Props) {
   const profileOptions = detail?.profileOptions as ProfileIdentityOptions | undefined
   const identityChanged = detail && Object.entries(profileIdentityDraft(detail)).some(([key, value]) => draft[key] !== undefined && draft[key] !== value)
   const { user, status } = useAuth()
+  const accountId = status === 'authenticated' ? user?.id : undefined
+  const [permissionOptions, setPermissionOptions] = useState<{ accountId: string; options: { key: string; label: string }[] } | null>(null)
+  useEffect(() => {
+    if (!visible || moduleId !== 'admins' || !accountId) return
+    let active = true
+    void adminWorkbenchApi.adminPermissionOptions().then(({ options }) => {
+      if (active) setPermissionOptions({ accountId, options })
+    }).catch(() => {
+      if (active) setPermissionOptions(null)
+    })
+    return () => { active = false }
+  }, [visible, moduleId, accountId])
+  const assignable = permissionOptions?.accountId === accountId ? permissionOptions?.options : undefined
+  const canEditAdmin = Boolean(assignable && id !== accountId && item?.role !== 'SUPER_ADMIN' &&
+    (!id || (Array.isArray(item?.permissions) && item.permissions.every(key => assignable.some(option => option.key === key)))))
   const [timeline, setTimeline] = useState<{ accountId: string; targetId: string; days: number } | null>(null)
   const showTimeline = visible && moduleId === 'users' && status === 'authenticated'
     && timeline?.accountId === user?.id && timeline?.targetId === id
@@ -132,7 +135,8 @@ export function AdminRecordActionSheet(props: Props) {
           {entries.map(([key, value]) => <View key={key} style={[styles.detailRow, { borderBottomColor: theme.colors.border }]}><Text style={[styles.detailKey, { color: theme.colors.textMuted }]}>{key}</Text><Text selectable style={[styles.detailValue, { color: theme.colors.text }]}>{value}</Text></View>)}
           {moduleId === 'admins' ? <>
             <Text style={[styles.helper, { color: theme.colors.textMuted }]}>保存后将按所选项目更新权限；不能提升自己或修改无权管理的范围。</Text>
-            <View style={styles.permissions}>{PERMISSIONS.map(([key, label]) => <Pressable key={key} accessibilityRole="checkbox" accessibilityState={{ checked: permissions.includes(key) }} onPress={() => onTogglePermission(key)} style={[styles.permission, { borderColor: theme.colors.border, backgroundColor: permissions.includes(key) ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: permissions.includes(key) ? theme.colors.text : theme.colors.textMuted }}>{permissions.includes(key) ? '✓ ' : ''}{label}</Text></Pressable>)}</View>
+            {!canEditAdmin ? <Text style={{ color: theme.colors.textMuted }}>当前记录的权限不可编辑，或可分配权限尚未加载。</Text> : null}
+            <View style={styles.permissions}>{assignable?.map(({ key, label }) => <Pressable key={key} accessibilityRole="checkbox" disabled={!canEditAdmin || busy} accessibilityState={{ checked: permissions.includes(key), disabled: !canEditAdmin || busy }} onPress={() => onTogglePermission(key)} style={[styles.permission, { borderColor: theme.colors.border, backgroundColor: permissions.includes(key) ? theme.colors.surfaceMuted : 'transparent' }]}><Text style={{ color: permissions.includes(key) ? theme.colors.text : theme.colors.textMuted }}>{permissions.includes(key) ? '✓ ' : ''}{label}</Text></Pressable>)}</View>
           </> : null}
           {fields.map((field) => <View key={field.key} style={styles.fieldBlock}><Text style={[styles.label, { color: theme.colors.text }]}>{field.label}</Text><TextInput accessibilityLabel={field.label} value={draft[field.key] || ''} onChangeText={(value) => onChange(field.key, value)} placeholder={field.placeholder} placeholderTextColor={theme.colors.textMuted} keyboardType={field.keyboardType || 'default'} multiline={field.multiline} maxLength={field.key === 'text' ? 80 : 2000} style={[styles.input, field.multiline && styles.multiline, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.background }]} /></View>)}
           {moduleId === 'entertainment' ? <View style={styles.switchRow}><Text style={[styles.label, { color: theme.colors.text }]}>在每日处方中启用</Text><Switch value={draft.enabled !== 'false'} onValueChange={(value) => onChange('enabled', String(value))} /></View> : null}
@@ -156,7 +160,7 @@ export function AdminRecordActionSheet(props: Props) {
             {text(item?.status) === 'ACTIVE' ? <Action label="封禁账号" destructive disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('user-ban')} /> : null}
             {text(item?.status) === 'BANNED' ? <Action label="解除封禁" disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('user-unban')} /> : null}
           </> : null}
-          {moduleId === 'admins' ? <><Action label="保存权限" disabled={!draft.adminUserId?.trim() && !id || !permissions.length} busy={busy} onPress={() => onAction('admin-save')} /><Action label="移除管理员" destructive disabled={!id} busy={busy} onPress={() => onAction('admin-remove')} /></> : null}
+          {moduleId === 'admins' ? <><Action label="保存权限" disabled={!canEditAdmin || (!draft.adminUserId?.trim() && !id)} busy={busy} onPress={() => onAction('admin-save')} /><Action label="移除管理员" destructive disabled={!canEditAdmin || !id} busy={busy} onPress={() => onAction('admin-remove')} /></> : null}
           {moduleId === 'materials' ? <><Action label="查询核销码" disabled={!draft.verifyToken?.trim()} busy={busy} onPress={() => onAction('verify-preview')} /><Action label="确认核销" destructive disabled={!draft.verifyToken?.trim()} busy={busy} onPress={() => onAction('verify-redeem')} /><Action label="退款" destructive disabled={!id || !draft.reason?.trim()} busy={busy} onPress={() => onAction('refund')} /></> : null}
           {moduleId === 'entertainment' ? <><Action label={id ? '保存歌词' : '新增歌词'} disabled={!draft.songTitle?.trim() || !draft.text?.trim()} busy={busy} onPress={() => onAction('lyric-save')} /><Action label="删除歌词" destructive disabled={!id} busy={busy} onPress={() => onAction('lyric-delete')} /></> : null}
           {moduleId === 'badges' ? <><Action label="查看持有用户" disabled={!id} busy={busy} onPress={() => onAction('badge-owners')} /><Action label="启用状态切换" disabled={!id} busy={busy} onPress={() => onAction('badge-toggle')} /><Action label="发放勋章" disabled={!id || !draft.targetUid?.trim() || !draft.reason?.trim()} busy={busy} onPress={() => onAction('badge-grant')} /><Action label="撤销勋章" destructive disabled={!id || !draft.targetUid?.trim()} busy={busy} onPress={() => onAction('badge-revoke')} /></> : null}

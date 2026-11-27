@@ -491,3 +491,5 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | 用户操作时间线 | 原生用户详情 → 查看操作记录 | GET /api/admin/user-operations，view=timeline，projection=mobile；user_manage；时间筛选、倒序分页、刷新、受限审计字段 | IMPLEMENTED；只读，无需确认；真实 HTTP 与真机待验 |
 | 生日显示及勋章偏好 | 原生用户资料开关 | GET profile-edit、PATCH updateMobileProfile；user_manage；公开生日、展示勋章动态、接收勋章进度提醒 | IMPLEMENTED；二次确认、并发版本检查及现有审计；隔离 HTTP、真机待验 |
 | 生日月日、性别与地区编辑 | 原生用户详情表单 | GET profile-edit、PATCH updateMobileProfile；user_manage；沿用 Web 性别枚举、国家及行政区数据，支持清除和保存后回读 | IMPLEMENTED；生日勋章重算、二次确认、并发保护、服务端审计；本地定向通过，隔离 HTTP 与真机待验 |
+| 管理员搜索、权限编辑、授予与撤销管理员 | 原生管理员工作台 | GET/POST /api/admin/admins，DELETE /api/admin/admins/[userId]；admin_manage；权限选项来自服务端，拒绝自行提权、越权及超级管理员修改 | IMPLEMENTED；二次确认、版本冲突保护、服务端审计；新增隔离 HTTP 用例待验证 |
+| 账号合并 | 无 | 用户 PATCH 的 merge 分支只改变状态，没有目标账号或数据迁移契约 | BLOCKED；暂无可复用的合并业务能力 |

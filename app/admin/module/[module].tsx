@@ -347,7 +347,7 @@ export default function AdminModuleScreen() {
         }
         case 'admin-save': {
           const userId = textValue(selectedItem?.id) || actionDraft.adminUserId?.trim()
-          if (!userId || !adminPermissions.length) throw new Error('请选择目标用户并至少勾选一项权限')
+          if (!userId) throw new Error('请选择目标用户')
           result = await adminWorkbenchApi.saveAdmin({ userId, permissions: adminPermissions })
           break
         }
@@ -432,7 +432,7 @@ export default function AdminModuleScreen() {
         setSelectedDetail(next)
       }
       setActionMessage(textValue(root.message) || '操作已完成')
-      if (action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
+      if (action === 'admin-save' || action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
       await load(page, true)
     } catch (cause) {
       if (action === 'user-profile-save' && cause instanceof ApiError) {

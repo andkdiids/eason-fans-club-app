@@ -24,6 +24,7 @@ export const adminWorkbenchApi = {
   rewardUserLookup: (query: string) => apiClient.get<unknown>(`/api/admin/user-rewards/users?q=${encodeURIComponent(query.trim())}`, auth),
   grantUserReward: (body: Record<string, unknown>) => apiClient.post<unknown>('/api/admin/user-rewards', body, auth),
 
+  adminPermissionOptions: () => apiClient.get<{ options: { key: string; label: string }[] }>('/api/admin/admins?view=permission-options', auth),
   saveAdmin: (body: Record<string, unknown>) => apiClient.post<unknown>('/api/admin/admins', body, auth),
   removeAdmin: (id: string) => apiClient.delete<unknown>(`/api/admin/admins/${encodeURIComponent(id)}`, auth),
 
