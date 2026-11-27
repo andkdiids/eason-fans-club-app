@@ -7,6 +7,8 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 
 随意门的 Android 管理入口、原生页面及接口接入均为 OUT_OF_SCOPE。下列路径保留用于 Web 功能索引。
 
+演唱会 Android 管理入口、演唱会场次、演出讨论及投稿管理均为 OUT_OF_SCOPE。Salon 作品自身仍可管理，演唱会关联及场次变更为 OUT_OF_SCOPE。
+
 ## 页面
 
 | Web 页面 | 源文件 | Android 同路径线索 | 验收 |
@@ -33,8 +35,8 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /admin/changelog | app/admin/changelog/page.tsx | 待核查 | 未验证 |
  | /admin/checkin-makeup | app/admin/checkin-makeup/page.tsx | 待核查 | 未验证 |
  | /admin/clinic | app/admin/clinic/page.tsx | 待核查 | 未验证 |
- | /admin/concerts/discussions | app/admin/concerts/discussions/page.tsx | 待核查 | 未验证 |
- | /admin/concerts | app/admin/concerts/page.tsx | 待核查 | 未验证 |
+ | /admin/concerts/discussions | app/admin/concerts/discussions/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /admin/concerts | app/admin/concerts/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /admin/content | app/admin/content/page.tsx | 待核查 | 未验证 |
  | /admin/culture | app/admin/culture/page.tsx | 待核查 | 未验证 |
  | /admin/dashboard | app/admin/dashboard/page.tsx | 待核查 | 未验证 |
@@ -60,15 +62,15 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /admin/music/albums | app/admin/music/albums/page.tsx | 待核查 | 未验证 |
  | /admin/music/badges | app/admin/music/badges/page.tsx | 待核查 | 未验证 |
  | /admin/music/categories | app/admin/music/categories/page.tsx | 待核查 | 未验证 |
- | /admin/music/concerts/[concertId] | app/admin/music/concerts/[concertId]/page.tsx | 待核查 | 未验证 |
- | /admin/music/concerts/contributions | app/admin/music/concerts/contributions/page.tsx | 待核查 | 未验证 |
- | /admin/music/concerts | app/admin/music/concerts/page.tsx | 待核查 | 未验证 |
+ | /admin/music/concerts/[concertId] | app/admin/music/concerts/[concertId]/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /admin/music/concerts/contributions | app/admin/music/concerts/contributions/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /admin/music/concerts | app/admin/music/concerts/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /admin/music/live | app/admin/music/live/page.tsx | 待核查 | 未验证 |
  | /admin/music | app/admin/music/page.tsx | 待核查 | 未验证 |
  | /admin/music/reviews | app/admin/music/reviews/page.tsx | 待核查 | 未验证 |
  | /admin/music/singles | app/admin/music/singles/page.tsx | 待核查 | 未验证 |
  | /admin/music/songs | app/admin/music/songs/page.tsx | 待核查 | 未验证 |
- | /admin/music/tours | app/admin/music/tours/page.tsx | 待核查 | 未验证 |
+ | /admin/music/tours | app/admin/music/tours/page.tsx | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /admin/no-access | app/admin/no-access/page.tsx | 待核查 | 未验证 |
  | /admin/notifications | app/admin/notifications/page.tsx | 待核查 | 未验证 |
  | /admin | app/admin/page.tsx | app/admin.tsx | 未验证 |
@@ -238,11 +240,11 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /api/admin/checkin-makeup | POST | app/admin/checkin-makeup/AdminCheckInMakeup.tsx<br>app/admin/checkin-makeup/AdminCheckInMakeupRecords.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('checkin_manage') | dates | message | 待核查 | 待核查 | 未验证 |
  | /api/admin/clinic | GET | components/clinic/ClinicAdminPanel.tsx | requireAdmin('clinic_manage') | tab<br>page | 待核查 | 待核查 | 待核查 | 未验证 |
  | /api/admin/clinic | PATCH | components/clinic/ClinicAdminPanel.tsx | requireAdmin('clinic_manage') | reportId<br>status<br>id<br>target | ok | 待核查 | 待核查 | 未验证 |
- | /api/admin/concert-discussions/[commentId] | DELETE | app/admin/concerts/discussions/ConcertDiscussionAdminManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('activity_manage', request) | 待核查 | message<br>deleted | 待核查 | 待核查 | 未验证 |
- | /api/admin/concert-discussions | GET | app/admin/concerts/discussions/ConcertDiscussionAdminManager.tsx | requireAdmin('activity_manage', request) | 待核查 | message<br>comments | 待核查 | 待核查 | 未验证 |
- | /api/admin/concert-events/[eventId] | PATCH | app/admin/concerts/ConcertEventAdminManager.tsx | requireAdmin('activity_manage', request) | event<br>shows<br>timeline<br>tutorials | message<br>event | 待核查 | 待核查 | 未验证 |
- | /api/admin/concert-events | GET | app/admin/concerts/ConcertEventAdminManager.tsx | requireAdmin('activity_manage') | 待核查 | events | 待核查 | 待核查 | 未验证 |
- | /api/admin/concert-events | POST | app/admin/concerts/ConcertEventAdminManager.tsx | requireAdmin('activity_manage', request) | 待核查 | event<br>message | 待核查 | 待核查 | 未验证 |
+ | /api/admin/concert-discussions/[commentId] | DELETE | app/admin/concerts/discussions/ConcertDiscussionAdminManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('activity_manage', request) | 待核查 | message<br>deleted | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/concert-discussions | GET | app/admin/concerts/discussions/ConcertDiscussionAdminManager.tsx | requireAdmin('activity_manage', request) | 待核查 | message<br>comments | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/concert-events/[eventId] | PATCH | app/admin/concerts/ConcertEventAdminManager.tsx | requireAdmin('activity_manage', request) | event<br>shows<br>timeline<br>tutorials | message<br>event | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/concert-events | GET | app/admin/concerts/ConcertEventAdminManager.tsx | requireAdmin('activity_manage') | 待核查 | events | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/concert-events | POST | app/admin/concerts/ConcertEventAdminManager.tsx | requireAdmin('activity_manage', request) | 待核查 | event<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /api/admin/daily-messages/[messageId] | PATCH | components/CheckInMessagesPanel.tsx | requireAdmin('daily_message_manage') | isDeleted<br>isPinned<br>isFeatured | message | 待核查 | 待核查 | 未验证 |
  | /api/admin/dashboard/rankings | GET | app/admin/dashboard/DashboardRankings.tsx | requireAdmin('stats_view') | get | period<br>ok | 待核查 | 待核查 | 未验证 |
  | /api/admin/dashboard | GET | app/admin/dashboard/DashboardRankings.tsx | requireAdmin('stats_view') | 待核查 | stats | 待核查 | app/admin/module/[module].tsx | 未验证 |
@@ -332,22 +334,22 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /api/admin/music/categories/[categoryId] | DELETE | app/admin/music/categories/ConcertCategoryManager.tsx | requireAdmin('music_manage') | 待核查 | message | 待核查 | 待核查 | 未验证 |
  | /api/admin/music/categories | GET | app/admin/music/categories/ConcertCategoryManager.tsx | requireAdmin('music_manage') | 待核查 | categories | 待核查 | 待核查 | 未验证 |
  | /api/admin/music/categories | POST | app/admin/music/categories/ConcertCategoryManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>category | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/[concertId] | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>concert | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/[concertId] | PATCH | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | stageType | message<br>concert | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/[concertId] | DELETE | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>ok | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/bulk | POST | app/admin/music/concerts/AdminConcertManager.tsx | requireAdmin('music_manage') | ids | message<br>ok | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/contributions/[id]/approve | POST | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('music_manage') | 待核查 | ok<br>code<br>message | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/contributions/[id]/reject | POST | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('music_manage') | 待核查 | message<br>ok<br>code | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/contributions/[id] | GET | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>contribution | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/contributions/[id] | PATCH | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('music_manage') | 待核查 | message<br>contribution | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/contributions | GET | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | get | contributions | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/copy-city | POST | app/admin/music/concerts/AdminConcertManager.tsx | requireAdmin('music_manage') | 待核查 | message | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts/reorder | POST | 待核查 | requireAdmin('music_manage') | 待核查 | message<br>ok | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | get | message<br>cities<br>concerts<br>ids | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/concerts | POST | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | stageType<br>setlistSource | message<br>concerts | 待核查 | 待核查 | 未验证 |
+ | /api/admin/music/concerts/[concertId] | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>concert | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/[concertId] | PATCH | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | stageType | message<br>concert | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/[concertId] | DELETE | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>ok | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/bulk | POST | app/admin/music/concerts/AdminConcertManager.tsx | requireAdmin('music_manage') | ids | message<br>ok | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/contributions/[id]/approve | POST | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('music_manage') | 待核查 | ok<br>code<br>message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/contributions/[id]/reject | POST | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('music_manage') | 待核查 | message<br>ok<br>code | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/contributions/[id] | GET | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>contribution | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/contributions/[id] | PATCH | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | rejectInvalidRequestOrigin(request)<br>requireAdmin('music_manage') | 待核查 | message<br>contribution | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/contributions | GET | app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | get | contributions | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/copy-city | POST | app/admin/music/concerts/AdminConcertManager.tsx | requireAdmin('music_manage') | 待核查 | message | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts/reorder | POST | 待核查 | requireAdmin('music_manage') | 待核查 | message<br>ok | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | get | message<br>cities<br>concerts<br>ids | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/concerts | POST | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/concerts/contributions/AdminConcertContributionManager.tsx | requireAdmin('music_manage') | stageType<br>setlistSource | message<br>concerts | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /api/admin/music/covers | POST | app/admin/music/AdminSongCatalog.tsx<br>app/admin/music/MusicCoverUploader.tsx<br>app/admin/music/albums/AdminAlbumManager.tsx | requireAdmin('music_manage') | byteLength | success | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/live-song-match | POST | app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx | requireAdmin('music_manage') | 待核查 | items | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/live-song-options | GET | app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx | requireAdmin('music_manage') | q | songs | 待核查 | 待核查 | 未验证 |
+ | /api/admin/music/live-song-match | POST | app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx | requireAdmin('music_manage') | 待核查 | items | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/live-song-options | GET | app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx | requireAdmin('music_manage') | q | songs | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /api/admin/music/reviews/[reviewId] | PATCH | app/admin/music/reviews/AdminAlbumReviewManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>review | 待核查 | 待核查 | 未验证 |
  | /api/admin/music/reviews/[reviewId] | DELETE | app/admin/music/reviews/AdminAlbumReviewManager.tsx | requireAdmin('music_manage') | 待核查 | id | 待核查 | 待核查 | 未验证 |
  | /api/admin/music/reviews | GET | app/admin/music/reviews/AdminAlbumReviewManager.tsx | requireAdmin('music_manage') | 待核查 | reviews | 待核查 | 待核查 | 未验证 |
@@ -357,11 +359,11 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
  | /api/admin/music/songs/[songId] | PATCH | app/admin/music/AdminSongCatalog.tsx<br>app/admin/music/MusicPreviewUploader.tsx | requireAdmin('music_manage') | 待核查 | message<br>song | 待核查 | 待核查 | 未验证 |
  | /api/admin/music/songs/[songId] | DELETE | app/admin/music/AdminSongCatalog.tsx<br>app/admin/music/MusicPreviewUploader.tsx | requireAdmin('music_manage') | 待核查 | message<br>ok | 待核查 | 待核查 | 未验证 |
  | /api/admin/music/songs | POST | app/admin/music/AdminSongCatalog.tsx<br>app/admin/music/MusicPreviewUploader.tsx | requireAdmin('music_manage') | 待核查 | message<br>song | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/tours/[tourId] | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | categoryId | message<br>tour | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/tours/[tourId] | PATCH | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>tour | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/tours/[tourId] | DELETE | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>ok | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/tours | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | categoryId | tours | 待核查 | 待核查 | 未验证 |
- | /api/admin/music/tours | POST | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>tour | 待核查 | 待核查 | 未验证 |
+ | /api/admin/music/tours/[tourId] | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | categoryId | message<br>tour | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/tours/[tourId] | PATCH | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>tour | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/tours/[tourId] | DELETE | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>ok | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/tours | GET | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | categoryId | tours | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
+ | /api/admin/music/tours | POST | app/admin/music/concerts/AdminConcertManager.tsx<br>app/admin/music/concerts/[concertId]/AdminConcertEditor.tsx<br>app/admin/music/tours/AdminTourManager.tsx | requireAdmin('music_manage') | 待核查 | message<br>tour | 待核查 | OUT_OF_SCOPE | OUT_OF_SCOPE |
  | /api/admin/posts/bulk-delete | POST | 待核查 | requireAdmin('post_manage') | 待核查 | ok | 待核查 | 待核查 | 未验证 |
  | /api/admin/posts/review | GET | app/admin/posts/review/PostReviewManager.tsx | requireAdmin('post_manage') | status<br>page<br>keyword | posts<br>message | 待核查 | 待核查 | 未验证 |
  | /api/admin/posts/review | PATCH | app/admin/posts/review/PostReviewManager.tsx | requireRequestAdmin(request, 'post_manage') | rejectionReason<br>boardId | message<br>post<br>code | 待核查 | 待核查 | 未验证 |
@@ -508,4 +510,6 @@ Android master: 172b28ca77dad06bcc3078517c14fa7bce440575（beta.29 / code42）
 | 普通举报状态写入 | 暂无 | Report 模型有状态，但当前未找到普通帖子或评论举报的完整管理状态迁移与审计契约 | BLOCKED；保留只读，继续其他模块 |
 | 按 Salon 分类筛选审核队列 | 原生审核中心 → 沙龙 | GET /api/admin/review?type=SALON&salonCategory；沿用服务端分类解析并同步过滤列表与计数 | IMPLEMENTED；继续复用 Salon 原有审核和删除；编辑与诊断功能未验收 |
 | 撤销已通过帖子的审核 | 原生帖子详情 | PATCH /api/admin/posts/review；post_manage；服务端锁内核对 APPROVED，拒绝原因必填 | IMPLEMENTED；复用审计及现有状态迁移；完整 CI 与隔离写入待验 |
-| 编辑已通过的 Salon 标题与正文 | 原生 Salon 审核详情 | PATCH /api/admin/salon；post_manage；确认后保存，服务端锁内核对状态及版本 | IMPLEMENTED；沿用服务端编辑、审计及回读；分类和场次编辑待续 |
+| 编辑已通过的 Salon 标题与正文 | 原生 Salon 审核详情 | PATCH /api/admin/salon；post_manage；确认后保存，服务端锁内核对状态及版本 | IMPLEMENTED；沿用服务端编辑、审计及回读；场次编辑 OUT_OF_SCOPE |
+| 编辑已通过 Salon 的非演出分类 | 原生 Salon 审核详情 | 同一 PATCH 与版本检查；仅允许不涉及既有演唱会关联的分类变更 | IMPLEMENTED；完整 CI 与隔离写入待验 |
+| 设置官方话题 | 原生内容管理 → 话题 | POST /api/admin/topics、PATCH /api/admin/topics/[topicId]；post_manage，来源检查和原保存确认 | IMPLEMENTED；完整 CI 与设备待验 |

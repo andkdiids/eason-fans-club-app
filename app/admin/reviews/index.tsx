@@ -18,7 +18,7 @@ const TABS: { status: ReviewStatus; label: string; empty: string }[] = [
 ]
 const SOURCES: { type: ReviewSourceType | 'ALL'; label: string }[] = [
   { type: 'ALL', label: '全部类型' }, { type: 'POST', label: '帖子' }, { type: 'SALON', label: '沙龙' },
-  { type: 'CREATION', label: '创作' }, { type: 'STICKER', label: '表情包' }, { type: 'CONCERT', label: '演唱会' }, { type: 'TODAY', label: '今日内容' },
+  { type: 'CREATION', label: '创作' }, { type: 'STICKER', label: '表情包' }, { type: 'TODAY', label: '今日内容' },
 ]
 
 function formatTime(value: string) {

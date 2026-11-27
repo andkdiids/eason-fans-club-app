@@ -29,7 +29,7 @@ export default function AdminReviewDetailScreen() {
   const busyRef = useRef(false)
   const [rejectOpen, setRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
-  const [salonDraft, setSalonDraft] = useState<{ title: string; content: string } | null>(null)
+  const [salonDraft, setSalonDraft] = useState<{ title: string; content: string; category?: string } | null>(null)
   const canRevoke = managedPost && item?.sourceType === 'POST' && item.status === 'APPROVED'
   const handleError = useCallback((cause: unknown, fallback: string) => {
     if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
@@ -82,14 +82,15 @@ export default function AdminReviewDetailScreen() {
   const saveSalon = () => {
     if (!item?.editVersion || item.sourceType !== 'SALON' || item.status !== 'APPROVED' || !salonDraft || busyRef.current) return
     const { id, editVersion } = item
-    const { title, content } = salonDraft
-    Alert.alert('保存沙龙作品', '确认更新标题和正文？作品将保持已通过状态。', [
+    const { title, content, category } = salonDraft
+    Alert.alert('保存沙龙作品', '确认保存作品修改？作品将保持已通过状态。', [
       { text: '取消', style: 'cancel' },
       { text: '保存', onPress: () => {
         if (busyRef.current) return
         busyRef.current = true
         setBusy(true)
-        void adminReviewsApi.editApprovedSalon(id, editVersion, title.trim(), content.trim()).then(async () => {
+        const changedCategory = item.salonCategoryEditable && category !== item.salonCategoryCode ? category : undefined
+        void adminReviewsApi.editApprovedSalon(id, editVersion, title.trim(), content.trim(), changedCategory).then(async () => {
           setSalonDraft(null)
           await load()
         }).catch((cause: unknown) => {
@@ -145,10 +146,17 @@ export default function AdminReviewDetailScreen() {
               onChangeText={title => setSalonDraft({ ...salonDraft, title })} style={{ color: theme.colors.text, borderWidth: 1, borderColor: theme.colors.border, padding: 8 }} />
             <TextInput accessibilityLabel="沙龙正文" value={salonDraft.content} maxLength={5000} editable={!busy} multiline
               onChangeText={content => setSalonDraft({ ...salonDraft, content })} style={{ color: theme.colors.text, borderWidth: 1, borderColor: theme.colors.border, padding: 8 }} />
-            <Pressable accessibilityRole="button" disabled={busy || (salonDraft.title === item.title && salonDraft.content === item.body)} onPress={saveSalon}><Text style={{ color: theme.colors.accent }}>保存</Text></Pressable>
+            {item.salonCategoryEditable ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {[['MOBILE_WALLPAPER', '手机壁纸'], ['DESKTOP_WALLPAPER', '电脑壁纸'], ['TIME_TRAVEL', '时光倒流二十年']].map(([value, label]) =>
+                <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: salonDraft.category === value }}
+                  disabled={busy} onPress={() => setSalonDraft({ ...salonDraft, category: value })}>
+                  <Text style={{ color: salonDraft.category === value ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text>
+                </Pressable>)}
+            </View> : null}
+            <Pressable accessibilityRole="button" disabled={busy || (salonDraft.title === item.title && salonDraft.content === item.body && salonDraft.category === item.salonCategoryCode)} onPress={saveSalon}><Text style={{ color: theme.colors.accent }}>保存</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSalonDraft(null)}><Text style={{ color: theme.colors.textMuted }}>取消编辑</Text></Pressable>
-          </View> : <Pressable accessibilityRole="button" onPress={() => setSalonDraft({ title: item.title, content: item.body })}>
-            <Text style={{ color: theme.colors.accent }}>编辑标题和正文</Text>
+          </View> : <Pressable accessibilityRole="button" onPress={() => setSalonDraft({ title: item.title, content: item.body, category: item.salonCategoryCode })}>
+            <Text style={{ color: theme.colors.accent }}>编辑作品</Text>
           </Pressable> : null}
           {error ? <Text style={[styles.message, { color: theme.colors.danger }]}>{error}</Text> : null}
         </ScrollView>

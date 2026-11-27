@@ -28,6 +28,7 @@ export const adminReviewsApi = {
   },
   list: (status: ReviewStatus | 'ALL', page = 1, type: ReviewSourceType | 'ALL' = 'ALL', targetId?: string, keyword = '', salonCategory = ''): Promise<AdminReviewPage> => {
     const query = new URLSearchParams({ type, status, page: String(Math.max(1, page)) })
+    query.set('excludeConcert', '1')
     if (targetId) query.set('targetId', targetId)
     if (keyword.trim()) query.set('keyword', keyword.trim())
     if (type === 'SALON' && salonCategory) query.set('salonCategory', salonCategory)
@@ -63,7 +64,7 @@ export const adminReviewsApi = {
   revokeApprovedPost: (postId: string, rejectionReason: string) => apiClient.patch(
     '/api/admin/posts/review', { postId, status: 'REJECTED', expectedStatus: 'APPROVED', rejectionReason }, { authenticated: true },
   ),
-  editApprovedSalon: (postId: string, expectedApprovedVersion: string, title: string, content: string) => apiClient.patch(
-    '/api/admin/salon', { postId, action: 'update', expectedApprovedVersion, title, content }, { authenticated: true },
+  editApprovedSalon: (postId: string, expectedApprovedVersion: string, title: string, content: string, category?: string) => apiClient.patch(
+    '/api/admin/salon', { postId, action: 'update', expectedApprovedVersion, title, content, ...(category ? { category } : {}) }, { authenticated: true },
   ),
 }

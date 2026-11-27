@@ -13,6 +13,8 @@ export type AdminReviewItem = {
   publishedAt?: string
   contentType?: string
   editVersion?: string
+  salonCategoryCode?: string
+  salonCategoryEditable?: boolean
   reports?: { id: string; status: string; reason: string }[]
   title: string
   body: string
@@ -69,6 +71,8 @@ function parseItem(value: unknown): AdminReviewItem | null {
     publishedAt: optionalText(row.publishedAt) ?? undefined,
     contentType: optionalText(row.contentType) ?? undefined,
     editVersion: optionalText(row.editVersion) ?? undefined,
+    salonCategoryCode: optionalText(row.salonCategoryCode) ?? undefined,
+    salonCategoryEditable: row.salonCategoryEditable === true,
     reports: Array.isArray(row.reports) ? row.reports.flatMap(entry => {
       const report = record(entry)
       return report && typeof report.id === 'string' && typeof report.status === 'string' && typeof report.reason === 'string'

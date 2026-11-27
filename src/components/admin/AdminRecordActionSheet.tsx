@@ -140,6 +140,10 @@ export function AdminRecordActionSheet(props: Props) {
           </> : null}
           {fields.map((field) => <View key={field.key} style={styles.fieldBlock}><Text style={[styles.label, { color: theme.colors.text }]}>{field.label}</Text><TextInput accessibilityLabel={field.label} value={draft[field.key] || ''} onChangeText={(value) => onChange(field.key, value)} placeholder={field.placeholder} placeholderTextColor={theme.colors.textMuted} keyboardType={field.keyboardType || 'default'} multiline={field.multiline} maxLength={field.key === 'text' ? 80 : 2000} style={[styles.input, field.multiline && styles.multiline, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.background }]} /></View>)}
           {moduleId === 'entertainment' ? <View style={styles.switchRow}><Text style={[styles.label, { color: theme.colors.text }]}>在每日处方中启用</Text><Switch value={draft.enabled !== 'false'} onValueChange={(value) => onChange('enabled', String(value))} /></View> : null}
+          {moduleId === 'content' && (id ? draft.isOfficial !== undefined : true) ? <View style={styles.switchRow}>
+            <Text style={[styles.label, { color: theme.colors.text }]}>官方话题</Text>
+            <Switch accessibilityLabel="官方话题" disabled={busy} value={draft.isOfficial === 'true'} onValueChange={value => onChange('isOfficial', String(value))} />
+          </View> : null}
           {moduleId === 'updates-feedback' && text(item?.type) !== 'UPDATE' && !createMode ? <>
             <Text style={[styles.label, { color: theme.colors.text }]}>反馈状态</Text>
             <View style={styles.permissions}>{[['OPEN','待处理'],['PROCESSING','处理中'],['REPLIED','已回复'],['RESOLVED','已解决'],['CLOSED','已关闭']].map(([value,label]) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: draft.status === value }} onPress={() => onChange('status', value)} style={[styles.permission,{borderColor:theme.colors.border,backgroundColor:draft.status===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:draft.status===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}</View>

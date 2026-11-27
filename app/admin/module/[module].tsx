@@ -240,6 +240,7 @@ export default function AdminModuleScreen() {
     }
     if (moduleId === 'content' && contentView === 'topics') {
       initialDraft.name = textValue(item.name)
+      initialDraft.isOfficial = String(item.isOfficial === true)
       initialDraft.description = textValue(item.description)
     }
     if (moduleId === 'admins') {
@@ -394,7 +395,7 @@ export default function AdminModuleScreen() {
           break
         }
         case 'topic-save': {
-          const body = { name: actionDraft.name?.trim(), description: actionDraft.description?.trim() || null, isOfficial: selectedItem?.isOfficial === true, activityId: selectedItem?.activityId || null, coverImage: selectedItem?.coverImage || null, startAt: selectedItem?.startAt || null, endAt: selectedItem?.endAt || null }
+          const body = { name: actionDraft.name?.trim(), description: actionDraft.description?.trim() || null, isOfficial: actionDraft.isOfficial === 'true', activityId: selectedItem?.activityId || null, coverImage: selectedItem?.coverImage || null, startAt: selectedItem?.startAt || null, endAt: selectedItem?.endAt || null }
           result = await adminWorkbenchApi.saveTopic(body, itemId || undefined)
           break
         }
