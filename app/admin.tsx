@@ -36,6 +36,7 @@ export default function AdminScreen() {
   const openModule = (module: AdminMobileModule) => {
     if (module.id === 'content-safety') router.push('/admin/reviews')
     else if (module.id === 'clinic') router.push('/admin/clinic')
+    else if (module.id === 'replies') router.push('/admin/reviews/replies')
     else if (module.id === 'activities') router.push('/admin/activity-scanner')
     else router.push({ pathname: '/admin/module/[module]', params: { module: module.id } })
   }
