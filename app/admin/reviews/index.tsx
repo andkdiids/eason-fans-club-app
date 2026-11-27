@@ -29,7 +29,7 @@ function formatTime(value: string) {
 export default function AdminReviewsScreen() {
   const { user, status } = useAuth()
   const { mode } = useLocalSearchParams<{ mode?: string }>()
-  if (status !== 'authenticated' || !user?.id) return <Screen />
+  if (status !== 'authenticated' || !user?.id) return <Screen>{null}</Screen>
   return <ReviewWorkbench key={JSON.stringify([user.id, mode])} postsOnly={mode === 'posts'} />
 }
 
