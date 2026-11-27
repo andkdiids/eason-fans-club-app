@@ -7,7 +7,8 @@ type Person = { uid: number; nickname: string | null }
 type Content = { id: string; content: string; status: ClinicContentStatus; author?: Person }
 type Report = {
   id: string; reason: string; detail: string | null; status: ClinicReportStatus
-  record: Content | null; consultation: Content | null; reporter: Person; handledBy: Person | null
+  record: Content | null; consultation: Content | null; reporter: Person
+  handledBy: Person | null; handledAt: string | null
 }
 type ClinicPage = { tab: ClinicTab; page: number; totalPages: number; items: (Content | Report)[] }
 export type ClinicItem = ClinicPage['items'][number]

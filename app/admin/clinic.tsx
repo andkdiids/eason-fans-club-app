@@ -118,6 +118,9 @@ export default function ClinicAdminScreen() {
               <Text style={{ color: theme.colors.text }}>{content}</Text>
               <Text style={{ color: theme.colors.textMuted }}>{item.id} · {item.status}</Text>
               {report ? <Text style={{ color: theme.colors.textMuted }}>{report.reason}{report.detail ? ' · ' + report.detail : ''}</Text> : null}
+              {report?.handledBy && report.handledAt ? <Text style={{ color: theme.colors.textMuted }}>
+                最近处理：{report.handledBy.nickname || '管理员'}（UID {report.handledBy.uid}） · {new Date(report.handledAt).toLocaleString('zh-CN')}
+              </Text> : null}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
                 {report?.consultation?.status === 'ACTIVE' ? button('删除被举报会诊', () => confirm('确认删除被举报会诊', {
                   action: 'remove-reported-consultation', reportId: report.id,
