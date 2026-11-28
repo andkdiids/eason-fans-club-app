@@ -66,7 +66,7 @@ function ReplyWorkbench() {
     return () => { generation.current++ }
   }, [load])
 
-  const remove = (item: Reply) => Alert.alert('确认删除评论', '服务器会按现有评论删除规则处理回复串，并记录操作。', [
+  const remove = (item: Reply) => Alert.alert('确认删除评论', '删除时会按现有规则处理相关回复，并记录操作。', [
     { text: '取消', style: 'cancel' },
     { text: '删除', style: 'destructive', onPress: () => {
       if (mutation.current) return

@@ -819,7 +819,7 @@ function PrimaryButton({ title, onPress, disabled = false, candidateAvatar }: {
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 }]}>
     {candidateAvatar ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <Avatar key={candidateAvatar.uri || 'fallback'} uri={candidateAvatar.uri} label={title} size={30} />
+      <Avatar key={candidateAvatar.uri ?? title} uri={candidateAvatar.uri} label={title} size={30} />
       <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>
     </View> : <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>}
   </Pressable>

@@ -73,7 +73,7 @@ function DailyWorkbench() {
   const submit = () => {
     if (!preview || !dates.length || !reason.trim() || busy) return
     const user = preview.user
-    Alert.alert('确认管理员补签', `为 ${user.nickname}（UID ${user.uid}）补签 ${dates.join('、')}？服务器会检查资格、结算规则并记录原因。`, [
+    Alert.alert('确认管理员补签', `为 ${user.nickname}（UID ${user.uid}）补签 ${dates.join('、')}？补签资格会在提交时核对，原因将留存。`, [
       { text: '取消', style: 'cancel' },
       { text: '确认', onPress: () => { void run(async () => {
         try {
