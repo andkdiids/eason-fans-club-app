@@ -20,7 +20,7 @@ export default function AdminScreen() {
     setModuleState('loading')
     void adminCenterApi.capabilities().then((available) => {
       if (!active) return
-      setModules(available.filter(module => module.id !== 'activities' || nativeAdminScope.activities))
+      setModules(available.filter(module => module.id !== 'posts' && module.id !== 'content-safety' && (module.id !== 'activities' || nativeAdminScope.activities)))
       setModuleState('ready')
     }).catch((error: unknown) => {
       if (active) setModuleState(error instanceof ApiError && error.status === 403 ? 'denied' : 'error')
@@ -34,12 +34,10 @@ export default function AdminScreen() {
   }
 
   const openModule = (module: AdminMobileModule) => {
-    if (module.id === 'content-safety') router.push('/admin/reviews')
-    else if (module.id === 'clinic') router.push('/admin/clinic')
+    if (module.id === 'clinic') router.push('/admin/clinic')
     else if (module.id === 'clinic-rankings') router.push('/admin/clinic-rankings')
     else if (module.id === 'daily-admin') router.push('/admin/daily')
     else if (module.id === 'replies') router.push('/admin/reviews/replies')
-    else if (module.id === 'posts') router.push({ pathname: '/admin/reviews', params: { mode: 'posts' } })
     else if (module.id === 'activities') router.push('/admin/activity-scanner')
     else router.push({ pathname: '/admin/module/[module]', params: { module: module.id } })
   }

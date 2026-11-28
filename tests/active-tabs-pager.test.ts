@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { ACTIVE_TAB_KEYS, activeTabIndex, activeTabKeyAt } from '../src/lib/active-pager-swipe'
 
 const read = (path: string) => readFileSync(path, 'utf8')
 
@@ -29,7 +30,7 @@ test('Tab order is fixed: chat, friends, today, new-life with hard boundaries', 
   assert.match(swipe, /index <= 0 \? 'chat'/)
   assert.match(swipe, /: 'new-life'/)
   const screen = read('src/components/ActiveSyndromeOverlay.tsx')
-  assert.match(screen, /Math\.max\(0, Math\.min\(ACTIVE_TAB_COUNT - 1,/)
+  assert.match(screen, /Math\.max\(0, Math\.min\(ACTIVE_TAB_COUNT - 1 \+ Number\(hasReviews\),/)
 })
 
 test('Tabs header tracks pager progress with a UI-thread indicator and interpolated labels', () => {
@@ -48,7 +49,7 @@ test('Pager scrolls follow finger via scroll offset, not instant jumps', () => {
   assert.match(screen, /useAnimatedScrollHandler/)
   assert.match(screen, /event\.contentOffset\.x \/ Math\.max\(1, width\)/)
   // Tab tap animates the scroll position instead of remounting pages.
-  assert.match(screen, /pagerRef\.current\?\.scrollTo\(\{ x: width \* activeTabIndex\(nextTab\), y: 0, animated: !reduceMotion \}\)/)
+  assert.match(screen, /pagerRef\.current\?\.scrollTo\(\{ x: width \* activeTabIndex\(nextTab, hasReviews\), y: 0, animated: !reduceMotion \}\)/)
   assert.match(screen, /useReduceMotion\(\)/)
 })
 
@@ -76,4 +77,16 @@ test('Today and New Life panels preserve expansion state locally and share paren
   // Neither panel fetches: data flows from the single parent overview load.
   assert.doesNotMatch(today, /dataSource\.getOverview|fetch\(/)
   assert.doesNotMatch(newLife, /getOverview\(\)/)
+})
+
+test('permission changes remap the same tab keys without remounting the four normal pages', () => {
+  assert.deepEqual(ACTIVE_TAB_KEYS.map((key, index) => [activeTabIndex(key), activeTabIndex(key, true), activeTabKeyAt(index + 1, true)]), [[0, 1, 'chat'], [1, 2, 'friends'], [2, 3, 'today'], [3, 4, 'new-life']])
+  assert.equal(activeTabKeyAt(0, true), 'reviews')
+  assert.equal(activeTabIndex('reviews'), 2)
+  assert.equal(activeTabKeyAt(100), 'new-life')
+  const screen = read('src/components/ActiveSyndromeOverlay.tsx')
+  assert.match(screen, /selectedTab === 'reviews' && !hasReviews \? 'today'/)
+  assert.match(screen, /review\.scope \? <View key="reviews"/)
+  assert.match(screen, /PostReviewDeck key=\{review\.scope\}/)
+  for (const key of ACTIVE_TAB_KEYS) assert.match(screen, new RegExp('key="' + key + '"'))
 })

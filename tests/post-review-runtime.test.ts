@@ -5,84 +5,121 @@ import test from 'node:test'
 import React from 'react'
 import Renderer, { act } from 'react-test-renderer'
 import ts from 'typescript'
+import * as model from '../src/lib/post-review-queue'
+import type { AdminReviewItem } from '../src/lib/admin-review'
 
-const source = readFileSync(new URL('../app/admin/reviews/[id].tsx', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../src/components/PostReviewDeck.tsx', import.meta.url), 'utf8')
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText
-class ApiError extends Error {
-  constructor(readonly status: number) { super('请求失败') }
-}
+const post = (id: string): AdminReviewItem => ({ id, sourceType: 'POST', status: 'PENDING', title: id, media: [], body: '', summary: '', category: null, createdAt: '2026-11-29T00:00:00Z', rejectReason: null, author: { name: '作者', uid: 1, avatarUrl: null } })
+const available = ['a', 'b', 'c', 'd'].map(post)
 
-test('rendered review detail guards concurrent approvals, recovers from errors and clears forbidden data', async t => {
+test('deck advances before a delayed response, preserves rejection draft and reloads a conflict by original ID', async t => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
-  const first = { id: 'a', sourceType: 'POST', status: 'PENDING', author: { name: '作者' }, body: '真实正文', media: [] }
-  const second = { ...first, id: 'b' }
+  const submissions: unknown[][] = []
   const detailIds: string[] = []
-  const submitted: unknown[][] = []
-  const events: unknown[] = []
-  let decide = () => Promise.resolve()
-  const card = 'card'
+  const events: string[] = []
+  const resolvers: { ok: () => void; fail: (error: unknown) => void }[] = []
+  let denied = false
+  let appState: ((status: string) => void) | undefined
+  let liveItems = available
   const theme = { colors: {} }
-  const imports: Record<string, unknown> = {
+  const router = { push: () => {} }
+  const modules: Record<string, unknown> = {
     react: React,
     'react/jsx-runtime': await import('react/jsx-runtime'),
-    'expo-router': { useRouter: () => router, useLocalSearchParams: () => ({ id: 'a', sourceType: 'POST' }) },
+    'expo-router': { useRouter: () => router, useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]) },
     'react-native': {
-      ActivityIndicator: 'spinner', Alert: { alert: () => assert.fail('Approval must not confirm') },
-      Image: 'image', Modal: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null,
+      AppState: { currentState: 'active', addEventListener: (_event: string, listener: (status: string) => void) => { appState = listener; return { remove() {} } } },
+      Image: { prefetch: async () => true }, KeyboardAvoidingView: 'keyboard',
+      Modal: ({ visible, children }: { visible: boolean; children: React.ReactNode }) => visible ? children : null,
       Platform: { OS: 'android' }, Pressable: 'button', ScrollView: 'scroll', StyleSheet: { create: (v: object) => v },
-      Text: 'text', TextInput: 'input', ToastAndroid: { show: () => {} }, View: 'view',
+      Text: 'text', TextInput: 'input', View: 'view', useWindowDimensions: () => ({ height: 760 }),
     },
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 16 }) },
+    '@/src/api/client': { ApiError: Error, apiClient: { getSessionGeneration: () => 1 } },
     '@/src/api/admin-reviews': { adminReviewsApi: {
-      detail: async (id: string) => { detailIds.push(id); return id === 'a' ? first : second },
-      list: async () => ({ items: [second] }),
-      decide: (...args: unknown[]) => { submitted.push(args); return decide() },
+      posts: async () => ({ items: liveItems, hasMore: false }),
+      detail: async (id: string) => { detailIds.push(id); return post(id) },
+      decide: (...args: unknown[]) => new Promise<void>((ok, fail) => { submissions.push(args); resolvers.push({ ok, fail }) }),
     } },
-    '@/src/api/client': { ApiError, getUserFacingErrorMessage: (e: Error) => e.message },
-    '@/src/components/PostReviewCard': { PostReviewCard: card },
-    '@/src/components/Screen': { Screen: 'screen' },
-    '@/src/components/useNativeAdminAccess': { useNativeAdminAccess: () => 'allowed' },
-    '@/src/lib/admin-review-events': { publishAdminReviewDecision: (event: unknown) => events.push(event) },
+    '@/src/components/PostReviewCard': { PostReviewCard: 'card', postReviewImages: () => [] },
+    '@/src/lib/admin-review-events': { publishAdminReviewDecision: ({ sourceId }: { sourceId: string }) => events.push(sourceId) },
+    '@/src/lib/post-review-queue': model,
     '@/src/theme': { useAppTheme: () => theme },
   }
-  const router = { canGoBack: () => false, replace: () => assert.fail('Keep reviewing next post') }
-  const module = { exports: {} as { default: React.ComponentType } }
-  runInNewContext(js, { module, exports: module.exports, require: (name: string) => imports[name] })
+  const module = { exports: {} as { PostReviewDeck: React.ComponentType<{ scope: string; onDenied: () => void }> } }
+  runInNewContext(js, { module, exports: module.exports, require: (name: string) => modules[name] })
   let tree!: Renderer.ReactTestRenderer
-  await act(async () => { tree = Renderer.create(React.createElement(module.exports.default)) })
+  await act(async () => { tree = Renderer.create(React.createElement(module.exports.PostReviewDeck, { scope: 'admin:1', onDenied: () => { denied = true } })) })
   t.after(async () => { await act(async () => tree.unmount()) })
-  const current = () => tree.root.findByType(card as React.ElementType)
+  const current = () => tree.root.findAllByType('card' as React.ElementType).find(node => !node.props.exit)!
+  const button = (text: string) => tree.root.findAllByType('button' as React.ElementType)
+    .find(node => node.findAllByType('text' as React.ElementType).some(label => label.children[0] === text))!
   const approve = () => tree.root.findByProps({ accessibilityLabel: '通过帖子' }).props.onPress()
-
-  let fail!: (cause: Error) => void
-  decide = () => new Promise<void>((_resolve, reject) => { fail = reject })
-  await act(async () => { approve(); approve() })
-  assert.deepEqual(submitted, [['a', 'POST', 'APPROVE', '']])
-  await act(async () => fail(new ApiError(500)))
-  assert.equal(current().props.item.id, 'a')
-  assert.equal(current().props.disabled, false)
-  assert.ok(JSON.stringify(tree.toJSON()).includes('请求失败'))
-
-  decide = () => Promise.resolve()
-  await act(async () => current().props.onDecision('APPROVE'))
-  assert.equal(current().props.exit, 'APPROVE')
-  assert.equal(events.length, 1)
-  await act(async () => current().props.onExited())
+  const original = current()
+  await act(async () => { original.props.onDecision('APPROVE'); approve() })
+  assert.deepEqual(submissions, [['a', 'POST', 'APPROVE', '']])
   assert.equal(current().props.item.id, 'b')
+  assert.deepEqual(events, [])
 
   await act(async () => current().props.onDecision('REJECT'))
-  assert.equal(submitted.length, 2)
-  const input = tree.root.findByType('input' as React.ElementType)
-  await act(async () => input.props.onChangeText('  拒绝原因  '))
-  const confirm = tree.root.findAllByType('button' as React.ElementType)
-    .find(node => node.findByType('text' as React.ElementType).children[0] === '确认拒绝')
-  assert.ok(confirm)
-  decide = () => Promise.reject(new ApiError(409))
-  await act(async () => confirm.props.onPress())
-  assert.deepEqual(submitted.at(-1), ['b', 'POST', 'REJECT', '拒绝原因'])
-  assert.deepEqual(detailIds, ['a', 'b'])
-
-  decide = () => Promise.reject(new ApiError(403))
+  await act(async () => tree.root.findByType('input' as React.ElementType).props.onChangeText('  原因  '))
+  await act(async () => button('取消').props.onPress())
+  assert.equal(current().props.item.id, 'b')
+  await act(async () => current().props.onDecision('REJECT'))
+  assert.equal(tree.root.findByType('input' as React.ElementType).props.value, '  原因  ')
+  await act(async () => button('确认拒绝').props.onPress())
+  assert.deepEqual(submissions[1], ['b', 'POST', 'REJECT', '原因'])
+  assert.equal(current().props.item.id, 'c')
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 3000)); resolvers[0].ok() })
+  assert.deepEqual(events, ['a'])
+  await act(async () => resolvers[1].fail({ status: 409 }))
+  assert.deepEqual(detailIds, ['b'])
+  await act(async () => button('重新处理').props.onPress())
+  assert.deepEqual(detailIds, ['b', 'b'])
   await act(async () => approve())
-  assert.equal(tree.root.findAllByType(card as React.ElementType).length, 0)
-  assert.equal(JSON.stringify(tree.toJSON()).includes('真实正文'), false)
+  assert.deepEqual(submissions.at(-1), ['c', 'POST', 'APPROVE', ''])
+  await act(async () => appState?.('background'))
+  assert.equal(current(), undefined)
+  liveItems = [post('d')]
+  await act(async () => appState?.('active'))
+  assert.equal(current().props.item.id, 'd')
+  assert.equal(submissions.length, 3)
+  assert.ok(JSON.stringify(tree.toJSON()).includes('上次操作未确认'))
+  await act(async () => approve())
+  assert.deepEqual(submissions.at(-1), ['d', 'POST', 'APPROVE', ''])
+  await act(async () => resolvers[3].fail({ status: 403 }))
+  assert.equal(denied, true)
+  assert.equal(current(), undefined)
+})
+
+test('request queue limits concurrency, binds immutable operation identities and drops unsent work on access loss', async () => {
+  const calls: string[] = []
+  const completions: ((err: unknown) => void)[] = []
+  const abandoned: number[] = []
+  let denied = false
+  const queue = model.createPostReviewQueue({
+    submit: op => new Promise((_resolve, reject) => { calls.push(op.item.id); completions.push(reject) }),
+    lookup: async id => post(id), update: () => {}, denied: () => { denied = true }, abandoned: count => abandoned.push(count),
+  })
+  const operation = (id: string) => ({ item: post(id), decision: 'APPROVE' as const, reason: '' })
+  assert.equal(queue.enqueue(operation('a')), true)
+  assert.equal(queue.enqueue(operation('a')), false)
+  assert.equal(queue.enqueue(operation('b')), true)
+  assert.equal(queue.enqueue(operation('c')), true)
+  assert.deepEqual(calls, ['a', 'b'])
+  completions[0]({ status: 401 })
+  await Promise.resolve()
+  assert.equal(denied, true)
+  assert.deepEqual(abandoned, [3])
+  assert.equal(queue.enqueue(operation('d')), false)
+  assert.deepEqual(calls, ['a', 'b'])
+  completions[1](Error('offline'))
+})
+
+test('image sizing preserves aspect ratio at widths and heights across small and large screens', () => {
+  assert.deepEqual(model.reviewImageSize(300, 240, 2), { width: 300, height: 150 })
+  assert.deepEqual(model.reviewImageSize(620, 390, 0.5), { width: 195, height: 390 })
+  assert.deepEqual(model.reviewImageSize(340, 300, 0.15), { width: 45, height: 300 })
+  assert.deepEqual(model.reviewImageSize(340, 300, NaN), { width: 340, height: 272 })
 })
