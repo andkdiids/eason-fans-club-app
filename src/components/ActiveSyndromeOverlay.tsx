@@ -102,6 +102,8 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   }, [activeTab, hasReviews, pagerProgress, pagerRef, selectedTab, width])
 
   const headerGesture = useMemo(() => Gesture.Pan().enabled(hasReviews).activeOffsetX([-18, 18]).failOffsetY([-12, 12])
+    // The gesture callback reads the animated ref on the UI thread after the touch ends.
+    // eslint-disable-next-line react-hooks/refs
     .onEnd(event => {
       if (Math.abs(event.translationX) < 42) return
       const direction = event.translationX < 0 ? 1 : -1
