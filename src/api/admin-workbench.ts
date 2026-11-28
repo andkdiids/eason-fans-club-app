@@ -2,12 +2,29 @@ import { apiClient } from '@/src/api/client'
 
 const auth = { authenticated: true } as const
 
+export const profileSettings = [
+  ['birthdayPublic', '公开生日'],
+  ['showBadgeActivity', '展示勋章动态'],
+  ['showBadgeProgressNotifications', '接收勋章进度提醒'],
+] as const
+type ProfileSettings = Partial<Record<typeof profileSettings[number][0], boolean>>
+export type ProfileIdentityPatch = {
+  birthMonth?: number | null
+  birthDay?: number | null
+  gender?: string | null
+  customGender?: string | null
+  location?: { countryCode: string; regionCode: string | null } | null
+}
+
 export const adminWorkbenchApi = {
-  userDetail: (id: string) => apiClient.get<unknown>(`/api/admin/users/${encodeURIComponent(id)}`, auth),
+  userDetail: (id: string) => apiClient.get<unknown>(`/api/admin/users/${encodeURIComponent(id)}?view=profile-edit`, auth),
+  updateUserProfile: (id: string, body: ProfileSettings & ProfileIdentityPatch & { nickname?: string; bio?: string; reason?: string; expectedUpdatedAt: string }) =>
+    apiClient.patch<{ message: string }>(`/api/admin/users/${encodeURIComponent(id)}`, { action: 'updateMobileProfile', ...body }, auth),
   updateUserStatus: (id: string, action: 'ban' | 'unban', reason: string) => apiClient.patch<unknown>(`/api/admin/users/${encodeURIComponent(id)}`, { action, reason }, auth),
   rewardUserLookup: (query: string) => apiClient.get<unknown>(`/api/admin/user-rewards/users?q=${encodeURIComponent(query.trim())}`, auth),
   grantUserReward: (body: Record<string, unknown>) => apiClient.post<unknown>('/api/admin/user-rewards', body, auth),
 
+  adminPermissionOptions: () => apiClient.get<{ options: { key: string; label: string }[] }>('/api/admin/admins?view=permission-options', auth),
   saveAdmin: (body: Record<string, unknown>) => apiClient.post<unknown>('/api/admin/admins', body, auth),
   removeAdmin: (id: string) => apiClient.delete<unknown>(`/api/admin/admins/${encodeURIComponent(id)}`, auth),
 

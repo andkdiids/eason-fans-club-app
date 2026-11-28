@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { getUserFacingErrorMessage,  ApiError, apiClient  } from '@/src/api/client'
-import { adminDirectorySearchPath, type AdminMobileModuleId } from '@/src/api/admin-center'
-import { adminWorkbenchApi } from '@/src/api/admin-workbench'
+import { adminDirectorySearchPath, nativeAdminScope, type AdminMobileModuleId } from '@/src/api/admin-center'
+import { adminWorkbenchApi, profileSettings } from '@/src/api/admin-workbench'
+import { buildProfileIdentityPatch, profileIdentityDraft } from '@/src/lib/admin-profile-identity'
 import { AdminRecordActionSheet, type AdminActionKind } from '@/src/components/admin/AdminRecordActionSheet'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
@@ -100,6 +101,7 @@ export default function AdminModuleScreen() {
   const definition = moduleId ? MODULES[moduleId] : null
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
+  const [newestFirst, setNewestFirst] = useState(false)
   const [page, setPage] = useState(1)
   const [payload, setPayload] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
@@ -117,6 +119,7 @@ export default function AdminModuleScreen() {
   const [adminPermissions, setAdminPermissions] = useState<string[]>([])
   const [recordSheetOpen, setRecordSheetOpen] = useState(false)
   const actionBusyRef = useRef(false)
+  const detailSequence = useRef(0)
   const requestSequence = useRef(0)
 
   const queryRequired = moduleId === 'users' || moduleId === 'admins' || moduleId === 'materials' || moduleId === 'badges' || moduleId === 'entertainment' || moduleId === 'updates-feedback'
@@ -151,7 +154,7 @@ export default function AdminModuleScreen() {
       let result: unknown
       if (moduleId === 'dashboard') result = await apiClient.get('/api/admin/dashboard', { authenticated: true })
       else if (moduleId === 'users' || moduleId === 'admins') {
-        const path = adminDirectorySearchPath(moduleId, normalized, nextPage)
+        const path = adminDirectorySearchPath(moduleId, normalized, nextPage, newestFirst)
         if (!path) return
         result = await apiClient.get(path, { authenticated: true })
       } else if (moduleId === 'content') result = contentView === 'topics'
@@ -183,14 +186,23 @@ export default function AdminModuleScreen() {
       setPage(nextPage)
       setSearchApplied(true)
     } catch (cause) {
-      if (requestId === requestSequence.current) setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有此模块权限' : getUserFacingErrorMessage(cause, '管理数据暂时无法读取'))
+      if (requestId === requestSequence.current) {
+        if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+          setPayload(null)
+          setSelectedItem(null)
+          setSelectedDetail(null)
+          setActionDraft({})
+          setRecordSheetOpen(false)
+        }
+        setError(cause instanceof ApiError && cause.status === 403 ? '当前账号没有此模块权限' : getUserFacingErrorMessage(cause, '管理数据暂时无法读取'))
+      }
     } finally {
       if (requestId === requestSequence.current) {
         setLoading(false)
         setRefreshing(false)
       }
     }
-  }, [contentView, moduleId, query, queryRequiredNow, status, updatesView])
+  }, [contentView, moduleId, newestFirst, query, queryRequiredNow, status, updatesView])
 
   useEffect(() => {
     if (queryRequiredNow && !query.trim() && !status) {
@@ -215,6 +227,7 @@ export default function AdminModuleScreen() {
 
   const setDraftValue = (key: string, value: string) => setActionDraft((current) => ({ ...current, [key]: value }))
   const openRecord = (item: RecordItem) => {
+    const detailRequest = ++detailSequence.current
     setSelectedItem(item)
     setSelectedDetail(null)
     setActionError(null)
@@ -237,6 +250,7 @@ export default function AdminModuleScreen() {
     }
     if (moduleId === 'content' && contentView === 'topics') {
       initialDraft.name = textValue(item.name)
+      initialDraft.isOfficial = String(item.isOfficial === true)
       initialDraft.description = textValue(item.description)
     }
     if (moduleId === 'admins') {
@@ -250,11 +264,22 @@ export default function AdminModuleScreen() {
     if (moduleId === 'users') request = adminWorkbenchApi.userDetail(id)
     else if (moduleId === 'updates-feedback' && updatesView === 'feedback') request = adminWorkbenchApi.feedbackDetail(id)
     if (request) void request.then((result) => {
+      if (detailRequest !== detailSequence.current) return
       const root = isRecord(result) ? result : {}
       const next = isRecord(root.preview) ? root.preview : isRecord(root.feedback) ? root.feedback : isRecord(root.user) ? root.user : root
-      setSelectedDetail(next)
+      setSelectedDetail(moduleId === 'users' ? { ...next, profileOptions: root.options } : next)
+      if (moduleId === 'users') {
+        setActionDraft(current => ({ ...current, ...profileIdentityDraft(next), nickname: textValue(next.nickname), bio: textValue(next.bio) }))
+      }
       if (moduleId === 'updates-feedback' && typeof next.status === 'string') setDraftValue('status', next.status)
-    }).catch((cause: unknown) => setActionError(getUserFacingErrorMessage(cause, '详情读取失败')))
+    }).catch((cause: unknown) => {
+      if (detailRequest !== detailSequence.current) return
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        setSelectedItem(null)
+        setActionDraft({})
+      }
+      setActionError(getUserFacingErrorMessage(cause, '详情读取失败'))
+    })
   }
 
   const openCreate = () => {
@@ -279,6 +304,43 @@ export default function AdminModuleScreen() {
     try {
       let result: unknown = null
       switch (action) {
+        case 'user-profile-save': {
+          const expectedUpdatedAt = textValue(selectedDetail?.updatedAt)
+          if (!itemId || !expectedUpdatedAt) throw new Error('请重新打开并读取用户资料')
+          const nickname = actionDraft.nickname?.trim() || ''
+          const bio = actionDraft.bio?.trim() || ''
+          const nicknameChanged = nickname !== textValue(selectedDetail?.nickname)
+          const bioChanged = bio !== textValue(selectedDetail?.bio)
+          const identityPatch = buildProfileIdentityPatch(selectedDetail ?? {}, actionDraft)
+          const changedSettings = profileSettings.filter(([key]) =>
+            typeof selectedDetail?.[key] === 'boolean'
+              && (actionDraft[key] === 'true' || actionDraft[key] === 'false')
+              && actionDraft[key] !== String(selectedDetail[key]))
+          if (nicknameChanged && (Array.from(nickname).length < 2 || Array.from(nickname).length > 16 || !/^[\p{Script=Han}A-Za-z0-9_]{2,16}$/u.test(nickname.normalize('NFKC')))) throw new Error('昵称须为 2–16 个中文、英文字母、数字或下划线')
+          if (bio.length > 300) throw new Error('个人简介不能超过 300 个字符')
+          if (!nicknameChanged && !bioChanged && !changedSettings.length && !Object.keys(identityPatch).length) throw new Error('用户资料未发生变化')
+          result = await adminWorkbenchApi.updateUserProfile(itemId, {
+            expectedUpdatedAt,
+            ...(nicknameChanged ? { nickname } : {}),
+            ...(bioChanged ? { bio } : {}),
+            ...identityPatch,
+            ...Object.fromEntries(changedSettings.map(([key]) => [key, actionDraft[key] === 'true'])),
+            reason: actionDraft.reason?.trim(),
+          })
+          setSelectedDetail(null)
+          const refreshed = await adminWorkbenchApi.userDetail(itemId)
+          if (!isRecord(refreshed) || !isRecord(refreshed.user)) throw new Error('资料已保存，请重新打开以读取最新资料')
+          const updatedUser = refreshed.user
+          setSelectedDetail({ ...updatedUser, profileOptions: refreshed.options })
+          setActionDraft(current => ({
+            ...current,
+            ...profileIdentityDraft(updatedUser),
+            ...Object.fromEntries(profileSettings.map(([key]) => [key, typeof updatedUser[key] === 'boolean' ? String(updatedUser[key]) : ''])),
+            nickname: textValue(updatedUser.nickname),
+            bio: textValue(updatedUser.bio),
+          }))
+          break
+        }
         case 'reward': {
           if (!selectedItem || !actionDraft.reason?.trim()) throw new Error('请先选择用户并填写操作原因')
           const registrationFeeAmount = Number(actionDraft.registrationFeeAmount || 0)
@@ -296,7 +358,7 @@ export default function AdminModuleScreen() {
         }
         case 'admin-save': {
           const userId = textValue(selectedItem?.id) || actionDraft.adminUserId?.trim()
-          if (!userId || !adminPermissions.length) throw new Error('请选择目标用户并至少勾选一项权限')
+          if (!userId) throw new Error('请选择目标用户')
           result = await adminWorkbenchApi.saveAdmin({ userId, permissions: adminPermissions })
           break
         }
@@ -343,7 +405,7 @@ export default function AdminModuleScreen() {
           break
         }
         case 'topic-save': {
-          const body = { name: actionDraft.name?.trim(), description: actionDraft.description?.trim() || null, isOfficial: selectedItem?.isOfficial === true, activityId: selectedItem?.activityId || null, coverImage: selectedItem?.coverImage || null, startAt: selectedItem?.startAt || null, endAt: selectedItem?.endAt || null }
+          const body = { name: actionDraft.name?.trim(), description: actionDraft.description?.trim() || null, isOfficial: actionDraft.isOfficial === 'true', activityId: selectedItem?.activityId || null, coverImage: selectedItem?.coverImage || null, startAt: selectedItem?.startAt || null, endAt: selectedItem?.endAt || null }
           result = await adminWorkbenchApi.saveTopic(body, itemId || undefined)
           break
         }
@@ -374,11 +436,27 @@ export default function AdminModuleScreen() {
       }
       const root = isRecord(result) ? result : {}
       const next = isRecord(root.user) ? root.user : isRecord(root.feedback) ? root.feedback : isRecord(root.preview) ? root.preview : null
-      if (next) setSelectedDetail(next)
+      if (next && (action === 'user-ban' || action === 'user-unban')) {
+        setSelectedItem(current => current?.id === next.id ? { ...current, ...next } : current)
+        setSelectedDetail(current => current?.id === next.id ? { ...current, ...next } : current)
+      } else if (next) {
+        setSelectedDetail(next)
+      }
       setActionMessage(textValue(root.message) || '操作已完成')
-      if (action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
+      if (action === 'admin-save' || action === 'admin-remove' || action === 'lyric-delete' || action === 'changelog-delete') setRecordSheetOpen(false)
       await load(page, true)
     } catch (cause) {
+      if (action === 'user-profile-save' && cause instanceof ApiError) {
+        if (cause.status === 401 || cause.status === 403) {
+          setSelectedItem(null)
+          setSelectedDetail(null)
+          setActionDraft({})
+        }
+        if (cause.status === 409) {
+          setActionError('资料存在并发冲突，请关闭详情并重新读取后再编辑。')
+          return
+        }
+      }
       setActionError(getUserFacingErrorMessage(cause, '操作失败，请重试'))
     } finally {
       actionBusyRef.current = false
@@ -389,6 +467,7 @@ export default function AdminModuleScreen() {
   const onAdminAction = (action: AdminActionKind) => {
     const confirmations: Partial<Record<AdminActionKind, [string, string]>> = {
       reward: ['确认发放奖励', '将按填写金额发放挂号费/经验值，并记录操作原因。'],
+      'user-profile-save': ['确认保存用户资料', '系统将记录本次操作。若修改生日，服务器会重算生日及星座勋章。'],
       'user-ban': ['确认封禁账号', '该用户将暂时无法登录，系统会记录操作人和原因。'],
       'user-unban': ['确认解除封禁', '该账号会恢复为正常状态，并记录本次操作。'],
       'admin-save': ['确认保存管理员权限', '这会按当前勾选项更新该管理员权限，并检查操作人权限。'],
@@ -428,7 +507,7 @@ export default function AdminModuleScreen() {
           <Text style={[styles.description, { color: theme.colors.textMuted }]}>{definition.description}</Text>
           {moduleId === 'content' ? <>
             <Pressable accessibilityRole="button" onPress={() => router.push('/admin/reviews')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>帖子及其他内容审核</Text><Text style={{ color: theme.colors.textMuted }}>›</Text></Pressable>
-            <View style={styles.statusRow}>{[['boards','板块'],['topics','话题活动']].map(([value,label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: contentView === value }} onPress={() => { setContentView(value as 'boards'|'topics'); setPayload(null); setError(null) }} style={[styles.statusChip,{borderColor:theme.colors.border,backgroundColor:contentView===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:contentView===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}{contentView === 'topics' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.statusChip,{borderColor:theme.colors.accent}]}><Text style={{color:theme.colors.accent}}>＋ 新建话题</Text></Pressable> : null}</View>
+            {nativeAdminScope.topics ? <View style={styles.statusRow}>{[['boards','板块'],['topics','话题活动']].map(([value,label]) => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: contentView === value }} onPress={() => { setContentView(value as 'boards'|'topics'); setPayload(null); setError(null) }} style={[styles.statusChip,{borderColor:theme.colors.border,backgroundColor:contentView===value?theme.colors.surfaceMuted:'transparent'}]}><Text style={{color:contentView===value?theme.colors.text:theme.colors.textMuted}}>{label}</Text></Pressable>)}{contentView === 'topics' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.statusChip,{borderColor:theme.colors.accent}]}><Text style={{color:theme.colors.accent}}>＋ 新建话题</Text></Pressable> : null}</View> : null}
           </> : null}
           {moduleId === 'content-safety' ? <Pressable accessibilityRole="button" onPress={() => router.push('/admin/reviews')} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>打开审核中心</Text><Text style={{ color: theme.colors.textMuted }}>›</Text></Pressable> : null}
           {moduleId === 'admins' ? <Pressable accessibilityRole="button" onPress={openCreate} style={[styles.actionRow, { borderColor: theme.colors.border }]}><Text style={[styles.actionText, { color: theme.colors.accent }]}>＋ 添加管理员</Text><Text style={{ color: theme.colors.textMuted }}>先搜索用户并打开其记录，可直接编辑权限</Text></Pressable> : null}
@@ -442,6 +521,17 @@ export default function AdminModuleScreen() {
               <TextInput accessibilityLabel={`搜索${title}`} value={query} onChangeText={setQuery} onSubmitEditing={() => { setPage(1); void load(1, false, query, status) }} returnKeyType="search" maxLength={80} placeholder={moduleId === 'users' || moduleId === 'admins' ? 'UID、昵称或用户名' : '搜索关键词'} placeholderTextColor={theme.colors.textMuted} style={[styles.searchInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} />
               <Pressable accessibilityRole="button" accessibilityLabel={`搜索${title}`} disabled={!query.trim() && !status} onPress={() => { setPage(1); void load(1, false, query, status) }} style={[styles.searchButton, { backgroundColor: theme.colors.accent, opacity: !query.trim() && !status ? 0.45 : 1 }]}><Text style={styles.searchButtonText}>搜索</Text></Pressable>
             </View>
+            {moduleId === 'users' ? <Pressable accessibilityRole="button" onPress={() => {
+              requestSequence.current += 1
+              setNewestFirst(value => !value)
+              setPayload(null)
+              setSearchApplied(false)
+              setPage(1)
+              setLoading(false)
+              setRefreshing(false)
+            }} style={styles.statusChip}>
+              <Text style={{ color: theme.colors.textMuted }}>{newestFirst ? 'UID 从大到小 · 点击切换' : 'UID 从小到大 · 点击切换'}</Text>
+            </Pressable> : null}
             {(moduleId === 'materials' || (moduleId === 'updates-feedback' && updatesView === 'feedback')) ? <View style={styles.statusRow}>{(moduleId === 'materials'
               ? [['', '全部'], ['SUCCESS', '待核销'], ['REDEEMED', '已核销'], ['CANCELLED', '已取消'], ['EXPIRED', '已过期'], ['REFUNDED', '已退款']]
               : [['', '全部'], ['OPEN', '待处理'], ['PROCESSING', '处理中'], ['REPLIED', '已回复'], ['RESOLVED', '已解决']]

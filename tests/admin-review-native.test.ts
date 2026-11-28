@@ -18,6 +18,17 @@ const post = {
   media: [{ id: 'image-1', src: 'https://media.ecfc.fans/image.webp' }],
 }
 
+test('post review detail preserves server audit records and ignores incomplete rows', () => {
+  const history = { id: 'event-1', action: 'REJECT_POST', actorName: '审核员', createdAt: post.createdAt, rejectionReason: '审核原因' }
+  const page = normalizeAdminReviewPage({ ...pagePayload(), targetItem: { ...post, history: [history, { id: 'broken' }] } })
+  assert.deepEqual(page.targetItem?.history, [{
+    id: history.id, action: history.action, actorName: history.actorName, createdAt: history.createdAt, reason: history.rejectionReason,
+  }])
+  assert.match(api, /query.set\('keyword', keyword.trim\(\)\)/)
+  assert.match(api, /type === 'SALON' && salonCategory/)
+  assert.match(api, /\/api\/admin\/posts\/review\?/)
+})
+
 function pagePayload(items: unknown[] = [post]) {
   return {
     items, targetItem: post, page: 1, total: 1, hasMore: false,
@@ -91,6 +102,7 @@ test('pending detail alone exposes confirmed approve and reason-required reject'
   assert.match(api, /apiClient\.patch<unknown>\('\/api\/admin\/review'/)
   assert.match(api, /sourceType, sourceId, decision/)
   assert.match(api, /apiClient\.delete\(`/)
+  assert.match(api, /\/api\/admin\/posts\/bulk-delete', \{ postIds: \[sourceId\] \}, \{ authenticated: true \}/)
   assert.match(api, /new URLSearchParams\(\{ sourceType, sourceId \}\)/)
   assert.match(detail, /item\.status === 'PENDING' \? <View/)
   assert.match(detail, /Alert\.alert\('通过审核'/)

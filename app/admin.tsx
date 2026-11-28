@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { ApiError } from '@/src/api/client'
-import { adminCenterApi, type AdminMobileModule } from '@/src/api/admin-center'
+import { adminCenterApi, nativeAdminScope, type AdminMobileModule } from '@/src/api/admin-center'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
 import { useAppTheme } from '@/src/theme'
@@ -20,7 +20,7 @@ export default function AdminScreen() {
     setModuleState('loading')
     void adminCenterApi.capabilities().then((available) => {
       if (!active) return
-      setModules(available)
+      setModules(available.filter(module => module.id !== 'activities' || nativeAdminScope.activities))
       setModuleState('ready')
     }).catch((error: unknown) => {
       if (active) setModuleState(error instanceof ApiError && error.status === 403 ? 'denied' : 'error')
@@ -35,6 +35,11 @@ export default function AdminScreen() {
 
   const openModule = (module: AdminMobileModule) => {
     if (module.id === 'content-safety') router.push('/admin/reviews')
+    else if (module.id === 'clinic') router.push('/admin/clinic')
+    else if (module.id === 'clinic-rankings') router.push('/admin/clinic-rankings')
+    else if (module.id === 'daily-admin') router.push('/admin/daily')
+    else if (module.id === 'replies') router.push('/admin/reviews/replies')
+    else if (module.id === 'posts') router.push({ pathname: '/admin/reviews', params: { mode: 'posts' } })
     else if (module.id === 'activities') router.push('/admin/activity-scanner')
     else router.push({ pathname: '/admin/module/[module]', params: { module: module.id } })
   }

@@ -9,7 +9,7 @@ import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { Screen } from '@/src/components/Screen'
-import { adminCenterApi } from '@/src/api/admin-center'
+import { adminCenterApi, nativeAdminScope } from '@/src/api/admin-center'
 import { formatServerDate } from '@/src/lib/date'
 import { activityRegistrationBlockedMessage, evaluateActivityRegistration, isTopicActivityType, topicActivityPostPath } from '@/src/lib/event-center-rules'
 import { profileRouteForUid } from '@/src/lib/user-identity'
@@ -313,7 +313,7 @@ export default function EventCenterDetailScreen() {
         <Pressable accessibilityRole="button" disabled={busy} onPress={cancelRegistration} style={[styles.secondaryAction, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text }}>{busy ? '处理中…' : '申请取消报名'}</Text></Pressable>
       </View> : registration?.status === 'CANCELLED' ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>此活动的报名记录已取消。</Text> : null}
 
-      {canManageActivities ? <Pressable accessibilityRole="button" accessibilityLabel="扫码核销" onPress={() => router.push({ pathname: '/admin/activity-scanner', params: { activityId: activity.id } })} style={[styles.secondaryAction, { borderColor: theme.colors.border }]} testID="activity-admin-scan-entry"><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>扫码核销</Text></Pressable> : null}
+      {nativeAdminScope.activities && canManageActivities ? <Pressable accessibilityRole="button" accessibilityLabel="扫码核销" onPress={() => router.push({ pathname: '/admin/activity-scanner', params: { activityId: activity.id } })} style={[styles.secondaryAction, { borderColor: theme.colors.border }]} testID="activity-admin-scan-entry"><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>扫码核销</Text></Pressable> : null}
 
       {detail.lotteries.length > 0 ? <View style={[styles.lotterySection, { borderColor: theme.colors.border }]}>
         <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>活动抽奖</Text>

@@ -153,7 +153,7 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
         sendCaptureLetter: async (roundId: string, message: string) => { calls.captureLetters.push([roundId, message]); return { status: 'SENT_LETTER' } },
         startCapture: async (roundId: string) => {
           calls.starts.push(roundId)
-          return { mode: options.mode ?? 2, candidates: Array.from({ length: options.mode ?? 2 }, (_, index) => person(index + 1)) }
+          return { mode: options.mode ?? 2, candidates: Array.from({ length: options.mode ?? 2 }, (_, index) => ({ ...person(index + 1), avatarUrl: index === 0 ? 'https://example.invalid/ef.png' : null })) }
         },
         guess: async (...args: unknown[]) => { calls.guesses.push(args); return { record: round } },
         letter: async (roundId: string) => {
@@ -169,6 +169,7 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
         optOut: async () => { calls.optOuts += 1; optedOut = true; return { optedOut: true } },
       },
     },
+    '@/src/components/Avatar': { Avatar: 'avatar' },
     '@/src/components/shun-master/ShunLetterSendAnimation': {
       SHUN_LETTER_ANIMATION_MS: 1500,
       ShunLetterSendAnimation: ({ visible, onDone }: { visible: boolean; onDone: () => void }) => visible
@@ -267,6 +268,14 @@ for (const mode of [2, 3]) {
   })
 }
 
+test('candidate cards use the shared avatar for both URLs and missing images', async t => {
+  const screen = await renderScreen(t, { record: 'round-1', side: 'in' })
+  const avatars = screen.tree.root.findAllByType('avatar' as React.ElementType)
+  assert.equal(avatars.length, 2)
+  assert.equal(avatars[0].props.uri, 'https://example.invalid/ef.png')
+  assert.equal(avatars[1].props.uri, null)
+  assert.equal(avatars[1].props.label, 'EF 2')
+})
 test('capture counter note reuses the shared animation after the server confirms', async t => {
   const screen = await renderScreen(t, { record: 'round-1', mode: 2 })
   await screen.press('EF 2')

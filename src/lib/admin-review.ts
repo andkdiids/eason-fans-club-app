@@ -2,13 +2,20 @@ import { ApiError } from '@/src/api/client'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 
 export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+export type PostManagementStatus = ReviewStatus | 'VIOLATION' | 'ALL'
 export type ReviewDecision = 'APPROVE' | 'REJECT'
 export type ReviewSourceType = 'POST' | 'SALON' | 'CREATION' | 'STICKER' | 'CONCERT' | 'TODAY'
 
 export type AdminReviewItem = {
   id: string
   sourceType: ReviewSourceType
-  status: ReviewStatus
+  status: ReviewStatus | 'VIOLATION'
+  publishedAt?: string
+  contentType?: string
+  editVersion?: string
+  salonCategoryCode?: string
+  salonCategoryEditable?: boolean
+  reports?: { id: string; status: string; reason: string }[]
   title: string
   body: string
   summary: string
@@ -17,6 +24,7 @@ export type AdminReviewItem = {
   rejectReason: string | null
   author: { name: string; uid: number | null; avatarUrl: string | null }
   media: { id: string; src: string }[]
+  history?: { id: string; action: string; actorName: string; createdAt: string; reason: string | null }[]
 }
 
 export type AdminReviewPage = {
@@ -47,7 +55,7 @@ function optionalText(value: unknown): string | null {
 function parseItem(value: unknown): AdminReviewItem | null {
   const row = record(value)
   const author = record(row?.author)
-  const itemStatus = status(row?.status)
+  const itemStatus = row?.sourceType === 'POST' && row.status === 'VIOLATION' ? 'VIOLATION' : status(row?.status)
   const sourceType = row?.sourceType
   if (!['POST', 'SALON', 'CREATION', 'STICKER', 'CONCERT', 'TODAY'].includes(String(sourceType)) || typeof row?.sourceId !== 'string' || !row.sourceId || !itemStatus || !author) return null
   return {
@@ -60,6 +68,16 @@ function parseItem(value: unknown): AdminReviewItem | null {
     category: optionalText(row.category),
     createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
     rejectReason: optionalText(row.rejectReason),
+    publishedAt: optionalText(row.publishedAt) ?? undefined,
+    contentType: optionalText(row.contentType) ?? undefined,
+    editVersion: optionalText(row.editVersion) ?? undefined,
+    salonCategoryCode: optionalText(row.salonCategoryCode) ?? undefined,
+    salonCategoryEditable: row.salonCategoryEditable === true,
+    reports: Array.isArray(row.reports) ? row.reports.flatMap(entry => {
+      const report = record(entry)
+      return report && typeof report.id === 'string' && typeof report.status === 'string' && typeof report.reason === 'string'
+        ? [{ id: report.id, status: report.status, reason: report.reason }] : []
+    }) : undefined,
     author: {
       name: typeof author.name === 'string' ? author.name : 'E院用户',
       uid: typeof author.uid === 'number' ? author.uid : null,
@@ -70,6 +88,14 @@ function parseItem(value: unknown): AdminReviewItem | null {
       const src = resolveMediaUrl(optionalText(image?.src))
       return image && typeof image.id === 'string' && src ? [{ id: image.id, src }] : []
     }) : [],
+    history: Array.isArray(row.history) ? row.history.flatMap(entry => {
+      const event = record(entry)
+      if (!event || typeof event.id !== 'string' || typeof event.action !== 'string' || typeof event.createdAt !== 'string') return []
+      return [{
+        id: event.id, action: event.action, createdAt: event.createdAt,
+        actorName: optionalText(event.actorName) ?? '管理员', reason: optionalText(event.rejectionReason),
+      }]
+    }) : undefined,
   }
 }
 
