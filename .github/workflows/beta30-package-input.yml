@@ -10,13 +10,26 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     env:
       SOURCE_SHA: 21652c2c4cded3ed76a37bee68eedf64bcdeb405
       CI: '1'
       NODE_ENV: production
       EXPO_NO_TELEMETRY: '1'
     steps:
+      - name: Reserve disk on the temporary GitHub runner
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          if [ -n "${ANDROID_HOME:-}" ] && [ "$ANDROID_HOME" = /usr/local/lib/android/sdk ]; then
+            sudo rm -rf -- /usr/local/lib/android/sdk/system-images
+          fi
+          df -h "$RUNNER_TEMP"
+          free_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          test "$free_kib" -ge 24000000
       - name: Check out the reviewed Android merge
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
