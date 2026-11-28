@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { FadeIn, LinearTransition, ReduceMotion, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { commentParts } from '@/src/lib/comment-media'
 import { reviewImageSize } from '@/src/lib/post-review-queue'
 import { Avatar } from '@/src/components/Avatar'
+import { formatPublicUid } from '@/src/lib/user-identity'
+import { RichTextRenderer } from '@/src/components/RichTextRenderer'
 import type { AdminReviewItem, ReviewDecision } from '@/src/lib/admin-review'
 import { useAppTheme } from '@/src/theme'
 
-export function postReviewSwipe(translation: number, width: number): ReviewDecision | null {
+export function postReviewSwipe(translation: number, width: number, vertical = 0): ReviewDecision | null {
   'worklet'
+  if (Math.abs(translation) <= 1.6 * Math.abs(vertical)) return null
   return Math.abs(translation) < Math.max(80, width * 0.28) ? null : translation < 0 ? 'REJECT' : 'APPROVE'
 }
 
@@ -17,50 +20,64 @@ export function postReviewImages(item: AdminReviewItem) {
   return [...new Set([...item.media.map(image => image.src), ...commentParts(item.body).filter(part => part.type === 'image').map(part => part.value)])]
 }
 
-export function PostReviewCard({ item, disabled, exit, onDecision, onExited, availableHeight = 0, pagerGesture }: {
+export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, onExited, availableHeight = 0, pagerGesture }: {
   item: AdminReviewItem
+  typeLabel?: string
   disabled: boolean
   exit: ReviewDecision | null
   onDecision: (decision: ReviewDecision) => void
-  onExited: (id: string) => void
+  onExited: (item: AdminReviewItem) => void
   availableHeight?: number
-  pagerGesture?: ReturnType<typeof Gesture.Native>
+  pagerGesture?: ReturnType<typeof Gesture.Pan>
 }) {
   const { colors } = useAppTheme()
-  const { width, height } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
   const [photo, setPhoto] = useState(0)
-  const [expanded, setExpanded] = useState(false)
   const [viewer, setViewer] = useState(false)
+  const [zoomLevel, setZoomLevel] = useState(1)
   const [mediaWidth, setMediaWidth] = useState(0)
   const [aspects, setAspects] = useState<Record<string, number>>({})
   const [failed, setFailed] = useState<Record<string, boolean>>({})
   const images = useMemo(() => postReviewImages(item), [item])
   const uri = images[photo]
-  const copy = commentParts(expanded ? item.body : item.summary || item.body)
-  const image = reviewImageSize(mediaWidth || width - 24, Math.max(100, (availableHeight || height * 0.58) - (images.length > 1 ? 120 : 86)), aspects[uri] ?? 1.25)
-  const changePhoto = (direction: number) => setPhoto(current => Math.max(0, Math.min(images.length - 1, current + direction)))
+  const copy = commentParts(item.body)
+  const hasText = Boolean(item.title || item.richContent || copy.some(part => part.type !== 'image' && part.value.trim()))
+  const split = Boolean(uri && hasText && item.sourceType === 'POST' && width >= 345 && fontScale <= 1.25)
+  const maxImageHeight = Math.max(70, (availableHeight || height * 0.58) - 135)
+  const image = reviewImageSize(mediaWidth || (split ? width * 0.42 : width - 44), !split && hasText ? Math.min(160, maxImageHeight * 0.55) : maxImageHeight, aspects[uri] ?? 1.25)
+  const changePhoto = (direction: number) => {
+    setPhoto(current => Math.max(0, Math.min(images.length - 1, current + direction)))
+    setZoomLevel(1)
+  }
   const x = useSharedValue(0)
+  const pinch = Gesture.Pinch().onEnd(event => {
+    runOnJS(setZoomLevel)(Math.min(4, Math.max(1, zoomLevel * event.scale)))
+  })
+  const gallerySwipe = Gesture.Pan().enabled(images.length > 1 && zoomLevel === 1)
+    .maxPointers(1).activeOffsetX([-20, 20]).failOffsetY([-14, 14])
+    .onEnd(event => {
+      if (Math.abs(event.translationX) >= 50) runOnJS(changePhoto)(event.translationX < 0 ? 1 : -1)
+    })
 
+  const reviewable = !item.media.some(media => media.livePhoto)
   const gesture = Gesture.Pan().enabled(!disabled && !exit && !viewer)
-    .activeOffsetX([-18, 18]).failOffsetY([-14, 14])
-    .onUpdate(event => { x.set(event.translationX) })
+    .activeOffsetX([-20, 20]).failOffsetY([-12, 12]).maxPointers(1)
+    .onUpdate(event => { if (reviewable) x.set(event.translationX) })
     .onFinalize((event, success) => {
-      const decision = success ? postReviewSwipe(event.translationX, width) : null
+      const decision = reviewable && success ? postReviewSwipe(event.translationX, width, event.translationY) : null
       if (decision) runOnJS(onDecision)(decision)
       if (decision !== 'APPROVE') x.set(withSpring(0, { reduceMotion: ReduceMotion.System }))
     })
   if (pagerGesture) gesture.blocksExternalGesture(pagerGesture)
-  const photos = Gesture.Pan().enabled(images.length > 1 && !disabled && !exit)
-    .activeOffsetX([-12, 12]).failOffsetY([-11, 11]).blocksExternalGesture(gesture)
-    .onEnd(event => { if (Math.abs(event.translationX) >= 26) runOnJS(changePhoto)(event.translationX < 0 ? 1 : -1) })
-  if (pagerGesture) photos.blocksExternalGesture(pagerGesture)
+  const bodyScroll = Gesture.Native().requireExternalGestureToFail(gesture)
+  if (pagerGesture) bodyScroll.blocksExternalGesture(pagerGesture)
 
   useEffect(() => {
     if (!exit) return
     x.set(withTiming(exit === 'APPROVE' ? width * 1.35 : -width * 1.35, { duration: 220, reduceMotion: ReduceMotion.System }, finished => {
-      if (finished) runOnJS(onExited)(item.id)
+      if (finished) runOnJS(onExited)(item)
     }))
-  }, [exit, item.id, onExited, width, x])
+  }, [exit, item, onExited, width, x])
 
   const movement = useAnimatedStyle(() => ({ transform: [
     { translateX: x.value },
@@ -78,12 +95,24 @@ export function PostReviewCard({ item, disabled, exit, onDecision, onExited, ava
   return <>
     <GestureDetector gesture={gesture}>
       <Animated.View entering={FadeIn.duration(130).reduceMotion(ReduceMotion.System)} style={[styles.card, movement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <ScrollView contentContainerStyle={styles.scroll} nestedScrollEnabled>
-          {uri ? <View onLayout={event => setMediaWidth(event.nativeEvent.layout.width)}>
-            <GestureDetector gesture={photos}>
-              <Pressable accessibilityRole="button" accessibilityLabel="查看帖子原图" disabled={disabled || failed[uri]} onPress={() => setViewer(true)}>
+        <View style={styles.author}>
+          <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
+          <View style={styles.authorCopy}>
+            <View style={styles.identity}>
+              <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{item.author.name}</Text>
+              {item.author.uid && Number.isSafeInteger(item.author.uid) && item.author.uid > 0 ? <Text style={{ color: colors.textMuted }}>· UID: {formatPublicUid(item.author.uid)}</Text> : null}
+            </View>
+            <Text style={{ color: colors.textMuted }}>{[new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }), item.category || typeLabel || '帖子'].filter(Boolean).join(' · ')}</Text>
+          </View>
+        </View>
+        <View style={[styles.content, split && styles.split]}>
+          {uri ? <View style={split ? styles.left : undefined} onLayout={event => setMediaWidth(event.nativeEvent.layout.width)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={failed[uri] ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
+                if (failed[uri]) setFailed(previous => ({ ...previous, [uri]: false }))
+                else { setZoomLevel(1); setViewer(true) }
+              }}>
                 <Animated.View layout={LinearTransition.duration(160).reduceMotion(ReduceMotion.System)} style={[styles.image, { height: image.height, backgroundColor: colors.surfaceMuted }]}>
-                  {failed[uri] ? <Text style={{ color: colors.textMuted }}>图片加载失败</Text> :
+                  {failed[uri] ? <Text style={{ color: colors.textMuted }}>图片加载失败，点击重试</Text> :
                     <Image key={uri} source={{ uri }} resizeMode="contain" accessibilityLabel={'帖子图片 ' + (photo + 1) + '/' + images.length} style={image}
                       onLoad={({ nativeEvent: { source } }) => {
                         if (source.width > 0 && source.height > 0) setAspects(previous => ({ ...previous, [uri]: source.width / source.height }))
@@ -91,48 +120,58 @@ export function PostReviewCard({ item, disabled, exit, onDecision, onExited, ava
                       onError={() => setFailed(previous => ({ ...previous, [uri]: true }))} />}
                 </Animated.View>
               </Pressable>
-            </GestureDetector>
             {controls(false)}
           </View> : null}
-          <Pressable accessibilityRole="button" accessibilityLabel={expanded ? '收起帖子正文' : '展开完整帖子'}
-            accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={[styles.copy, !uri && styles.textOnly]}>
-            <View style={styles.author}>
-              <Avatar label={item.author.name} size={40} uri={item.author.avatarUrl} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.name, { color: colors.text }]}>{item.author.name}</Text>
-                <Text style={{ color: colors.textMuted }}>{new Date(item.publishedAt || item.createdAt).toLocaleString('zh-CN', { hour12: false })}</Text>
-              </View>
-            </View>
-            {item.title ? <Text style={[styles.title, { color: colors.text }]}>{item.title}</Text> : null}
-            <Text numberOfLines={expanded ? undefined : 3} ellipsizeMode="tail" style={{ color: colors.text, lineHeight: 23 }}>{copy.filter(part => part.type === 'text').map(part => part.value).join('') || '暂无正文'}</Text>
-          </Pressable>
-        </ScrollView>
+          {hasText ? <GestureDetector gesture={bodyScroll}>
+            <ScrollView style={styles.copy} contentContainerStyle={styles.copyContent} nestedScrollEnabled>
+              {item.title ? <Text style={[styles.title, { color: colors.text }]}>{item.title}</Text> : null}
+              {item.richContent ? <RichTextRenderer content={item.richContent} fallbackText={item.body} /> :
+                copy.map((part, index) => part.type === 'text' ? <Text key={index} style={{ color: colors.text, lineHeight: 23 }}>{part.value}</Text> :
+                  <Image key={index} source={{ uri: part.value }} resizeMode="contain" style={part.type === 'image' ? styles.inlineImage : styles.sticker} />)}
+            </ScrollView>
+          </GestureDetector> : null}
+        </View>
         <Animated.View pointerEvents="none" style={[styles.feedback, reject, { borderColor: colors.danger, backgroundColor: colors.surface }]}><Text style={[styles.name, { color: colors.danger }]}>拒绝</Text></Animated.View>
         <Animated.View pointerEvents="none" style={[styles.feedback, approve, { borderColor: colors.success, backgroundColor: colors.surface }]}><Text style={[styles.name, { color: colors.success }]}>通过</Text></Animated.View>
       </Animated.View>
     </GestureDetector>
     {viewer && uri ? <Modal visible animationType="fade" onRequestClose={() => setViewer(false)}>
-      <View style={styles.viewer}>
+      <GestureHandlerRootView style={styles.viewer}>
         <Pressable style={styles.control} accessibilityRole="button" onPress={() => setViewer(false)}><Text style={styles.viewerText}>关闭原图</Text></Pressable>
-        <ScrollView contentContainerStyle={styles.fullScroll}><Image source={{ uri }} resizeMode="contain" style={{ width, height: width / (aspects[uri] ?? 1.25) }} accessibilityLabel="帖子原图" /></ScrollView>
+        <GestureDetector gesture={Gesture.Simultaneous(pinch, gallerySwipe)}>
+          <View style={styles.viewerBody} collapsable={false}>
+            <ScrollView contentContainerStyle={styles.fullScroll} nestedScrollEnabled>
+              <ScrollView horizontal scrollEnabled={zoomLevel > 1} nestedScrollEnabled>
+                <Image source={{ uri }} resizeMode="contain" style={{ width: width * zoomLevel, height: width * zoomLevel / (aspects[uri] ?? 1.25) }} accessibilityLabel="帖子原图" />
+              </ScrollView>
+            </ScrollView>
+          </View>
+        </GestureDetector>
         {controls(true)}
-      </View>
+      </GestureHandlerRootView>
     </Modal> : null}
   </>
 }
 
 const styles = StyleSheet.create({
-  card: { flexShrink: 1, borderWidth: 1, borderRadius: 20, marginHorizontal: 12, marginVertical: 4, overflow: 'hidden' },
-  scroll: { flexGrow: 0 },
+  card: { flex: 1, minHeight: 0, borderWidth: 1, borderRadius: 20, marginHorizontal: 12, marginVertical: 4, overflow: 'hidden' },
+  content: { flex: 1, minHeight: 0, paddingHorizontal: 10, gap: 10 },
+  split: { flexDirection: 'row' },
+  left: { width: '46%', minWidth: 0 },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  authorCopy: { flex: 1, minWidth: 0 },
+  inlineImage: { width: '100%', height: 120 },
+  sticker: { width: 56, height: 56 },
   image: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   photoControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly' },
   control: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
-  copy: { gap: 12, padding: 16 },
-  textOnly: { minHeight: 230, justifyContent: 'center' },
-  author: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  name: { fontSize: 16, fontWeight: '700' },
+  copy: { flex: 1, minWidth: 0, minHeight: 0 },
+  copyContent: { gap: 8, paddingBottom: 12 },
+  author: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 },
+  name: { flexShrink: 1, fontSize: 16, fontWeight: '700' },
   title: { fontSize: 20, fontWeight: '700' },
   viewer: { flex: 1, backgroundColor: '#121212', paddingVertical: 20 },
+  viewerBody: { flex: 1 },
   viewerText: { color: '#fff', textAlign: 'center' },
   fullScroll: { flexGrow: 1, justifyContent: 'center' },
   feedback: { position: 'absolute', top: 14, alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 8, borderWidth: 2, borderRadius: 8 },

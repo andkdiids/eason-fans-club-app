@@ -14,7 +14,7 @@ export function reviewErrorStatus(error: unknown) {
 
 export function createPostReviewQueue(api: {
   submit: (operation: ReviewOperation) => Promise<void>
-  lookup: (id: string) => Promise<AdminReviewItem>
+  lookup: (id: string, type: AdminReviewItem['sourceType']) => Promise<AdminReviewItem>
   update: (records: readonly ReviewRecord[]) => void
   confirmed?: (operation: ReviewOperation) => void
   denied: () => void
@@ -55,7 +55,7 @@ export function createPostReviewQueue(api: {
       if (!stopped && (code === 401 || code === 403)) deny()
       if (!stopped && code === 409) {
         try {
-          item = await api.lookup(item.id)
+          item = await api.lookup(item.id, item.sourceType)
           if (item.status !== 'PENDING') status = 'ALREADY_HANDLED'
         } catch (lookupError) {
           const lookupCode = reviewErrorStatus(lookupError)
@@ -66,7 +66,7 @@ export function createPostReviewQueue(api: {
     } finally {
       if (!stopped) {
         if (status === 'SERVER_CONFIRMED') api.confirmed?.(operation)
-        records.set(item.id, { ...operation, item, status })
+        records.set(reviewItemKey(operation.item), { ...operation, item, status })
         notify()
       }
       running--
@@ -84,25 +84,32 @@ export function createPostReviewQueue(api: {
 
   return {
     enqueue(operation: ReviewOperation) {
-      if (stopped || records.has(operation.item.id) || operation.item.sourceType !== 'POST' || operation.item.status !== 'PENDING') return false
-      records.set(operation.item.id, { ...operation, status: 'LOCAL_PENDING' })
+      const key = reviewItemKey(operation.item)
+      if (stopped || records.has(key) || operation.item.status !== 'PENDING') return false
+      records.set(key, { ...operation, status: 'LOCAL_PENDING' })
       waiting.push(operation)
       notify()
       drain()
       return true
     },
-    forgetFailed(id: string) {
-      if (records.get(id)?.status !== 'FAILED') return false
-      return records.delete(id)
+    forgetFailed(id: string, type: AdminReviewItem['sourceType'] = 'POST') {
+      const key = reviewItemKey({ id, sourceType: type })
+      if (records.get(key)?.status !== 'FAILED') return false
+      return records.delete(key)
     },
     stop,
   }
 }
 
+export function reviewItemKey(item: Pick<AdminReviewItem, 'id' | 'sourceType'>): string {
+  return item.sourceType === 'POST' ? item.id : `${item.sourceType}:${item.id}`
+}
+
 export function mergePendingPosts(current: readonly AdminReviewItem[], incoming: readonly AdminReviewItem[], excluded: ReadonlySet<string>) {
-  const unique = new Map(current.map(item => [item.id, item]))
+  const unique = new Map(current.map(item => [reviewItemKey(item), item]))
   for (const item of incoming) {
-    if (item.sourceType === 'POST' && item.status === 'PENDING' && !excluded.has(item.id) && !unique.has(item.id)) unique.set(item.id, item)
+    const key = reviewItemKey(item)
+    if (item.status === 'PENDING' && !excluded.has(key) && !unique.has(key)) unique.set(key, item)
   }
   return [...unique.values()]
 }

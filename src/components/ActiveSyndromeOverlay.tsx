@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { SymbolView } from 'expo-symbols'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, { scrollTo, useAnimatedRef, useAnimatedScrollHandler, useSharedValue, runOnJS } from 'react-native-reanimated'
 import { apiClient } from '@/src/api/client'
+import { adminReviewsApi } from '@/src/api/admin-reviews'
+import { subscribeAdminReviewDecision } from '@/src/lib/admin-review-events'
 import { growthApi } from '@/src/api/growth'
 import { notificationsApi } from '@/src/api/notifications'
 import { PostReviewDeck } from '@/src/components/PostReviewDeck'
@@ -35,8 +37,9 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const { colors } = useAppTheme()
   const { status: authStatus } = useAuth()
   const review = usePostReviewAccess()
+  const { scope: reviewScope, revoke: revokeReview } = review
   const hasReviews = Boolean(review.scope)
-  const pagerGesture = useMemo(() => Gesture.Native(), [])
+  const [reviewCount, setReviewCount] = useState<{ scope: string; count: number } | null>(null)
   const router = useRouter()
   const reduceMotion = useReduceMotion()
   // Resolve the Tabs layout explicitly. The implicit navigation object can be
@@ -75,6 +78,27 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
     void reload()
   }, [reload]))
 
+  useFocusEffect(useCallback(() => {
+    if (!reviewScope) return
+    const scope = reviewScope
+    let sequence = 0
+    let active = true
+    const refresh = async () => {
+      const request = ++sequence
+      try {
+        const result = await adminReviewsApi.list('PENDING')
+        if (active && request === sequence) setReviewCount({ scope, count: result.counts.pending })
+      } catch (error) {
+        if (active && request === sequence && typeof error === 'object' && error && 'status' in error && (error.status === 401 || error.status === 403)) revokeReview()
+      }
+    }
+    void refresh()
+    const unsubscribe = subscribeAdminReviewDecision(() => { void refresh() })
+    const appState = AppState.addEventListener('change', value => { if (value === 'active') void refresh() })
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void refresh() }, 30000)
+    return () => { active = false; unsubscribe(); appState.remove(); clearInterval(timer) }
+  }, [reviewScope, revokeReview]))
+
   const onPagerScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       pagerProgress.value = Math.max(0, Math.min(ACTIVE_TAB_COUNT - 1 + Number(hasReviews), event.contentOffset.x / Math.max(1, width)))
@@ -111,6 +135,18 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
       scrollTo(pagerRef, width * activeTabIndex(next, hasReviews), 0, !reduceMotion)
       if (reduceMotion) runOnJS(setActiveTab)(next)
     }), [activeTab, hasReviews, pagerRef, reduceMotion, width])
+
+  // On Android the native ScrollView can intercept the pointer stream before
+  // the card wins. Use a coordinated pager pan while the review page is active.
+  const reviewPagerGesture = useMemo(() => Gesture.Pan().enabled(activeTab === 'reviews')
+    .activeOffsetX([-20, 20]).failOffsetY([-12, 12]).maxPointers(1)
+    // Reads the Pager ref only after the handler runs, via onTabChange.
+    // eslint-disable-next-line react-hooks/refs
+    .onEnd(event => {
+      if (event.translationX < -45 && Math.abs(event.translationX) > 1.6 * Math.abs(event.translationY)) {
+        runOnJS(onTabChange)('chat')
+      }
+    }), [activeTab, onTabChange])
 
   const goToTask = useCallback((task: ActiveSyndromeTask) => {
     const navigation = resolveTaskNavigation(task)
@@ -153,12 +189,14 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
           {unreadCount !== null && unreadCount > 0 ? <Text style={[styles.notificationBadge, { backgroundColor: colors.accent }]}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
         </Pressable>
       </View>
-      <GestureDetector gesture={headerGesture}><View collapsable={false}><ActiveTabsHeader activeTab={activeTab} onTabChange={onTabChange} pagerProgress={pagerProgress} hasReviews={hasReviews} /></View></GestureDetector>
+      <GestureDetector gesture={headerGesture}><View collapsable={false}><ActiveTabsHeader activeTab={activeTab} onTabChange={onTabChange} pagerProgress={pagerProgress} hasReviews={hasReviews}
+        pendingReviews={reviewCount?.scope === review.scope ? reviewCount?.count : undefined} /></View></GestureDetector>
       {error && overview ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: colors.danger }]}>刷新失败，当前显示上次加载的数据</Text><Text style={{ color: colors.accent }} onPress={() => void reload()}>重试</Text></View> : null}
-      <GestureDetector gesture={pagerGesture}><HorizontalPager
+      <GestureDetector gesture={reviewPagerGesture}><HorizontalPager
         ref={pagerRef}
         testID="active-syndrome-pager"
         horizontal
+        scrollEnabled={activeTab !== 'reviews'}
         pagingEnabled
         bounces={false}
         directionalLockEnabled
@@ -177,7 +215,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
         contentContainerStyle={styles.pagerContent}
       >
         {review.scope ? <View key="reviews" style={{ width, flex: 1 }}>
-          {activeTab === 'reviews' ? <PostReviewDeck key={review.scope} scope={review.scope} onDenied={review.revoke} pagerGesture={pagerGesture} /> : null}
+          {activeTab === 'reviews' ? <PostReviewDeck key={review.scope} scope={review.scope} onDenied={review.revoke} pagerGesture={reviewPagerGesture} /> : null}
         </View> : null}
         <View key="chat" style={{ width, flex: 1 }}>
           <ActiveMessagesPanel active={activeTab === 'chat'} />

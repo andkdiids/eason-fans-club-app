@@ -5,7 +5,8 @@ type ManagedPost = {
   id: string; title: string; content: string; summary: string | null; moderationStatus: string; contentType: string
   createdAt: string; publishedAt: string | null; rejectionReason: string | null
   User: { uid: number; nickname: string | null; Profile: { displayName: string; avatarUrl: string | null } | null }
-  Board: { name: string }; PostMedia: { id: string; url: string | null }[]
+  richContent?: unknown
+  Board: { name: string }; PostMedia: { id: string; url: string | null; videoUrl?: string | null; thumbnail?: string | null }[]
   PostModerationHistory: unknown[]; reports?: unknown[]
 }
 
@@ -18,10 +19,10 @@ export const adminReviewsApi = {
     )
     const items = result.posts.map(post => ({
       sourceId: post.id, sourceType: 'POST', status: post.moderationStatus, title: post.title, body: post.content,
-      summary: post.summary || post.content, category: post.Board.name, createdAt: post.createdAt,
+      richContent: post.richContent, summary: post.summary || post.content, category: post.Board.name, createdAt: post.createdAt,
       publishedAt: post.publishedAt, contentType: post.contentType, rejectReason: post.rejectionReason,
       author: { name: post.User.Profile?.displayName || post.User.nickname, uid: post.User.uid, avatarUrl: post.User.Profile?.avatarUrl },
-      media: post.PostMedia.map(media => ({ id: media.id, src: media.url })),
+      media: post.PostMedia.map(media => ({ id: media.id, src: media.url || media.thumbnail, livePhoto: Boolean(media.videoUrl) })),
       history: post.PostModerationHistory, reports: post.reports,
     }))
     return normalizeAdminReviewPage({ ...result, items, targetItem: postId ? items.find(item => item.sourceId === postId) : null, types: ['POST'] })
