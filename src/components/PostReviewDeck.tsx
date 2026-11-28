@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
@@ -13,10 +14,11 @@ import { useAppTheme } from '@/src/theme'
 
 let lastSession: { scope: string; uncertain: number } | null = null
 
-export function PostReviewDeck({ scope, onDenied, initial, pagerGesture }: {
+export function PostReviewDeck({ scope, onDenied, initial, initialActions, pagerGesture }: {
   scope: string
   onDenied: () => void
   initial?: AdminReviewItem
+  initialActions?: ReactNode
   pagerGesture?: ReturnType<typeof Gesture.Native>
 }) {
   const { colors } = useAppTheme()
@@ -205,6 +207,7 @@ export function PostReviewDeck({ scope, onDenied, initial, pagerGesture }: {
   const confirmed = records.filter(record => record.status === 'SERVER_CONFIRMED').length
   const bottom = Math.max(28, Math.min(68, height * 0.078)) + insets.bottom
   return <View style={styles.deck}>
+    {current && current.id === initial?.id ? <View style={styles.initialActions}>{initialActions}</View> : null}
     {pending || failed || confirmed || uncertain ? <View style={styles.status}>
       <Text accessibilityLiveRegion="polite" style={{ color: failed ? colors.danger : colors.textMuted }}>
         {failed ? '有审核未确认' : uncertain ? '上次操作未确认，已重新查询待审核队列' : pending ? `${pending} 项等待确认` : `已确认 ${confirmed} 项`}
@@ -260,6 +263,7 @@ export function PostReviewDeck({ scope, onDenied, initial, pagerGesture }: {
 }
 
 const styles = StyleSheet.create({
+  initialActions: { alignSelf: 'flex-end' },
   deck: { flex: 1, minHeight: 0, overflow: 'hidden' },
   stage: { flex: 1, minHeight: 0, justifyContent: 'center' },
   cardSlot: { flex: 1, minHeight: 0, justifyContent: 'center' },
