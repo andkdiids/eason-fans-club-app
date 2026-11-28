@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useNavigation, useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { SymbolView } from 'expo-symbols'
-import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, { scrollTo, useAnimatedRef, useAnimatedScrollHandler, useSharedValue, runOnJS } from 'react-native-reanimated'
 import { apiClient } from '@/src/api/client'
 import { growthApi } from '@/src/api/growth'
 import { notificationsApi } from '@/src/api/notifications'
+import { PostReviewDeck } from '@/src/components/PostReviewDeck'
+import { usePostReviewAccess } from '@/src/components/usePostReviewAccess'
 import { Screen } from '@/src/components/Screen'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ActiveContactsPanel } from '@/src/components/active/ActiveContactsPanel'
@@ -31,6 +34,9 @@ const ACTIVE_TAB_COUNT = 4
 export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: ActiveSyndromeScreenProps) {
   const { colors } = useAppTheme()
   const { status: authStatus } = useAuth()
+  const review = usePostReviewAccess()
+  const hasReviews = Boolean(review.scope)
+  const pagerGesture = useMemo(() => Gesture.Native(), [])
   const router = useRouter()
   const reduceMotion = useReduceMotion()
   // Resolve the Tabs layout explicitly. The implicit navigation object can be
@@ -42,12 +48,13 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<unknown | null>(null)
   const requestSerial = useRef(0)
-  const [activeTab, setActiveTab] = useState<ActiveTabKey>('today')
+  const [selectedTab, setActiveTab] = useState<ActiveTabKey>('today')
+  const activeTab = selectedTab === 'reviews' && !hasReviews ? 'today' : selectedTab
   const pagerProgress = useSharedValue(activeTabIndex('today'))
   const { width: windowWidth } = useWindowDimensions()
   const [measuredPagerWidth, setMeasuredPagerWidth] = useState(0)
   const width = measuredPagerWidth || windowWidth
-  const pagerRef = useRef<ScrollView>(null)
+  const pagerRef = useAnimatedRef<ScrollView>()
 
   const reload = useCallback(async () => {
     const serial = ++requestSerial.current
@@ -70,28 +77,38 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
 
   const onPagerScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
-      pagerProgress.value = Math.max(0, Math.min(ACTIVE_TAB_COUNT - 1, event.contentOffset.x / Math.max(1, width)))
+      pagerProgress.value = Math.max(0, Math.min(ACTIVE_TAB_COUNT - 1 + Number(hasReviews), event.contentOffset.x / Math.max(1, width)))
     },
-  }, [width])
+  }, [width, hasReviews])
 
   const onPagerSettled = useCallback((event: { nativeEvent: { contentOffset: { x: number } } }) => {
     const index = Math.round(event.nativeEvent.contentOffset.x / Math.max(1, width))
-    setActiveTab(activeTabKeyAt(index))
-  }, [width])
+    setActiveTab(activeTabKeyAt(index, hasReviews))
+  }, [width, hasReviews])
 
   const onTabChange = useCallback((nextTab: ActiveTabKey) => {
     if (nextTab === activeTab) return
-    pagerRef.current?.scrollTo({ x: width * activeTabIndex(nextTab), y: 0, animated: !reduceMotion })
+    pagerRef.current?.scrollTo({ x: width * activeTabIndex(nextTab, hasReviews), y: 0, animated: !reduceMotion })
     if (reduceMotion) setActiveTab(nextTab)
-  }, [activeTab, reduceMotion, width])
+  }, [activeTab, hasReviews, pagerRef, reduceMotion, width])
 
   useEffect(() => {
+    if (selectedTab === 'reviews' && !hasReviews) setActiveTab('today')
     const frame = requestAnimationFrame(() => {
-      pagerProgress.value = activeTabIndex(activeTab)
-      pagerRef.current?.scrollTo({ x: width * activeTabIndex(activeTab), y: 0, animated: false })
+      pagerProgress.value = activeTabIndex(activeTab, hasReviews)
+      pagerRef.current?.scrollTo({ x: width * activeTabIndex(activeTab, hasReviews), y: 0, animated: false })
     })
     return () => cancelAnimationFrame(frame)
-  }, [activeTab, pagerProgress, width])
+  }, [activeTab, hasReviews, pagerProgress, pagerRef, selectedTab, width])
+
+  const headerGesture = useMemo(() => Gesture.Pan().enabled(hasReviews).activeOffsetX([-18, 18]).failOffsetY([-12, 12])
+    .onEnd(event => {
+      if (Math.abs(event.translationX) < 42) return
+      const direction = event.translationX < 0 ? 1 : -1
+      const next = activeTabKeyAt(activeTabIndex(activeTab, hasReviews) + direction, hasReviews)
+      scrollTo(pagerRef, width * activeTabIndex(next, hasReviews), 0, !reduceMotion)
+      if (reduceMotion) runOnJS(setActiveTab)(next)
+    }), [activeTab, hasReviews, pagerRef, reduceMotion, width])
 
   const goToTask = useCallback((task: ActiveSyndromeTask) => {
     const navigation = resolveTaskNavigation(task)
@@ -134,9 +151,9 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
           {unreadCount !== null && unreadCount > 0 ? <Text style={[styles.notificationBadge, { backgroundColor: colors.accent }]}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
         </Pressable>
       </View>
-      <ActiveTabsHeader activeTab={activeTab} onTabChange={onTabChange} pagerProgress={pagerProgress} />
+      <GestureDetector gesture={headerGesture}><View collapsable={false}><ActiveTabsHeader activeTab={activeTab} onTabChange={onTabChange} pagerProgress={pagerProgress} hasReviews={hasReviews} /></View></GestureDetector>
       {error && overview ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: colors.danger }]}>刷新失败，当前显示上次加载的数据</Text><Text style={{ color: colors.accent }} onPress={() => void reload()}>重试</Text></View> : null}
-      <HorizontalPager
+      <GestureDetector gesture={pagerGesture}><HorizontalPager
         ref={pagerRef}
         testID="active-syndrome-pager"
         horizontal
@@ -157,19 +174,22 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
         style={styles.pager}
         contentContainerStyle={styles.pagerContent}
       >
-        <View style={{ width, flex: 1 }}>
+        {review.scope ? <View key="reviews" style={{ width, flex: 1 }}>
+          {activeTab === 'reviews' ? <PostReviewDeck key={review.scope} scope={review.scope} onDenied={review.revoke} pagerGesture={pagerGesture} /> : null}
+        </View> : null}
+        <View key="chat" style={{ width, flex: 1 }}>
           <ActiveMessagesPanel active={activeTab === 'chat'} />
         </View>
-        <View style={{ width, flex: 1 }}>
+        <View key="friends" style={{ width, flex: 1 }}>
           <ActiveContactsPanel active={activeTab === 'friends'} />
         </View>
-        <View style={{ width, flex: 1 }}>
+        <View key="today" style={{ width, flex: 1 }}>
           <ActiveTodayPanel overview={overview} loading={loading} error={error} loadErrorCopy={loadErrorCopy} onReload={() => void reload()} onTaskPress={goToTask} />
         </View>
-        <View style={{ width, flex: 1 }}>
+        <View key="new-life" style={{ width, flex: 1 }}>
           <ActiveNewLifePanel overview={overview} dataSource={dataSource} reload={reload} setError={setError} onTaskPress={goToTask} />
         </View>
-      </HorizontalPager>
+      </HorizontalPager></GestureDetector>
     </View>
   </Screen>
 }

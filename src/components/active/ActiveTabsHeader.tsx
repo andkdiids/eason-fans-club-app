@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Reanimated, { interpolateColor, useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
-import { ACTIVE_TAB_KEYS, type ActiveTabKey } from '@/src/lib/active-pager-swipe'
+import { type ActiveTabKey } from '@/src/lib/active-pager-swipe'
 import { useAppTheme } from '@/src/theme'
 
 export const ACTIVE_TAB_DEFS: readonly { key: ActiveTabKey; label: string; icon: { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol } }[] = [
@@ -11,6 +11,8 @@ export const ACTIVE_TAB_DEFS: readonly { key: ActiveTabKey; label: string; icon:
   { key: 'today', label: '今天只做一件事', icon: { ios: 'checkmark.circle', android: 'task_alt', web: 'task_alt' } },
   { key: 'new-life', label: '新生活', icon: { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' } },
 ]
+
+const REVIEW_TAB_DEF: (typeof ACTIVE_TAB_DEFS)[number] = { key: 'reviews', label: '审核中心', icon: { ios: 'checkmark.circle', android: 'task_alt', web: 'task_alt' } }
 
 const AnimatedText = Reanimated.createAnimatedComponent(Text)
 
@@ -50,7 +52,8 @@ function AnimatedTabIcon({ icon, index, pagerProgress, activeColor, inactiveColo
   </View>
 }
 
-export function ActiveTabsHeader({ activeTab, onTabChange, pagerProgress }: {
+export function ActiveTabsHeader({ activeTab, onTabChange, pagerProgress, hasReviews = false }: {
+  hasReviews?: boolean
   activeTab: ActiveTabKey
   onTabChange: (key: ActiveTabKey) => void
   pagerProgress: SharedValue<number>
@@ -58,18 +61,20 @@ export function ActiveTabsHeader({ activeTab, onTabChange, pagerProgress }: {
   const { colors } = useAppTheme()
   const [tabsWidth, setTabsWidth] = useState(0)
 
+  const definitions = hasReviews ? [REVIEW_TAB_DEF, ...ACTIVE_TAB_DEFS] : ACTIVE_TAB_DEFS
+  const tabCount = definitions.length
   const indicatorStyle = useAnimatedStyle(() => {
-    const progress = Math.max(0, Math.min(ACTIVE_TAB_KEYS.length - 1, pagerProgress.value))
-    const tabWidth = tabsWidth / ACTIVE_TAB_KEYS.length
+    const progress = Math.max(0, Math.min(tabCount - 1, pagerProgress.value))
+    const tabWidth = tabsWidth / tabCount
     return { transform: [{ translateX: tabWidth * progress + (tabWidth - 20) / 2 }] }
-  }, [tabsWidth])
+  }, [tabsWidth, tabCount])
 
   return <View
     style={[styles.tabs, { borderBottomColor: colors.border }]}
     onLayout={(event) => setTabsWidth(event.nativeEvent.layout.width)}
     testID="active-tabs-header"
   >
-    {ACTIVE_TAB_DEFS.map((item, index) => (
+    {definitions.map((item, index) => (
       <Pressable
         key={item.key}
         accessibilityRole="tab"

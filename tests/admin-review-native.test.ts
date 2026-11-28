@@ -83,7 +83,7 @@ test('admin and direct review routes use the fresh Server-filtered native guard'
   assert.match(admin, /useNativeAdminAccess\(\)/)
   assert.match(list, /useNativeAdminAccess\(\)/)
   assert.match(detail, /useNativeAdminAccess\(\)/)
-  assert.match(admin, /router\.push\('\/admin\/reviews'\)/)
+  assert.match(admin, /module\.id !== 'posts' && module\.id !== 'content-safety'/)
   assert.doesNotMatch(`${admin}${list}${detail}`, /WebView|WebBrowser|Linking\.openURL/)
 })
 

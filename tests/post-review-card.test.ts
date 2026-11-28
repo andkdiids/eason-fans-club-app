@@ -21,13 +21,13 @@ test('post review requires the distance threshold in either direction', () => {
   assert.match(source, /x\.set\(withSpring\(0/)
 })
 
-test('buttons and swipe share a guarded decision path with immediate approval and conflict refresh', () => {
-  assert.match(detail, /onDecision=\{requestPostDecision\}/)
-  assert.match(detail, /onPress=\{\(\) => requestPostDecision\('APPROVE'\)\}/)
-  assert.match(detail, /onPress=\{\(\) => requestPostDecision\('REJECT'\)\}/)
-  assert.match(detail, /decision === 'APPROVE'\) void decide\(decision\)/)
-  assert.match(detail, /busyRef\.current = true[\s\S]*await adminReviewsApi\.decide\(item\.id/)
-  assert.match(detail, /cause\.status === 409[\s\S]*await load\(item\.id, true\)/)
-  assert.match(detail, /cause\.status === 401 \|\| cause\.status === 403[\s\S]*setItem\(null\)/)
-  assert.match(detail, /if \(pendingPost\) \{ moveNext = true; setExit\(decision\) \}/)
+test('the card and multi-image gesture take priority over the pager within their own regions', () => {
+  assert.match(source, /gesture\.blocksExternalGesture\(pagerGesture\)/)
+  assert.match(source, /blocksExternalGesture\(gesture\)/)
+  assert.match(source, /photos\.blocksExternalGesture\(pagerGesture\)/)
+  assert.match(source, /failOffsetY/)
+  assert.match(source, /withTiming/)
+  assert.match(source, /resizeMode="contain"/)
+  assert.match(source, /图片加载失败/)
+  assert.match(detail, /postAccess\.scope && pendingPost[\s\S]*<PostReviewDeck/)
 })

@@ -299,6 +299,10 @@ export class ApiClient {
     this.activeSessionControllers.clear()
   }
 
+  getSessionGeneration() {
+    return this.authGeneration
+  }
+
   getAccessToken() {
     return this.sessionManager?.getAccessToken() || null
   }

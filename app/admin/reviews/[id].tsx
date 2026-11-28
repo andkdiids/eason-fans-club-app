@@ -3,7 +3,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native'
 import { adminReviewsApi } from '@/src/api/admin-reviews'
 import { getUserFacingErrorMessage,  ApiError  } from '@/src/api/client'
-import { PostReviewCard } from '@/src/components/PostReviewCard'
+import { PostReviewDeck } from '@/src/components/PostReviewDeck'
+import { usePostReviewAccess } from '@/src/components/usePostReviewAccess'
 import { Screen } from '@/src/components/Screen'
 import { useNativeAdminAccess } from '@/src/components/useNativeAdminAccess'
 import type { AdminReviewItem, ReviewDecision, ReviewSourceType } from '@/src/lib/admin-review'
@@ -22,7 +23,9 @@ export default function AdminReviewDetailScreen() {
   const sourceId = typeof rawId === 'string' ? rawId : ''
   const sourceType = (['POST', 'SALON', 'CREATION', 'STICKER', 'CONCERT', 'TODAY'].includes(rawSourceType || '') ? rawSourceType : 'POST') as ReviewSourceType
   const theme = useAppTheme()
-  const access = useNativeAdminAccess()
+  const adminAccess = useNativeAdminAccess()
+  const postAccess = usePostReviewAccess(sourceType === 'POST')
+  const access = sourceType === 'POST' && !postAccess.scope ? 'denied' : adminAccess
   const activeId = useRef(sourceId)
   const [item, setItem] = useState<AdminReviewItem | null>(null)
   const [loading, setLoading] = useState(false)
@@ -32,9 +35,6 @@ export default function AdminReviewDetailScreen() {
   const [rejectOpen, setRejectOpen] = useState(false)
   const [rejectReason, setRejectReason] = useState('')
   const [salonDraft, setSalonDraft] = useState<{ title: string; content: string; category?: string } | null>(null)
-  const [exit, setExit] = useState<ReviewDecision | null>(null)
-  const [queueDone, setQueueDone] = useState(false)
-  const [queueRetry, setQueueRetry] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const pendingPost = item?.sourceType === 'POST' && item.status === 'PENDING'
   const canRevoke = managedPost && item?.sourceType === 'POST' && item.status === 'APPROVED'
@@ -42,7 +42,6 @@ export default function AdminReviewDetailScreen() {
     if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
       setItem(null)
       setMoreOpen(false)
-      setQueueRetry(false)
       setRejectOpen(false)
       setRejectReason('')
       setSalonDraft(null)
@@ -69,44 +68,18 @@ export default function AdminReviewDetailScreen() {
     else { setItem(null); setRejectReason(''); setRejectOpen(false); setMoreOpen(false) }
   }, [access, load, sourceId])
 
-  const advance = useCallback(async () => {
-    setItem(null)
-    setExit(null)
-    setQueueRetry(true)
-    setBusy(true)
-    busyRef.current = true
-    setError(null)
-    try {
-      const page = managedPost ? await adminReviewsApi.posts('PENDING', 1) : await adminReviewsApi.list('PENDING', 1, 'POST')
-      const candidate = page.items.find(next => next.id !== item?.id && next.sourceType === 'POST' && next.status === 'PENDING')
-      if (candidate) activeId.current = candidate.id
-      setItem(candidate ?? null)
-      setQueueDone(!candidate)
-      setQueueRetry(false)
-    } catch (cause) {
-      handleError(cause, '下一篇待审核帖子加载失败')
-    } finally {
-      setBusy(false)
-      busyRef.current = false
-    }
-  }, [handleError, item?.id, managedPost])
-
-  const onExited = useCallback(() => { void advance() }, [advance])
-
   const decide = useCallback(async (decision: ReviewDecision, reason = '') => {
     if (access !== 'allowed' || !item || (item.status !== 'PENDING' && !(canRevoke && decision === 'REJECT')) || busyRef.current) return
     busyRef.current = true
     setBusy(true)
     setError(null)
-    let moveNext = false
     try {
       if (canRevoke) await adminReviewsApi.revokeApprovedPost(item.id, reason)
       else await adminReviewsApi.decide(item.id, item.sourceType, decision, reason)
       publishAdminReviewDecision({ sourceId: item.id, sourceType: item.sourceType, decision })
       setRejectOpen(false)
       if (Platform.OS === 'android') ToastAndroid.show(decision === 'APPROVE' ? '已通过审核' : '已拒绝', ToastAndroid.SHORT)
-      if (pendingPost) { moveNext = true; setExit(decision) }
-      else if (canRevoke) await load()
+      if (canRevoke) await load()
       else if (router.canGoBack()) router.back()
       else router.replace({ pathname: '/admin/reviews', params: managedPost ? { mode: 'posts' } : {} })
     } catch (cause) {
@@ -116,18 +89,10 @@ export default function AdminReviewDetailScreen() {
         await load(item.id, true)
       }
     } finally {
-      if (!moveNext) {
-        busyRef.current = false
-        setBusy(false)
-      }
+      busyRef.current = false
+      setBusy(false)
     }
-  }, [access, item, load, router, handleError, managedPost, canRevoke, pendingPost])
-
-  const requestPostDecision = useCallback((decision: ReviewDecision) => {
-    if (busyRef.current || rejectOpen) return
-    if (decision === 'APPROVE') void decide(decision)
-    else { setRejectReason(''); setRejectOpen(true) }
-  }, [decide, rejectOpen])
+  }, [access, item, load, router, handleError, managedPost, canRevoke])
 
   const saveSalon = () => {
     if (!item?.editVersion || item.sourceType !== 'SALON' || item.status !== 'APPROVED' || !salonDraft || busyRef.current) return
@@ -170,17 +135,8 @@ export default function AdminReviewDetailScreen() {
       </View>
       {access !== 'allowed' ? <View style={styles.center}>{access === 'checking' ? <ActivityIndicator color={theme.colors.accent} /> : <Text style={[styles.message, { color: theme.colors.textMuted }]}>{access === 'denied' ? '无权访问审核内容' : '暂时无法验证后台权限'}</Text>}</View> : null}
       {access === 'allowed' && loading && !item ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
-      {access === 'allowed' && error && !item ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void (queueRetry ? advance() : load())} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
-      {access === 'allowed' && !item && busy && !error ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
-      {access === 'allowed' && queueDone && !item ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>暂无待审核内容</Text></View> : null}
-      {access === 'allowed' && pendingPost && item ? <View style={styles.deck}>
-        <PostReviewCard key={item.id} item={item} disabled={busy || rejectOpen || moreOpen} exit={exit} onDecision={requestPostDecision} onExited={onExited} />
-        {error ? <Text accessibilityRole="alert" style={[styles.message, { color: theme.colors.danger }]}>{error}</Text> : null}
-        <View style={styles.cardActions}>
-          <Pressable accessibilityRole="button" accessibilityLabel="拒绝帖子" disabled={busy || rejectOpen} onPress={() => requestPostDecision('REJECT')} style={[styles.roundAction, { borderColor: theme.colors.danger }]}><Text style={[styles.glyph, { color: theme.colors.danger }]}>×</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="通过帖子" disabled={busy || rejectOpen} onPress={() => requestPostDecision('APPROVE')} style={[styles.roundAction, { borderColor: theme.colors.success }]}><Text style={[styles.glyph, { color: theme.colors.success }]}>✓</Text></Pressable>
-        </View>
-      </View> : null}
+      {access === 'allowed' && error && !item ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
+      {access === 'allowed' && postAccess.scope && pendingPost && item ? <PostReviewDeck key={postAccess.scope + ':' + item.id} scope={postAccess.scope} onDenied={postAccess.revoke} initial={item} /> : null}
       {access === 'allowed' && item && !pendingPost ? <>
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.authorRow}>
@@ -259,10 +215,6 @@ export default function AdminReviewDetailScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  deck: { flex: 1, justifyContent: 'space-between', overflow: 'hidden' },
-  cardActions: { flexDirection: 'row', justifyContent: 'space-evenly', padding: 18 },
-  roundAction: { width: 66, height: 66, borderRadius: 33, borderWidth: 2, justifyContent: 'center', alignItems: 'center' },
-  glyph: { fontSize: 38, fontWeight: '600' },
   header: { height: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   backGlyph: { fontSize: 32, lineHeight: 34 },
