@@ -47,25 +47,28 @@ test('deck advances before a delayed response, preserves rejection draft and rel
     '@/src/lib/post-review-queue': model,
     '@/src/theme': { useAppTheme: () => theme },
   }
-  const module = { exports: {} as { PostReviewDeck: React.ComponentType<{ scope: string; onDenied: () => void }> } }
+  const module = { exports: {} as { PostReviewDeck: React.ComponentType<{ scope: string; onDenied: () => void; initial: AdminReviewItem; initialActions: React.ReactNode }> } }
   runInNewContext(js, { module, exports: module.exports, require: (name: string) => modules[name] })
   let tree!: Renderer.ReactTestRenderer
-  await act(async () => { tree = Renderer.create(React.createElement(module.exports.PostReviewDeck, { scope: 'admin:1', onDenied: () => { denied = true } })) })
+  await act(async () => { tree = Renderer.create(React.createElement(module.exports.PostReviewDeck, { scope: 'admin:1', initial: available[0], initialActions: React.createElement('text', {}, '原帖菜单'), onDenied: () => { denied = true } })) })
   t.after(async () => { await act(async () => tree.unmount()) })
   const current = () => tree.root.findAllByType('card' as React.ElementType).find(node => !node.props.exit)!
   const button = (text: string) => tree.root.findAllByType('button' as React.ElementType)
     .find(node => node.findAllByType('text' as React.ElementType).some(label => label.children[0] === text))!
   const approve = () => tree.root.findByProps({ accessibilityLabel: '通过帖子' }).props.onPress()
+  assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 1)
   const original = current()
   await act(async () => { original.props.onDecision('APPROVE'); approve() })
   assert.deepEqual(submissions, [['a', 'POST', 'APPROVE', '']])
   assert.equal(current().props.item.id, 'b')
+  assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 0)
   assert.deepEqual(events, [])
 
   await act(async () => current().props.onDecision('REJECT'))
   await act(async () => tree.root.findByType('input' as React.ElementType).props.onChangeText('  原因  '))
   await act(async () => button('取消').props.onPress())
   assert.equal(current().props.item.id, 'b')
+  assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 0)
   await act(async () => current().props.onDecision('REJECT'))
   assert.equal(tree.root.findByType('input' as React.ElementType).props.value, '  原因  ')
   await act(async () => button('确认拒绝').props.onPress())

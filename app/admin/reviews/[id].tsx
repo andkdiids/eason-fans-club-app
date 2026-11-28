@@ -126,17 +126,19 @@ export default function AdminReviewDetailScreen() {
   ])
   const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin/reviews')
 
+  const postActions = <Pressable accessibilityRole="button" accessibilityLabel="更多帖子操作" disabled={busy} style={styles.back} onPress={() => setMoreOpen(true)}><Text style={[styles.headerTitle, { color: theme.colors.text }]}>⋯</Text></Pressable>
+
   return <Screen>
     <View style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回审核中心" onPress={goBack} style={styles.back}><Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text></Pressable>
         <Text accessibilityRole="header" style={[styles.headerTitle, { color: theme.colors.text }]}>{item?.sourceType === 'POST' ? '帖子审核' : '内容审核'}</Text>
-        {item?.sourceType === 'POST' && access === 'allowed' ? <Pressable accessibilityRole="button" accessibilityLabel="更多帖子操作" disabled={busy} style={styles.back} onPress={() => setMoreOpen(true)}><Text style={[styles.headerTitle, { color: theme.colors.text }]}>⋯</Text></Pressable> : <View style={styles.back} />}
+        {item?.sourceType === 'POST' && access === 'allowed' && !pendingPost ? postActions : <View style={styles.back} />}
       </View>
       {access !== 'allowed' ? <View style={styles.center}>{access === 'checking' ? <ActivityIndicator color={theme.colors.accent} /> : <Text style={[styles.message, { color: theme.colors.textMuted }]}>{access === 'denied' ? '无权访问审核内容' : '暂时无法验证后台权限'}</Text>}</View> : null}
       {access === 'allowed' && loading && !item ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /></View> : null}
       {access === 'allowed' && error && !item ? <View style={styles.center}><Text style={[styles.message, { color: theme.colors.textMuted }]}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.retry}><Text style={{ color: theme.colors.accent }}>重试</Text></Pressable></View> : null}
-      {access === 'allowed' && postAccess.scope && pendingPost && item ? <PostReviewDeck key={postAccess.scope + ':' + item.id} scope={postAccess.scope} onDenied={postAccess.revoke} initial={item} /> : null}
+      {access === 'allowed' && postAccess.scope && pendingPost && item ? <PostReviewDeck key={postAccess.scope + ':' + item.id} scope={postAccess.scope} onDenied={postAccess.revoke} initial={item} initialActions={postActions} /> : null}
       {access === 'allowed' && item && !pendingPost ? <>
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.authorRow}>
