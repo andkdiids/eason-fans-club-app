@@ -1,16 +1,17 @@
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
-import type { Gesture } from 'react-native-gesture-handler'
+import { useFocusEffect } from 'expo-router'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ApiError, apiClient } from '@/src/api/client'
 import { adminReviewsApi } from '@/src/api/admin-reviews'
 import { publishAdminReviewDecision } from '@/src/lib/admin-review-events'
-import type { AdminReviewItem, ReviewDecision } from '@/src/lib/admin-review'
-import { createPostReviewQueue, mergePendingPosts, reviewErrorStatus, type ReviewRecord } from '@/src/lib/post-review-queue'
+import type { AdminReviewItem, AdminReviewPage, ReviewDecision, ReviewSourceType } from '@/src/lib/admin-review'
+import { createPostReviewQueue, mergePendingPosts, reviewErrorStatus, reviewItemKey, type ReviewRecord } from '@/src/lib/post-review-queue'
 import { PostReviewCard, postReviewImages } from '@/src/components/PostReviewCard'
 import { useAppTheme } from '@/src/theme'
+import { InlineReviewHistory } from '@/src/components/InlineReviewHistory'
 
 let lastSession: { scope: string; uncertain: number } | null = null
 
@@ -19,10 +20,9 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
   onDenied: () => void
   initial?: AdminReviewItem
   initialActions?: ReactNode
-  pagerGesture?: ReturnType<typeof Gesture.Native>
+  pagerGesture?: ReturnType<typeof Gesture.Pan>
 }) {
   const { colors } = useAppTheme()
-  const router = useRouter()
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const [items, setItems] = useState<AdminReviewItem[]>([])
@@ -35,11 +35,16 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
   const [uncertain, setUncertain] = useState(0)
   const [laidOut, setLaidOut] = useState(0)
   const [checking, setChecking] = useState(false)
+  const [types, setTypes] = useState<AdminReviewPage['types']>([])
+  const [filter, setFilter] = useState<ReviewSourceType | 'ALL' | 'HISTORY'>('ALL')
+  const selection = useRef<ReviewSourceType | 'ALL' | 'HISTORY'>('ALL')
+  const listRevision = useRef(0)
   const queue = useRef<ReturnType<typeof createPostReviewQueue> | null>(null)
   const state = useRef({ epoch: 0, page: 1, more: true, loading: false, ids: new Set<string>(), scanStartCount: 0, authGeneration: -1 })
   const current = items[0]
   const displayedId = useRef<string | null>(null)
-  useLayoutEffect(() => { displayedId.current = current?.id ?? null }, [current?.id])
+  const currentKey = current ? reviewItemKey(current) : null
+  useLayoutEffect(() => { displayedId.current = currentKey }, [currentKey])
 
   const loseAccess = useCallback(() => {
     state.current.epoch++
@@ -56,7 +61,8 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
 
   const load = useCallback(async (reset = false) => {
     const session = state.current
-    if (session.loading || !queue.current || (!session.more && !reset)) return
+    const type = selection.current
+    if (type === 'HISTORY' || session.loading || !queue.current || (!session.more && !reset)) return
     if (reset) {
       session.page = 1
       session.more = true
@@ -66,21 +72,23 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     setLoading(true)
     setError(false)
     const epoch = session.epoch
+    const revision = listRevision.current
     try {
       if (apiClient.getSessionGeneration() !== session.authGeneration) { loseAccess(); return }
-      const page = await adminReviewsApi.posts('PENDING', session.page)
-      if (!queue.current || epoch !== session.epoch) return
+      const page = pagerGesture ? await adminReviewsApi.list('PENDING', session.page, type) : await adminReviewsApi.posts('PENDING', session.page)
+      if (!queue.current || epoch !== session.epoch || revision !== listRevision.current) return
+      if (page.types?.length) setTypes(page.types)
       setItems(previous => mergePendingPosts(previous, page.items, session.ids))
       session.more = page.hasMore
       session.page++
     } catch (cause) {
-      if (epoch !== session.epoch) return
+      if (epoch !== session.epoch || revision !== listRevision.current) return
       if ([401, 403].includes(Number(reviewErrorStatus(cause)))) loseAccess()
       else setError(true)
     } finally {
-      if (epoch === session.epoch) { session.loading = false; setLoading(false) }
+      if (epoch === session.epoch && revision === listRevision.current) { session.loading = false; setLoading(false) }
     }
-  }, [loseAccess])
+  }, [loseAccess, pagerGesture])
 
   useFocusEffect(useCallback(() => {
     const session = state.current
@@ -116,9 +124,9 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
           guardSession()
         },
         confirmed: operation => publishAdminReviewDecision({ sourceId: operation.item.id, sourceType: operation.item.sourceType, decision: operation.decision }),
-        lookup: async id => {
+        lookup: async (id, type) => {
           guardSession()
-          return adminReviewsApi.detail(id, 'POST', true)
+          return adminReviewsApi.detail(id, type, type === 'POST')
         },
         update: setRecords,
         denied: loseAccess,
@@ -155,22 +163,23 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     }
   }, [items])
 
-  const clearOutgoing = useCallback((id: string) => {
-    setOutgoing(value => value?.item.id === id ? null : value)
+  const clearOutgoing = useCallback((item: AdminReviewItem) => {
+    setOutgoing(value => value && reviewItemKey(value.item) === reviewItemKey(item) ? null : value)
   }, [])
 
   function submit(item: AdminReviewItem, decision: ReviewDecision, reason: string) {
-    if (displayedId.current !== item.id || (decision === 'REJECT' && !reason.trim())) return
+    if (displayedId.current !== reviewItemKey(item) || (decision === 'REJECT' && !reason.trim())) return
+    if (item.media.some(media => media.livePhoto)) return
     if (!queue.current?.enqueue({ item, decision, reason: reason.trim() })) return
     displayedId.current = null
-    state.current.ids.add(item.id)
+    state.current.ids.add(reviewItemKey(item))
     setOutgoing({ item, decision })
     setReject(null)
-    setItems(previous => previous.filter(post => post.id !== item.id))
+    setItems(previous => previous.filter(post => reviewItemKey(post) !== reviewItemKey(item)))
   }
 
   function choose(item: AdminReviewItem, decision: ReviewDecision) {
-    if (displayedId.current !== item.id || reject) return
+    if (displayedId.current !== reviewItemKey(item) || reject || item.media.some(media => media.livePhoto)) return
     if (decision === 'REJECT') setReject(item)
     else submit(item, decision, '')
   }
@@ -181,56 +190,88 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     if (apiClient.getSessionGeneration() !== state.current.authGeneration) { loseAccess(); return }
     setChecking(true)
     try {
-      const item = await adminReviewsApi.detail(record.item.id, 'POST', true)
+      const item = await adminReviewsApi.detail(record.item.id, record.item.sourceType, record.item.sourceType === 'POST')
       if (epoch !== state.current.epoch) return
-      if (!queue.current?.forgetFailed(item.id)) return
-      setRecords(previous => previous.filter(entry => entry.item.id !== item.id))
+      if (!queue.current?.forgetFailed(item.id, item.sourceType)) return
+      setRecords(previous => previous.filter(entry => reviewItemKey(entry.item) !== reviewItemKey(item)))
       if (item.status === 'PENDING') {
-        setDrafts(previous => ({ ...previous, [item.id]: record.reason }))
-        setItems(previous => mergePendingPosts(previous, [item], new Set()))
+        setDrafts(previous => ({ ...previous, [reviewItemKey(item)]: record.reason }))
+        if (selection.current === 'ALL' || selection.current === item.sourceType) setItems(previous => mergePendingPosts(previous, [item], new Set()))
+        else state.current.ids.delete(reviewItemKey(item))
       }
     } catch (cause) {
       if (epoch !== state.current.epoch) return
       const status = reviewErrorStatus(cause)
       if (status === 401 || status === 403) loseAccess()
       else if (status === 404) {
-        queue.current?.forgetFailed(record.item.id)
-        setRecords(previous => previous.filter(entry => entry.item.id !== record.item.id))
+        queue.current?.forgetFailed(record.item.id, record.item.sourceType)
+        setRecords(previous => previous.filter(entry => reviewItemKey(entry.item) !== reviewItemKey(record.item)))
       }
     } finally {
       if (epoch === state.current.epoch) setChecking(false)
     }
   }
 
-  const pending = records.filter(record => record.status === 'LOCAL_PENDING').length
   const failed = records.find(record => record.status === 'FAILED')
-  const confirmed = records.filter(record => record.status === 'SERVER_CONFIRMED').length
-  const bottom = Math.max(28, Math.min(68, height * 0.078)) + insets.bottom
+  const bottom = Math.max(14, Math.min(30, height * 0.04)) + insets.bottom
+  const categories = Gesture.Native()
+  if (pagerGesture) categories.blocksExternalGesture(pagerGesture)
+  const options = [{ type: 'ALL', label: '全部' }, ...(types ?? []), { type: 'HISTORY', label: '审核记录' }] as const
+  const needsLiveReview = Boolean(current?.media.some(media => media.livePhoto))
+  const chooseFilter = (next: typeof filter) => {
+    if (next === selection.current) return
+    selection.current = next
+    listRevision.current++
+    state.current.loading = false
+    setFilter(next)
+    setItems([])
+    setError(false)
+    if (next !== 'HISTORY') void load(true)
+  }
   return <View style={styles.deck}>
     {current && current.id === initial?.id ? <View style={styles.initialActions}>{initialActions}</View> : null}
-    {pending || failed || confirmed || uncertain ? <View style={styles.status}>
+    {pagerGesture ? <View style={styles.filters}><GestureDetector gesture={categories}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterItems}>
+        {options.map(option => <Pressable key={option.type} accessibilityRole="button" accessibilityState={{ selected: option.type === filter }}
+          onPress={() => chooseFilter(option.type)} style={[styles.filter, { backgroundColor: option.type === filter ? colors.surfaceMuted : colors.surface }]}>
+          <Text style={{ color: option.type === filter ? colors.accent : colors.textMuted }}>{option.label}</Text>
+        </Pressable>)}
+      </ScrollView>
+    </GestureDetector></View> : null}
+    {failed || uncertain ? <View style={styles.status}>
       <Text accessibilityLiveRegion="polite" style={{ color: failed ? colors.danger : colors.textMuted }}>
-        {failed ? '有审核未确认' : uncertain ? '上次操作未确认，已重新查询待审核队列' : pending ? `${pending} 项等待确认` : `已确认 ${confirmed} 项`}
+        {failed ? '审核提交失败' : '上次操作未确认，已重新查询待审核队列'}
       </Text>
-      {failed ? <Pressable accessibilityRole="button" disabled={checking} onPress={() => void recover(failed)}><Text style={{ color: colors.accent }}>{checking ? '查询中…' : '重新处理'}</Text></Pressable> : null}
+      {failed ? <Pressable accessibilityRole="button" disabled={checking} onPress={() => {
+        if (filter === 'HISTORY') chooseFilter('ALL')
+        void recover(failed)
+      }}><Text style={{ color: colors.accent }}>{checking ? '查询中…' : '重新处理'}</Text></Pressable> : null}
     </View> : null}
-    {pagerGesture ? <Pressable style={styles.history} accessibilityRole="button" onPress={() => router.push('/admin/reviews')}><Text style={{ color: colors.accent }}>审核记录与其他类型</Text></Pressable> : null}
+    {filter === 'HISTORY' ? <InlineReviewHistory onDenied={loseAccess} /> : <>
     <View style={styles.stage} onLayout={event => setLaidOut(event.nativeEvent.layout.height)}>
       {[current, outgoing?.item].map((item, index) => {
         if (!item) return null
         const leaving = index === 1
-        return <View key={item.id} pointerEvents={leaving ? 'none' : 'auto'} style={leaving ? [StyleSheet.absoluteFill, styles.cardSlot] : styles.cardSlot}>
-          <PostReviewCard item={item} availableHeight={laidOut} disabled={leaving || Boolean(reject)}
+        return <View key={reviewItemKey(item)} pointerEvents={leaving ? 'none' : 'auto'} style={leaving ? [StyleSheet.absoluteFill, styles.cardSlot] : styles.cardSlot}>
+          <PostReviewCard item={item} typeLabel={types?.find(type => type.type === item.sourceType)?.label} availableHeight={laidOut} disabled={leaving || Boolean(reject)}
             exit={leaving ? outgoing?.decision ?? null : null} pagerGesture={leaving ? undefined : pagerGesture}
             onDecision={decision => choose(item, decision)} onExited={clearOutgoing} />
         </View>
       })}
       {!current ? <View style={styles.placeholder}>
-        <Text style={{ color: error ? colors.danger : colors.textMuted }}>{error ? '待审核帖子加载失败' : loading ? '正在准备下一篇…' : '暂无待审核内容'}</Text>
+        <Text style={{ color: error ? colors.danger : colors.textMuted }}>{error ? '待审核内容加载失败' : loading ? '正在准备下一项…' : '暂无待审核内容'}</Text>
         {!loading ? <Pressable accessibilityRole="button" onPress={() => void load(true)}><Text style={{ color: colors.accent }}>刷新待审</Text></Pressable> : null}
       </View> : null}
     </View>
-    {current ? <View style={[styles.controls, { paddingBottom: bottom }]}>
+    {needsLiveReview && current ? <View style={styles.liveNotice}>
+      <Text style={{ color: colors.textMuted }}>此内容包含实况照片。请使用网页审核中心查看动态画面及音频后完成审核。</Text>
+      <Pressable accessibilityRole="button" onPress={() => {
+        const key = reviewItemKey(current)
+        state.current.ids.add(key)
+        setItems(previous => previous.filter(item => reviewItemKey(item) !== key))
+      }}><Text style={{ color: colors.accent }}>查看下一项</Text></Pressable>
+    </View> : null}
+    {current && !needsLiveReview ? <View style={[styles.controls, { paddingBottom: bottom }]}>
       {(['REJECT', 'APPROVE'] as const).map(decision => {
         const color = decision === 'REJECT' ? colors.danger : colors.success
         return <Pressable key={decision} accessibilityRole="button" accessibilityLabel={decision === 'REJECT' ? '拒绝帖子' : '通过帖子'}
@@ -240,20 +281,21 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
         </Pressable>
       })}
     </View> : null}
+    </>}
     <Modal visible={Boolean(reject)} transparent animationType="fade" onRequestClose={() => setReject(null)}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={[styles.scrim, { backgroundColor: colors.modalScrim }]}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalScroll}>
           <View style={[styles.dialog, { backgroundColor: colors.surface }]}>
-            <Text style={[styles.dialogTitle, { color: colors.text }]}>拒绝帖子</Text>
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>{reject?.sourceType === 'POST' ? '拒绝帖子' : '拒绝审核内容'}</Text>
             <Text style={{ color: colors.textMuted }}>拒绝原因会展示给作者。</Text>
             {reject ? <TextInput autoFocus multiline maxLength={2000} accessibilityLabel="拒绝原因"
-              placeholder="请输入拒绝原因" placeholderTextColor={colors.textMuted} value={drafts[reject.id] ?? ''}
-              onChangeText={reason => setDrafts(previous => ({ ...previous, [reject.id]: reason }))}
+              placeholder="请输入拒绝原因" placeholderTextColor={colors.textMuted} value={drafts[reviewItemKey(reject)] ?? ''}
+              onChangeText={reason => setDrafts(previous => ({ ...previous, [reviewItemKey(reject)]: reason }))}
               style={[styles.input, { color: colors.text, backgroundColor: colors.surfaceMuted, borderColor: colors.border }]} /> : null}
             <View style={styles.dialogActions}>
               <Pressable accessibilityRole="button" style={styles.dialogButton} onPress={() => setReject(null)}><Text style={{ color: colors.textMuted }}>取消</Text></Pressable>
-              <Pressable accessibilityRole="button" style={styles.dialogButton} disabled={!reject || !drafts[reject.id]?.trim()}
-                onPress={() => { if (reject) submit(reject, 'REJECT', drafts[reject.id] ?? '') }}><Text style={{ color: reject && drafts[reject.id]?.trim() ? colors.danger : colors.textMuted }}>确认拒绝</Text></Pressable>
+              <Pressable accessibilityRole="button" style={styles.dialogButton} disabled={!reject || !drafts[reviewItemKey(reject)]?.trim()}
+                onPress={() => { if (reject) submit(reject, 'REJECT', drafts[reviewItemKey(reject)] ?? '') }}><Text style={{ color: reject && drafts[reviewItemKey(reject)]?.trim() ? colors.danger : colors.textMuted }}>确认拒绝</Text></Pressable>
             </View>
           </View>
         </ScrollView>
@@ -267,7 +309,10 @@ const styles = StyleSheet.create({
   deck: { flex: 1, minHeight: 0, overflow: 'hidden' },
   stage: { flex: 1, minHeight: 0, justifyContent: 'center' },
   cardSlot: { flex: 1, minHeight: 0, justifyContent: 'center' },
-  history: { minHeight: 36, alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: 14 },
+  filters: { flexShrink: 0 },
+  filterItems: { gap: 6, paddingHorizontal: 12, paddingVertical: 5 },
+  filter: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18 },
+  liveNotice: { paddingHorizontal: 16, paddingVertical: 10 },
   status: { paddingHorizontal: 16, paddingVertical: 6, flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   placeholder: { alignItems: 'center', gap: 12 },
   controls: { flexDirection: 'row', justifyContent: 'center', gap: 48, paddingTop: 8 },

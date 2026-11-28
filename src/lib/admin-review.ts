@@ -1,5 +1,7 @@
 import { ApiError } from '@/src/api/client'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { isRichTextContent } from '@/src/lib/rich-content-editor'
+import type { RichTextContent } from '@/src/types/post'
 
 export type ReviewStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 export type PostManagementStatus = ReviewStatus | 'VIOLATION' | 'ALL'
@@ -18,12 +20,13 @@ export type AdminReviewItem = {
   reports?: { id: string; status: string; reason: string }[]
   title: string
   body: string
+  richContent?: RichTextContent
   summary: string
   category: string | null
   createdAt: string
   rejectReason: string | null
   author: { name: string; uid: number | null; avatarUrl: string | null }
-  media: { id: string; src: string }[]
+  media: { id: string; src: string; livePhoto?: boolean }[]
   history?: { id: string; action: string; actorName: string; createdAt: string; reason: string | null }[]
 }
 
@@ -33,6 +36,7 @@ export type AdminReviewPage = {
   page: number
   total: number
   hasMore: boolean
+  types?: { type: ReviewSourceType; label: string }[]
   counts: { pending: number; approved: number; rejected: number }
 }
 
@@ -64,6 +68,7 @@ function parseItem(value: unknown): AdminReviewItem | null {
     status: itemStatus,
     title: typeof row.title === 'string' ? row.title : '',
     body: typeof row.body === 'string' ? row.body : '',
+    richContent: isRichTextContent(row.richContent) ? row.richContent : undefined,
     summary: typeof row.summary === 'string' ? row.summary : '',
     category: optionalText(row.category),
     createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
@@ -86,7 +91,9 @@ function parseItem(value: unknown): AdminReviewItem | null {
     media: Array.isArray(row.media) ? row.media.flatMap((entry) => {
       const image = record(entry)
       const src = resolveMediaUrl(optionalText(image?.src))
-      return image && typeof image.id === 'string' && src ? [{ id: image.id, src }] : []
+      return image && typeof image.id === 'string' && src ? [{
+        id: image.id, src, livePhoto: Boolean(image.livePhoto),
+      }] : []
     }) : [],
     history: Array.isArray(row.history) ? row.history.flatMap(entry => {
       const event = record(entry)
@@ -113,6 +120,11 @@ export function normalizeAdminReviewPage(payload: unknown): AdminReviewPage {
     page: Math.max(1, nonNegative(root.page)),
     total: nonNegative(root.total),
     hasMore: root.hasMore === true,
+    types: types.flatMap(value => {
+      const row = record(value)
+      return row && ['POST', 'SALON', 'CREATION', 'STICKER', 'CONCERT', 'TODAY'].includes(String(row.type)) && typeof row.label === 'string'
+        ? [{ type: row.type as ReviewSourceType, label: row.label }] : []
+    }),
     counts: {
       pending: nonNegative(counts?.pending),
       approved: nonNegative(counts?.approved),

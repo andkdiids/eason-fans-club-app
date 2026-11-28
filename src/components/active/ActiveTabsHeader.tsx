@@ -52,39 +52,51 @@ function AnimatedTabIcon({ icon, index, pagerProgress, activeColor, inactiveColo
   </View>
 }
 
-export function ActiveTabsHeader({ activeTab, onTabChange, pagerProgress, hasReviews = false }: {
+export function ActiveTabsHeader({ activeTab, onTabChange, pagerProgress, hasReviews = false, pendingReviews = 0 }: {
   hasReviews?: boolean
+  pendingReviews?: number
   activeTab: ActiveTabKey
   onTabChange: (key: ActiveTabKey) => void
   pagerProgress: SharedValue<number>
 }) {
   const { colors } = useAppTheme()
-  const [tabsWidth, setTabsWidth] = useState(0)
+  const [centers, setCenters] = useState<Partial<Record<ActiveTabKey, number>>>({})
 
   const definitions = hasReviews ? [REVIEW_TAB_DEF, ...ACTIVE_TAB_DEFS] : ACTIVE_TAB_DEFS
+  const measured = definitions.map(item => centers[item.key])
   const tabCount = definitions.length
   const indicatorStyle = useAnimatedStyle(() => {
     const progress = Math.max(0, Math.min(tabCount - 1, pagerProgress.value))
-    const tabWidth = tabsWidth / tabCount
-    return { transform: [{ translateX: tabWidth * progress + (tabWidth - 20) / 2 }] }
-  }, [tabsWidth, tabCount])
+    const index = Math.floor(progress)
+    const left = measured[index]
+    const right = measured[Math.min(index + 1, tabCount - 1)]
+    if (left === undefined || right === undefined) return { opacity: 0 }
+    return { opacity: 1, transform: [{ translateX: left + (right - left) * (progress - index) - 10 }] }
+  }, [measured, tabCount])
 
   return <View
     style={[styles.tabs, { borderBottomColor: colors.border }]}
-    onLayout={(event) => setTabsWidth(event.nativeEvent.layout.width)}
     testID="active-tabs-header"
   >
     {definitions.map((item, index) => (
       <Pressable
         key={item.key}
+        onLayout={event => {
+          const { x, width } = event.nativeEvent.layout
+          const center = x + width / 2
+          setCenters(current => current[item.key] === center ? current : { ...current, [item.key]: center })
+        }}
         accessibilityRole="tab"
         accessibilityState={{ selected: item.key === activeTab }}
-        accessibilityLabel={item.label}
+        accessibilityLabel={item.key === 'reviews' && pendingReviews > 0 ? `${item.label}，${pendingReviews} 项待审核` : item.label}
         onPress={() => onTabChange(item.key)}
         style={styles.tabAction}
         testID={`active-tab-${item.key}`}
       >
-        <AnimatedTabIcon icon={item.icon} index={index} pagerProgress={pagerProgress} activeColor={colors.accent} inactiveColor={colors.textMuted} active={item.key === activeTab} />
+        <View>
+          <AnimatedTabIcon icon={item.icon} index={index} pagerProgress={pagerProgress} activeColor={colors.accent} inactiveColor={colors.textMuted} active={item.key === activeTab} />
+          {item.key === 'reviews' && pendingReviews > 0 ? <Text style={[styles.badge, { backgroundColor: colors.accent }]}>{pendingReviews > 99 ? '99+' : pendingReviews}</Text> : null}
+        </View>
         <AnimatedTabLabel label={item.label} index={index} pagerProgress={pagerProgress} activeColor={colors.text} inactiveColor={colors.textMuted} />
       </Pressable>
     ))}
@@ -96,6 +108,7 @@ const styles = StyleSheet.create({
   tabs: { flexDirection: 'row', alignItems: 'stretch', paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth, position: 'relative' },
   tabAction: { flex: 1, minWidth: 0, minHeight: 60, paddingHorizontal: 2, paddingVertical: 3, alignItems: 'center', justifyContent: 'center' },
   tabIconSlot: { width: 26, height: 25, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
+  badge: { position: 'absolute', top: -4, left: 18, minWidth: 17, paddingHorizontal: 4, overflow: 'hidden', borderRadius: 10, color: '#fff', fontSize: 9, lineHeight: 16, fontWeight: '800', textAlign: 'center' },
   tabLabel: { fontSize: 11, lineHeight: 14, minHeight: 28, textAlign: 'center' },
   indicator: { position: 'absolute', bottom: 0, left: 0, width: 20, height: 2, borderRadius: 1 },
 })

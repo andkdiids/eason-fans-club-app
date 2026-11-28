@@ -26,6 +26,8 @@ test('deck advances before a delayed response, preserves rejection draft and rel
   const router = { push: () => {} }
   const modules: Record<string, unknown> = {
     react: React,
+    'react-native-gesture-handler': { Gesture: { Native: () => ({}) }, GestureDetector: 'gesture' },
+    '@/src/components/InlineReviewHistory': { InlineReviewHistory: 'history' },
     'react/jsx-runtime': await import('react/jsx-runtime'),
     'expo-router': { useRouter: () => router, useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]) },
     'react-native': {
