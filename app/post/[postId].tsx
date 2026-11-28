@@ -11,6 +11,7 @@ import { profileApi } from '@/src/api/profile'
 import { repliesApi, type ReplySort, type TopicReviewFilter } from '@/src/api/replies'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
+import { CommentContent } from '@/src/components/CommentContent'
 import { DetailActionItem } from '@/src/components/DetailActionItem'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { DETAIL_ACTION_ICON_SIZE } from '@/src/lib/detail-action-layout'
@@ -70,7 +71,7 @@ function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManage
         <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View></Pressable>
         {reply.isPinned ? <Text style={[styles.pinned, { color: theme.colors.accent }]}>置顶</Text> : null}
       </View>
-      <Text style={[styles.commentContent, { color: theme.colors.text }]}>{reply.content}</Text>
+      <CommentContent content={reply.content} stickerUrl={reply.stickerUrl} />
       <View style={styles.commentActions}>
         <Pressable onPress={() => onLike(reply)} style={styles.commentLike} accessibilityRole="button" accessibilityState={{ selected: Boolean(reply.liked) }}>
           <SymbolView name={{ ios: reply.liked ? 'heart.fill' : 'heart', android: reply.liked ? 'favorite' : 'favorite_border', web: reply.liked ? 'favorite' : 'favorite_border' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={reply.liked ? theme.colors.accent : theme.colors.textMuted} size={14} />
@@ -560,7 +561,6 @@ const styles = StyleSheet.create({
   commentAuthor: { flex: 1 },
   commentName: { fontSize: 13, fontWeight: '700' },
   pinned: { fontSize: 12, fontWeight: '700' },
-  commentContent: { marginTop: 8, fontSize: 14, lineHeight: 22 },
   commentActions: { flexDirection: 'row', gap: 18, marginTop: 8 },
   actionText: { fontSize: 12 },
   commentLike: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 },
