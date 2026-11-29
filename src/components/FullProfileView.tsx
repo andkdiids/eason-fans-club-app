@@ -26,6 +26,8 @@ import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { BadgeImage } from '@/src/components/BadgeImage'
+import { LiveMedia, stopLiveMedia } from '@/src/components/LiveMedia'
+import { livePhotoId } from '@/src/lib/live-media'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
@@ -458,7 +460,7 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, s
   return (
     <View style={[styles.mediaTile, { aspectRatio, backgroundColor: theme.colors.surfaceMuted, borderRadius: 5 }]}>
       <Pressable accessibilityLabel={onLongPress ? '打开帖子，长按可从合集移除' : '打开作品'} accessibilityRole="button" hitSlop={3} onLongPress={onLongPress} delayLongPress={480} onPress={onPress} style={StyleSheet.absoluteFill}>
-      {uri && !failed ? (
+      {uri && livePhotoId(uri) ? <LiveMedia cover={uri} onOpen={onPress} onLongPress={onLongPress} style={StyleSheet.absoluteFill} /> : uri && !failed ? (
         <Animated.Image
           onError={() => setFailed(true)}
           onLoad={() => Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }).start()}
@@ -1159,6 +1161,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   return (
     <Screen edges={showBack ? ['top', 'bottom'] : ['top']}>
       <FlatList
+        onScrollBeginDrag={stopLiveMedia}
         accessibilityLabel="个人主页内容"
         contentContainerStyle={[styles.listContent, { paddingBottom: theme.spacing.xl }]}
         data={sections}

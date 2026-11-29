@@ -26,6 +26,8 @@ export type PostAuthor = {
 export type PostMedia = {
   id: string
   url: string
+  type?: string
+  videoUrl?: string | null
   thumbnail?: string | null
   width?: number | null
   height?: number | null

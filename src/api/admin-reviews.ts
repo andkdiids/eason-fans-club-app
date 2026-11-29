@@ -22,7 +22,7 @@ export const adminReviewsApi = {
       richContent: post.richContent, summary: post.summary || post.content, category: post.Board.name, createdAt: post.createdAt,
       publishedAt: post.publishedAt, contentType: post.contentType, rejectReason: post.rejectionReason,
       author: { name: post.User.Profile?.displayName || post.User.nickname, uid: post.User.uid, avatarUrl: post.User.Profile?.avatarUrl },
-      media: post.PostMedia.map(media => ({ id: media.id, src: media.url || media.thumbnail, livePhoto: Boolean(media.videoUrl) })),
+      media: post.PostMedia.map(media => ({ id: media.id, src: media.url || media.thumbnail, livePhoto: Boolean(media.videoUrl), videoUrl: media.videoUrl })),
       history: post.PostModerationHistory, reports: post.reports,
     }))
     return normalizeAdminReviewPage({ ...result, items, targetItem: postId ? items.find(item => item.sourceId === postId) : null, types: ['POST'] })

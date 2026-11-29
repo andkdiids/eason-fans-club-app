@@ -26,7 +26,7 @@ export type AdminReviewItem = {
   createdAt: string
   rejectReason: string | null
   author: { name: string; uid: number | null; avatarUrl: string | null }
-  media: { id: string; src: string; livePhoto?: boolean }[]
+  media: { id: string; src: string; livePhoto?: boolean; videoUrl?: string | null }[]
   history?: { id: string; action: string; actorName: string; createdAt: string; reason: string | null }[]
 }
 
@@ -91,8 +91,9 @@ function parseItem(value: unknown): AdminReviewItem | null {
     media: Array.isArray(row.media) ? row.media.flatMap((entry) => {
       const image = record(entry)
       const src = resolveMediaUrl(optionalText(image?.src))
+      const live = record(image?.livePhoto)
       return image && typeof image.id === 'string' && src ? [{
-        id: image.id, src, livePhoto: Boolean(image.livePhoto),
+        id: image.id, src, livePhoto: Boolean(image.livePhoto || image.videoUrl), videoUrl: optionalText(live?.videoUrl) || optionalText(image.videoUrl),
       }] : []
     }) : [],
     history: Array.isArray(row.history) ? row.history.flatMap(entry => {

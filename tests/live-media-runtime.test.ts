@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import test from 'node:test'
+import React from 'react'
+import Renderer, { act } from 'react-test-renderer'
+import ts from 'typescript'
+import * as liveMedia from '../src/lib/live-media'
+
+const source = readFileSync(new URL('../src/components/LiveMedia.tsx', import.meta.url), 'utf8')
+const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText
+
+test('native media component preserves cover, controls playback, and releases it on background and errors', async t => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const events = new Map<string, (value?: { status: string }) => void>()
+  let appState: ((state: string) => void) | undefined
+  let played = 0
+  let paused = 0
+  let ended = 0
+  let sessionGeneration = 1
+  let sourceUri = ''
+  let sourceHeaders: Record<string, string> | undefined
+  const changes: boolean[] = []
+  const player = {
+    loop: true, muted: false, audioMixingMode: '', staysActiveInBackground: true,
+    play() { played++ }, pause() { paused++ },
+    addListener(name: string, callback: (value?: { status: string }) => void) {
+      events.set(name, callback)
+      return { remove() { events.delete(name) } }
+    },
+  }
+  const modules: Record<string, unknown> = {
+    react: React,
+    'react/jsx-runtime': await import('react/jsx-runtime'),
+    'expo-router': { useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]) },
+    'react-native': {
+      AppState: { addEventListener: (_event: string, handler: (state: string) => void) => { appState = handler; return { remove() {} } } },
+      Image: 'image', Pressable: 'button', Text: 'text', View: 'view',
+      StyleSheet: { create: (value: object) => value, absoluteFill: { position: 'absolute' } },
+    },
+    'expo-video': { VideoView: 'video', useVideoPlayer: (input: { uri: string; headers?: Record<string, string> }, setup: (value: typeof player) => void) => {
+      sourceUri = input.uri
+      sourceHeaders = input.headers
+      const [instance] = React.useState(() => { setup(player); return player })
+      return instance
+    } },
+    '@/src/api/client': { apiClient: { getAccessToken: () => 'test-token', getProtectedMediaHeaders: () => ({ 'X-Test': 'client' }) } },
+    '@/src/auth/AuthProvider': { useAuth: () => ({ sessionGeneration }) },
+    '@/src/lib/live-media': liveMedia,
+    '@/src/lib/media-url': { resolveMediaUrl: (value: string) => value },
+  }
+  const module = { exports: {} as { LiveMedia: React.ComponentType<Record<string, unknown>>; stopLiveMedia: () => void } }
+  runInNewContext(js, { module, exports: module.exports, require: (name: string) => modules[name] })
+  const id = 'asset_12345678'
+  const props = {
+    cover: `/api/media/live-photo/${id}/cover`, video: '/api/media/live-photo/other_98765432/video',
+    onOpen() {}, onPlaybackEnd() { ended++ }, onPlaybackChange(playing: boolean) { changes.push(playing) },
+  }
+  let tree!: Renderer.ReactTestRenderer
+  await act(async () => { tree = Renderer.create(React.createElement(module.exports.LiveMedia, props)) })
+  t.after(async () => { await act(async () => tree.unmount()) })
+  const button = (label: string) => tree.root.findAllByType('button' as React.ElementType).find(node => node.props.accessibilityLabel === label)!
+  assert.ok(tree.root.findByType('image' as React.ElementType).props.source.uri.endsWith(`/${id}/cover`))
+  assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
+
+  await act(async () => button('播放动态照片').props.onPress())
+  assert.equal(played, 1)
+  assert.ok(sourceUri.endsWith(`/${id}/video`), 'video must belong to the displayed cover')
+  assert.equal(sourceHeaders?.Authorization, 'Bearer test-token')
+  assert.equal(player.audioMixingMode, 'mixWithOthers')
+  assert.equal(player.staysActiveInBackground, false)
+  assert.equal(tree.root.findByType('video' as React.ElementType).props.style[1].opacity, 0)
+  await act(async () => tree.root.findByType('video' as React.ElementType).props.onFirstFrameRender())
+  assert.equal(tree.root.findByType('video' as React.ElementType).props.style[1].opacity, 1)
+  await act(async () => button('静音').props.onPress())
+  assert.equal(player.muted, true)
+  await act(async () => events.get('playToEnd')?.())
+  assert.equal(ended, 0, 'muted playback cannot attest that audio was reviewed')
+  assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
+
+  await act(async () => button('播放动态照片').props.onPress())
+  await act(async () => button('开启声音').props.onPress())
+  await act(async () => events.get('playToEnd')?.())
+  assert.equal(ended, 1)
+  await act(async () => button('播放动态照片').props.onPress())
+  await act(async () => events.get('statusChange')?.({ status: 'error' }))
+  assert.ok(JSON.stringify(tree.toJSON()).includes('动态画面加载失败'))
+  assert.equal(tree.root.findAllByType('image' as React.ElementType).length, 1)
+  await act(async () => button('播放动态照片').props.onPress())
+  await act(async () => appState?.('background'))
+  assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
+  await act(async () => button('查看帖子原图').props.onLongPress())
+  assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 1)
+  sessionGeneration++
+  await act(async () => tree.update(React.createElement(module.exports.LiveMedia, props)))
+  assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
+  assert.equal(changes.at(-1), false)
+  assert.ok(paused >= 4)
+})

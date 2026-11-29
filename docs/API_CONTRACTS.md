@@ -85,3 +85,10 @@ serverNow: string             // 服务端时间基准
 - 关闭只限制新的 `POST /attempt`。记录、调查、抓捕、追回、反击留言、匿名信、勋章与永久退出继续可用。
 - 边界刷新使用 `serverNow` 对齐的定时器：休息中按 `nextOpenAt`，开放中按 `closeTime`；另外首次进入、下拉刷新、App 回到前台都会重新同步。
 - 时间文案（`label`、开放时刻）全部来自后台配置，App 不写死 09:00/23:00。
+
+## 帖子 Live 图（beta.37 开发）
+
+- 复用 Web 的 `POST /api/media/live-photo`：带登录凭据上传原始封面、可选配对视频及稳定 `requestId`；服务端校验格式、大小并异步转码，同一请求标识和文件用于重试。
+- 以 `GET /api/media/live-photo/{id}` 查询实际处理状态；只有 `READY` 才在帖子 `imageUrls` 中提交 `[[live-photo:{id}]]`。移除尚未关联的素材可使用 `POST /api/media/live-photo/{id}/cancel`。
+- 显示使用同源受控的 `/api/media/live-photo/{id}/cover` 和 `/video`。受保护媒体附带会话凭据，服务端继续核验归属、发布和审核权限。公开图片与实况图共用原有排序和数量限制。
+- 实况资源识别和 App 播放的自动化测试不能代替不同手机相册和播放器的设备验收；实际发布与验收状态以项目状态为准。

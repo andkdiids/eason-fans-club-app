@@ -2,6 +2,8 @@ import { memo, useEffect, useState } from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { Avatar } from '@/src/components/Avatar'
+import { LiveMedia } from '@/src/components/LiveMedia'
+import { livePhotoId } from '@/src/lib/live-media'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { plazaPostImageAspectRatio, plazaTextCardCopy, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
@@ -13,8 +15,8 @@ import { useAppTheme } from '@/src/theme'
 /** Extra display fields already returned by the discovery API; this does not change its contract. */
 export type PlazaDisplayPost = PostSummary & {
   contentImages?: string[]
-  cover?: { url: string; width?: number | null; height?: number | null } | null
-  media?: { id: string; type?: string; url: string; thumbnail?: string | null; width?: number | null; height?: number | null; sortOrder?: number }[]
+  cover?: { url: string; videoUrl?: string | null; width?: number | null; height?: number | null } | null
+  media?: { id: string; type?: string; url: string; videoUrl?: string | null; thumbnail?: string | null; width?: number | null; height?: number | null; sortOrder?: number }[]
   sticker?: { url: string; type?: string } | null
 }
 
@@ -70,13 +72,13 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
         </View>
       ) : (
         <View style={[styles.imageFrame, { aspectRatio: ratio, backgroundColor: theme.colors.surfaceMuted }]}>
-          <Image
+          {livePhotoId(rawCover) ? <LiveMedia cover={rawCover!} video={post.cover?.videoUrl} onOpen={onPress} style={StyleSheet.absoluteFill} /> : <Image
             accessibilityLabel="帖子图片"
             source={{ uri: imageUri as string }}
             resizeMode="cover"
             onError={() => setImageFailed(true)}
             style={styles.image}
-          />
+          />}
         </View>
       ) : (
         <View testID="plaza-text-content-area" style={[styles.textContentArea, { height: textAreaHeight, backgroundColor: theme.colors.surfaceMuted }]}>

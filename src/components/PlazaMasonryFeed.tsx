@@ -6,6 +6,7 @@ import { spacing } from '@/src/theme/spacing'
 import { createMasonryBands, splitMasonryColumns, type MasonryBand, estimateMasonryTextLines } from '@/src/lib/masonry'
 import { findMasonryScrollAnchor, resolveMasonryScrollAnchorOffset, type MasonryScrollAnchor } from '@/src/lib/plaza-refresh'
 import { PlazaMasonryCard, type PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
+import { stopLiveMedia } from '@/src/components/LiveMedia'
 import { PLAZA_NORMAL_MEDIA_ASPECT_RATIO, plazaPostImageAspectRatio, plazaTextCardCopy } from '@/src/lib/plaza-card-layout'
 import { advancePlazaSecondaryScrollState, type PlazaSecondaryScrollState } from '@/src/lib/plaza-secondary-visibility'
 
@@ -241,6 +242,7 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
       onEndReached={() => { if (hasMore) onLoadMore() }}
       onEndReachedThreshold={0.65}
       onContentSizeChange={restoreVisiblePosition}
+      onScrollBeginDrag={stopLiveMedia}
       onScrollEndDrag={(event) => onScrollPositionChange?.(event.nativeEvent.contentOffset.y)}
       onMomentumScrollEnd={(event) => onScrollPositionChange?.(event.nativeEvent.contentOffset.y)}
       onScroll={onScroll}
