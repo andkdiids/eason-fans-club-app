@@ -167,7 +167,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     setOutgoing(value => value && reviewItemKey(value.item) === reviewItemKey(item) ? null : value)
   }, [])
 
-  function submit(item: AdminReviewItem, decision: ReviewDecision, reason: string) {
+  const submit = useCallback((item: AdminReviewItem, decision: ReviewDecision, reason: string) => {
     if (displayedId.current !== reviewItemKey(item) || (decision === 'REJECT' && !reason.trim())) return
     if (item.media.some(media => media.livePhoto)) return
     if (!queue.current?.enqueue({ item, decision, reason: reason.trim() })) return
@@ -176,13 +176,13 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     setOutgoing({ item, decision })
     setReject(null)
     setItems(previous => previous.filter(post => reviewItemKey(post) !== reviewItemKey(item)))
-  }
+  }, [])
 
-  function choose(item: AdminReviewItem, decision: ReviewDecision) {
+  const choose = useCallback((item: AdminReviewItem, decision: ReviewDecision) => {
     if (displayedId.current !== reviewItemKey(item) || reject || item.media.some(media => media.livePhoto)) return
     if (decision === 'REJECT') setReject(item)
     else submit(item, decision, '')
-  }
+  }, [reject, submit])
 
   async function recover(record: ReviewRecord) {
     const epoch = state.current.epoch
@@ -255,7 +255,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
         return <View key={reviewItemKey(item)} pointerEvents={leaving ? 'none' : 'auto'} style={leaving ? [StyleSheet.absoluteFill, styles.cardSlot] : styles.cardSlot}>
           <PostReviewCard item={item} typeLabel={types?.find(type => type.type === item.sourceType)?.label} availableHeight={laidOut} disabled={leaving || Boolean(reject)}
             exit={leaving ? outgoing?.decision ?? null : null} pagerGesture={leaving ? undefined : pagerGesture}
-            onDecision={decision => choose(item, decision)} onExited={clearOutgoing} />
+            onDecision={choose} onExited={clearOutgoing} />
         </View>
       })}
       {!current ? <View style={styles.placeholder}>

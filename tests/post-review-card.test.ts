@@ -21,13 +21,13 @@ test('post review requires the distance threshold in either direction', () => {
   assert.equal(swipe(-130, 400, 90), null)
   assert.equal(swipe(130, 400, 20), 'APPROVE')
   assert.equal(swipe(79, 260), null)
-  assert.match(source, /x\.set\(withSpring\(0/)
+  assert.match(source, /dragX\.set\(withSpring\(0/)
 })
 
 test('the card and vertical content scroll take priority over the pager within their own regions', () => {
-  assert.match(source, /gesture\.blocksExternalGesture\(pagerGesture\)/)
-  assert.match(source, /requireExternalGestureToFail\(gesture\)/)
-  assert.match(source, /bodyScroll\.blocksExternalGesture\(pagerGesture\)/)
+  assert.match(source, /pan\.blocksExternalGesture\(pagerGesture\)/)
+  assert.match(source, /requireExternalGestureToFail\(pan\)/)
+  assert.match(source, /scroll\.blocksExternalGesture\(pagerGesture\)/)
   assert.match(source, /failOffsetY/)
   assert.match(source, /withTiming/)
   assert.match(source, /resizeMode="contain"/)
