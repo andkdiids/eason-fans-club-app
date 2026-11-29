@@ -12,6 +12,8 @@ export function reviewErrorStatus(error: unknown) {
   return typeof error === 'object' && error !== null && 'status' in error ? error.status : null
 }
 
+export const POST_REVIEW_MAX_PENDING = 16
+
 export function createPostReviewQueue(api: {
   submit: (operation: ReviewOperation) => Promise<void>
   lookup: (id: string, type: AdminReviewItem['sourceType']) => Promise<AdminReviewItem>
@@ -85,7 +87,7 @@ export function createPostReviewQueue(api: {
   return {
     enqueue(operation: ReviewOperation) {
       const key = reviewItemKey(operation.item)
-      if (stopped || records.has(key) || operation.item.status !== 'PENDING') return false
+      if (stopped || records.has(key) || operation.item.status !== 'PENDING' || running + waiting.length >= POST_REVIEW_MAX_PENDING) return false
       records.set(key, { ...operation, status: 'LOCAL_PENDING' })
       waiting.push(operation)
       notify()
@@ -118,4 +120,18 @@ export function reviewImageSize(width: number, limit: number, aspect: number) {
   const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 1.25
   const height = Math.min(limit, width / ratio)
   return { width: Math.min(width, height * ratio), height }
+}
+
+export function reviewPhotoLayout({ width, height, aspect, hasText, hasControls, allowSplit }: {
+  width: number
+  height: number
+  aspect?: number
+  hasText: boolean
+  hasControls: boolean
+  allowSplit: boolean
+}) {
+  const split = allowSplit && aspect !== undefined && aspect > 0 && aspect < 1
+  const available = Math.max(1, height - 10 - (hasControls ? 44 : 0))
+  const limit = hasText && !split ? Math.min(available * 0.66, Math.max(1, available - 112)) : available
+  return { split, image: reviewImageSize(Math.max(1, split ? width * 0.48 : width), Math.max(1, limit), aspect ?? 1.25) }
 }

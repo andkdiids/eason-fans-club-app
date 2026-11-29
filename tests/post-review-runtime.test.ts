@@ -61,9 +61,13 @@ test('deck advances before a delayed response, preserves rejection draft and rel
   const approve = () => tree.root.findByProps({ accessibilityLabel: '通过帖子' }).props.onPress()
   assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 1)
   const original = current()
+  const prepared = tree.root.findAllByType('card' as React.ElementType).find(node => node.props.item.id === 'b')!
+  assert.equal(prepared.parent?.props.pointerEvents, 'none')
   await act(async () => { original.props.onDecision(original.props.item, 'APPROVE'); approve() })
   assert.deepEqual(submissions, [['a', 'POST', 'APPROVE', '']])
   assert.equal(current().props.item.id, 'b')
+  assert.equal(current(), prepared)
+  assert.equal(current().parent?.props.pointerEvents, 'auto')
   assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 0)
   assert.deepEqual(events, [])
 
@@ -88,6 +92,8 @@ test('deck advances before a delayed response, preserves rejection draft and rel
   for (const id of rapidReviewIds) {
     const visible = current()
     assert.equal(visible.props.item.id, id)
+    assert.equal(visible.props.disabled, false)
+    assert.equal(visible.parent?.props.pointerEvents, 'auto')
     await act(async () => {
       visible.props.onDecision(visible.props.item, 'APPROVE')
       // A second completion from the outgoing recognizer must not advance the deck.
@@ -148,4 +154,30 @@ test('image sizing preserves aspect ratio at widths and heights across small and
   assert.deepEqual(model.reviewImageSize(620, 390, 0.5), { width: 195, height: 390 })
   assert.deepEqual(model.reviewImageSize(340, 300, 0.15), { width: 45, height: 300 })
   assert.deepEqual(model.reviewImageSize(340, 300, NaN), { width: 340, height: 272 })
+})
+
+test('current photo intrinsic aspect selects the layout and fits the actual visible rectangle', () => {
+  const card = { width: 360, height: 550, hasText: true, hasControls: true, allowSplit: true }
+  assert.deepEqual(model.reviewPhotoLayout({ ...card, aspect: 2 }), { split: false, image: { width: 360, height: 180 } })
+  assert.equal(model.reviewPhotoLayout({ ...card, aspect: 1 }).split, false)
+  const portrait = model.reviewPhotoLayout({ ...card, aspect: 0.5 })
+  assert.equal(portrait.split, true)
+  assert.equal(portrait.image.width / portrait.image.height, 0.5)
+  assert.ok(portrait.image.height > 300)
+  assert.equal(model.reviewPhotoLayout({ ...card, aspect: undefined }).split, false)
+  assert.equal(model.reviewPhotoLayout({ ...card, aspect: 0.5, allowSplit: false }).split, false)
+})
+
+test('saturated background queue applies a bound without consuming the next post', () => {
+  const queue = model.createPostReviewQueue({
+    submit: async () => new Promise<void>(() => {}),
+    lookup: async id => post(id),
+    update: () => {},
+    denied: () => {},
+    abandoned: () => {},
+  })
+  const enqueue = (index: number) => queue.enqueue({ item: post(String(index)), decision: 'APPROVE', reason: '' })
+  for (let index = 0; index < model.POST_REVIEW_MAX_PENDING; index++) assert.equal(enqueue(index), true)
+  assert.equal(enqueue(model.POST_REVIEW_MAX_PENDING), false)
+  queue.stop()
 })

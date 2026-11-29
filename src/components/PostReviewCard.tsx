@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
-import Animated, { FadeIn, LinearTransition, ReduceMotion, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
+import Animated, { ReduceMotion, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { commentParts } from '@/src/lib/comment-media'
-import { reviewImageSize } from '@/src/lib/post-review-queue'
+import { reviewPhotoLayout } from '@/src/lib/post-review-queue'
 import { Avatar } from '@/src/components/Avatar'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { RichTextRenderer } from '@/src/components/RichTextRenderer'
@@ -40,17 +40,34 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   const [failed, setFailed] = useState<Record<string, boolean>>({})
   const images = useMemo(() => postReviewImages(item), [item])
   const uri = images[photo]
-  const copy = commentParts(item.body)
+  useEffect(() => {
+    let active = true
+    for (const candidate of images.slice(Math.max(0, photo - 1), photo + 2)) {
+      void Image.getSize(candidate).then(({ width, height }) => {
+        if (active && width > 0 && height > 0) {
+          const ratio = width / height
+          setAspects(previous => previous[candidate] === ratio ? previous : { ...previous, [candidate]: ratio })
+        }
+      }).catch(() => {})
+    }
+    return () => { active = false }
+  }, [images, photo])
+  const copy = useMemo(() => commentParts(item.body), [item.body])
   const hasText = Boolean(item.title || item.richContent || copy.some(part => part.type !== 'image' && part.value.trim()))
-  const split = Boolean(uri && hasText && item.sourceType === 'POST' && width >= 345 && fontScale <= 1.25)
-  const maxImageHeight = Math.max(70, (availableHeight || height * 0.58) - 135)
-  const image = reviewImageSize(mediaWidth || (split ? width * 0.42 : width - 44), !split && hasText ? Math.min(160, maxImageHeight * 0.55) : maxImageHeight, aspects[uri] ?? 1.25)
+  const aspect = aspects[uri]
+  const { split, image } = reviewPhotoLayout({
+    width: mediaWidth || width - 46,
+    height: availableHeight || height * 0.58,
+    aspect,
+    hasText,
+    hasControls: images.length > 1,
+    allowSplit: item.sourceType === 'POST' && width >= 345 && fontScale <= 1.25,
+  })
   const changePhoto = (direction: number) => {
     setPhoto(current => Math.max(0, Math.min(images.length - 1, current + direction)))
     setZoomLevel(1)
   }
   const dragX = useSharedValue(0)
-  const exitX = useSharedValue<number | null>(null)
   const pinch = Gesture.Pinch().onEnd(event => {
     runOnJS(setZoomLevel)(Math.min(4, Math.max(1, zoomLevel * event.scale)))
   })
@@ -82,21 +99,20 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
 
   useEffect(() => {
     if (!exit) return
-    exitX.set(dragX.get())
-    exitX.set(withTiming(exit === 'APPROVE' ? width * 1.35 : -width * 1.35, { duration: 220, reduceMotion: ReduceMotion.System }, finished => {
+    dragX.set(withTiming(exit === 'APPROVE' ? width * 1.35 : -width * 1.35, { duration: 220, reduceMotion: ReduceMotion.System }, finished => {
       if (finished) runOnJS(onExited)(item)
     }))
-  }, [dragX, exit, exitX, item, onExited, width])
+  }, [dragX, exit, item, onExited, width])
 
   const movement = useAnimatedStyle(() => {
-    const position = exitX.value ?? dragX.value
+    const position = dragX.value
     return { transform: [
       { translateX: position },
       { rotate: interpolate(position, [-width, 0, width], [-17, 0, 17], 'clamp') + 'deg' },
     ] }
   })
-  const reject = useAnimatedStyle(() => ({ opacity: interpolate(exitX.value ?? dragX.value, [-90, -18], [1, 0], 'clamp') }))
-  const approve = useAnimatedStyle(() => ({ opacity: interpolate(exitX.value ?? dragX.value, [18, 90], [0, 1], 'clamp') }))
+  const reject = useAnimatedStyle(() => ({ opacity: interpolate(dragX.value, [-90, -18], [1, 0], 'clamp') }))
+  const approve = useAnimatedStyle(() => ({ opacity: interpolate(dragX.value, [18, 90], [0, 1], 'clamp') }))
 
   const controls = (full: boolean) => images.length > 1 ? <View style={styles.photoControls}>
     <Pressable accessibilityRole="button" disabled={photo === 0} onPress={() => changePhoto(-1)} style={styles.control}><Text style={{ color: full ? '#fff' : colors.accent }}>上一张</Text></Pressable>
@@ -107,42 +123,42 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   return <>
     <GestureDetector gesture={gesture}>
       <View collapsable={false} style={styles.gestureSurface}>
-      <Animated.View entering={FadeIn.duration(130).reduceMotion(ReduceMotion.System)} style={[styles.card, movement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={styles.author}>
-          <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
-          <View style={styles.authorCopy}>
-            <View style={styles.identity}>
-              <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{item.author.name}</Text>
-              {item.author.uid && Number.isSafeInteger(item.author.uid) && item.author.uid > 0 ? <Text style={{ color: colors.textMuted }}>· UID: {formatPublicUid(item.author.uid)}</Text> : null}
-            </View>
-            <Text style={{ color: colors.textMuted }}>{[new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }), item.category || typeLabel || '帖子'].filter(Boolean).join(' · ')}</Text>
-          </View>
-        </View>
-        <View style={[styles.content, split && styles.split]}>
-          {uri ? <View style={split ? styles.left : undefined} onLayout={event => setMediaWidth(event.nativeEvent.layout.width)}>
+      <Animated.View style={[styles.card, movement, !uri && styles.textCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={[styles.content, split && styles.split, !uri && styles.textContent]} onLayout={event => setMediaWidth(event.nativeEvent.layout.width - 20)}>
+          {uri ? <View style={split ? { width: Math.max(image.width, images.length > 1 ? 132 : 0) } : undefined}>
               <Pressable accessibilityRole="button" accessibilityLabel={failed[uri] ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
                 if (failed[uri]) setFailed(previous => ({ ...previous, [uri]: false }))
                 else { setZoomLevel(1); setViewer(true) }
               }}>
-                <Animated.View layout={LinearTransition.duration(160).reduceMotion(ReduceMotion.System)} style={[styles.image, { height: image.height, backgroundColor: colors.surfaceMuted }]}>
+                <View style={[styles.image, image, { backgroundColor: colors.surfaceMuted }]}>
                   {failed[uri] ? <Text style={{ color: colors.textMuted }}>图片加载失败，点击重试</Text> :
                     <Image key={uri} source={{ uri }} resizeMode="contain" accessibilityLabel={'帖子图片 ' + (photo + 1) + '/' + images.length} style={image}
                       onLoad={({ nativeEvent: { source } }) => {
                         if (source.width > 0 && source.height > 0) setAspects(previous => ({ ...previous, [uri]: source.width / source.height }))
                       }}
                       onError={() => setFailed(previous => ({ ...previous, [uri]: true }))} />}
-                </Animated.View>
+                </View>
               </Pressable>
             {controls(false)}
           </View> : null}
-          {hasText ? <GestureDetector gesture={bodyScroll}>
-            <ScrollView style={styles.copy} contentContainerStyle={styles.copyContent} nestedScrollEnabled>
+          <GestureDetector gesture={bodyScroll}>
+            <ScrollView style={[styles.copy, !uri && styles.textCopy]} contentContainerStyle={styles.copyContent} nestedScrollEnabled>
+              <View style={styles.author}>
+                <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
+                <View style={styles.authorCopy}>
+                  <View style={styles.identity}>
+                    <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{item.author.name}</Text>
+                    {item.author.uid && Number.isSafeInteger(item.author.uid) && item.author.uid > 0 ? <Text style={{ color: colors.textMuted }}>· UID: {formatPublicUid(item.author.uid)}</Text> : null}
+                  </View>
+                  <Text style={{ color: colors.textMuted }}>{[new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }), item.category || typeLabel || '帖子'].filter(Boolean).join(' · ')}</Text>
+                </View>
+              </View>
               {item.title ? <Text style={[styles.title, { color: colors.text }]}>{item.title}</Text> : null}
               {item.richContent ? <RichTextRenderer content={item.richContent} fallbackText={item.body} /> :
                 copy.map((part, index) => part.type === 'text' ? <Text key={index} style={{ color: colors.text, lineHeight: 23 }}>{part.value}</Text> :
                   <Image key={index} source={{ uri: part.value }} resizeMode="contain" style={part.type === 'image' ? styles.inlineImage : styles.sticker} />)}
             </ScrollView>
-          </GestureDetector> : null}
+          </GestureDetector>
         </View>
         <Animated.View pointerEvents="none" style={[styles.feedback, reject, { borderColor: colors.danger, backgroundColor: colors.surface }]}><Text style={[styles.name, { color: colors.danger }]}>拒绝</Text></Animated.View>
         <Animated.View pointerEvents="none" style={[styles.feedback, approve, { borderColor: colors.success, backgroundColor: colors.surface }]}><Text style={[styles.name, { color: colors.success }]}>通过</Text></Animated.View>
@@ -171,16 +187,18 @@ const styles = StyleSheet.create({
   gestureSurface: { flex: 1, minHeight: 0, marginHorizontal: 12, marginVertical: 4 },
   card: { flex: 1, minHeight: 0, borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
   content: { flex: 1, minHeight: 0, paddingHorizontal: 10, gap: 10 },
+  textContent: { flexGrow: 0, flexBasis: 'auto' },
   split: { flexDirection: 'row' },
-  left: { width: '46%', minWidth: 0 },
+  textCard: { flexGrow: 0, flexBasis: 'auto', minHeight: 144 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   authorCopy: { flex: 1, minWidth: 0 },
   inlineImage: { width: '100%', height: 120 },
   sticker: { width: 56, height: 56 },
-  image: { width: '100%', alignItems: 'center', justifyContent: 'center' },
+  image: { alignSelf: 'center', alignItems: 'center', justifyContent: 'center' },
   photoControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly' },
   control: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
   copy: { flex: 1, minWidth: 0, minHeight: 0 },
+  textCopy: { flexGrow: 0, flexBasis: 'auto' },
   copyContent: { gap: 8, paddingBottom: 12 },
   author: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 },
   name: { flexShrink: 1, fontSize: 16, fontWeight: '700' },
