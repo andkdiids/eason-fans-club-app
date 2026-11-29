@@ -181,3 +181,9 @@ test('saturated background queue applies a bound without consuming the next post
   assert.equal(enqueue(model.POST_REVIEW_MAX_PENDING), false)
   queue.stop()
 })
+
+test('text-only cards reserve room before measuring and cap long content at the stage height', () => {
+  assert.equal(model.reviewTextCardHeight(500, 0), 144)
+  assert.equal(model.reviewTextCardHeight(500, 176), 178)
+  assert.equal(model.reviewTextCardHeight(500, 900), 492)
+})
