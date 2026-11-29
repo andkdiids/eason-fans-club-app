@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 65
     env:
-      SOURCE_SHA: d245a29464d58bba6d824a93c8185669d145aa9d
+      SOURCE_SHA: e579b40d094df6c7700580bc2ab183f9102a4777
       CI: '1'
       NODE_ENV: production
       EXPO_NO_TELEMETRY: '1'
@@ -33,7 +33,7 @@ jobs:
       - name: Check out the reviewed Android merge
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: d245a29464d58bba6d824a93c8185669d145aa9d
+          ref: e579b40d094df6c7700580bc2ab183f9102a4777
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
