@@ -178,11 +178,12 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     setItems(previous => previous.filter(post => reviewItemKey(post) !== reviewItemKey(item)))
   }, [])
 
+  const queueFull = records.filter(record => record.status === 'LOCAL_PENDING').length >= POST_REVIEW_MAX_PENDING
   const choose = useCallback((item: AdminReviewItem, decision: ReviewDecision) => {
-    if (displayedId.current !== reviewItemKey(item) || reject || item.media.some(media => media.livePhoto)) return
+    if (displayedId.current !== reviewItemKey(item) || reject || queueFull || item.media.some(media => media.livePhoto)) return
     if (decision === 'REJECT') setReject(item)
     else submit(item, decision, '')
-  }, [reject, submit])
+  }, [queueFull, reject, submit])
 
   async function recover(record: ReviewRecord) {
     const epoch = state.current.epoch
@@ -213,7 +214,6 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
   }
 
   const failed = records.find(record => record.status === 'FAILED')
-  const queueFull = records.filter(record => record.status === 'LOCAL_PENDING').length >= POST_REVIEW_MAX_PENDING
   const bottom = Math.max(14, Math.min(30, height * 0.04)) + insets.bottom
   const categories = useMemo(() => {
     const gesture = Gesture.Native()

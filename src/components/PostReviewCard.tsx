@@ -124,7 +124,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
     <GestureDetector gesture={gesture}>
       <View collapsable={false} style={styles.gestureSurface}>
       <Animated.View style={[styles.card, movement, !uri && styles.textCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={[styles.content, split && styles.split]} onLayout={event => setMediaWidth(event.nativeEvent.layout.width - 20)}>
+        <View style={[styles.content, split && styles.split, !uri && styles.textContent]} onLayout={event => setMediaWidth(event.nativeEvent.layout.width - 20)}>
           {uri ? <View style={split ? { width: Math.max(image.width, images.length > 1 ? 132 : 0) } : undefined}>
               <Pressable accessibilityRole="button" accessibilityLabel={failed[uri] ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
                 if (failed[uri]) setFailed(previous => ({ ...previous, [uri]: false }))
@@ -144,14 +144,14 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
           <GestureDetector gesture={bodyScroll}>
             <ScrollView style={[styles.copy, !uri && styles.textCopy]} contentContainerStyle={styles.copyContent} nestedScrollEnabled>
               <View style={styles.author}>
-          <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
-          <View style={styles.authorCopy}>
-            <View style={styles.identity}>
-              <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{item.author.name}</Text>
-              {item.author.uid && Number.isSafeInteger(item.author.uid) && item.author.uid > 0 ? <Text style={{ color: colors.textMuted }}>· UID: {formatPublicUid(item.author.uid)}</Text> : null}
-            </View>
-            <Text style={{ color: colors.textMuted }}>{[new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }), item.category || typeLabel || '帖子'].filter(Boolean).join(' · ')}</Text>
-          </View>
+                <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
+                <View style={styles.authorCopy}>
+                  <View style={styles.identity}>
+                    <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{item.author.name}</Text>
+                    {item.author.uid && Number.isSafeInteger(item.author.uid) && item.author.uid > 0 ? <Text style={{ color: colors.textMuted }}>· UID: {formatPublicUid(item.author.uid)}</Text> : null}
+                  </View>
+                  <Text style={{ color: colors.textMuted }}>{[new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }), item.category || typeLabel || '帖子'].filter(Boolean).join(' · ')}</Text>
+                </View>
               </View>
               {item.title ? <Text style={[styles.title, { color: colors.text }]}>{item.title}</Text> : null}
               {item.richContent ? <RichTextRenderer content={item.richContent} fallbackText={item.body} /> :
@@ -187,6 +187,7 @@ const styles = StyleSheet.create({
   gestureSurface: { flex: 1, minHeight: 0, marginHorizontal: 12, marginVertical: 4 },
   card: { flex: 1, minHeight: 0, borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
   content: { flex: 1, minHeight: 0, paddingHorizontal: 10, gap: 10 },
+  textContent: { flexGrow: 0, flexBasis: 'auto' },
   split: { flexDirection: 'row' },
   textCard: { flexGrow: 0, flexBasis: 'auto', minHeight: 144 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 4 },
