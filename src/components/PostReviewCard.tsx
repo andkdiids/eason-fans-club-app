@@ -3,7 +3,7 @@ import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowD
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { ReduceMotion, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { commentParts } from '@/src/lib/comment-media'
-import { reviewPhotoLayout } from '@/src/lib/post-review-queue'
+import { reviewPhotoLayout, reviewTextCardHeight } from '@/src/lib/post-review-queue'
 import { Avatar } from '@/src/components/Avatar'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { RichTextRenderer } from '@/src/components/RichTextRenderer'
@@ -36,6 +36,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   const [viewer, setViewer] = useState(false)
   const [zoomLevel, setZoomLevel] = useState(1)
   const [mediaWidth, setMediaWidth] = useState(0)
+  const [copyHeight, setCopyHeight] = useState(0)
   const [aspects, setAspects] = useState<Record<string, number>>({})
   const [failed, setFailed] = useState<Record<string, boolean>>({})
   const images = useMemo(() => postReviewImages(item), [item])
@@ -55,6 +56,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   const copy = useMemo(() => commentParts(item.body), [item.body])
   const hasText = Boolean(item.title || item.richContent || copy.some(part => part.type !== 'image' && part.value.trim()))
   const aspect = aspects[uri]
+  const textCardHeight = reviewTextCardHeight(availableHeight || height * 0.58, copyHeight)
   const { split, image } = reviewPhotoLayout({
     width: mediaWidth || width - 46,
     height: availableHeight || height * 0.58,
@@ -122,9 +124,9 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
 
   return <>
     <GestureDetector gesture={gesture}>
-      <View collapsable={false} style={styles.gestureSurface}>
-      <Animated.View style={[styles.card, movement, !uri && styles.textCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <View style={[styles.content, split && styles.split, !uri && styles.textContent]} onLayout={event => setMediaWidth(event.nativeEvent.layout.width - 20)}>
+      <View collapsable={false} style={[styles.gestureSurface, !uri && { flex: 0, height: textCardHeight }]}>
+      <Animated.View style={[styles.card, movement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <View style={[styles.content, split && styles.split]} onLayout={event => setMediaWidth(event.nativeEvent.layout.width - 20)}>
           {uri ? <View style={split ? { width: Math.max(image.width, images.length > 1 ? 132 : 0) } : undefined}>
               <Pressable accessibilityRole="button" accessibilityLabel={failed[uri] ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
                 if (failed[uri]) setFailed(previous => ({ ...previous, [uri]: false }))
@@ -142,7 +144,8 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
             {controls(false)}
           </View> : null}
           <GestureDetector gesture={bodyScroll}>
-            <ScrollView style={[styles.copy, !uri && styles.textCopy]} contentContainerStyle={styles.copyContent} nestedScrollEnabled>
+            <ScrollView style={styles.copy} contentContainerStyle={styles.copyContent} nestedScrollEnabled
+              onContentSizeChange={uri ? undefined : (_width, height) => setCopyHeight(height)}>
               <View style={styles.author}>
                 <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
                 <View style={styles.authorCopy}>
@@ -187,9 +190,7 @@ const styles = StyleSheet.create({
   gestureSurface: { flex: 1, minHeight: 0, marginHorizontal: 12, marginVertical: 4 },
   card: { flex: 1, minHeight: 0, borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
   content: { flex: 1, minHeight: 0, paddingHorizontal: 10, gap: 10 },
-  textContent: { flexGrow: 0, flexBasis: 'auto' },
   split: { flexDirection: 'row' },
-  textCard: { flexGrow: 0, flexBasis: 'auto', minHeight: 144 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   authorCopy: { flex: 1, minWidth: 0 },
   inlineImage: { width: '100%', height: 120 },
@@ -198,7 +199,6 @@ const styles = StyleSheet.create({
   photoControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly' },
   control: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
   copy: { flex: 1, minWidth: 0, minHeight: 0 },
-  textCopy: { flexGrow: 0, flexBasis: 'auto' },
   copyContent: { gap: 8, paddingBottom: 12 },
   author: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10 },
   name: { flexShrink: 1, fontSize: 16, fontWeight: '700' },

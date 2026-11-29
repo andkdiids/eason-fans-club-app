@@ -122,6 +122,10 @@ export function reviewImageSize(width: number, limit: number, aspect: number) {
   return { width: Math.min(width, height * ratio), height }
 }
 
+export function reviewTextCardHeight(stageHeight: number, contentHeight: number) {
+  return Math.min(Math.max(1, stageHeight - 8), Math.max(144, contentHeight + 2))
+}
+
 export function reviewPhotoLayout({ width, height, aspect, hasText, hasControls, allowSplit }: {
   width: number
   height: number
