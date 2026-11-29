@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -8,7 +8,7 @@ import { ApiError, apiClient } from '@/src/api/client'
 import { adminReviewsApi } from '@/src/api/admin-reviews'
 import { publishAdminReviewDecision } from '@/src/lib/admin-review-events'
 import type { AdminReviewItem, AdminReviewPage, ReviewDecision, ReviewSourceType } from '@/src/lib/admin-review'
-import { createPostReviewQueue, mergePendingPosts, reviewErrorStatus, reviewItemKey, type ReviewRecord } from '@/src/lib/post-review-queue'
+import { POST_REVIEW_MAX_PENDING, createPostReviewQueue, mergePendingPosts, reviewErrorStatus, reviewItemKey, type ReviewRecord } from '@/src/lib/post-review-queue'
 import { PostReviewCard, postReviewImages } from '@/src/components/PostReviewCard'
 import { useAppTheme } from '@/src/theme'
 import { InlineReviewHistory } from '@/src/components/InlineReviewHistory'
@@ -213,9 +213,13 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
   }
 
   const failed = records.find(record => record.status === 'FAILED')
+  const queueFull = records.filter(record => record.status === 'LOCAL_PENDING').length >= POST_REVIEW_MAX_PENDING
   const bottom = Math.max(14, Math.min(30, height * 0.04)) + insets.bottom
-  const categories = Gesture.Native()
-  if (pagerGesture) categories.blocksExternalGesture(pagerGesture)
+  const categories = useMemo(() => {
+    const gesture = Gesture.Native()
+    if (pagerGesture) gesture.blocksExternalGesture(pagerGesture)
+    return gesture
+  }, [pagerGesture])
   const options = [{ type: 'ALL', label: '全部' }, ...(types ?? []), { type: 'HISTORY', label: '审核记录' }] as const
   const needsLiveReview = Boolean(current?.media.some(media => media.livePhoto))
   const chooseFilter = (next: typeof filter) => {
@@ -249,12 +253,15 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     </View> : null}
     {filter === 'HISTORY' ? <InlineReviewHistory onDenied={loseAccess} /> : <>
     <View style={styles.stage} onLayout={event => setLaidOut(event.nativeEvent.layout.height)}>
-      {[current, outgoing?.item].map((item, index) => {
+      {[current, items[1], outgoing?.item].map((item, index) => {
         if (!item) return null
-        const leaving = index === 1
-        return <View key={reviewItemKey(item)} pointerEvents={leaving ? 'none' : 'auto'} style={leaving ? [StyleSheet.absoluteFill, styles.cardSlot] : styles.cardSlot}>
-          <PostReviewCard item={item} typeLabel={types?.find(type => type.type === item.sourceType)?.label} availableHeight={laidOut} disabled={leaving || Boolean(reject)}
-            exit={leaving ? outgoing?.decision ?? null : null} pagerGesture={leaving ? undefined : pagerGesture}
+        const prepared = index === 1
+        const leaving = index === 2
+        return <View key={reviewItemKey(item)} pointerEvents={index === 0 ? 'auto' : 'none'}
+          importantForAccessibility={index === 0 ? 'auto' : 'no-hide-descendants'}
+          style={[StyleSheet.absoluteFill, styles.cardSlot, prepared && styles.preparedCard]}>
+          <PostReviewCard item={item} typeLabel={types?.find(type => type.type === item.sourceType)?.label} availableHeight={laidOut} disabled={Boolean(reject)}
+            exit={leaving ? outgoing?.decision ?? null : null} pagerGesture={pagerGesture}
             onDecision={choose} onExited={clearOutgoing} />
         </View>
       })}
@@ -271,11 +278,12 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
         setItems(previous => previous.filter(item => reviewItemKey(item) !== key))
       }}><Text style={{ color: colors.accent }}>查看下一项</Text></Pressable>
     </View> : null}
+    {queueFull ? <Text accessibilityLiveRegion="polite" style={[styles.queueNotice, { color: colors.textMuted }]}>审核请求较多，待后台处理后可继续提交</Text> : null}
     {current && !needsLiveReview ? <View style={[styles.controls, { paddingBottom: bottom }]}>
       {(['REJECT', 'APPROVE'] as const).map(decision => {
         const color = decision === 'REJECT' ? colors.danger : colors.success
         return <Pressable key={decision} accessibilityRole="button" accessibilityLabel={decision === 'REJECT' ? '拒绝帖子' : '通过帖子'}
-          disabled={Boolean(reject)} onPress={() => choose(current, decision)}
+          disabled={Boolean(reject) || queueFull} onPress={() => choose(current, decision)}
           style={({ pressed }) => [styles.button, { borderColor: color, transform: [{ scale: pressed ? 0.93 : 1 }] }]}>
           <Text style={[styles.glyph, { color }]}>{decision === 'REJECT' ? '×' : '✓'}</Text>
         </Pressable>
@@ -309,6 +317,8 @@ const styles = StyleSheet.create({
   deck: { flex: 1, minHeight: 0, overflow: 'hidden' },
   stage: { flex: 1, minHeight: 0, justifyContent: 'center' },
   cardSlot: { flex: 1, minHeight: 0, justifyContent: 'center' },
+  preparedCard: { opacity: 0 },
+  queueNotice: { paddingHorizontal: 16, paddingVertical: 4 },
   filters: { flexShrink: 0 },
   filterItems: { gap: 6, paddingHorizontal: 12, paddingVertical: 5 },
   filter: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 18 },
