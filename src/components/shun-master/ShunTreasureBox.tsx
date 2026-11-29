@@ -149,7 +149,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
             const checked = selected.includes(code)
             return <Pressable key={item.code} accessibilityRole="checkbox" accessibilityState={{ checked, disabled: !item.enabled || item.available + item.pending < 1 }}
               disabled={busy || (!checked && (!item.enabled || item.available + item.pending < 1))}
-              onPress={() => setSelected(previous => checked ? previous.filter(value => value !== code) : [...previous, code])} style={styles.card}>
+              onPress={() => setSelected(previous => previous.includes(code) ? previous.filter(value => value !== code) : [...previous, code])} style={styles.card}>
               <Text style={styles.accent}>{checked ? '✓ ' : ''}{item.icon} {item.name} · 可用 {item.available}{item.pending ? ' · 已预备 ' + item.pending : ''}</Text>
               <Text style={styles.copy}>{item.description}</Text>
             </Pressable>
