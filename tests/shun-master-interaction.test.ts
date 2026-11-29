@@ -36,6 +36,7 @@ type Options = {
   mode?: number
   bonus?: number
   attemptTimeout?: boolean
+  itemBox?: boolean
   letterCapturable?: boolean
   /** V6 window snapshot returned by GET /status. Omitted = pre-V6 (always open). */
   openHours?: {
@@ -50,9 +51,24 @@ class MockApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message) }
 }
 
+test('three attack items and exact target travel in one settlement and retry without changing the intent', async t => {
+  const app = await renderScreen(t, { itemBox: true, attemptTimeout: true })
+  await app.press('顺一手')
+  const box = app.tree.root.findByType('treasure' as React.ElementType)
+  const items = ['TARGET_FRIEND', 'DOUBLE_AMOUNT', 'EXTRA_SUSPECT']
+  await act(async () => { box.props.onAttack(items, 'friend-test'); box.props.onAttack(items, 'friend-test') })
+  assert.equal(app.calls.attempts.length, 1)
+  assert.equal(app.tree.root.findByType('treasure' as React.ElementType).props.retryTake, true)
+  await act(async () => box.props.onAttack([]))
+  assert.equal(app.calls.attempts.length, 2)
+  assert.equal(app.calls.attempts[0], app.calls.attempts[1])
+  assert.deepEqual(app.calls.selections, [{ items, friendId: 'friend-test' }, { items, friendId: 'friend-test' }])
+})
+
 async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, options: Options = {}) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const calls = {
+    selections: [] as unknown[],
     attempts: [] as string[], notifies: [] as string[], letters: [] as [string, string][],
     captureNotifies: [] as string[], captureLetters: [] as [string, string][],
     starts: [] as string[], guesses: [] as unknown[][], letterReads: [] as string[], captureLetterReads: [] as string[],
@@ -81,6 +97,9 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
       useRouter: () => ({ push: () => undefined, replace: () => undefined }),
       Stack: { Screen: () => null },
     },
+    'expo-secure-store': { getItemAsync: async () => null, setItemAsync: async () => undefined, deleteItemAsync: async () => undefined },
+    '@/src/auth/AuthProvider': { useAuth: () => ({ user: { id: 'synthetic-account' } }) },
+    '@/src/components/shun-master/ShunTreasureBox': { ShunTreasureBox: 'treasure' },
     'expo-crypto': { randomUUID: () => 'request-' + ++id },
     'react-native': {
       StyleSheet: { create: (value: object) => value, absoluteFill: {} },
@@ -116,11 +135,16 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
     '@/src/theme': { useAppTheme: () => ({ isDark: options.dark, colors, spacing: {}, typography: {}, radius: {} }) },
     '@/src/api/client': {
       ApiError: MockApiError,
+      apiClient: { getSessionGeneration: () => 1 },
       getUserFacingErrorMessage: (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback,
     },
     '@/src/api/shun-master': {
       SHUN_LETTER_MAX_LENGTH: 60,
       shunMasterApi: {
+        box: async () => options.itemBox ? {
+          enabled: true, total: 3, attackCombos: [{ codes: ['TARGET_FRIEND', 'DOUBLE_AMOUNT', 'EXTRA_SUSPECT'], effects: ['服务端组合说明'] }],
+          items: ['TARGET_FRIEND', 'DOUBLE_AMOUNT', 'EXTRA_SUSPECT'].map(code => ({ code, enabled: true, available: 1, pending: 0 })),
+        } : { enabled: false },
         status: async () => {
           calls.statusReads += 1
           return { enabled, optedOut, balance, remaining, received: 0, attempts: 7, victimCap: 4, goldenMinutes: 10,
@@ -130,8 +154,9 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
           pages.push(request)
           return { records: [], focused: request.record ? round : null, nextCursor: request.cursor ? null : 'next', windowAt: 'snapshot' }
         },
-        attempt: async (requestId: string) => {
+        attempt: async (requestId: string, selection: unknown) => {
           calls.attempts.push(requestId)
+          calls.selections.push(JSON.parse(JSON.stringify(selection)))
           attemptCalls += 1
           if (options.closedOnAttempt) {
             // A boundary crossed between the status snapshot and the take.

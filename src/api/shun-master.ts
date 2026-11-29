@@ -1,10 +1,26 @@
 import { apiClient } from '@/src/api/client'
 
 export type Person = { uid: number; nickname: string; avatarUrl: string | null }
+export type AttackCode = 'TARGET_FRIEND' | 'DOUBLE_AMOUNT' | 'EXTRA_SUSPECT'
+export type ShunItemCode = AttackCode | 'EXTRA_ATTEMPT' | 'FRIEND_GIFT' | 'REVENGE' | 'RETRY_CAPTURE'
+export type ShunItem = { code: ShunItemCode; name: string; description: string; icon: string; rarity: string; enabled: boolean; available: number; pending: number }
+export type ShunBox = { enabled: false } | {
+  enabled: true
+  total: number
+  items: ShunItem[]
+  attackCombos?: { codes: AttackCode[]; effects: string[] }[]
+  guide: { dailyMain: boolean; weekly: Record<string, boolean>; community: boolean; dailyMax: number; extraAttempts: number; giftEnabled: boolean }
+}
+export type ShunFriend = Person & { id: string; displayName: string; remark: string | null }
+export type ShunHistoryRow = { id: string; name: string; sourceLabel: string; amount: number; pendingDelta: number; createdAt: string; grantReason: string | null; gift: { counterpart: Person | null; rewardName: string | null } | null; settlement?: { roundId: string; amount: number; combination: string[] } | null }
+export type ShunItemAction = 'extra-attempt' | 'gift' | 'pending-item' | `capture/${string}/${'retry-item' | 'revenge-item'}`
+export type ShunAttemptIntent = { requestId: string; items?: AttackCode[]; friendId?: string }
 
 export type Round = {
   id: string
   amount: number
+  usedItems?: { code: AttackCode; name: string }[]
+  itemOutcomes?: { code: 'RETRY_CAPTURE' | 'REVENGE'; amount: number }[]
   recovered: number
   result: 'SUCCESS' | 'FAILED' | null
   createdAt: string
@@ -110,8 +126,21 @@ export const shunMasterApi = {
     if (record) query.set('record', record)
     return apiClient.get<Records>(base + '/records?' + query.toString(), authenticated)
   },
-  attempt: (requestId: string) =>
-    apiClient.post<Round>(base + '/attempt', { requestId }, authenticated),
+  attempt: (requestId: string, selection?: Pick<ShunAttemptIntent, 'friendId' | 'items'>) =>
+    apiClient.post<Round>(base + '/attempt', { requestId, ...selection }, authenticated),
+  box: () => apiClient.get<ShunBox>(base + '/items', authenticated),
+  targetFriends: (q: string, cursor?: string) => {
+    const query = new URLSearchParams({ q, limit: '20', ...(cursor ? { cursor } : {}) })
+    return apiClient.get<{ friends: ShunFriend[]; nextCursor: string | null }>(base + '/target-friends?' + query, authenticated)
+  },
+  itemHistory: (cursor?: string) => {
+    const query = new URLSearchParams({ limit: '20', ...(cursor ? { cursor } : {}) })
+    return apiClient.get<{ records: ShunHistoryRow[]; nextCursor: string | null }>(base + '/item-history?' + query, authenticated)
+  },
+  useItem: (action: ShunItemAction, requestId: string, cancelCode?: 'DOUBLE_AMOUNT' | 'EXTRA_SUSPECT') =>
+    apiClient.post<{ amount?: number; recovered?: number; receiver?: Person; rewardName?: string }>(
+      base + '/' + action, cancelCode ? { requestId, code: cancelCode, cancel: true } : { requestId }, authenticated,
+    ),
   startCapture: (id: string) =>
     apiClient.post<Capture | { record: Round }>(base + '/capture/' + encodeURIComponent(id) + '/start', {}, authenticated),
   guess: (id: string, uid: number, mode: number) =>
