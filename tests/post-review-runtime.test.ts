@@ -11,7 +11,8 @@ import type { AdminReviewItem } from '../src/lib/admin-review'
 const source = readFileSync(new URL('../src/components/PostReviewDeck.tsx', import.meta.url), 'utf8')
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText
 const post = (id: string): AdminReviewItem => ({ id, sourceType: 'POST', status: 'PENDING', title: id, media: [], body: '', summary: '', category: null, createdAt: '2026-11-29T00:00:00Z', rejectReason: null, author: { name: '作者', uid: 1, avatarUrl: null } })
-const available = ['a', 'b', 'c', 'd'].map(post)
+const rapidReviewIds = Array.from({ length: 10 }, (_, index) => `rapid-${index + 1}`)
+const available = ['a', 'b', 'c', ...rapidReviewIds, 'd'].map(post)
 
 test('deck advances before a delayed response, preserves rejection draft and reloads a conflict by original ID', async t => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -60,18 +61,18 @@ test('deck advances before a delayed response, preserves rejection draft and rel
   const approve = () => tree.root.findByProps({ accessibilityLabel: '通过帖子' }).props.onPress()
   assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 1)
   const original = current()
-  await act(async () => { original.props.onDecision('APPROVE'); approve() })
+  await act(async () => { original.props.onDecision(original.props.item, 'APPROVE'); approve() })
   assert.deepEqual(submissions, [['a', 'POST', 'APPROVE', '']])
   assert.equal(current().props.item.id, 'b')
   assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 0)
   assert.deepEqual(events, [])
 
-  await act(async () => current().props.onDecision('REJECT'))
+  await act(async () => current().props.onDecision(current().props.item, 'REJECT'))
   await act(async () => tree.root.findByType('input' as React.ElementType).props.onChangeText('  原因  '))
   await act(async () => button('取消').props.onPress())
   assert.equal(current().props.item.id, 'b')
   assert.equal(tree.root.findAllByProps({ children: '原帖菜单' }).length, 0)
-  await act(async () => current().props.onDecision('REJECT'))
+  await act(async () => current().props.onDecision(current().props.item, 'REJECT'))
   assert.equal(tree.root.findByType('input' as React.ElementType).props.value, '  原因  ')
   await act(async () => button('确认拒绝').props.onPress())
   assert.deepEqual(submissions[1], ['b', 'POST', 'REJECT', '原因'])
@@ -84,16 +85,36 @@ test('deck advances before a delayed response, preserves rejection draft and rel
   assert.deepEqual(detailIds, ['b', 'b'])
   await act(async () => approve())
   assert.deepEqual(submissions.at(-1), ['c', 'POST', 'APPROVE', ''])
+  for (const id of rapidReviewIds) {
+    const visible = current()
+    assert.equal(visible.props.item.id, id)
+    await act(async () => {
+      visible.props.onDecision(visible.props.item, 'APPROVE')
+      // A second completion from the outgoing recognizer must not advance the deck.
+      visible.props.onDecision(visible.props.item, 'APPROVE')
+    })
+  }
+  assert.equal(current().props.item.id, 'd')
+  assert.equal(submissions.length, 4)
+  assert.deepEqual(events, ['a'])
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 3000)) })
+  for (let index = 2; index < 3 + rapidReviewIds.length; index++) {
+    await act(async () => resolvers[index].ok())
+  }
+  assert.deepEqual(submissions.slice(3).map(([id]) => id), rapidReviewIds)
+  assert.deepEqual(events, ['a', 'c', ...rapidReviewIds])
+  // Leave one uncertain operation to exercise background and permission recovery.
+  await act(async () => approve())
   await act(async () => appState?.('background'))
   assert.equal(current(), undefined)
   liveItems = [post('d')]
   await act(async () => appState?.('active'))
   assert.equal(current().props.item.id, 'd')
-  assert.equal(submissions.length, 3)
+  assert.equal(submissions.length, 4 + rapidReviewIds.length)
   assert.ok(JSON.stringify(tree.toJSON()).includes('上次操作未确认'))
   await act(async () => approve())
   assert.deepEqual(submissions.at(-1), ['d', 'POST', 'APPROVE', ''])
-  await act(async () => resolvers[3].fail({ status: 403 }))
+  await act(async () => resolvers.at(-1)!.fail({ status: 403 }))
   assert.equal(denied, true)
   assert.equal(current(), undefined)
 })

@@ -25,7 +25,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   typeLabel?: string
   disabled: boolean
   exit: ReviewDecision | null
-  onDecision: (decision: ReviewDecision) => void
+  onDecision: (item: AdminReviewItem, decision: ReviewDecision) => void
   onExited: (item: AdminReviewItem) => void
   availableHeight?: number
   pagerGesture?: ReturnType<typeof Gesture.Pan>
@@ -49,7 +49,8 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
     setPhoto(current => Math.max(0, Math.min(images.length - 1, current + direction)))
     setZoomLevel(1)
   }
-  const x = useSharedValue(0)
+  const dragX = useSharedValue(0)
+  const exitX = useSharedValue<number | null>(null)
   const pinch = Gesture.Pinch().onEnd(event => {
     runOnJS(setZoomLevel)(Math.min(4, Math.max(1, zoomLevel * event.scale)))
   })
@@ -60,31 +61,42 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
     })
 
   const reviewable = !item.media.some(media => media.livePhoto)
-  const gesture = Gesture.Pan().enabled(!disabled && !exit && !viewer)
-    .activeOffsetX([-20, 20]).failOffsetY([-12, 12]).maxPointers(1)
-    .onUpdate(event => { if (reviewable) x.set(event.translationX) })
-    .onFinalize((event, success) => {
-      const decision = reviewable && success ? postReviewSwipe(event.translationX, width, event.translationY) : null
-      if (decision) runOnJS(onDecision)(decision)
-      if (decision !== 'APPROVE') x.set(withSpring(0, { reduceMotion: ReduceMotion.System }))
-    })
-  if (pagerGesture) gesture.blocksExternalGesture(pagerGesture)
-  const bodyScroll = Gesture.Native().requireExternalGestureToFail(gesture)
-  if (pagerGesture) bodyScroll.blocksExternalGesture(pagerGesture)
+  const [gesture, bodyScroll] = useMemo(() => {
+    const pan = Gesture.Pan().enabled(!disabled && !exit && !viewer)
+      .activeOffsetX([-20, 20]).failOffsetY([-12, 12]).maxPointers(1)
+      .onUpdate(event => { if (reviewable) dragX.set(event.translationX) })
+      .onEnd((event, completed) => {
+        const decision = completed && reviewable ? postReviewSwipe(event.translationX, width, event.translationY) : null
+        if (decision) runOnJS(onDecision)(item, decision)
+      })
+      .onFinalize(() => {
+        dragX.set(withSpring(0, { reduceMotion: ReduceMotion.System }))
+      })
+    const scroll = Gesture.Native().requireExternalGestureToFail(pan)
+    if (pagerGesture) {
+      pan.blocksExternalGesture(pagerGesture)
+      scroll.blocksExternalGesture(pagerGesture)
+    }
+    return [pan, scroll]
+  }, [disabled, dragX, exit, item, onDecision, pagerGesture, reviewable, viewer, width])
 
   useEffect(() => {
     if (!exit) return
-    x.set(withTiming(exit === 'APPROVE' ? width * 1.35 : -width * 1.35, { duration: 220, reduceMotion: ReduceMotion.System }, finished => {
+    exitX.set(dragX.get())
+    exitX.set(withTiming(exit === 'APPROVE' ? width * 1.35 : -width * 1.35, { duration: 220, reduceMotion: ReduceMotion.System }, finished => {
       if (finished) runOnJS(onExited)(item)
     }))
-  }, [exit, item, onExited, width, x])
+  }, [dragX, exit, exitX, item, onExited, width])
 
-  const movement = useAnimatedStyle(() => ({ transform: [
-    { translateX: x.value },
-    { rotate: interpolate(x.value, [-width, 0, width], [-17, 0, 17], 'clamp') + 'deg' },
-  ] }))
-  const reject = useAnimatedStyle(() => ({ opacity: interpolate(x.value, [-90, -18], [1, 0], 'clamp') }))
-  const approve = useAnimatedStyle(() => ({ opacity: interpolate(x.value, [18, 90], [0, 1], 'clamp') }))
+  const movement = useAnimatedStyle(() => {
+    const position = exitX.value ?? dragX.value
+    return { transform: [
+      { translateX: position },
+      { rotate: interpolate(position, [-width, 0, width], [-17, 0, 17], 'clamp') + 'deg' },
+    ] }
+  })
+  const reject = useAnimatedStyle(() => ({ opacity: interpolate(exitX.value ?? dragX.value, [-90, -18], [1, 0], 'clamp') }))
+  const approve = useAnimatedStyle(() => ({ opacity: interpolate(exitX.value ?? dragX.value, [18, 90], [0, 1], 'clamp') }))
 
   const controls = (full: boolean) => images.length > 1 ? <View style={styles.photoControls}>
     <Pressable accessibilityRole="button" disabled={photo === 0} onPress={() => changePhoto(-1)} style={styles.control}><Text style={{ color: full ? '#fff' : colors.accent }}>上一张</Text></Pressable>
@@ -94,6 +106,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
 
   return <>
     <GestureDetector gesture={gesture}>
+      <View collapsable={false} style={styles.gestureSurface}>
       <Animated.View entering={FadeIn.duration(130).reduceMotion(ReduceMotion.System)} style={[styles.card, movement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.author}>
           <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
@@ -134,6 +147,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
         <Animated.View pointerEvents="none" style={[styles.feedback, reject, { borderColor: colors.danger, backgroundColor: colors.surface }]}><Text style={[styles.name, { color: colors.danger }]}>拒绝</Text></Animated.View>
         <Animated.View pointerEvents="none" style={[styles.feedback, approve, { borderColor: colors.success, backgroundColor: colors.surface }]}><Text style={[styles.name, { color: colors.success }]}>通过</Text></Animated.View>
       </Animated.View>
+      </View>
     </GestureDetector>
     {viewer && uri ? <Modal visible animationType="fade" onRequestClose={() => setViewer(false)}>
       <GestureHandlerRootView style={styles.viewer}>
@@ -154,7 +168,8 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
 }
 
 const styles = StyleSheet.create({
-  card: { flex: 1, minHeight: 0, borderWidth: 1, borderRadius: 20, marginHorizontal: 12, marginVertical: 4, overflow: 'hidden' },
+  gestureSurface: { flex: 1, minHeight: 0, marginHorizontal: 12, marginVertical: 4 },
+  card: { flex: 1, minHeight: 0, borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
   content: { flex: 1, minHeight: 0, paddingHorizontal: 10, gap: 10 },
   split: { flexDirection: 'row' },
   left: { width: '46%', minWidth: 0 },

@@ -83,8 +83,8 @@ test('the bundled Mobile changes target Beta30 code43 with consistent package me
   const app = JSON.parse(source('app.json')) as { expo: { version: string; android: { package: string; versionCode: number } } }
   const packageMetadata = JSON.parse(source('package.json')) as { version: string }
   const lockMetadata = JSON.parse(source('package-lock.json')) as { version: string; packages: { '': { version: string } } }
-  assert.equal(app.expo.version, '1.0.0-beta.33')
-  assert.equal(app.expo.android.versionCode, 46)
+  assert.equal(app.expo.version, '1.0.0-beta.34')
+  assert.equal(app.expo.android.versionCode, 47)
   assert.equal(app.expo.android.package, 'fans.ecfc.app')
   assert.equal(packageMetadata.version, app.expo.version)
   assert.equal(lockMetadata.version, app.expo.version)
