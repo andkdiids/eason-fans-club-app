@@ -1,9 +1,13 @@
 import { useFocusEffect, useLocalSearchParams, useRouter, Stack } from 'expo-router'
 import { randomUUID } from 'expo-crypto'
+import * as SecureStore from 'expo-secure-store'
+import { useAuth } from '@/src/auth/AuthProvider'
+import { ShunTreasureBox } from '@/src/components/shun-master/ShunTreasureBox'
 import { Avatar } from '@/src/components/Avatar'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   AppState,
   FlatList,
   Modal,
@@ -26,7 +30,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { SvgXml } from 'react-native-svg'
 import { useAppTheme } from '@/src/theme'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import {
   SHUN_LETTER_MAX_LENGTH,
   shunMasterApi,
@@ -37,6 +41,7 @@ import {
   type Round,
   type ShunRange,
   type Status,
+  type AttackCode, type ShunAttemptIntent, type ShunBox, type ShunItemAction,
 } from '@/src/api/shun-master'
 import { ShunLetterSendAnimation } from '@/src/components/shun-master/ShunLetterSendAnimation'
 import { armArt, bodyArt, logo } from '@/src/components/shun-master/art'
@@ -89,6 +94,7 @@ function nextBeijingClock(nowMs: number, clock: string) {
 }
 
 type LetterStep = 'result' | 'write' | 'sending' | 'animate' | 'delivered' | 'expired'
+type ItemIntent = { id: string; action: ShunItemAction; cancelCode?: 'DOUBLE_AMOUNT' | 'EXTRA_SUSPECT' }
 
 function timeLabel(value: string) {
   try {
@@ -103,6 +109,11 @@ function letterLength(value: string) {
 }
 
 export default function ShunMasterScreen() {
+  const { user } = useAuth()
+  return <ShunMasterAccountScreen key={user?.id ?? 'guest'} accountId={user?.id} />
+}
+
+function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
   const { record, side: initialSide, letter: letterParam, captureLetter: captureLetterParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string; captureLetter?: string }>()
   const theme = useAppTheme()
   const router = useRouter()
@@ -137,11 +148,70 @@ export default function ShunMasterScreen() {
   const armsStyle = useAnimatedStyle(() => ({ transform: [{ translateY: armOffset.value }] }))
   const locked = useRef(false)
   const [requestId, setRequestId] = useState<string | null>(null)
+  const [box, setBox] = useState<ShunBox>()
+  const [boxMode, setBoxMode] = useState<'box' | 'attack'>()
+  const [boxError, setBoxError] = useState('')
+  const [boxFeedback, setBoxFeedback] = useState('')
+  const inventorySequence = useRef(0)
+  const inventoryRequest = useRef<Promise<void> | null>(null)
+  const pendingAttempt = useRef<ShunAttemptIntent | null>(null)
+  const attemptKey = accountId ? 'shun_attempt_' + accountId : null
+  const itemKey = accountId ? 'shun_item_' + accountId : null
+  const [itemIntent, setItemIntent] = useState<ItemIntent>()
+  const [intentReady, setIntentReady] = useState(!attemptKey)
   const statusSequence = useRef(0)
   const sequence = useRef(0)
   const openedFromNotification = useRef<string | null>(null)
   const requestedLetter = useRef(false)
   const requestedCaptureLetter = useRef(false)
+
+  useEffect(() => {
+    if (!attemptKey || !itemKey) return
+    let current = true
+    void Promise.all([SecureStore.getItemAsync(attemptKey), SecureStore.getItemAsync(itemKey)]).then(([value, itemValue]) => {
+      if (!current) return
+      if (value) {
+        const intent = JSON.parse(value) as ShunAttemptIntent
+        if (typeof intent.requestId !== 'string') throw new Error('无效的顺取请求记录')
+        pendingAttempt.current = intent
+        setRequestId(intent.requestId)
+      }
+      if (itemValue) {
+        const item = JSON.parse(itemValue) as ItemIntent
+        if (typeof item.id !== 'string' || typeof item.action !== 'string'
+          || !/^(?:extra-attempt|gift|pending-item|capture\/[a-z0-9]{1,40}\/(?:retry-item|revenge-item))$/.test(item.action)) {
+          throw new Error('无效的道具请求记录')
+        }
+        setItemIntent(item)
+      }
+      setIntentReady(true)
+    }).catch(() => { if (current) setError('无法读取待重试的顺取请求，请重新打开页面。') })
+    return () => { current = false }
+  }, [attemptKey, itemKey])
+
+  const refreshBox = useCallback((force = false) => {
+    if (!accountId) return Promise.resolve()
+    if (!force && inventoryRequest.current) return inventoryRequest.current
+    const sequence = ++inventorySequence.current
+    const session = apiClient.getSessionGeneration()
+    const task = shunMasterApi.box().then(next => {
+      if (sequence !== inventorySequence.current || session !== apiClient.getSessionGeneration()) return
+      setBox(next)
+      setBoxError('')
+    }).catch(cause => {
+      if (sequence !== inventorySequence.current || session !== apiClient.getSessionGeneration()) return
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setBox(undefined)
+      setBoxError(getUserFacingErrorMessage(cause, '百宝箱暂时无法加载。'))
+    }).finally(() => { if (inventoryRequest.current === task) inventoryRequest.current = null })
+    inventoryRequest.current = task
+    return task
+  }, [accountId])
+
+  useFocusEffect(useCallback(() => {
+    void refreshBox()
+    const foreground = AppState.addEventListener('change', state => { if (state === 'active') void refreshBox() })
+    return () => { foreground.remove(); inventorySequence.current++; inventoryRequest.current = null }
+  }, [refreshBox]))
 
   useEffect(() => {
     const previous = previousBalance.current
@@ -278,11 +348,12 @@ export default function ShunMasterScreen() {
       : '顺大师当前全天开放，仍需遵守每日次数及其他玩法限制。', ...RULES]
     : RULES
 
-  const canAttempt = requestId !== null || Boolean(status?.enabled && status.remaining > 0 && !status.optedOut && !closed)
+  const canAttempt = intentReady && !itemIntent && (requestId !== null || Boolean(status?.enabled && status.remaining > 0 && !status.optedOut && !closed))
 
-  function attempt() {
-    if (!canAttempt) return
+  function attempt(items?: AttackCode[], friendId?: string) {
+    if (!canAttempt || !attemptKey) return
     void perform(async () => {
+      const session = apiClient.getSessionGeneration()
       setTake(undefined)
       setCaught(undefined)
       setCapture(undefined)
@@ -295,14 +366,26 @@ export default function ShunMasterScreen() {
         withTiming(-2, { duration: 95, reduceMotion: ReduceMotion.System }),
         withTiming(0, { duration: 155, reduceMotion: ReduceMotion.System }),
       )
-      const attemptId = requestId ?? randomUUID()
-      setRequestId(attemptId)
-      try {
-        const round = await shunMasterApi.attempt(attemptId)
+      const intent = pendingAttempt.current ?? { requestId: randomUUID(), items, friendId }
+      await SecureStore.setItemAsync(attemptKey, JSON.stringify(intent))
+      if (session !== apiClient.getSessionGeneration()) return
+      pendingAttempt.current = intent
+      setRequestId(intent.requestId)
+      const clear = async () => {
+        await SecureStore.deleteItemAsync(attemptKey)
+        if (session !== apiClient.getSessionGeneration()) return
+        pendingAttempt.current = null
         setRequestId(null)
+      }
+      try {
+        const round = await shunMasterApi.attempt(intent.requestId, { items: intent.items, friendId: intent.friendId })
+        await clear()
+        if (session !== apiClient.getSessionGeneration()) return
+        setBoxMode(undefined)
         setTake(round)
       } catch (cause) {
-        if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 429) setRequestId(null)
+        if (session !== apiClient.getSessionGeneration()) return
+        if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && cause.status !== 429 && cause.status !== 401 && cause.status !== 403) await clear()
         // A boundary crossing is a normal business rejection, not a failure:
         // re-sync the window, show the 早睡联盟 copy and never open the
         // success card. Nothing was settled, so the balance stays as it is.
@@ -313,7 +396,46 @@ export default function ShunMasterScreen() {
           return
         }
         throw cause
-      } finally { void refresh(); void records() }
+      } finally {
+        if (session === apiClient.getSessionGeneration()) { void refresh(); void records(); void refreshBox(true) }
+      }
+    })
+  }
+
+  function submitItem(action: ShunItemAction, cancelCode?: 'DOUBLE_AMOUNT' | 'EXTRA_SUSPECT') {
+    if (!itemKey || !intentReady || requestId) return
+    if (itemIntent && (itemIntent.action !== action || itemIntent.cancelCode !== cancelCode)) {
+      setError('请先重试上一笔道具请求。')
+      return
+    }
+    void perform(async () => {
+      const session = apiClient.getSessionGeneration()
+      const intent = itemIntent ?? { id: randomUUID(), action, cancelCode }
+      await SecureStore.setItemAsync(itemKey, JSON.stringify(intent))
+      if (session !== apiClient.getSessionGeneration()) return
+      setItemIntent(intent)
+      setBoxFeedback('')
+      try {
+        const result = await shunMasterApi.useItem(action, intent.id, cancelCode)
+        await SecureStore.deleteItemAsync(itemKey)
+        if (session !== apiClient.getSessionGeneration()) return
+        setItemIntent(undefined)
+        const message = result.recovered !== undefined ? `已追回 ${result.recovered} 挂号费`
+          : result.amount !== undefined ? `已反击，获得 ${result.amount} 挂号费`
+          : result.receiver ? `礼物已送达 ${result.receiver.nickname}${result.rewardName ? ' · 回礼 ' + result.rewardName : ''}`
+          : cancelCode ? '已取消预备' : '道具已使用'
+        setBoxFeedback(message)
+        setNotice(message)
+      } catch (cause) {
+        if (session !== apiClient.getSessionGeneration()) return
+        if (cause instanceof ApiError && cause.status >= 400 && cause.status < 500 && ![401, 403, 429].includes(cause.status)) {
+          await SecureStore.deleteItemAsync(itemKey)
+          if (session === apiClient.getSessionGeneration()) setItemIntent(undefined)
+        }
+        throw cause
+      } finally {
+        if (session === apiClient.getSessionGeneration()) await Promise.all([refresh(), records(), refreshBox(true)])
+      }
     })
   }
 
@@ -493,9 +615,18 @@ export default function ShunMasterScreen() {
             {notice ? <Text style={[styles.notice, { color: theme.colors.success }]}>{notice}</Text> : null}
             <PrimaryButton
               title={busy ? '处理中…' : requestId ? '重试顺取' : status?.optedOut ? '已退出顺大师' : closed ? '休息中 💤' : status && status.remaining <= 0 ? '今日次数已用完' : '顺一手'}
-              onPress={attempt}
+              onPress={() => {
+                if (!requestId && box?.enabled && box.attackCombos?.length && box.items.some(item => item.enabled && ['TARGET_FRIEND', 'DOUBLE_AMOUNT', 'EXTRA_SUSPECT'].includes(item.code) && item.available + item.pending > 0)) {
+                  setError(''); setBoxFeedback(''); setBoxMode('attack')
+                } else attempt()
+              }}
               disabled={busy || !canAttempt}
             />
+            <SecondaryButton title={box?.enabled ? `百宝箱 · ${box.total} 件` : '百宝箱'} onPress={() => {
+              setError(''); setBoxFeedback(''); setBoxMode('box'); void refreshBox()
+            }} disabled={busy} />
+            {itemIntent ? <SecondaryButton title="重试上一笔道具请求" disabled={busy}
+              onPress={() => submitItem(itemIntent.action, itemIntent.cancelCode)} /> : null}
           </Animated.View>
 
           {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
@@ -556,6 +687,16 @@ export default function ShunMasterScreen() {
               {`${item.person?.nickname || '神秘 EF'} · ${item.amount} 挂号费`}
             </Text>
             <Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{timeLabel(item.createdAt)}</Text>
+            {item.usedItems?.length ? <Text style={[styles.rowMeta, { color: theme.colors.accent }]}>{item.usedItems.map(effect => effect.name).join(' + ')}</Text> : null}
+            {item.itemOutcomes?.map(effect => <Text key={effect.code} style={[styles.rowMeta, { color: theme.colors.accent }]}>
+              {effect.code === 'RETRY_CAPTURE' ? '时光倒流追回' : '最佳损友反击'} {effect.amount} 挂号费
+            </Text>)}
+            {side === 'in' && box?.enabled ? box.items.filter(stock => stock.enabled && stock.available > 0 &&
+              (stock.code === 'RETRY_CAPTURE' && item.result === 'FAILED' && item.recovered === 0 && !item.itemOutcomes?.some(effect => effect.code === stock.code)
+              || stock.code === 'REVENGE' && (item.result === 'SUCCESS' || item.itemOutcomes?.some(effect => effect.code === 'RETRY_CAPTURE')) && !item.itemOutcomes?.some(effect => effect.code === stock.code)))
+              .map(stock => <SecondaryButton key={stock.code} disabled={busy} title={'使用' + stock.name}
+                onPress={() => Alert.alert(stock.name, `消耗 1 件。\n${stock.description}`, [{ text: '取消', style: 'cancel' },
+                  { text: '确认使用', onPress: () => submitItem(`capture/${item.id}/${stock.code === 'RETRY_CAPTURE' ? 'retry-item' : 'revenge-item'}`) }])} />) : null}
             {item.result ? (
               <Text style={[styles.rowMeta, { color: item.result === 'SUCCESS' ? theme.colors.success : theme.colors.textMuted }]}>
                 {item.result === 'SUCCESS' ? `已追回 ${item.recovered} 挂号费` : '抓捕未成功'}
@@ -585,6 +726,11 @@ export default function ShunMasterScreen() {
         ) : null}
       />
 
+      {boxMode ? <ShunTreasureBox key={boxMode} box={box} mode={boxMode} busy={busy} error={error || boxError} feedback={boxFeedback}
+        canTake={canAttempt && !requestId} retryTake={Boolean(requestId)} onClose={() => { setBoxMode(undefined); void refreshBox() }} onRefresh={refreshBox}
+        retryItem={itemIntent ? () => submitItem(itemIntent.action, itemIntent.cancelCode) : undefined}
+        onAttack={attempt} onUse={submitItem}
+        onRecords={() => { setSide('in'); setRange('all'); setBoxMode(undefined) }} /> : null}
       <Modal transparent visible={Boolean(take)} animationType="fade" onRequestClose={closeTake}>
         <View style={styles.modalRoot}>
           {takeStep === 'animate' ? (
@@ -604,6 +750,7 @@ export default function ShunMasterScreen() {
               {takeStep === 'result' && take ? <>
                 <Text style={[styles.cardTitle, { color: theme.colors.text }]}>顺走啦！</Text>
                 <Text style={[styles.cardBody, { color: theme.colors.text }]}>{take.person?.nickname || '幸运 EF'} · 获得 {take.amount} 挂号费</Text>
+                {take.usedItems?.length ? <Text style={[styles.cardMeta, { color: theme.colors.accent }]}>{take.usedItems.map(item => item.name).join(' + ')}</Text> : null}
                 {take.person ? <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>UID {take.person.uid}</Text> : null}
                 <PrimaryButton title="给 TA 留句话" onPress={() => { setTakeMessage(''); setTakeStep('write'); setError('') }} />
                 <SecondaryButton title="不留言" onPress={closeTake} disabled={busy} />

@@ -2,7 +2,7 @@
   "expo": {
     "name": "私家E院",
     "slug": "eason-fans-club",
-    "version": "1.0.0-beta.34",
+    "version": "1.0.0-beta.35",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "ecfc",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "fans.ecfc.app",
-      "versionCode": 47,
+      "versionCode": 48,
       "permissions": [
         "POST_NOTIFICATIONS",
         "VIBRATE"
