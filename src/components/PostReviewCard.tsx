@@ -7,6 +7,8 @@ import { reviewPhotoLayout, reviewTextCardHeight } from '@/src/lib/post-review-q
 import { Avatar } from '@/src/components/Avatar'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { RichTextRenderer } from '@/src/components/RichTextRenderer'
+import { LiveMedia, stopLiveMedia } from '@/src/components/LiveMedia'
+import { livePhotoId } from '@/src/lib/live-media'
 import type { AdminReviewItem, ReviewDecision } from '@/src/lib/admin-review'
 import { useAppTheme } from '@/src/theme'
 
@@ -20,7 +22,7 @@ export function postReviewImages(item: AdminReviewItem) {
   return [...new Set([...item.media.map(image => image.src), ...commentParts(item.body).filter(part => part.type === 'image').map(part => part.value)])]
 }
 
-export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, onExited, availableHeight = 0, pagerGesture }: {
+export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, onExited, availableHeight = 0, pagerGesture, reviewable = true, onMediaReviewed }: {
   item: AdminReviewItem
   typeLabel?: string
   disabled: boolean
@@ -29,11 +31,14 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   onExited: (item: AdminReviewItem) => void
   availableHeight?: number
   pagerGesture?: ReturnType<typeof Gesture.Pan>
+  reviewable?: boolean
+  onMediaReviewed?: (item: AdminReviewItem, mediaId: string) => void
 }) {
   const { colors } = useAppTheme()
   const { width, height, fontScale } = useWindowDimensions()
   const [photo, setPhoto] = useState(0)
   const [viewer, setViewer] = useState(false)
+  const [playing, setPlaying] = useState(false)
   const [zoomLevel, setZoomLevel] = useState(1)
   const [mediaWidth, setMediaWidth] = useState(0)
   const [copyHeight, setCopyHeight] = useState(0)
@@ -41,9 +46,11 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   const [failed, setFailed] = useState<Record<string, boolean>>({})
   const images = useMemo(() => postReviewImages(item), [item])
   const uri = images[photo]
+  const live = item.media.find(media => media.src === uri && media.livePhoto)
   useEffect(() => {
     let active = true
     for (const candidate of images.slice(Math.max(0, photo - 1), photo + 2)) {
+      if (livePhotoId(candidate)) continue
       void Image.getSize(candidate).then(({ width, height }) => {
         if (active && width > 0 && height > 0) {
           const ratio = width / height
@@ -66,6 +73,8 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
     allowSplit: item.sourceType === 'POST' && width >= 345 && fontScale <= 1.25,
   })
   const changePhoto = (direction: number) => {
+    stopLiveMedia()
+    setPlaying(false)
     setPhoto(current => Math.max(0, Math.min(images.length - 1, current + direction)))
     setZoomLevel(1)
   }
@@ -79,9 +88,8 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
       if (Math.abs(event.translationX) >= 50) runOnJS(changePhoto)(event.translationX < 0 ? 1 : -1)
     })
 
-  const reviewable = !item.media.some(media => media.livePhoto)
   const [gesture, bodyScroll] = useMemo(() => {
-    const pan = Gesture.Pan().enabled(!disabled && !exit && !viewer)
+    const pan = Gesture.Pan().enabled(!disabled && !exit && !viewer && !playing)
       .activeOffsetX([-20, 20]).failOffsetY([-12, 12]).maxPointers(1)
       .onUpdate(event => { if (reviewable) dragX.set(event.translationX) })
       .onEnd((event, completed) => {
@@ -97,7 +105,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
       scroll.blocksExternalGesture(pagerGesture)
     }
     return [pan, scroll]
-  }, [disabled, dragX, exit, item, onDecision, pagerGesture, reviewable, viewer, width])
+  }, [disabled, dragX, exit, item, onDecision, pagerGesture, playing, reviewable, viewer, width])
 
   useEffect(() => {
     if (!exit) return
@@ -128,7 +136,11 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
       <Animated.View style={[styles.card, movement, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={[styles.content, split && styles.split]} onLayout={event => setMediaWidth(event.nativeEvent.layout.width - 20)}>
           {uri ? <View style={split ? { width: Math.max(image.width, images.length > 1 ? 132 : 0) } : undefined}>
-              <Pressable accessibilityRole="button" accessibilityLabel={failed[uri] ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
+              {live ? <LiveMedia cover={live.src} video={live.videoUrl} active={!viewer && !exit}
+                onOpen={() => { setZoomLevel(1); setViewer(true) }}
+                onPlaybackChange={setPlaying} onPlaybackEnd={() => onMediaReviewed?.(item, live.id)}
+                onSize={(width, height) => setAspects(previous => previous[uri] === width / height ? previous : { ...previous, [uri]: width / height })}
+                style={[styles.image, image]} /> : <Pressable accessibilityRole="button" accessibilityLabel={failed[uri] ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
                 if (failed[uri]) setFailed(previous => ({ ...previous, [uri]: false }))
                 else { setZoomLevel(1); setViewer(true) }
               }}>
@@ -140,7 +152,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
                       }}
                       onError={() => setFailed(previous => ({ ...previous, [uri]: true }))} />}
                 </View>
-              </Pressable>
+              </Pressable>}
             {controls(false)}
           </View> : null}
           <GestureDetector gesture={bodyScroll}>
@@ -175,7 +187,9 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
           <View style={styles.viewerBody} collapsable={false}>
             <ScrollView contentContainerStyle={styles.fullScroll} nestedScrollEnabled>
               <ScrollView horizontal scrollEnabled={zoomLevel > 1} nestedScrollEnabled>
-                <Image source={{ uri }} resizeMode="contain" style={{ width: width * zoomLevel, height: width * zoomLevel / (aspects[uri] ?? 1.25) }} accessibilityLabel="帖子原图" />
+                {live ? <LiveMedia cover={live.src} video={live.videoUrl} onPlaybackEnd={() => onMediaReviewed?.(item, live.id)}
+                  style={{ width: width * zoomLevel, height: width * zoomLevel / (aspects[uri] ?? 1.25) }} /> :
+                  <Image source={{ uri }} resizeMode="contain" style={{ width: width * zoomLevel, height: width * zoomLevel / (aspects[uri] ?? 1.25) }} accessibilityLabel="帖子原图" />}
               </ScrollView>
             </ScrollView>
           </View>

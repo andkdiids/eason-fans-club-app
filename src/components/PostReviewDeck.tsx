@@ -27,6 +27,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
   const { height } = useWindowDimensions()
   const [items, setItems] = useState<AdminReviewItem[]>([])
   const [records, setRecords] = useState<readonly ReviewRecord[]>([])
+  const [reviewedMedia, setReviewedMedia] = useState<Record<string, string[]>>({})
   const [reject, setReject] = useState<AdminReviewItem | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [outgoing, setOutgoing] = useState<{ item: AdminReviewItem; decision: ReviewDecision } | null>(null)
@@ -53,6 +54,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     lastSession = null
     setItems([])
     setRecords([])
+    setReviewedMedia({})
     setDrafts({})
     setReject(null)
     setOutgoing(null)
@@ -113,6 +115,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
       setItems(useInitial && initial ? [initial] : [])
       useInitial = false
       setRecords([])
+      setReviewedMedia({})
       setDrafts({})
       setReject(null)
       setOutgoing(null)
@@ -141,6 +144,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
         stop()
         setItems([])
         setRecords([])
+        setReviewedMedia({})
         setReject(null)
         setDrafts({})
         setOutgoing(null)
@@ -169,21 +173,31 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
 
   const submit = useCallback((item: AdminReviewItem, decision: ReviewDecision, reason: string) => {
     if (displayedId.current !== reviewItemKey(item) || (decision === 'REJECT' && !reason.trim())) return
-    if (item.media.some(media => media.livePhoto)) return
+    if (item.media.some(media => media.livePhoto && !reviewedMedia[reviewItemKey(item)]?.includes(media.id))) return
     if (!queue.current?.enqueue({ item, decision, reason: reason.trim() })) return
     displayedId.current = null
     state.current.ids.add(reviewItemKey(item))
     setOutgoing({ item, decision })
     setReject(null)
     setItems(previous => previous.filter(post => reviewItemKey(post) !== reviewItemKey(item)))
-  }, [])
+  }, [reviewedMedia])
 
   const queueFull = records.filter(record => record.status === 'LOCAL_PENDING').length >= POST_REVIEW_MAX_PENDING
   const choose = useCallback((item: AdminReviewItem, decision: ReviewDecision) => {
-    if (displayedId.current !== reviewItemKey(item) || reject || queueFull || item.media.some(media => media.livePhoto)) return
+    if (displayedId.current !== reviewItemKey(item) || reject || queueFull ||
+      item.media.some(media => media.livePhoto && !reviewedMedia[reviewItemKey(item)]?.includes(media.id))) return
     if (decision === 'REJECT') setReject(item)
     else submit(item, decision, '')
-  }, [queueFull, reject, submit])
+  }, [queueFull, reject, reviewedMedia, submit])
+
+  const markMediaReviewed = useCallback((item: AdminReviewItem, mediaId: string) => {
+    const key = reviewItemKey(item)
+    if (displayedId.current !== key || !item.media.some(media => media.id === mediaId && media.livePhoto)) return
+    setReviewedMedia(previous => ({
+      ...previous,
+      [key]: [...new Set([...(previous[key] || []), mediaId])],
+    }))
+  }, [])
 
   async function recover(record: ReviewRecord) {
     const epoch = state.current.epoch
@@ -221,7 +235,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
     return gesture
   }, [pagerGesture])
   const options = [{ type: 'ALL', label: '全部' }, ...(types ?? []), { type: 'HISTORY', label: '审核记录' }] as const
-  const needsLiveReview = Boolean(current?.media.some(media => media.livePhoto))
+  const needsLiveReview = Boolean(current?.media.some(media => media.livePhoto && !reviewedMedia[reviewItemKey(current)]?.includes(media.id)))
   const chooseFilter = (next: typeof filter) => {
     if (next === selection.current) return
     selection.current = next
@@ -262,6 +276,8 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
           style={[StyleSheet.absoluteFill, styles.cardSlot, prepared && styles.preparedCard]}>
           <PostReviewCard item={item} typeLabel={types?.find(type => type.type === item.sourceType)?.label} availableHeight={laidOut} disabled={Boolean(reject)}
             exit={leaving ? outgoing?.decision ?? null : null} pagerGesture={pagerGesture}
+            reviewable={!item.media.some(media => media.livePhoto && !reviewedMedia[reviewItemKey(item)]?.includes(media.id))}
+            onMediaReviewed={markMediaReviewed}
             onDecision={choose} onExited={clearOutgoing} />
         </View>
       })}
@@ -271,7 +287,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
       </View> : null}
     </View>
     {needsLiveReview && current ? <View style={styles.liveNotice}>
-      <Text style={{ color: colors.textMuted }}>此内容包含实况照片。请使用网页审核中心查看动态画面及音频后完成审核。</Text>
+      <Text style={{ color: colors.textMuted }}>请播放完整动态画面并开启声音后审核。播放失败可稍后重试。</Text>
       <Pressable accessibilityRole="button" onPress={() => {
         const key = reviewItemKey(current)
         state.current.ids.add(key)

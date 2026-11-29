@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Svg, { Path } from 'react-native-svg'
@@ -19,6 +19,8 @@ import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { PostCollectionActions } from '@/src/components/PostCollectionActions'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
+import { LiveMedia, stopLiveMedia } from '@/src/components/LiveMedia'
+import { PostMediaViewer } from '@/src/components/PostMediaViewer'
 import { RichTextRenderer } from '@/src/components/RichTextRenderer'
 import { Screen } from '@/src/components/Screen'
 import { formatServerDate } from '@/src/lib/date'
@@ -129,6 +131,7 @@ export default function PostDetailScreen() {
   const [replyingTo, setReplyingTo] = useState<PostReply | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
   const postLikeGuard = useRef(new PostLikeMutationGuard())
   const favoriteMutationLock = useRef(false)
   const repliesListRef = useRef<FlatList<PostReply>>(null)
@@ -373,6 +376,7 @@ export default function PostDetailScreen() {
   if (!post) return <Screen><ErrorView message="帖子暂时无法加载" onRetry={() => void load()} /></Screen>
 
   const inlineImageSources = richTextImageSources(post.richContent)
+  const visibleMedia = post.media.filter(media => !inlineImageSources.has(media.url) && !inlineImageSources.has(resolveMediaUrl(media.url) || ''))
 
   const header = (
     <View style={styles.content}>
@@ -409,7 +413,11 @@ export default function PostDetailScreen() {
       <Text style={[styles.title, { color: theme.colors.text }]}>{post.title}</Text>
       <View style={styles.topics}>{post.topics.map((topic) => <Text key={topic.id} style={[styles.topic, { color: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}>#{topic.name}</Text>)}</View>
       <RichTextRenderer content={post.richContent} fallbackText={post.content} />
-      {post.media.some((media) => !inlineImageSources.has(media.url) && !inlineImageSources.has(resolveMediaUrl(media.url) || '')) ? <View style={styles.media}>{post.media.map((media) => { const uri = resolveMediaUrl(media.url); if (!uri || inlineImageSources.has(media.url) || inlineImageSources.has(uri)) return null; const aspectRatio = media.width && media.height ? media.width / media.height : 1.5; return <Image key={media.id} accessibilityLabel="帖子图片" resizeMode="contain" source={{ uri }} style={[styles.mediaImage, { aspectRatio }]} /> })}</View> : null}
+      {visibleMedia.length ? <View style={styles.media}>{visibleMedia.map((media, index) => {
+        const aspectRatio = media.width && media.height ? media.width / media.height : 1.5
+        return <LiveMedia key={media.id} cover={media.url} video={media.videoUrl} active={viewerIndex === null}
+          onOpen={() => setViewerIndex(index)} style={[styles.mediaImage, { aspectRatio }]} />
+      })}</View> : null}
       <View style={[styles.stats, { borderColor: theme.colors.border }]}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {post.replyCount}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>浏览 {post.viewCount}</Text></View>
       <View onLayout={(event) => { commentsAnchorY.current = event.nativeEvent.layout.y }} style={styles.replyHeader} testID="post-comments-anchor"><Text style={[styles.replyHeading, { color: theme.colors.text }]}>评论</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{post.replyCount} 条</Text></View>
       <View style={styles.sortRow}>
@@ -436,6 +444,7 @@ export default function PostDetailScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
           ref={repliesListRef}
+          onScrollBeginDrag={stopLiveMedia}
           contentContainerStyle={commentRows.length ? styles.list : styles.emptyList}
           data={commentRows}
           keyExtractor={(item) => item.id}
@@ -495,6 +504,7 @@ export default function PostDetailScreen() {
           </View>
         </View>
       </KeyboardAvoidingView>
+      {viewerIndex !== null ? <PostMediaViewer items={visibleMedia} initialIndex={viewerIndex} onClose={() => setViewerIndex(null)} /> : null}
       <Modal visible={postMenuVisible} transparent animationType="fade" onRequestClose={() => setPostMenuVisible(false)}>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭帖子操作菜单" onPress={() => setPostMenuVisible(false)} style={styles.menuBackdrop}>
           <Pressable onPress={(event) => event.stopPropagation()} style={[styles.menuSheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="post-detail-menu">

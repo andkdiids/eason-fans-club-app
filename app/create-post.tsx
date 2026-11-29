@@ -3,7 +3,9 @@ import { File } from 'expo-file-system'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
+import { randomUUID } from 'expo-crypto'
+import { livePhotoApi } from '@/src/api/live-photo'
 import { adminCenterApi } from '@/src/api/admin-center'
 import { forumApi } from '@/src/api/forum'
 import { phase4Api } from '@/src/api/phase4'
@@ -16,6 +18,8 @@ import { TextCardEditor } from '@/src/components/TextCardEditor'
 import { PostRichTextEditor } from '@/src/components/PostRichTextEditor'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { livePhotoId, livePhotoMarker, livePhotoUrl } from '@/src/lib/live-media'
+import { classifyPostSelection } from '@/src/lib/live-photo-selection'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { getInitialNewPostBoardId, getNewPostBoards } from '@/src/lib/post-board-access'
 import { shouldPersistPostDraft } from '@/src/lib/post-draft'
@@ -40,15 +44,29 @@ type Attachment = {
   remoteMediaId?: string
   state: 'ready' | 'uploading' | 'uploaded' | 'failed'
   error?: string
+  live?: { requestId: string; videoUri?: string; videoName?: string; assetId?: string; extracted?: { coverUri: string; videoUri: string } }
+}
+
+function removeExtractedFiles(extracted?: { coverUri: string; videoUri: string }) {
+  if (!extracted) return
+  for (const uri of Object.values(extracted)) {
+    try {
+      const file = new File(uri)
+      if (file.exists) file.delete()
+    } catch {
+      // Cache cleanup is best effort and must not change the upload result.
+    }
+  }
 }
 
 function draftAttachments(draft: CloudDraft | null): Attachment[] {
   return (draft?.imageUrls || []).map((url, index) => ({
     id: `remote-${index}-${url}`,
-    uri: url,
+    uri: livePhotoId(url) ? livePhotoUrl(livePhotoId(url)!, 'cover')! : url,
     name: `image-${index + 1}.webp`,
     type: 'image/webp',
     remoteUrl: url,
+    ...(livePhotoId(url) ? { live: { requestId: '', assetId: livePhotoId(url)! } } : {}),
     state: 'uploaded',
   }))
 }
@@ -90,6 +108,21 @@ export default function CreatePostScreen() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveRef = useRef<() => Promise<void>>(async () => undefined)
   const editBaseline = useRef<string | null>(null)
+  const removedAttachments = useRef(new Set<string>())
+  const uploadingAttachments = useRef(new Set<string>())
+  const mounted = useRef(true)
+  const attachmentSnapshot = useRef(attachments)
+  useLayoutEffect(() => { attachmentSnapshot.current = attachments }, [attachments])
+  useEffect(() => {
+    mounted.current = true
+    const uploads = uploadingAttachments.current
+    return () => {
+      mounted.current = false
+      for (const item of attachmentSnapshot.current) {
+        if (!uploads.has(item.id)) removeExtractedFiles(item.live?.extracted)
+      }
+    }
+  }, [sessionGeneration])
 
   const openScheduleTimePicker = () => {
     const current = scheduledLocal.slice(11, 16)
@@ -156,6 +189,7 @@ export default function CreatePostScreen() {
           type: 'image/webp',
           remoteUrl: media.url,
           remoteMediaId: media.id,
+          ...(media.videoUrl ? { live: { requestId: '', assetId: livePhotoId(media.videoUrl) || undefined } } : {}),
           state: 'uploaded' as const,
           error: media.broken ? '原图链接可能已失效' : undefined,
         }))
@@ -282,22 +316,35 @@ export default function CreatePostScreen() {
       return
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
+      mediaTypes: ['images', 'videos', 'livePhotos'],
       allowsMultipleSelection: true,
-      selectionLimit: Math.max(1, MAX_IMAGES - attachments.length),
-      quality: 0.82,
+      selectionLimit: Math.max(2, (MAX_IMAGES - attachments.length) * 2),
+      quality: 1,
     })
     if (result.canceled) return
-    const next = result.assets.slice(0, MAX_IMAGES - attachments.length).map((asset, index) => {
+    let selection: ReturnType<typeof classifyPostSelection>
+    try {
+      selection = classifyPostSelection(result.assets)
+    } catch {
+      setErrorMessage('无法读取所选原始照片，请重新选择完整文件')
+      return
+    }
+    if (selection.missingVideo) setErrorMessage('部分实况照片缺少配对视频，请同时选择原始照片和视频')
+    else if (selection.unsupported) setNotice('未配对的视频未添加')
+    for (const extra of selection.media.slice(MAX_IMAGES - attachments.length)) {
+      removeExtractedFiles(extra.extracted)
+    }
+    const next = selection.media.slice(0, MAX_IMAGES - attachments.length).map(({ asset, kind, size, video, extracted, requestId }, index) => {
       const type = resolveImageMimeType(asset.mimeType, asset.uri)
       return {
         id: `${Date.now()}-${index}-${asset.uri}`,
-        uri: asset.uri,
+        uri: extracted?.coverUri || asset.uri,
         name: resolveImageFilename(asset.fileName, asset.uri, type),
         type,
-        size: asset.fileSize,
-        state: asset.fileSize && asset.fileSize > MAX_FILE_SIZE ? 'failed' as const : 'ready' as const,
-        error: asset.fileSize && asset.fileSize > MAX_FILE_SIZE ? '图片超过 20MB' : undefined,
+        size,
+        ...(kind === 'live-photo' ? { live: { requestId, videoUri: extracted?.videoUri || video?.uri, videoName: video?.fileName || 'paired.mp4', extracted } } : {}),
+        state: size > MAX_FILE_SIZE ? 'failed' as const : 'ready' as const,
+        error: size > MAX_FILE_SIZE ? '图片及动态资源超过 20MB' : undefined,
       }
     })
     setAttachments((current) => [...current, ...next])
@@ -305,7 +352,12 @@ export default function CreatePostScreen() {
 
   const removeImage = (id: string) => {
     const target = attachments.find((item) => item.id === id)
+    removedAttachments.current.add(id)
     if (target?.remoteUrl) setRichContent((current) => removeRichTextImage(current, target.remoteUrl!))
+    if (target?.live?.assetId && !target.remoteMediaId) void livePhotoApi.cancel(target.live.assetId).catch(() => undefined)
+    if (target?.live?.extracted && !uploadingAttachments.current.has(id)) {
+      removeExtractedFiles(target.live.extracted)
+    }
     setAttachments((current) => current.filter((item) => item.id !== id))
   }
 
@@ -313,6 +365,46 @@ export default function CreatePostScreen() {
     if (item.remoteUrl) return item.remoteUrl
     if (item.size && item.size > MAX_FILE_SIZE) throw new ApiError(413, 'CONTENT_IMAGE_TOO_LARGE', '图片超过 20MB，请选择较小的图片')
     setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'uploading', error: undefined } : row))
+    if (item.live) {
+      if (uploadingAttachments.current.has(item.id)) throw new ApiError(409, 'UPLOAD_IN_PROGRESS', '照片正在上传，请稍候')
+      const generation = sessionGenerationRef.current
+      const active = () => mounted.current && generation === sessionGenerationRef.current && !removedAttachments.current.has(item.id)
+      uploadingAttachments.current.add(item.id)
+      let assetId = item.live.assetId
+      try {
+        if (!assetId) {
+          const response = await livePhotoApi.upload({
+            coverUri: item.uri, coverName: item.name, videoUri: item.live.videoUri,
+            videoName: item.live.videoName || undefined, requestId: item.live.requestId,
+          })
+          assetId = response.asset.id
+          if (!active()) {
+            if (generation === sessionGenerationRef.current) void livePhotoApi.cancel(assetId).catch(() => undefined)
+            throw new Error('Upload cancelled')
+          }
+          setAttachments(current => current.map(row => row.id === item.id && row.live ? { ...row, live: { ...row.live, assetId } } : row))
+        }
+        const asset = await livePhotoApi.waitUntilReady(assetId, active)
+        const marker = livePhotoMarker(asset.id)
+        setAttachments(current => current.map(row => row.id === item.id ? { ...row, state: 'uploaded', remoteUrl: marker, uri: livePhotoUrl(asset.id, 'cover')! } : row))
+        return marker
+      } catch (error) {
+        if (active()) {
+          const message = getUserFacingErrorMessage(error, '动态照片上传失败，可点击重试')
+          const failedProcessing = error instanceof ApiError && error.code === 'LIVE_PHOTO_PROCESSING_FAILED'
+          const nextRequestId = failedProcessing ? randomUUID() : undefined
+          if (failedProcessing && assetId) void livePhotoApi.cancel(assetId).catch(() => undefined)
+          setAttachments(current => current.map(row => row.id === item.id ? {
+            ...row, state: 'failed', error: message,
+            ...(failedProcessing && row.live && nextRequestId ? { live: { ...row.live, assetId: undefined, requestId: nextRequestId } } : {}),
+          } : row))
+        }
+        throw error
+      } finally {
+        uploadingAttachments.current.delete(item.id)
+        if (!active()) removeExtractedFiles(item.live.extracted)
+      }
+    }
     const file = new File(item.uri)
     const filename = resolveImageFilename(item.name, item.uri, item.type)
     const form = new FormData()
@@ -369,7 +461,7 @@ export default function CreatePostScreen() {
     const nonTextCardCount = attachments.filter((item) => !item.name.startsWith('ecfc-text-card-v1-')).length
     if (!existingTextCard && nonTextCardCount >= MAX_IMAGES) throw new ApiError(400, 'TOO_MANY_IMAGES', '图片数量已达上限，请先移除一张图片')
     const attachment: Attachment = {
-      id: `text-card-${Date.now()}`,
+      id: `text-card-${randomUUID()}`,
       uri,
       name: filename,
       type: 'image/png',
@@ -406,14 +498,25 @@ export default function CreatePostScreen() {
     }
     setErrorMessage(null)
     setPublishing(true)
+    const generation = sessionGenerationRef.current
+    const ensureCurrentSubmission = () => {
+      if (!mounted.current || generation !== sessionGenerationRef.current) throw new Error('Publishing session ended')
+    }
+    const ensureAttachment = (item: Attachment) => {
+      ensureCurrentSubmission()
+      if (removedAttachments.current.has(item.id)) throw new Error('Attachment removed during upload')
+    }
     try {
       if (editPostId) {
         const keepMediaIds = attachments.flatMap((item) => item.remoteMediaId ? [item.remoteMediaId] : [])
         const addImageUrls: string[] = []
         for (const item of attachments) {
+          ensureAttachment(item)
           if (item.remoteMediaId) continue
           addImageUrls.push(await uploadOne(item))
+          ensureAttachment(item)
         }
+        ensureCurrentSubmission()
         await postsApi.update(editPostId, { boardId, title: cleanTitle, content: cleanContent, richContent, keepMediaIds, addImageUrls })
         publishPostMutation({ type: 'updated', postId: editPostId, patch: { title: cleanTitle, content: cleanContent, contentPreview: cleanContent } })
         editBaseline.current = currentEditSnapshot()
@@ -422,7 +525,12 @@ export default function CreatePostScreen() {
         return
       }
       const urls: string[] = []
-      for (const item of attachments) urls.push(await uploadOne(item))
+      for (const item of attachments) {
+        ensureAttachment(item)
+        urls.push(await uploadOne(item))
+        ensureAttachment(item)
+      }
+      ensureCurrentSubmission()
       const scheduleFields = postPublishModePayload(publishMode, scheduledLocal, expiryType, canScheduleNextDay)
       const response = await phase4Api.createPost({ boardId, title: cleanTitle, content: cleanContent, richContent, imageUrls: urls, ...scheduleFields })
       await phase4Api.deleteDraft().catch(() => undefined)
@@ -516,7 +624,12 @@ export default function CreatePostScreen() {
           </View>
           <View style={styles.imageGrid}>
             {attachments.map((item) => <View key={item.id} style={styles.imageCell}>
-              <Image source={{ uri: resolveMediaUrl(item.uri) || item.uri }} style={styles.preview} />
+              <Image source={{ uri: resolveMediaUrl(item.uri) || item.uri,
+                ...(item.live?.assetId && livePhotoId(item.uri) === item.live.assetId ? { headers: {
+                  ...apiClient.getProtectedMediaHeaders(),
+                  ...(apiClient.getAccessToken() ? { Authorization: `Bearer ${apiClient.getAccessToken()}` } : {}),
+                } } : {}) }} style={styles.preview} />
+              {item.live ? <View style={{ position: 'absolute', top: 4, left: 4, borderRadius: 8, backgroundColor: '#111b', padding: 4 }}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>LIVE</Text></View> : null}
               <Pressable onPress={() => removeImage(item.id)} style={[styles.remove, { backgroundColor: theme.colors.danger }]}><Text style={styles.removeText}>×</Text></Pressable>
               {item.state === 'uploading' ? <View style={styles.imageOverlay}><ActivityIndicator color="#fff" /></View> : null}
               {item.state === 'failed' ? <Pressable onPress={() => void uploadOne(item).catch(() => undefined)} style={[styles.retry, { backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.danger, fontSize: 12 }}>重试</Text></Pressable> : null}

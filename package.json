@@ -1,7 +1,7 @@
 {
   "name": "eason-fans-club-app",
   "main": "expo-router/entry",
-  "version": "1.0.0-beta.36",
+  "version": "1.0.0-beta.37",
   "dependencies": {
     "@shopify/react-native-skia": "2.6.2",
     "expo": "~57.0.31",
@@ -26,6 +26,7 @@
     "expo-splash-screen": "~57.0.10",
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.3",
+    "expo-video": "~57.0.5",
     "expo-web-browser": "~57.0.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",

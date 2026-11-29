@@ -60,6 +60,7 @@ import type { CloudDraft, MobileProfile } from '@/src/types/phase4'
 import type { PrescriptionHistoryRecord } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
 import { Avatar } from '@/src/components/Avatar'
+import { stopLiveMedia } from '@/src/components/LiveMedia'
 import { AccountSwitcherSheet } from '@/src/components/AccountSwitcherSheet'
 import QRCode from 'react-native-qrcode-svg'
 import { ProfileHistoryContent } from '@/app/profile-history'
@@ -1118,6 +1119,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           }}
           onMomentumScrollEnd={onPagerSettled}
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: pagerX } } }], { useNativeDriver: true })}
+          onScrollBeginDrag={stopLiveMedia}
           pagingEnabled
           scrollEventThrottle={16}
           showsHorizontalScrollIndicator={false}
@@ -1125,6 +1127,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
         >
           <View style={{ width: pagerWidth, flex: 1 }} testID="profile-posts-page">
             <FlatList
+              onScrollBeginDrag={stopLiveMedia}
               data={postRows}
               keyExtractor={(item, index) => `${item.key}-${'group' in item ? item.group.id : index}-${index}`}
               nestedScrollEnabled
@@ -1140,6 +1143,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           </View>
           <View style={{ width: pagerWidth, flex: 1 }} testID="profile-museum-page">
             <FlatList
+              onScrollBeginDrag={stopLiveMedia}
               data={museumRows}
               keyExtractor={(item, index) => `${item.key}-${'collection' in item ? item.collection : index}-${index}`}
               nestedScrollEnabled
