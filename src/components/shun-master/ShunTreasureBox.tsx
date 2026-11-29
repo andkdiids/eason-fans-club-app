@@ -10,6 +10,12 @@ const gold = '#e6c27d'
 const ink = '#cdbd9c'
 const attackCodes: readonly string[] = ['TARGET_FRIEND', 'DOUBLE_AMOUNT', 'EXTRA_SUSPECT']
 
+function BoxButton({ title, onPress, disabled = false }: { title: string; onPress: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}>
+    <Text style={styles.accent}>{title}</Text>
+  </Pressable>
+}
+
 export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, retryTake, retryItem, onClose, onRefresh, onAttack, onUse, onRecords }: {
   box?: ShunBox
   mode: 'box' | 'attack'
@@ -117,7 +123,8 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
             <View style={styles.fill}><Text style={styles.accent}>{item.nickname}{target?.id === item.id ? ' ✓' : ''}</Text>
               <Text style={styles.copy}>UID {formatPublicUid(item.uid)}{item.remark ? ' · 备注 ' + item.remark : ''}</Text></View>
           </Pressable>}
-          ListFooterComponent={cursor ? action('加载更多', () => void load(cursor), loading) : loadError ? action('重试', () => void load(), loading) : null} />
+          ListFooterComponent={cursor ? <BoxButton title="加载更多" disabled={loading || busy} onPress={() => void load(cursor)} />
+            : loadError ? <BoxButton title="重试" disabled={loading || busy} onPress={() => void load()} /> : null} />
         {action('确认目标并顺取', settle, !target || !canSubmit)}
         {action('返回道具组合', () => setTab('attack'))}
       </> : tab === 'history' ? <>
@@ -131,7 +138,8 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
             {item.settlement ? <Text style={styles.copy}>{item.settlement.combination.length ? item.settlement.combination.join(' + ') + ' · ' : ''}本次结算 +{item.settlement.amount} 挂号费</Text> : null}
             {item.grantReason ? <Text style={styles.copy}>{item.grantReason}</Text> : null}
           </View>}
-          ListFooterComponent={cursor ? action('加载更多', () => void load(cursor), loading) : loadError ? action('重试', () => void load(), loading) : null} />
+          ListFooterComponent={cursor ? <BoxButton title="加载更多" disabled={loading || busy} onPress={() => void load(cursor)} />
+            : loadError ? <BoxButton title="重试" disabled={loading || busy} onPress={() => void load()} /> : null} />
         {action('返回百宝箱', () => setTab('items'))}
       </> : <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading}
         onRefresh={() => { setLoading(true); void onRefresh().finally(() => setLoading(false)) }} tintColor={gold} />}>
