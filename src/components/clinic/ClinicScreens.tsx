@@ -132,7 +132,7 @@ function Choices({ options, value, select }: { options: string[][]; value: strin
   return <Row>{options.map(([key, label]) => <Action key={key} label={value === key ? '✓ ' + label : label} onPress={() => select(key)} />)}</Row>
 }
 
-function Draft({ value, change, max, placeholder }: { value: string; change: (value: string) => void; max: number; placeholder: string }) {
+function Draft({ value, change, max, placeholder }: { value: string; change: (value: string) => void; max?: number; placeholder: string }) {
   const { colors } = useAppTheme()
   return <TextInput accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={colors.textMuted}
     value={value} onChangeText={change} maxLength={max} multiline
@@ -277,7 +277,7 @@ export function ClinicDetail() {
         </Row>
       </Panel>
       {editTarget ? <Panel>
-        <Draft value={editContent} change={setEditContent} max={editTarget === path ? 2000 : 300} placeholder="填写完整的新正文" />
+        <Draft value={editContent} change={setEditContent} max={editTarget === path ? 2000 : undefined} placeholder="填写完整的新正文" />
         <Row>
           <Action label="取消" onPress={() => setEditTarget(undefined)} />
           <Action label="保存修改" disabled={mutation.busy || !editContent.trim()}
@@ -306,7 +306,7 @@ export function ClinicDetail() {
       <Panel>
         {parent ? <Action label={'回复 ' + (parent.author?.displayName ?? '会诊') + ' · 取消'} onPress={() => setParent(undefined)} /> : null}
         {record.category === 'ASK_DOCTORS' ? <Copy>有效会诊至少需要 21 个有效字符，勋章进度由服务端计算。</Copy> : null}
-        <Draft value={content} change={setContent} max={300} placeholder={parent ? '回复内容' : '会诊内容'} />
+        <Draft value={content} change={setContent} placeholder={parent ? '回复内容' : '会诊内容'} />
         {record.canEdit ? <Copy>使用原挂号身份会诊</Copy> : <Action label={anonymous ? '匿名会诊' : '公开会诊'} onPress={() => setAnonymous(!anonymous)} />}
         <Action label={parent ? '提交回复' : '提交会诊'} disabled={mutation.busy || !content.trim()}
           onPress={() => void mutation.send(path + '/consultations', {
