@@ -624,11 +624,11 @@ export default function CreatePostScreen() {
           </View>
           <View style={styles.imageGrid}>
             {attachments.map((item) => <View key={item.id} style={styles.imageCell}>
-              <Image source={{ uri: resolveMediaUrl(item.uri) || item.uri,
+              <Image source={[{ uri: resolveMediaUrl(item.uri) || item.uri,
                 ...(item.live?.assetId && livePhotoId(item.uri) === item.live.assetId ? { headers: {
                   ...apiClient.getProtectedMediaHeaders(),
                   ...(apiClient.getAccessToken() ? { Authorization: `Bearer ${apiClient.getAccessToken()}` } : {}),
-                } } : {}) }} style={styles.preview} />
+                } } : {}) }]} style={styles.preview} />
               {item.live ? <View style={{ position: 'absolute', top: 4, left: 4, borderRadius: 8, backgroundColor: '#111b', padding: 4 }}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>LIVE</Text></View> : null}
               <Pressable onPress={() => removeImage(item.id)} style={[styles.remove, { backgroundColor: theme.colors.danger }]}><Text style={styles.removeText}>×</Text></Pressable>
               {item.state === 'uploading' ? <View style={styles.imageOverlay}><ActivityIndicator color="#fff" /></View> : null}

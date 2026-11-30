@@ -29,6 +29,7 @@ test('selection preserves mixed media order, reports missing pairs and cleans ex
     mp4,
   ]))
   files.set('missing.jpg', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('ContentIdentifier 12345678-1234-1234-1234-123456789012')]))
+  files.set('paired.mov', Buffer.concat([box('ftyp', Buffer.from('qt  \0\0\0\0')), Buffer.from('com.apple.quicktime.content.identifier 12345678-1234-1234-1234-123456789012')]))
   files.set('broken.heic', Buffer.concat([heicStill, Buffer.from([0, 0, 0, 99, 109, 112, 118, 100])]))
   let uuid = 0
   class TestFile {
@@ -64,6 +65,18 @@ test('selection preserves mixed media order, reports missing pairs and cleans ex
   assert.equal(result.media[1].size, files.get('motion.heic')!.length)
   assert.deepEqual(files.get(result.media[1].extracted!.coverUri), heicStill)
   assert.deepEqual(files.get(result.media[1].extracted!.videoUri), mp4)
+
+  const paired = module.exports.classifyPostSelection([
+    { ...asset('missing.jpg', 'image/jpeg'), type: 'livePhoto' },
+    { uri: 'paired.mov', mimeType: 'video/quicktime', type: 'video' },
+  ])
+  assert.equal(paired.media.length, 1)
+  assert.equal(paired.media[0].kind, 'live-photo')
+  assert.equal(paired.missingVideo, false)
+
+  const embedded = module.exports.classifyPostSelection([{ ...asset('motion.heic', 'image/heic'), type: 'livePhoto' }])
+  assert.equal(embedded.media[0].kind, 'live-photo')
+  assert.equal(embedded.missingVideo, false)
 
   const before = [...files.keys()].sort()
   assert.throws(() => module.exports.classifyPostSelection([asset('motion.heic', 'image/heic'), asset('broken.heic', 'image/heic')]), /HEIC_INVALID_BOX/)

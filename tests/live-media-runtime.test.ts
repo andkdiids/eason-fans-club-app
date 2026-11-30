@@ -60,7 +60,10 @@ test('native media component preserves cover, controls playback, and releases it
   await act(async () => { tree = Renderer.create(React.createElement(module.exports.LiveMedia, props)) })
   t.after(async () => { await act(async () => tree.unmount()) })
   const button = (label: string) => tree.root.findAllByType('button' as React.ElementType).find(node => node.props.accessibilityLabel === label)!
-  assert.ok(tree.root.findByType('image' as React.ElementType).props.source.uri.endsWith(`/${id}/cover`))
+  const coverSource = tree.root.findByType('image' as React.ElementType).props.source
+  assert.ok(Array.isArray(coverSource), 'Android forwards protected image headers only from an array source')
+  assert.ok(coverSource[0].uri.endsWith(`/${id}/cover`))
+  assert.equal(coverSource[0].headers.Authorization, 'Bearer test-token')
   assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
 
   await act(async () => button('播放动态照片').props.onPress())

@@ -99,7 +99,8 @@ export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress
   }
 
   return <View style={[styles.frame, style]}>
-    {imageUri && !imageFailed ? <Image source={{ uri: imageUri, headers }} resizeMode="contain"
+    {/* Android's native Image forwards request headers from an array source. */}
+    {imageUri && !imageFailed ? <Image source={[{ uri: imageUri, headers }]} resizeMode="contain"
       accessibilityLabel="帖子图片" onError={() => setImageFailed(true)}
       onLoad={({ nativeEvent: { source } }) => { if (source.width > 0 && source.height > 0) onSize?.(source.width, source.height) }}
       style={[StyleSheet.absoluteFill, imageStyle]} /> :
