@@ -92,3 +92,23 @@ serverNow: string             // 服务端时间基准
 - 以 `GET /api/media/live-photo/{id}` 查询实际处理状态；只有 `READY` 才在帖子 `imageUrls` 中提交 `[[live-photo:{id}]]`。移除尚未关联的素材可使用 `POST /api/media/live-photo/{id}/cancel`。
 - 显示使用同源受控的 `/api/media/live-photo/{id}/cover` 和 `/video`。受保护媒体附带会话凭据，服务端继续核验归属、发布和审核权限。公开图片与实况图共用原有排序和数量限制。
 - 实况资源识别和 App 播放的自动化测试不能代替不同手机相册和播放器的设备验收；实际发布与验收状态以项目状态为准。
+
+## 阿士匹灵门诊部
+
+App 与 Web 共用门诊业务 API。App 使用现有认证客户端发送 Mobile Bearer Token，并沿用既有会话刷新机制。公开 Web 读取仍可匿名使用，Web 登录用户继续使用 Cookie。
+
+| 接口 | 方法 | App 用途 |
+| --- | --- | --- |
+| /api/clinic（亦可用 /api/clinic/records） | GET, POST | 分类、排序、分页和挂号 |
+| /api/clinic/{recordId} | GET, PATCH, DELETE | 病历详情、作者编辑正文和删除 |
+| /api/clinic/{recordId}/consultations | GET, POST | 会诊、通过 parentId 回复 |
+| /api/clinic/consultations/{consultationId} | PATCH, DELETE | 作者编辑正文和删除会诊 |
+| /api/clinic/{recordId}/aspirin | POST, DELETE | 病历给药、撤回 |
+| /api/clinic/consultations/{consultationId}/{aspirin\|mouthpiece} | POST, DELETE | 会诊给药、标记嘴替及撤回 |
+| /api/clinic/reports | POST | 举报病历或会诊 |
+| /api/clinic/me、/api/clinic/daily-report | GET | 我的门诊、北京时间日报 |
+| /api/admin/clinic | GET, PATCH | 原有管理和举报处理；搜索使用 q 参数 |
+
+- 编辑请求正文为 `{ content }`。服务器重新校验作者、公开状态、长度和内容，编辑会诊后触发勋章重新评估；客户端按服务端的 `canEdit` 展示编辑入口。
+- 原生挂号、会诊、回复、举报发送 `Idempotency-Key`，当前表单对相同请求体重试沿用该键。服务端对相同用户和操作重放已提交结果。
+- 病历详情通知使用 `/clinic/{recordId}?focus={consultationId}`，应用内通知与系统推送共用路由解析器。

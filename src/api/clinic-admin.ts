@@ -25,13 +25,15 @@ export type ClinicChange =
 const endpoint = '/api/admin/clinic'
 const authenticated = { authenticated: true } as const
 
-export function clinicAdminPagePath(tab: ClinicTab, page: number) {
-  return endpoint + '?' + new URLSearchParams({ tab, page: String(page) })
+export function clinicAdminPagePath(tab: ClinicTab, page: number, query = '') {
+  const params = new URLSearchParams({ tab, page: String(page) })
+  if (query.trim()) params.set('q', query.trim())
+  return endpoint + '?' + params
 }
 
 export const clinicAdminApi = {
-  async list(tab: ClinicTab, page: number) {
-    const result = await apiClient.get<{ ok: boolean; data?: ClinicPage }>(clinicAdminPagePath(tab, page), authenticated)
+  async list(tab: ClinicTab, page: number, query = '') {
+    const result = await apiClient.get<{ ok: boolean; data?: ClinicPage }>(clinicAdminPagePath(tab, page, query), authenticated)
     if (!result.ok || result.data?.tab !== tab || !Array.isArray(result.data?.items) || !Number.isSafeInteger(result.data.totalPages)) {
       throw new ApiError(502, 'CLINIC_ADMIN_CONTRACT', '暂时无法读取门诊管理记录')
     }

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Pressable, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { clinicAdminApi, type ClinicChange, type ClinicItem, type ClinicTab } from '@/src/api/clinic-admin'
@@ -15,6 +15,8 @@ export default function ClinicAdminScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const access = useNativeAdminAccess()
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
   const [tab, setTab] = useState<ClinicTab>('records')
   const [items, setItems] = useState<ClinicItem[]>([])
   const [page, setPage] = useState(0)
@@ -32,7 +34,7 @@ export default function ClinicAdminScreen() {
     setLoading(true)
     setError('')
     try {
-      const result = await clinicAdminApi.list(tab, next)
+      const result = await clinicAdminApi.list(tab, next, query)
       if (id !== generation.current) return
       setDenied(false)
       setItems(previous => next === 1 ? result.items : [...previous, ...result.items.filter(row => !previous.some(old => old.id === row.id))])
@@ -48,7 +50,7 @@ export default function ClinicAdminScreen() {
     } finally {
       if (id === generation.current) setLoading(false)
     }
-  }, [access, tab])
+  }, [access, tab, query])
 
   useFocusEffect(useCallback(() => {
     void load(1)
@@ -96,6 +98,20 @@ export default function ClinicAdminScreen() {
       {access === 'checking' ? <ActivityIndicator color={theme.colors.accent} /> : null}
       {!allowed && access !== 'checking' ? <Text style={{ color: theme.colors.textMuted }}>{error || '暂时无法验证门诊部管理权限'}</Text> : null}
       {allowed ? <>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <TextInput
+            accessibilityLabel="按 UID、昵称或内容搜索"
+            placeholder="UID、昵称或内容"
+            placeholderTextColor={theme.colors.textMuted}
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={() => setQuery(search.trim())}
+            returnKeyType="search"
+            style={{ flex: 1, color: theme.colors.text, borderColor: theme.colors.border, borderWidth: 1, padding: 8 }}
+          />
+          {button('搜索', () => setQuery(search.trim()), busy || loading)}
+          {query ? button('清除', () => { setSearch(''); setQuery('') }, busy || loading) : null}
+        </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {tabs.map(option => button(option.label, () => {
             setItems([])

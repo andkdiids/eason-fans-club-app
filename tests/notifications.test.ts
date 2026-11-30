@@ -178,3 +178,20 @@ test('notification screen uses push for Android back and keeps read navigation n
   assert.match(screen, /Alert\.alert\('无法打开通知'/)
   assert.doesNotMatch(screen, /accessToken|refreshToken|Authorization|Cookie|password|Secret/)
 })
+
+test('clinic reply notification opens native detail with the consultation focus', () => {
+  const target = resolveNotificationRoute(notification({
+    type: 'REPLY',
+    targetUrl: '/clinic/crecord123?focus=cconsult123',
+  }))
+  assert.equal(target.targetKind, 'clinic')
+  assert.deepEqual(target.route, {
+    pathname: '/clinic/[recordId]',
+    params: { recordId: 'crecord123', focus: 'cconsult123' },
+  })
+})
+
+test('clinic notification discards malformed focus identifiers', () => {
+  const target = resolveNotificationRoute(notification({ type: 'REPLY', targetUrl: '/clinic/crecord123?focus=%2Fother' }))
+  assert.deepEqual(target.route, { pathname: '/clinic/[recordId]', params: { recordId: 'crecord123' } })
+})

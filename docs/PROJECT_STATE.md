@@ -39,3 +39,9 @@
 
 2026-11-10 只读提交对照：正式 Web SHA 80b62a5938aba4d2b50075ed0ed55da169c94f4d 到已合并候选 c2975f5f2af44064db82a8f3e4684d1af91de640 的差异显示 app/api/posts/scheduled/route.ts 和 app/api/activities/[activityId]/lottery-winners/route.ts 为新增文件；生产版本尚未更新到该候选。匿名 401 不能代替认证联调。
 2026-11-10 最终本地核验：Android Debug 构建重试成功，包名 fans.ecfc.app、1.0.0-beta.21、code33，338489942 bytes，SHA256 F4E05BC5D875E2DD7153A17ABC6BB3CEBA7DD793E77135109A6D47F92709C089。仅为 Debug 构建，不是正式签名或安装验收。最终相关全量测试 793 项：766 通过、27 既有跳过、0 失败；TypeScript、最终修改文件 ESLint 和 Android JS 导出通过。修复了名单接口未开奖或结果不可用时不展示获奖者及个人结果的客户端保护。
+
+## 2026-12-01 阿士匹灵门诊部原生接入
+
+- 独立开发基线为 Mobile master ce6dc2569b4b46324a670eccebe6c5be2d19c1d3，Web main 与生产 Health 均为 6eaffde72669fab3bfd3de53244367417d876775。
+- 新增原生门诊入口、病例列表和详情、挂号、问诊与回复、互动、举报、编辑、删除、日报、个人门诊、通知定位及管理搜索。接口见 API_CONTRACTS.md。
+- 服务端复用现有门诊表和勋章体系；本轮范围为开发和隔离验收。
