@@ -420,6 +420,19 @@ export default function CreatePostScreen() {
     }
   }
 
+  const retryUpload = async (item: Attachment) => {
+    const generation = sessionGenerationRef.current
+    setErrorMessage(null)
+    try {
+      await uploadOne(item)
+      if (item.live && mounted.current && generation === sessionGenerationRef.current) setNotice('动态照片已上传')
+    } catch (error) {
+      if (mounted.current && generation === sessionGenerationRef.current) {
+        setErrorMessage(getUserFacingErrorMessage(error, '图片上传失败，可点击重试'))
+      }
+    }
+  }
+
   const pickRichImage = async () => {
     if (attachments.length >= MAX_IMAGES) {
       setErrorMessage(`最多添加 ${MAX_IMAGES} 张图片`)
@@ -632,7 +645,7 @@ export default function CreatePostScreen() {
               {item.live ? <View style={{ position: 'absolute', top: 4, left: 4, borderRadius: 8, backgroundColor: '#111b', padding: 4 }}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>LIVE</Text></View> : null}
               <Pressable onPress={() => removeImage(item.id)} style={[styles.remove, { backgroundColor: theme.colors.danger }]}><Text style={styles.removeText}>×</Text></Pressable>
               {item.state === 'uploading' ? <View style={styles.imageOverlay}><ActivityIndicator color="#fff" /></View> : null}
-              {item.state === 'failed' ? <Pressable onPress={() => void uploadOne(item).catch(() => undefined)} style={[styles.retry, { backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.danger, fontSize: 12 }}>重试</Text></Pressable> : null}
+              {item.state === 'failed' ? <Pressable onPress={() => void retryUpload(item)} style={[styles.retry, { backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.danger, fontSize: 12 }}>重试</Text></Pressable> : null}
             </View>)}
           </View>
           {notice ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{notice}{saving ? '…' : ''}</Text> : null}

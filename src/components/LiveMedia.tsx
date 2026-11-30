@@ -36,7 +36,10 @@ function Clip({ uri, headers, muted, onEnd, onError }: {
   useEffect(() => {
     const ended = player.addListener('playToEnd', onEnd)
     const status = player.addListener('statusChange', event => { if (event.status === 'error') onError() })
-    return () => { ended.remove(); status.remove(); player.pause() }
+    // useVideoPlayer owns and releases the native player on unmount. Its
+    // cleanup can run before this effect, so calling pause here can use an
+    // already-released shared object on Android.
+    return () => { ended.remove(); status.remove() }
   }, [onEnd, onError, player])
   return <VideoView player={player} nativeControls={false} contentFit="contain" surfaceType="textureView"
     onFirstFrameRender={() => setFirstFrame(true)} style={[StyleSheet.absoluteFill, { opacity: firstFrame ? 1 : 0 }]} />
