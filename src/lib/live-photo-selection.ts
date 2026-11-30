@@ -1,8 +1,9 @@
 import { randomUUID } from 'expo-crypto'
 import { File, FileMode, Paths } from 'expo-file-system'
 import type { ImagePickerAsset } from 'expo-image-picker'
-import { classifySelection, detectImageContainer, detectVideoContainer } from './live-photo-probe'
+import { classifySelection, detectImageContainer, detectVideoContainer, inspectSelection } from './live-photo-probe'
 import { findHeicMotionRange } from './heic-motion'
+import { readAppleStillIdentifier, readAppleVideoIdentifier } from './apple-live-photo'
 
 const HEAD_LIMIT = 512 * 1024
 const TAIL_LIMIT = 1024 * 1024
@@ -14,15 +15,25 @@ function inspectFile(asset: ImagePickerAsset) {
   const handle = file.open(FileMode.ReadOnly)
   try {
     const head = handle.readBytes(Math.min(size, HEAD_LIMIT))
+    const imageContainer = detectImageContainer(head)
+    const videoContainer = detectVideoContainer(head)
     let tail: Uint8Array | undefined
-    if (size > HEAD_LIMIT && detectVideoContainer(head) !== 'unknown') {
+    if (size > HEAD_LIMIT && videoContainer !== 'unknown') {
       handle.offset = Math.max(HEAD_LIMIT, size - TAIL_LIMIT)
       tail = handle.readBytes(size - handle.offset)
     }
+    const readAt = (offset: number, length: number) => {
+      handle.offset = offset
+      return handle.readBytes(length)
+    }
+    const appleIdentifier = size <= 20 * 1024 * 1024
+      ? imageContainer !== 'unknown' ? readAppleStillIdentifier(size, readAt)
+        : videoContainer !== 'unknown' ? readAppleVideoIdentifier(size, readAt) : undefined
+      : undefined
     // Some Android document providers omit mimeType for an image. Preserve
     // the previous static-image path while still detecting video by magic.
     const mime = asset.mimeType || (asset.type === 'image' || asset.type === 'livePhoto' ? 'image/*' : undefined)
-    return { head, tail, size, mime }
+    return { head, tail, size, mime, appleIdentifier }
   } finally {
     handle.close()
   }
@@ -76,6 +87,7 @@ export type SelectedPostMedia = {
   size: number
   video?: ImagePickerAsset
   extracted?: { coverUri: string; videoUri: string }
+  appleIdentifier?: string
   requestId: string
 }
 
@@ -93,6 +105,12 @@ export function classifyPostSelection(assets: ImagePickerAsset[]) {
         continue
       }
       const explicitPair = assets[index].pairedVideoAsset
+      const explicitIdentifier = explicitPair && item.appleIdentifier ? inspectSelection(inspectFile(explicitPair)).appleIdentifier : undefined
+      if (item.appleIdentifier && explicitIdentifier && item.appleIdentifier !== explicitIdentifier.toLowerCase()) {
+        missingVideo = true
+        unsupported++
+        continue
+      }
       const invalidMotion = item.motionPhotoClaimed && item.kind === 'image'
       if (item.kind === 'unsupported' || ((item.notifyMissingVideo || invalidMotion) && !explicitPair)) {
         missingVideo ||= Boolean(item.notifyMissingVideo || invalidMotion)
@@ -114,6 +132,8 @@ export function classifyPostSelection(assets: ImagePickerAsset[]) {
         size: inspected[index].size + videoSize,
         video: explicitPair || (videoIndex === undefined ? undefined : assets[videoIndex]),
         extracted: extracted || undefined,
+        appleIdentifier: item.appleIdentifier && (explicitPair ? explicitIdentifier?.toLowerCase() === item.appleIdentifier : item.pairing === 'APPLE')
+          ? item.appleIdentifier : undefined,
         requestId: randomUUID(),
       })
     }
