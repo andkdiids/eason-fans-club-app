@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
-import { clinicRequest, type Consultation, type Identity, type RecordItem } from '@/src/api/clinic'
+import { clinicRequest, type ClinicRecordDetail, type Consultation, type Identity, type RecordItem } from '@/src/api/clinic'
 import { ApiError, getUserFacingErrorMessage, type ApiRequestOptions } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
@@ -219,7 +219,7 @@ export function ClinicDetail() {
     })
   }
   const path = recordPath(recordId)
-  const state = useClinicLoad<{ record: RecordItem & { consultations: Consultation[] } }>(path)
+  const state = useClinicLoad<{ record: ClinicRecordDetail }>(path)
   const mutation = useMutation(state.reload)
   const [content, setContent] = useState('')
   const [anonymous, setAnonymous] = useState(false)
@@ -232,7 +232,9 @@ export function ClinicDetail() {
   const [editContent, setEditContent] = useState('')
   const [deleteReason, setDeleteReason] = useState('')
   const router = useRouter()
-  const record = state.data?.record
+  const result = state.data?.record
+  const unavailable = result && 'unavailable' in result ? result : null
+  const record = result && !('unavailable' in result) ? result : undefined
   const startEdit = (target: string) => { setEditTarget(target); setEditContent('') }
   const toggle = (target: string, selected: boolean) => void mutation.send(target, { method: selected ? 'DELETE' : 'POST' })
   const startReport = (target: NonNullable<typeof report>) => { setReason(''); setDetail(''); setReport(target) }
@@ -262,6 +264,7 @@ export function ClinicDetail() {
   }
 
   return <Page title="病历详情" {...state} scroll={scroll} contentView={contentView}>
+    {unavailable ? <Panel><Copy>{unavailable.status === 'DELETED' ? '这份病历已经被删除。' : '这份病历暂时无法公开。'}</Copy></Panel> : null}
     {record ? <>
       <Panel>
         <Author author={record.author} />

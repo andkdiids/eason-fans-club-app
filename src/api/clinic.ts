@@ -15,6 +15,10 @@ export type Consultation = {
   canEdit: boolean; canDelete: boolean; canModerateDelete: boolean; isDeleted: boolean; replies: Consultation[]
 }
 
+export type ClinicRecordDetail =
+  | (RecordItem & { consultations: Consultation[] })
+  | { unavailable: true; status: 'HIDDEN' | 'DELETED' | 'REMOVED' }
+
 export async function clinicRequest<T>(path: string, options?: ApiRequestOptions) {
   const response = await apiClient.request<{ ok: true; data: T }>('/api/clinic' + path, {
     authenticated: true,
