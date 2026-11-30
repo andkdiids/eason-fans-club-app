@@ -1,11 +1,12 @@
 import { randomUUID } from 'expo-crypto'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Share, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
 import { clinicRequest, type Consultation, type Identity, type RecordItem } from '@/src/api/clinic'
 import { ApiError, getUserFacingErrorMessage, type ApiRequestOptions } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
+import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import { profileRouteForUid } from '@/src/lib/user-identity'
 import { useAppTheme } from '@/src/theme'
 
@@ -85,7 +86,7 @@ function useMutation(reload: () => Promise<void>) {
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const submission = useRef<{ payload: string; key: string }>(null)
-  async function send(path: string, options: ApiRequestOptions, onSuccess?: () => void) {
+  async function send<T = unknown>(path: string, options: ApiRequestOptions, onSuccess?: (result: T) => void) {
     if (lock.current) return
     lock.current = true
     setBusy(true)
@@ -94,12 +95,11 @@ function useMutation(reload: () => Promise<void>) {
       if (createsContent) {
         const payload = JSON.stringify([path, options.body])
         if (submission.current?.payload !== payload) submission.current = { payload, key: randomUUID() }
-        await clinicRequest(path, { ...options, headers: { 'Idempotency-Key': submission.current.key } })
-        submission.current = null
-      } else {
-        await clinicRequest(path, options)
+        options = { ...options, headers: { ...options.headers, 'Idempotency-Key': submission.current.key } }
       }
-      onSuccess?.()
+      const result = await clinicRequest<T>(path, options)
+      if (createsContent) submission.current = null
+      onSuccess?.(result)
       await reload()
     } catch (cause) {
       Alert.alert('操作未完成', getUserFacingErrorMessage(cause, '请检查连接后重试'))
@@ -199,7 +199,9 @@ export function ClinicNew() {
     <Draft value={content} change={setContent} max={2000} placeholder="病历内容" />
     <Action label={anonymous ? '匿名挂号' : '公开挂号'} onPress={() => setAnonymous(!anonymous)} />
     <Action label="提交病历" disabled={mutation.busy || !category || !needType || !content.trim()}
-      onPress={() => void mutation.send('', { method: 'POST', body: { category, needType, content, identityMode: anonymous ? 'ANONYMOUS' : 'PUBLIC' } }, () => router.back())} />
+      onPress={() => void mutation.send<{ id: string }>('', {
+        method: 'POST', body: { category, needType, content, identityMode: anonymous ? 'ANONYMOUS' : 'PUBLIC' },
+      }, ({ id }) => router.replace({ pathname: '/clinic/[recordId]', params: { recordId: id } }))} />
   </Page>
 }
 
@@ -268,7 +270,7 @@ export function ClinicDetail() {
         <Row>
           <Action label={'阿士匹灵 ' + record.aspirinCount + (record.viewerHasAspirin ? ' ✓' : '')} disabled={mutation.busy}
             onPress={() => toggle(path + '/aspirin', record.viewerHasAspirin)} />
-          <Action label="分享病历" onPress={() => void Share.share({ message: record.categoryLabel + ' · ' + record.needLabel + '\nhttps://ecfc.fans/clinic/' + encodeURIComponent(recordId) }).catch(() => Alert.alert('分享失败'))} />
+          <Action label="分享病历" onPress={() => void shareGlobalTarget({ kind: 'clinic', recordId, title: record.categoryLabel + ' · ' + record.needLabel, summary: record.content }).catch(() => Alert.alert('分享失败'))} />
           <Action label="举报" onPress={() => startReport({ recordId })} />
           {record.canEdit ? <Action label="编辑" onPress={() => startEdit(path)} /> : null}
           {record.canDelete ? <Action label="删除" onPress={() => startDelete(path, record.canModerateDelete)} /> : null}
@@ -288,7 +290,7 @@ export function ClinicDetail() {
         <Row>
           <Action label="取消" onPress={() => setDeleteTarget(undefined)} />
           <Action label="确认删除" disabled={mutation.busy || (deleteTarget.moderate && !deleteReason.trim())}
-            onPress={() => void mutation.send(deleteTarget.path, { method: 'DELETE', body: { reason: deleteReason } }, () => { setDeleteTarget(undefined); if (deleteTarget.path === path) router.back() })} />
+            onPress={() => void mutation.send(deleteTarget.path, { method: 'DELETE', body: { reason: deleteReason } }, () => { setDeleteTarget(undefined); if (deleteTarget.path === path) { if (router.canGoBack()) router.back(); else router.replace('/clinic') } })} />
         </Row>
       </Panel> : null}
       {report ? <Panel>

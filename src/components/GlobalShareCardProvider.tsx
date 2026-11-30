@@ -25,6 +25,7 @@ function copyFor(target: GlobalShareTarget): CardCopy {
     case 'activity': return { summary: sanitizeShareText(target.description || '打开私家E院，查看活动详情。', 140), meta: [target.date, target.location].filter(Boolean).map((value) => sanitizeShareText(value || '', 50)).join(' · ') }
     case 'topicActivity': return { summary: sanitizeShareText(target.description || '打开私家E院，查看活动详情。', 140), meta: target.date ? sanitizeShareText(target.date, 80) : undefined }
     case 'topic': return { summary: sanitizeShareText(target.description || '打开私家E院，查看话题内容。', 140) }
+    case 'clinic': return { summary: sanitizeShareText(target.summary || '打开私家E院，查看门诊病历。', 140) }
     case 'salon': return { summary: sanitizeShareText(target.summary || '打开私家E院，欣赏这件沙龙作品。', 140) }
     case 'prescription': return { summary: '保存这一页，分享每日处方。' }
     case 'musicAlbum': case 'musicSong': case 'musicReview': case 'musicTour': case 'musicConcert': return { summary: sanitizeShareText(target.summary || '打开 EasMusic 查看详情。', 140) }
@@ -33,7 +34,7 @@ function copyFor(target: GlobalShareTarget): CardCopy {
 
 function titleFor(target: GlobalShareTarget) {
   switch (target.kind) {
-    case 'post': case 'activity': case 'topicActivity': case 'topic': return sanitizeShareText(target.title, 80) || '私家E院'
+    case 'post': case 'activity': case 'topicActivity': case 'topic': case 'clinic': return sanitizeShareText(target.title, 80) || '私家E院'
     case 'profile': return sanitizeShareText(target.nickname || '', 50) || '院友主页'
     case 'badge': return sanitizeShareText(target.name, 60)
     case 'salon': return sanitizeShareText(target.title || '', 70) || '沙龙作品'

@@ -248,3 +248,13 @@ test('daily prescription shares the original exported PNG directly through the n
   assert.match(checkin, /<PrescriptionSaveAction draw=\{prescription\.draw\} compact/u)
   assert.match(checkin, /<PrescriptionShareAction draw=\{prescription\.draw\} compact/u)
 })
+
+test('clinic card and link share use the same canonical record URL and preserve the native fallback', () => {
+  const target = { kind: 'clinic' as const, recordId: 'crecord123', title: '树洞 · 听我讲就好', summary: '联络地址 qa@example.invalid' }
+  const card = buildGlobalSharePayload(target)
+  const link = buildGlobalShareLinkPayload(target)
+  assert.equal(card.canonicalUrl, 'https://ecfc.fans/clinic/crecord123')
+  assert.equal(card.deepLink, 'ecfc://clinic/crecord123')
+  assert.equal(link?.canonicalUrl, card.canonicalUrl)
+  assert.doesNotMatch(card.message, /qa@example\.invalid/u)
+})
