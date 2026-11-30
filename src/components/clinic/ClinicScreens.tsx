@@ -1,10 +1,12 @@
 import { randomUUID } from 'expo-crypto'
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native'
 import { clinicRequest, type ClinicRecordDetail, type Consultation, type Identity, type RecordItem } from '@/src/api/clinic'
 import { ApiError, getUserFacingErrorMessage, type ApiRequestOptions } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { AppHeader } from '@/src/components/AppHeader'
+import { Screen } from '@/src/components/Screen'
 import { Avatar } from '@/src/components/Avatar'
 import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import { profileRouteForUid } from '@/src/lib/user-identity'
@@ -115,17 +117,21 @@ function Page({ title, busy, error, reload, children, scroll, contentView }: {
   title: string; busy: boolean; error: string; reload: () => Promise<void>; children: ReactNode
   scroll?: RefObject<ScrollView | null>; contentView?: RefObject<View | null>
 }) {
-  return <>
-    <Stack.Screen options={{ title }} />
-    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled"
+  const router = useRouter()
+  return <Screen>
+    <AppHeader title={title} compact leading={<Action label="返回" onPress={() => {
+      if (router.canGoBack()) router.back()
+      else router.replace('/(tabs)/home')
+    }} />} />
+    <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
       refreshControl={<RefreshControl refreshing={busy} onRefresh={() => void reload()} />}>
       <View ref={contentView} collapsable={false} style={{ padding: 14, gap: 12 }}>
-      {busy ? <ActivityIndicator /> : null}
-      {error ? <Panel><Copy>{error}</Copy><Action label="重试" onPress={() => void reload()} /></Panel> : null}
-      {children}
+        {busy ? <ActivityIndicator /> : null}
+        {error ? <Panel><Copy>{error}</Copy><Action label="重试" onPress={() => void reload()} /></Panel> : null}
+        {children}
       </View>
     </ScrollView>
-  </>
+  </Screen>
 }
 
 function Choices({ options, value, select }: { options: string[][]; value: string; select: (value: string) => void }) {
