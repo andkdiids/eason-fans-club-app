@@ -99,14 +99,14 @@ export function classifyPostSelection(assets: ImagePickerAsset[]) {
         unsupported++
         continue
       }
-      if (assets[index].type === 'livePhoto' && !explicitPair) {
-        missingVideo = true
-        continue
-      }
       const extracted = item.kind === 'image' && !explicitPair && inspected[index].size <= 20 * 1024 * 1024
         ? extractHeicMotion(assets[index], inspected[index].head, inspected[index].size)
         : null
       const videoIndex = item.pairedVideoIndex
+      if (assets[index].type === 'livePhoto' && !explicitPair && videoIndex === undefined && !extracted && item.kind !== 'live-photo') {
+        missingVideo = true
+        continue
+      }
       const videoSize = explicitPair ? new File(explicitPair.uri).size : videoIndex === undefined ? 0 : inspected[videoIndex].size
       media.push({
         asset: assets[index],
