@@ -15,7 +15,8 @@ test('native media component preserves cover, controls playback, and releases it
   const events = new Map<string, (value?: { status: string }) => void>()
   let appState: ((state: string) => void) | undefined
   let played = 0
-  let paused = 0
+  let released = 0
+  let playerReleased = false
   let ended = 0
   let sessionGeneration = 1
   let sourceUri = ''
@@ -23,7 +24,7 @@ test('native media component preserves cover, controls playback, and releases it
   const changes: boolean[] = []
   const player = {
     loop: true, muted: false, audioMixingMode: '', staysActiveInBackground: true,
-    play() { played++ }, pause() { paused++ },
+    play() { played++ }, pause() { if (playerReleased) throw new Error('player already released') },
     addListener(name: string, callback: (value?: { status: string }) => void) {
       events.set(name, callback)
       return { remove() { events.delete(name) } }
@@ -41,7 +42,10 @@ test('native media component preserves cover, controls playback, and releases it
     'expo-video': { VideoView: 'video', useVideoPlayer: (input: { uri: string; headers?: Record<string, string> }, setup: (value: typeof player) => void) => {
       sourceUri = input.uri
       sourceHeaders = input.headers
-      const [instance] = React.useState(() => { setup(player); return player })
+      const [instance] = React.useState(() => { playerReleased = false; setup(player); return player })
+      // Model useVideoPlayer's own unmount effect, which releases its native
+      // shared object before the component's later passive-effect cleanup.
+      React.useEffect(() => () => { playerReleased = true; released++ }, [instance])
       return instance
     } },
     '@/src/api/client': { apiClient: { getAccessToken: () => 'test-token', getProtectedMediaHeaders: () => ({ 'X-Test': 'client' }) } },
@@ -98,5 +102,5 @@ test('native media component preserves cover, controls playback, and releases it
   await act(async () => tree.update(React.createElement(module.exports.LiveMedia, props)))
   assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
   assert.equal(changes.at(-1), false)
-  assert.ok(paused >= 4)
+  assert.ok(released >= 4, 'each stopped player is released by the owning hook')
 })
