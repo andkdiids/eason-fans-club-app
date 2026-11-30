@@ -1,3 +1,5 @@
+import { readAppleStillIdentifier, readAppleVideoIdentifier } from './apple-live-photo'
+
 /**
  * Media inspection. Client-declared MIME/name/duration is never trusted:
  * container magic bytes, MP4 boxes and metadata are read directly.
@@ -217,6 +219,11 @@ export function hasAudioTrack(bytes: Uint8Array) {
 }
 
 export function extractAppleContentIdentifier(bytes: Uint8Array): string | undefined {
+  const get = (offset: number, length: number) => bytes.subarray(offset, offset + length)
+  const structured = detectImageContainer(bytes) !== 'unknown'
+    ? readAppleStillIdentifier(bytes.length, get)
+    : detectVideoContainer(bytes) !== 'unknown' ? readAppleVideoIdentifier(bytes.length, get) : undefined
+  if (structured) return structured
   const text = latin1Text(bytes, 2 * 1024 * 1024)
   const match = text.match(/(?:com\.apple\.quicktime\.content\.identifier|ContentIdentifier)[\x00-\x20:=]*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i)
   return match?.[1]
@@ -496,6 +503,8 @@ export type SelectionBytes = {
   /** Declared MIME. Only used as a hint for containers we do not parse —
    * it never upgrades a file to a live photo. */
   mime?: string
+  /** Identifier extracted from bounded, structured EXIF or QuickTime metadata. */
+  appleIdentifier?: string
 }
 
 export type InspectedSelection = {
@@ -548,13 +557,15 @@ function motionPhotoTrailer(input: SelectionBytes, imageContainer: ImageContaine
 export function inspectSelection(input: SelectionBytes): InspectedSelection {
   const imageContainer = detectImageContainer(input.head)
   const videoContainer = detectVideoContainer(input.head)
+  const suppliedIdentifier = input.appleIdentifier && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.appleIdentifier)
+    ? input.appleIdentifier.toLowerCase() : undefined
 
   if (videoContainer !== 'unknown' && imageContainer === 'unknown') {
     return {
       kind: 'video',
       imageContainer,
       videoContainer,
-      appleIdentifier: findIdentifier(input.tail) ?? findIdentifier(input.head),
+      appleIdentifier: suppliedIdentifier ?? findIdentifier(input.tail) ?? findIdentifier(input.head),
     }
   }
   if (imageContainer === 'unknown') {
@@ -592,7 +603,7 @@ export function inspectSelection(input: SelectionBytes): InspectedSelection {
     return { kind: 'live-photo', pairing: 'MOTION_PHOTO', imageContainer, videoContainer, motionPhotoClaimed: true, hasXmp }
   }
 
-  const appleIdentifier = findIdentifier(input.head) ?? findIdentifier(input.tail)
+  const appleIdentifier = suppliedIdentifier ?? findIdentifier(input.head) ?? findIdentifier(input.tail)
   if (appleIdentifier) {
     // The still claims a paired clip. Until that exact clip shows up in the
     // same selection it is only a normal photo, and it must stay one.

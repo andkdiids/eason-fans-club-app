@@ -5,6 +5,7 @@ import test from 'node:test'
 import ts from 'typescript'
 import * as probe from '../src/lib/live-photo-probe'
 import * as heic from '../src/lib/heic-motion'
+import * as apple from '../src/lib/apple-live-photo'
 
 const source = readFileSync(new URL('../src/lib/live-photo-selection.ts', import.meta.url), 'utf8')
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
@@ -30,6 +31,7 @@ test('selection preserves mixed media order, reports missing pairs and cleans ex
   ]))
   files.set('missing.jpg', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('ContentIdentifier 12345678-1234-1234-1234-123456789012')]))
   files.set('paired.mov', Buffer.concat([box('ftyp', Buffer.from('qt  \0\0\0\0')), Buffer.from('com.apple.quicktime.content.identifier 12345678-1234-1234-1234-123456789012')]))
+  files.set('wrong.mov', Buffer.concat([box('ftyp', Buffer.from('qt  \0\0\0\0')), Buffer.from('com.apple.quicktime.content.identifier 87654321-4321-4321-4321-210987654321')]))
   files.set('broken.heic', Buffer.concat([heicStill, Buffer.from([0, 0, 0, 99, 109, 112, 118, 100])]))
   let uuid = 0
   class TestFile {
@@ -55,8 +57,9 @@ test('selection preserves mixed media order, reports missing pairs and cleans ex
     'expo-file-system': { File: TestFile, FileMode: { ReadOnly: 0 }, Paths: { cache: 'cache' } },
     './live-photo-probe': probe,
     './heic-motion': heic,
+    './apple-live-photo': apple,
   }
-  const module = { exports: {} as { classifyPostSelection: (assets: object[]) => { media: { asset: { uri: string }; kind: string; size: number; extracted?: { coverUri: string; videoUri: string } }[]; missingVideo: boolean } } }
+  const module = { exports: {} as { classifyPostSelection: (assets: object[]) => { media: { asset: { uri: string }; kind: string; size: number; appleIdentifier?: string; extracted?: { coverUri: string; videoUri: string } }[]; missingVideo: boolean } } }
   runInNewContext(js, { module, exports: module.exports, require: (name: string) => modules[name], Uint8Array })
   const asset = (uri: string, mimeType?: string) => ({ uri, mimeType, type: 'image' })
   const result = module.exports.classifyPostSelection([asset('still.png'), asset('motion.heic', 'image/heic'), asset('motion.jpg', 'image/jpeg'), asset('missing.jpg', 'image/jpeg')])
@@ -72,7 +75,18 @@ test('selection preserves mixed media order, reports missing pairs and cleans ex
   ])
   assert.equal(paired.media.length, 1)
   assert.equal(paired.media[0].kind, 'live-photo')
+  assert.equal(paired.media[0].appleIdentifier, '12345678-1234-1234-1234-123456789012')
   assert.equal(paired.missingVideo, false)
+
+  const explicit = module.exports.classifyPostSelection([
+    { ...asset('missing.jpg', 'image/jpeg'), type: 'livePhoto', pairedVideoAsset: { uri: 'paired.mov', mimeType: 'video/quicktime', type: 'video' } },
+  ])
+  assert.equal(explicit.media[0].appleIdentifier, paired.media[0].appleIdentifier)
+  const mismatch = module.exports.classifyPostSelection([
+    { ...asset('missing.jpg', 'image/jpeg'), type: 'livePhoto', pairedVideoAsset: { uri: 'wrong.mov', mimeType: 'video/quicktime', type: 'video' } },
+  ])
+  assert.equal(mismatch.media.length, 0)
+  assert.equal(mismatch.missingVideo, true)
 
   const embedded = module.exports.classifyPostSelection([{ ...asset('motion.heic', 'image/heic'), type: 'livePhoto' }])
   assert.equal(embedded.media[0].kind, 'live-photo')

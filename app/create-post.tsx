@@ -20,6 +20,7 @@ import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-uplo
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { livePhotoId, livePhotoMarker, livePhotoUrl } from '@/src/lib/live-media'
 import { classifyPostSelection } from '@/src/lib/live-photo-selection'
+import { prepareLivePhotoCover } from '@/src/lib/live-photo-cover'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { getInitialNewPostBoardId, getNewPostBoards } from '@/src/lib/post-board-access'
 import { shouldPersistPostDraft } from '@/src/lib/post-draft'
@@ -40,16 +41,17 @@ type Attachment = {
   name: string
   type: string
   size?: number
+  width?: number
+  height?: number
   remoteUrl?: string
   remoteMediaId?: string
   state: 'ready' | 'uploading' | 'uploaded' | 'failed'
   error?: string
-  live?: { requestId: string; videoUri?: string; videoName?: string; assetId?: string; extracted?: { coverUri: string; videoUri: string } }
+  live?: { requestId: string; videoUri?: string; videoName?: string; assetId?: string; extracted?: { coverUri: string; videoUri: string }; appleIdentifier?: string; normalizedCoverUri?: string; normalizedTemporaryUris?: string[] }
 }
 
-function removeExtractedFiles(extracted?: { coverUri: string; videoUri: string }) {
-  if (!extracted) return
-  for (const uri of Object.values(extracted)) {
+function removeTemporaryFiles(uris?: readonly string[]) {
+  for (const uri of uris || []) {
     try {
       const file = new File(uri)
       if (file.exists) file.delete()
@@ -57,6 +59,10 @@ function removeExtractedFiles(extracted?: { coverUri: string; videoUri: string }
       // Cache cleanup is best effort and must not change the upload result.
     }
   }
+}
+
+function removeExtractedFiles(extracted?: { coverUri: string; videoUri: string }) {
+  removeTemporaryFiles(extracted ? Object.values(extracted) : undefined)
 }
 
 function draftAttachments(draft: CloudDraft | null): Attachment[] {
@@ -119,7 +125,10 @@ export default function CreatePostScreen() {
     return () => {
       mounted.current = false
       for (const item of attachmentSnapshot.current) {
-        if (!uploads.has(item.id)) removeExtractedFiles(item.live?.extracted)
+        if (!uploads.has(item.id)) {
+          removeExtractedFiles(item.live?.extracted)
+          removeTemporaryFiles(item.live?.normalizedTemporaryUris)
+        }
       }
     }
   }, [sessionGeneration])
@@ -334,7 +343,7 @@ export default function CreatePostScreen() {
     for (const extra of selection.media.slice(MAX_IMAGES - attachments.length)) {
       removeExtractedFiles(extra.extracted)
     }
-    const next = selection.media.slice(0, MAX_IMAGES - attachments.length).map(({ asset, kind, size, video, extracted, requestId }, index) => {
+    const next = selection.media.slice(0, MAX_IMAGES - attachments.length).map(({ asset, kind, size, video, extracted, requestId, appleIdentifier }, index) => {
       const type = resolveImageMimeType(asset.mimeType, asset.uri)
       return {
         id: `${Date.now()}-${index}-${asset.uri}`,
@@ -342,7 +351,9 @@ export default function CreatePostScreen() {
         name: resolveImageFilename(asset.fileName, asset.uri, type),
         type,
         size,
-        ...(kind === 'live-photo' ? { live: { requestId, videoUri: extracted?.videoUri || video?.uri, videoName: video?.fileName || 'paired.mp4', extracted } } : {}),
+        width: asset.width,
+        height: asset.height,
+        ...(kind === 'live-photo' ? { live: { requestId, videoUri: extracted?.videoUri || video?.uri, videoName: video?.fileName || 'paired.mp4', extracted, appleIdentifier } } : {}),
         state: size > MAX_FILE_SIZE ? 'failed' as const : 'ready' as const,
         error: size > MAX_FILE_SIZE ? '图片及动态资源超过 20MB' : undefined,
       }
@@ -355,8 +366,9 @@ export default function CreatePostScreen() {
     removedAttachments.current.add(id)
     if (target?.remoteUrl) setRichContent((current) => removeRichTextImage(current, target.remoteUrl!))
     if (target?.live?.assetId && !target.remoteMediaId) void livePhotoApi.cancel(target.live.assetId).catch(() => undefined)
-    if (target?.live?.extracted && !uploadingAttachments.current.has(id)) {
+    if (target?.live && !uploadingAttachments.current.has(id)) {
       removeExtractedFiles(target.live.extracted)
+      removeTemporaryFiles(target.live.normalizedTemporaryUris)
     }
     setAttachments((current) => current.filter((item) => item.id !== id))
   }
@@ -371,10 +383,30 @@ export default function CreatePostScreen() {
       const active = () => mounted.current && generation === sessionGenerationRef.current && !removedAttachments.current.has(item.id)
       uploadingAttachments.current.add(item.id)
       let assetId = item.live.assetId
+      let normalizedUris = item.live.normalizedTemporaryUris
       try {
         if (!assetId) {
+          let coverUri = item.live.normalizedCoverUri || item.uri
+          if (!item.live.normalizedCoverUri) {
+            let prepared: Awaited<ReturnType<typeof prepareLivePhotoCover>>
+            try {
+              prepared = await prepareLivePhotoCover({ uri: item.uri, width: item.width, height: item.height, appleIdentifier: item.live.appleIdentifier })
+            } catch {
+              throw new ApiError(422, 'LIVE_PHOTO_HEIC_UNSUPPORTED', '当前设备无法处理 HEIC 封面，请选择兼容的原片后重试')
+            }
+            if (prepared) {
+              normalizedUris = prepared.temporaryUris
+              if (!active()) throw new Error('Upload cancelled')
+              coverUri = prepared.uri
+              setAttachments(current => current.map(row => row.id === item.id && row.live ? {
+                ...row, live: { ...row.live, normalizedCoverUri: prepared!.uri, normalizedTemporaryUris: prepared!.temporaryUris },
+              } : row))
+            }
+          }
+          const combinedBytes = new File(coverUri).size + (item.live.videoUri ? new File(item.live.videoUri).size : 0)
+          if (combinedBytes > MAX_FILE_SIZE) throw new ApiError(413, 'CONTENT_IMAGE_TOO_LARGE', '转换后的照片和动态资源超过 20MB，请选择较小的原片')
           const response = await livePhotoApi.upload({
-            coverUri: item.uri, coverName: item.name, videoUri: item.live.videoUri,
+            coverUri, coverName: item.live.normalizedCoverUri || coverUri !== item.uri ? 'live-cover.jpg' : item.name, videoUri: item.live.videoUri,
             videoName: item.live.videoName || undefined, requestId: item.live.requestId,
           })
           assetId = response.asset.id
@@ -402,7 +434,10 @@ export default function CreatePostScreen() {
         throw error
       } finally {
         uploadingAttachments.current.delete(item.id)
-        if (!active()) removeExtractedFiles(item.live.extracted)
+        if (!active()) {
+          removeExtractedFiles(item.live.extracted)
+          removeTemporaryFiles(normalizedUris)
+        }
       }
     }
     const file = new File(item.uri)
