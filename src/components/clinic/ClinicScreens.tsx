@@ -305,7 +305,7 @@ export function ClinicDetail() {
       </Panel> : null}
       <Panel>
         {parent ? <Action label={'回复 ' + (parent.author?.displayName ?? '会诊') + ' · 取消'} onPress={() => setParent(undefined)} /> : null}
-        {record.category === 'ASK_DOCTORS' ? <Copy>有效会诊至少需要 21 个有效字符，勋章进度由服务端计算。</Copy> : null}
+        {record.category === 'ASK_DOCTORS' ? <Copy>填写至少 21 个有效字符，才可计入阿士匹灵勋章进度。</Copy> : null}
         <Draft value={content} change={setContent} placeholder={parent ? '回复内容' : '会诊内容'} />
         {record.canEdit ? <Copy>使用原挂号身份会诊</Copy> : <Action label={anonymous ? '匿名会诊' : '公开会诊'} onPress={() => setAnonymous(!anonymous)} />}
         <Action label={parent ? '提交回复' : '提交会诊'} disabled={mutation.busy || !content.trim()}
