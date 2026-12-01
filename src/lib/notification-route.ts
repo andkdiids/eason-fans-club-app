@@ -4,13 +4,14 @@ import type { AppNotification } from '@/src/types/notification'
 const FRIEND_REQUEST_KEY_PREFIX = 'friend-request:'
 const FRIEND_REQUEST_ACCEPTED_KEY_PREFIX = 'friend-request-accepted:'
 
-export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'shun-master' | 'unsupported'
+export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'shun-master' | 'clinic' | 'unsupported'
 
 export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
   resolvedRoute: string | null
   route:
     | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out'; letter?: '1'; captureLetter?: '1' } }
+    | { pathname: '/clinic/[recordId]'; params: { recordId: string; focus?: string } }
     | '/friend-requests'
     | '/admin/reviews'
     | { pathname: '/post/[postId]'; params: { postId: string } }
@@ -62,6 +63,18 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
   const url = internalUrl(item.targetUrl || item.link)
   if (!url) return unsupported()
   const path = url.pathname
+  const clinicRecordId = path.match(/^\/clinic\/([a-z0-9]{1,40})$/i)?.[1]
+  if (clinicRecordId) {
+    const focus = url.searchParams.get('focus')
+    return {
+      targetKind: 'clinic',
+      resolvedRoute: path,
+      route: {
+        pathname: '/clinic/[recordId]',
+        params: { recordId: clinicRecordId, ...((focus && /^[a-z0-9]{1,40}$/i.test(focus)) ? { focus } : {}) },
+      },
+    }
+  }
   if (path === '/shun-master') {
     const record = url.searchParams.get('record')
     if (!record || !/^[a-z0-9]{1,40}$/.test(record)) return unsupported()

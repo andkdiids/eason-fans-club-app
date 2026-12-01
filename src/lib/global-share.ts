@@ -9,6 +9,7 @@ export type GlobalShareTarget =
   | { kind: 'activity'; activityId: string; title: string; description?: string | null; date?: string | null; location?: string | null; imageUrl?: string | null; statusLabel?: string | null }
   | { kind: 'topicActivity'; activityId: string; title: string; description?: string | null; date?: string | null; imageUrl?: string | null; statusLabel?: string | null }
   | { kind: 'topic'; topicId: string; title: string; description?: string | null; imageUrl?: string | null }
+  | { kind: 'clinic'; recordId: string; title: string; summary: string }
   | { kind: 'salon'; salonPostId: string; title?: string | null; summary?: string | null; imageUrl?: string | null }
   | { kind: 'prescription'; dateKey: string; songTitle: string }
   | { kind: 'musicAlbum'; albumId: string; title: string; summary?: string | null; imageUrl?: string | null }
@@ -145,6 +146,14 @@ export function buildGlobalSharePayload(target: GlobalShareTarget, source: Share
       appPath = `/topic/${id}`
       break
     }
+    case 'clinic': {
+      const id = safePathSegment(target.recordId, 'clinic record id')
+      title = sanitizeShareText(target.title) || '门诊病历'
+      label = [title, sanitizeShareText(target.summary, 140)].filter(Boolean).join('\n')
+      webPath = '/clinic/' + id
+      appPath = webPath
+      break
+    }
     case 'salon': {
       const id = safePathSegment(target.salonPostId, 'salon id')
       title = sanitizeShareText(target.title || '') || '沙龙作品'
@@ -233,7 +242,7 @@ export function buildGlobalShareLinkPayload(target: GlobalShareTarget): GlobalSh
     case 'badge':
       message = [sanitizeShareText(target.name), '来自私家E院', payload.canonicalUrl].join('\n')
       break
-    case 'activity': case 'topicActivity': case 'topic': case 'salon':
+    case 'activity': case 'topicActivity': case 'topic': case 'salon': case 'clinic':
       message = [payload.title, '来自私家E院', payload.canonicalUrl].join('\n')
       break
     case 'prescription':
