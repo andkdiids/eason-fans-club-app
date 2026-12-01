@@ -1,0 +1,87 @@
+name: Build clinic beta.38 packaging input
+
+on:
+  push:
+    branches: [automation/clinic-package-v5]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 65
+    env:
+      SOURCE_SHA: 7a950802c8eccc45841766d45959fbd651e97914
+      CI: '1'
+      NODE_ENV: production
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - name: Reserve disk on the temporary GitHub runner
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          if [ -n "${ANDROID_HOME:-}" ] && [ "$ANDROID_HOME" = /usr/local/lib/android/sdk ]; then
+            sudo rm -rf -- /usr/local/lib/android/sdk/system-images
+          fi
+          df -h "$RUNNER_TEMP"
+          free_kib="$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          test "$free_kib" -ge 24000000
+      - name: Check out the reviewed Android merge
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 7a950802c8eccc45841766d45959fbd651e97914
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android production sources
+        env:
+          NODE_ENV: development
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          npm ci
+          node -e 'const {expo}=require("./app.json"); if(expo.version!=="1.0.0-beta.37" || expo.android.versionCode!==50 || expo.android.package!=="fans.ecfc.app" || expo.scheme!=="ecfc") process.exit(1)'
+          node -e 'const fs=require("fs");const p="app.json";const c=JSON.parse(fs.readFileSync(p));c.expo.version="1.0.0-beta.38";c.expo.android.versionCode=51;fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n")'
+          npx expo prebuild --platform android --no-install
+          node --version
+          java -version
+          ./android/gradlew --version
+      - name: Package with a disposable key for private artifact transport only
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/ecfc-transport.p12"
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          keytool -genkeypair -keystore "$stage" -storetype PKCS12 -keyalg RSA -keysize 2048 \
+            -alias transport -dname 'CN=PRIVATE BUILD TRANSPORT' -storepass "$pw" -keypass "$pw" -validity 2
+          ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" \
+            ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" \
+            ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -s "$apk"
+          mkdir -p "$RUNNER_TEMP/package-input"
+          cp "$apk" "$RUNNER_TEMP/package-input/input.apk"
+          (
+            cd "$RUNNER_TEMP/package-input"
+            sha256sum input.apk > SHA256SUMS
+            printf '%s\n' "$SOURCE_SHA" > SOURCE_SHA
+          )
+          echo 'Transport APK only. Official local signature and APK verification are required before distribution.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Store private transport artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clinic-beta38-private-package-v5
+          path: ${{ runner.temp }}/package-input/
+          if-no-files-found: error
+          retention-days: 2
+
