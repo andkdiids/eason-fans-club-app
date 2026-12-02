@@ -1,0 +1,55 @@
+{
+  "environment": "Android 14 x86_64, 360dp; isolated QA app and synthetic fixtures",
+  "nativeShellBase": "5c64173c869970ebb4715fdcc2285f1471643429",
+  "jsSource": "07876441667f12c59baa0fd8b691e7ce78e8eecc",
+  "screenshots": [
+    {
+      "file": "feed-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "bd76f791608f665558076da7297a69aba33d5b397ae589997ec83d477cf0e635"
+    },
+    {
+      "file": "detail-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "90e06603902b5c882841f0adbb6da50461f2e00ae22bf786b57eade1db3be36c"
+    },
+    {
+      "file": "portrait-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "6c09ca27b4e9d54cc16eab5549830a675e51af07653c7ae38e9aca033690428b"
+    },
+    {
+      "file": "video-playing-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "045d7af2ef47231375833a01f32dd62255b11b8f36faa4a76bd4ba28005bb8cc"
+    },
+    {
+      "file": "comments-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "821c783aeccdbacddb4ce75620dd9b0872513d514f68993497df58425b427087"
+    },
+    {
+      "file": "notification-target-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "06e30153e5ba105b61069dfc6b698da119b3e9b41d4e0fce74b8455a036d7f9b"
+    },
+    {
+      "file": "notification-return-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "838e3adb4943924aee31c764cabca8111c484faf53cc7fe85b73ccab8d1dd42a"
+    },
+    {
+      "file": "offline-360.png",
+      "width": 1080,
+      "height": 1920,
+      "sha256": "1fa1167ebc925108accbde98cc12ae5eb552a279c603d174184aba56eba813ef"
+    }
+  ]
+}
