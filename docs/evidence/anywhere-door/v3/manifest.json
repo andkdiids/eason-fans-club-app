@@ -1,0 +1,147 @@
+{
+  "environment": "Exclusive emulator-5560 / Android 14 x86_64 / 390dp",
+  "package": "fans.ecfc.app.anywhereqa",
+  "artifactType": "Debug diagnostic shell; NOT the final signed Release APK",
+  "functionalSource": "1dba13dd8de65a85383b418fe4ec9327f00d92c9",
+  "nativeShellBase": "5c64173c869970ebb4715fdcc2285f1471643429",
+  "screensUpstreamPatch": "204d36b45f2a718c6f86e00cfc70765cbde06565",
+  "screensBuildId": "d7d399ff928d33c94e570f99cd1a8d3efcca34ba",
+  "apk": [
+    {
+      "variant": "before",
+      "path": "E:\\ECFC-Anywhere-Door-QA\\v3-before-screens-fix.apk",
+      "size": 118883199,
+      "sha256": "526722EAAB4DE60013B6B1B73C69B44144152509B19EA346A5302F48F2A6BA42",
+      "screensSha256": "A78B9F0BEC55B000B56200FFEA9AF4CEEA758DB4155FF4269EFE0CA78873741E"
+    },
+    {
+      "variant": "after",
+      "path": "E:\\ecfc-anywhere-native-build\\android\\app\\build\\outputs\\apk\\debug\\app-debug.apk",
+      "size": 121263290,
+      "sha256": "BA25EA9530331AD8F2F08764159ABF9D597EC82C3D0AF3D6189A9E3AE9D432A3",
+      "screensSha256": "D2F73D64514F2643998542AA13B6D115785E615365DF04454D3AAE3D8068C9FA"
+    }
+  ],
+  "images": [
+    {
+      "file": "v3-detail-390.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "be2b457a56d9a6a80375b64abb437767f436fa227cc3d5b8609ffc3b072d741c",
+      "stage": "before-native-backport"
+    },
+    {
+      "file": "v3-portrait-390.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "6058680c4ef240e9bf832136687058942e78c025ff17dd281c893c86cb642b4b",
+      "stage": "before-native-backport"
+    },
+    {
+      "file": "v3-reply-success.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "db8b58833a9d27002746b0d442a2a83c3b4e185c240c9e36a032612fd0a51d28",
+      "stage": "before-native-backport"
+    },
+    {
+      "file": "v3-pagination-end.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "12140547647de98440da1466ed5faf547e8a888dbbc0aa61ec85a98d46c4f0c1",
+      "stage": "before-native-backport"
+    },
+    {
+      "file": "v3-network-recovery-success.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "4ab1b266c87df373559757c7b556607f8725848a2e96fb946ddc257461cae672",
+      "stage": "before-native-backport"
+    },
+    {
+      "file": "v3-patched-video-playing.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "c9d101843884f6b8c9e7cda282ec286f0b898c72c886f1b9e758ee2535062e39",
+      "stage": "after-native-backport"
+    },
+    {
+      "file": "v3-patched-share-sheet.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "81e1bcb163658f8096e0f11954772640a3e24970cc0edb51e84c19e96f62fda0",
+      "stage": "after-native-backport"
+    },
+    {
+      "file": "v3-patched-background-comments.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "85fc1a67c06ad6a8236b42206cb61954ec0f5357be4b5e2fed5a1509450391b0",
+      "stage": "after-native-backport"
+    },
+    {
+      "file": "v3-account-b-active.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "e73496d15d728a418c640ffd197bade9822d93cb64e2f259b96ed0e947c6a056",
+      "stage": "after-native-backport"
+    },
+    {
+      "file": "v3-account-switched-empty-draft.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "bdbaff17675fcdf8de91f6291e6ca1946fa9ee286df9df9bd7708597c747fa42",
+      "stage": "after-native-backport"
+    },
+    {
+      "file": "v3-patched-offline-cold.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "6be7fd5c2f49d3a6fba476336127c0fd38cf3cf9a394571a81985dfa7fbf8081",
+      "stage": "after-native-backport"
+    },
+    {
+      "file": "v3-unauthenticated-door.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "d9c0a2c980be8bfcb99e19c0cbb16c053eac11682f3a4844a9330fa41edf1605",
+      "stage": "after-native-backport"
+    }
+  ],
+  "cold": [
+    {
+      "mode": "online",
+      "status": "PASS",
+      "pid": "7112",
+      "startedAt": "2026-12-02T21:06:39.041Z",
+      "readyAt": "2026-12-02T21:07:25.318Z",
+      "finishedAt": "2026-12-02T21:07:37.819Z",
+      "apkSha256": "BA25EA9530331AD8F2F08764159ABF9D597EC82C3D0AF3D6189A9E3AE9D432A3",
+      "activityStart": "Starting: Intent { cmp=fans.ecfc.app.anywhereqa/fans.ecfc.app.MainActivity }\r\nStatus: timeout\r\nLaunchState: UNKNOWN (-1)\r\nActivity: fans.ecfc.app.anywhereqa/fans.ecfc.app.MainActivity\r\nWaitTime: 11110\r\nComplete"
+    },
+    {
+      "mode": "offline",
+      "status": "PASS",
+      "pid": "7458",
+      "startedAt": "2026-12-02T21:07:56.439Z",
+      "readyAt": "2026-12-02T21:08:34.738Z",
+      "recoveredAt": "2026-12-02T21:09:19.724Z",
+      "finishedAt": "2026-12-02T21:09:30.457Z",
+      "apkSha256": "BA25EA9530331AD8F2F08764159ABF9D597EC82C3D0AF3D6189A9E3AE9D432A3",
+      "activityStart": "Starting: Intent { cmp=fans.ecfc.app.anywhereqa/fans.ecfc.app.MainActivity }\r\nStatus: timeout\r\nLaunchState: UNKNOWN (-1)\r\nActivity: fans.ecfc.app.anywhereqa/fans.ecfc.app.MainActivity\r\nWaitTime: 11505\r\nComplete"
+    },
+    {
+      "mode": "transition",
+      "status": "PASS",
+      "pid": "8010",
+      "startedAt": "2026-12-02T21:10:05.412Z",
+      "readyAt": "2026-12-02T21:10:39.166Z",
+      "recoveredAt": "2026-12-02T21:11:19.498Z",
+      "finishedAt": "2026-12-02T21:11:30.846Z",
+      "apkSha256": "BA25EA9530331AD8F2F08764159ABF9D597EC82C3D0AF3D6189A9E3AE9D432A3",
+      "activityStart": "Starting: Intent { cmp=fans.ecfc.app.anywhereqa/fans.ecfc.app.MainActivity }\r\nStatus: timeout\r\nLaunchState: UNKNOWN (-1)\r\nActivity: fans.ecfc.app.anywhereqa/fans.ecfc.app.MainActivity\r\nWaitTime: 10682\r\nComplete"
+    }
+  ],
+  "sessionTest": "Synthetic QA accounts only; old draft absent after switching; original account restored separately",
+  "newCrash": "Original failure retained. Vendor initialization race backported; targeted regression passed; no claim of a mathematically unique root cause."
+}

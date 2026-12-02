@@ -60,6 +60,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
 }
 
 export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
+  ANYWHERE_DOOR: '/anywhere-door',
   SHUN_MASTER: '/shun-master',
   CLINIC: '/clinic',
   CHECKIN: '/checkin',

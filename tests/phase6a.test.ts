@@ -19,7 +19,7 @@ test('E院中心 classifies native, route-correction, deferred and admin entries
   assert.equal(classifyEcenterFeature({ featureKey: 'DAILY_PRESCRIPTION', label: '每日处方', href: '/games/daily-prescription' }), 'route-correction')
   assert.equal(classifyEcenterFeature({ featureKey: 'ANGEL_GIFT', label: '天使的礼物', href: '/angel-gift' }), 'native')
   assert.equal(ECENTER_NATIVE_ROUTES.ANGEL_GIFT, '/angel-gift')
-  assert.equal(classifyEcenterFeature({ featureKey: 'ANYWHERE_DOOR', label: '随意门', href: '/anywhere-door' }), 'deferred')
+  assert.equal(classifyEcenterFeature({ featureKey: 'ANYWHERE_DOOR', label: '随意门', href: '/anywhere-door' }), 'native')
   assert.equal(classifyEcenterFeature({ featureKey: 'ADMIN', label: '后台管理', href: '/admin', requiresAdmin: true }), 'admin-only')
   assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/checkin')
   assert.equal(ECENTER_NATIVE_ROUTES.CANTONESE, '/cantonese')

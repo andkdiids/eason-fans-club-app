@@ -23,3 +23,10 @@
 - 签名：`apksigner verify --print-certs` 独立通过，证书 SHA-256 `12954323F60A594D2AB69DCB93112E8EB0A63344B11C03DAB5FCCA51A3FCD52B`，与 RC13 起的正式内测证书一致。
 - 自动检查：TypeScript 通过；改动文件 ESLint 0 error；顺大师交互测试 9/9、V5 契约测试 5/5；全量 830 项中 802 通过、27 既有跳过、1 项本机环境失败（`tests/android-build-script.test.ts` 的凭据报错断言受 GBK 控制台换行影响，未改动该脚本；CI 为 ubuntu，跳过 win32 用例）。
 - 未执行：COS 内测上传、Android Version API CAS、生产下载链路回读、真机安装与真机 UI/动画验收。本记录仅证明本地构建、签名与自动化测试结果，不构成发布或真机验收。
+
+## 2026-12-03 beta.39 / code52 随意门发布候选
+
+- 当前正式版本只读核验为 beta.38/code51，本次在 PR #46 预留 1.0.0-beta.39 / versionCode 52；包名 fans.ecfc.app 不变。
+- 随意门原生信息流、多媒体、评论回复、幂等互动、通知定位与系统分享；配套 Web PR #235，无新增业务模型、迁移或同步 Worker 变更。
+- 设备验收及官方 screens 初始化竞态回补证据见 ANYWHERE_DOOR_NATIVE_QA.md 和 ANYWHERE_DOOR_V3_STABILITY.md。原始新崩溃保留，定向回归无新增原生崩溃。
+- 正式证书预检匹配 12954323F60A594D2AB69DCB93112E8EB0A63344B11C03DAB5FCCA51A3FCD52B。当前仍是发布准备记录；正式合并、最终源码构建、签名、上传、版本 CAS 和生产观察尚未完成，不构成已上线声明。

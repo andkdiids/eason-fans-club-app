@@ -112,3 +112,7 @@ App 与 Web 共用门诊业务 API。App 使用现有认证客户端发送 Mobil
 - 编辑请求正文为 `{ content }`。服务器重新校验作者、公开状态、长度和内容，编辑会诊后触发勋章重新评估；客户端按服务端的 `canEdit` 展示编辑入口。
 - 原生挂号、会诊、回复、举报发送 `Idempotency-Key`，当前表单对相同请求体重试沿用该键。服务端对相同用户和操作重放已提交结果。
 - 病历详情通知使用 `/clinic/{recordId}?focus={consultationId}`，应用内通知与系统推送共用路由解析器。
+
+## 随意门原生候选（2026-12-02）
+
+完整接口表及旧 Web 兼容规则见 [ANYWHERE_DOOR_NATIVE.md](ANYWHERE_DOOR_NATIVE.md#api-契约及部署依赖)。复用 /api/anywhere-door；新增可选显式 liked、评论 Idempotency-Key 和详情 focus，不新增业务表。需要配套 Web API 先行集成；当前文档不代表生产已支持。
