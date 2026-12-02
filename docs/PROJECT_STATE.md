@@ -50,3 +50,7 @@
 - Chromium 360px、390px 页面通过。Android 模拟器在两个宽度验证列表、日报、个人门诊和返回，并实测激活、登录、病例发布、Web 回读编辑、删除状态、断网重试、站内通知定位及公开作者主页。
 - 隔离 HTTP 与 MySQL 验证 Cookie、Bearer、过期、刷新、401、403、跨端会诊及回复、互动、举报、响应丢失重试、北京时间与勋章完整生命周期。
 - Android 系统推送实际投递待验收。两条功能分支均为本地候选，远端推送和草稿 PR 待授权。
+
+## 2026-12-02 随意门 Android 原生候选
+
+基于远端 master 5c64173，独立 feature/anywhere-door-native。新增原生信息流、多媒体详情、评论/回复/删除、幂等互动、通知定位及系统分享。Web 配套 API 支持 Bearer，不增加数据库模型或同步规则。功能矩阵及验证边界见 [ANYWHERE_DOOR_NATIVE.md](ANYWHERE_DOOR_NATIVE.md)。本轮只交付草稿 PR，不合并、不部署、不发布 APK、不修改版本号。

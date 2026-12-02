@@ -23,6 +23,7 @@ import { EasMusicPlayerProvider } from '@/src/features/easmusic/EasMusicPlayer'
 import { PushNotificationRoot } from '@/src/features/push-notifications/PushNotificationRoot'
 import { DirectMessageProvider } from '@/src/features/direct-messages/DirectMessageProvider'
 import { LocalMusicScreen } from '@/src/features/easmusic/MusicLibraryScreen'
+import { AnywhereDoorProvider } from '@/src/components/anywhere-door/DoorProvider'
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -106,8 +107,10 @@ function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady }: { onBootstra
       <EasMusicPlayerProvider key={`music-${sessionGeneration}`}>
         <RootOverlayPortalProvider key={`overlay-${sessionGeneration}`}>
           <DirectMessageProvider key={`messages-${sessionGeneration}`}>
+            <AnywhereDoorProvider>
             <PushNotificationRoot />
             <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+            </AnywhereDoorProvider>
           </DirectMessageProvider>
         </RootOverlayPortalProvider>
       </EasMusicPlayerProvider>

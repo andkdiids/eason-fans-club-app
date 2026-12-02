@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { runInNewContext } from 'node:vm'
+import React from 'react'
+import ts from 'typescript'
+import { AnywhereDoorStore, type DoorApi } from '../src/lib/anywhere-door-store'
+import * as rules from '../src/lib/anywhere-door'
+
+const require = createRequire(import.meta.url)
+type Instance = { props: Record<string, unknown>; findAllByType(type: string): Instance[] }
+const renderer = require('react-test-renderer') as { create(element: React.ReactElement): { root: Instance; unmount(): void }; act(callback: () => void | Promise<void>): Promise<void> }
+;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const item: rules.DoorDetail = { id:'p',authorUsername:'同步作者',authorAvatarUrl:'/avatar.png',caption:'原生多媒体动态',publishedAt:'2026-12-01T00:00:00Z',media:[{id:'m',type:'IMAGE',url:'/image.png',thumbnailUrl:null,width:800,height:600}],mediaType:'IMAGE',likeCount:0,commentCount:1,viewerLiked:false,comments:[{id:'c',content:'真实组件评论',createdAt:'2026-12-01T00:00:00Z',author:{id:'u',nickname:'院友甲'},canDelete:true,replies:[],replyCount:0,repliesNextCursor:null}],commentsNextCursor:null }
+function harness() {
+  const calls={likes:0,comments:0,shares:0,backs:0}
+  const api: DoorApi={feed:async()=>({items:[item],nextCursor:null}),detail:async()=>structuredClone(item),comments:async()=>({comments:[],nextCursor:null,replyCount:0}),like:async(_id,liked)=>{calls.likes++;return{liked,likeCount:liked?1:0}},comment:async()=>{calls.comments++},remove:async()=>({})}
+  const store=new AnywhereDoorStore(api,'u')
+  const colors={text:'#202020',textMuted:'#646464',accent:'#925614',surface:'#ffffff',background:'#fafafa',border:'#dddddd',danger:'#a90000'}
+  const FlatList=React.forwardRef<unknown,Record<string,unknown>>((props,ref)=>{
+    React.useImperativeHandle(ref,()=>({scrollToIndex(){},scrollToOffset(){}}))
+    const data=props.data as unknown[]
+    const renderItem=props.renderItem as (args:{item:unknown;index:number})=>React.ReactNode
+    return React.createElement('FlatList',props,props.ListHeaderComponent as React.ReactNode,...data.map((value,index)=>React.createElement(React.Fragment,{key:index},renderItem({item:value,index}))),data.length?null:props.ListEmptyComponent as React.ReactNode,props.ListFooterComponent as React.ReactNode)
+  })
+  FlatList.displayName='NativeListFixture'
+  const native={View:'View',Text:'Text',Pressable:'Pressable',TextInput:'TextInput',ActivityIndicator:'Spinner',RefreshControl:'RefreshControl',KeyboardAvoidingView:'KeyboardAvoidingView',FlatList,Platform:{OS:'android'},Alert:{alert(){}},Share:{share:async()=>{calls.shares++}}}
+  const router={push(){},replace(){},canGoBack:()=>true,back(){calls.backs++}}
+  const modules:Record<string,unknown>={react:React,'react/jsx-runtime':require('react/jsx-runtime'),'react-native':native,'expo-router':{useRouter:()=>router,useLocalSearchParams:()=>({postId:'p'}),useFocusEffect:(callback:()=>void|(()=>void))=>React.useEffect(callback,[callback]),Stack:{Screen:(props:{options:{headerLeft?:()=>React.ReactNode}})=>React.createElement('StackScreen',props,props.options.headerLeft?.())}},'@/src/auth/AuthProvider':{useAuth:()=>({status:'authenticated',user:{id:'u'},sessionGeneration:1})},'@/src/components/Screen':{Screen:({children}:{children:React.ReactNode})=>React.createElement('Screen',null,children)},'@/src/components/Avatar':{Avatar:'Avatar'},'@/src/theme':{useAppTheme:()=>({colors,isDark:false})},'@/src/config/env':{env:{apiBaseUrl:'https://ecfc.fans'}},'@/src/lib/anywhere-door':rules,'./DoorProvider':{useAnywhereDoorStore:()=>store},'./DoorMedia':{DoorMedia:'DoorMedia'}}
+  const module={exports:{}} as {exports:{DoorFeedScreen:React.ComponentType;DoorDetailScreen:React.ComponentType}}
+  const code=ts.transpileModule(readFileSync('src/components/anywhere-door/DoorScreens.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
+  runInNewContext(code,{module,exports:module.exports,require:(id:string)=>{if(!(id in modules))throw Error('Unexpected component import '+id);return modules[id]},console})
+  return {...module.exports,store,calls}
+}
+function button(root:Instance,label:string) { const found=root.findAllByType('Pressable').find(node=>node.props.accessibilityLabel===label);assert.ok(found,'button '+label);return found.props.onPress as ()=>void }
+
+test('actual feed component renders native localized media and like action',async()=>{
+  const h=harness();let view!:ReturnType<typeof renderer.create>
+  await renderer.act(async()=>{view=renderer.create(React.createElement(h.DoorFeedScreen))})
+  assert.equal(view.root.findAllByType('DoorMedia').length,1)
+  assert.equal(view.root.findAllByType('Avatar')[0].props.uri,'https://ecfc.fans/avatar.png')
+  await renderer.act(async()=>button(view.root,'♡ 点赞 0')())
+  assert.equal(h.calls.likes,1);assert.ok(button(view.root,'♥ 取消赞 1'))
+  await renderer.act(()=>view.unmount())
+})
+test('actual detail switches to independent comments and prevents double submit',async()=>{
+  const h=harness();let view!:ReturnType<typeof renderer.create>
+  await renderer.act(async()=>{view=renderer.create(React.createElement(h.DoorDetailScreen))})
+  await renderer.act(()=>button(view.root,'院友评论 1')())
+  assert.equal(view.root.findAllByType('DoorMedia').length,0)
+  const input=view.root.findAllByType('TextInput')[0]
+  await renderer.act(()=>{(input.props.onChangeText as (v:string)=>void)('新评论')})
+  await renderer.act(async()=>{const send=button(view.root,'发表评论');send();send()})
+  assert.equal(h.calls.comments,1);assert.equal(view.root.findAllByType('TextInput')[0].props.value,'')
+  await renderer.act(async()=>button(view.root,'分享')())
+  assert.equal(h.calls.shares,1)
+  await renderer.act(()=>button(view.root,'返回')())
+  assert.equal(h.calls.backs,1)
+  await renderer.act(()=>view.unmount())
+})

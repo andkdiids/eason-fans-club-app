@@ -4,7 +4,7 @@ import type { AppNotification } from '@/src/types/notification'
 const FRIEND_REQUEST_KEY_PREFIX = 'friend-request:'
 const FRIEND_REQUEST_ACCEPTED_KEY_PREFIX = 'friend-request-accepted:'
 
-export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'shun-master' | 'clinic' | 'unsupported'
+export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'shun-master' | 'clinic' | 'anywhere-door' | 'unsupported'
 
 export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
@@ -12,6 +12,7 @@ export type NotificationRouteResolution = {
   route:
     | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out'; letter?: '1'; captureLetter?: '1' } }
     | { pathname: '/clinic/[recordId]'; params: { recordId: string; focus?: string } }
+    | { pathname: '/anywhere-door/[postId]'; params: { postId: string; comment?: string } }
     | '/friend-requests'
     | '/admin/reviews'
     | { pathname: '/post/[postId]'; params: { postId: string } }
@@ -63,6 +64,11 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
   const url = internalUrl(item.targetUrl || item.link)
   if (!url) return unsupported()
   const path = url.pathname
+  const socialPost = path.match(/^\/anywhere-door\/([a-zA-Z0-9_-]{1,191})$/)?.[1]
+  if (socialPost) {
+    const comment = url.hash.match(/^#comment-([a-zA-Z0-9_-]{1,191})$/)?.[1]
+    return { targetKind: 'anywhere-door', resolvedRoute: path + url.hash, route: { pathname: '/anywhere-door/[postId]', params: { postId: socialPost, ...(comment ? { comment } : {}) } } }
+  }
   const clinicRecordId = path.match(/^\/clinic\/([a-z0-9]{1,40})$/i)?.[1]
   if (clinicRecordId) {
     const focus = url.searchParams.get('focus')
