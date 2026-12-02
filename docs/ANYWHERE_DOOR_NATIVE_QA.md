@@ -8,8 +8,8 @@
 | --- | --- | --- |
 | Mobile TypeScript | PASS | 最终原生代码 |
 | Mobile ESLint | PASS | 变更文件无错误 |
-| Mobile 全量测试 | PASS | 952 项；925 通过、27 项历史跳过、0 失败；没有新增 skip/only |
-| 原生新增定向测试 | PASS | 20 项；真实组件代码使用原生模块夹具，不能代替设备结果 |
+| Mobile 全量测试 | PASS | 953 项；926 通过、27 项历史跳过、0 失败；没有新增 skip/only |
+| 原生新增定向测试 | PASS | 21 项；真实组件代码使用原生模块夹具，不能代替设备结果 |
 | Web TypeScript / 定向测试 | PASS | 38 项定向测试；最新集成基线另由 CI 核验 |
 | Web 实际 HTTP + MySQL | PASS | 18 项，见 [结果](evidence/anywhere-door/api-contract-results.json)；专用本地 MySQL 8.4.11 |
 
@@ -50,6 +50,7 @@ Android 14 x86_64，诊断包 `fans.ecfc.app.anywhereqa`，通过 Metro 加载�
 ## 已处理的问题及边界
 
 - 实测 Hermes 不提供 Intl.Segmenter：已修复详情页构造异常；无支持时显示近似计数，精确 300 graphemes 仍由服务端判断。
+- 评论准备重试标识期间切换账号：增加共享客户端会话版本检查，针对性测试确认不会发送旧草稿。
 - 长评论列表自动定位不稳定：改为评论区顶部明确展示通知对应评论，普通评论顺序及分页不变。
 - 最初测试媒体被登录中间件重定向：只修正夹具到既有公开 uploads 路径，没有开放新权限或改变同步规则。
 - 四项构建脚本测试曾被本机权限策略拒绝；正常授权环境重跑通过，没有删除或放宽断言。

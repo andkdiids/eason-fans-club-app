@@ -41,7 +41,7 @@ App 将用户/帖子/父评论/正文摘要映射到 SecureStore 中的随机提
 
 - 独立 MySQL 8.4.11 + 实际 Next HTTP：18 项通过，包括 Cookie/Bearer、401/403、READY/分页、8 路并发点赞、6 路幂等评论、真正丢响应代理重试、回复通知去重、删除及 Token 刷新。仅使用本地专用数据库和合成账号。
 - Web 最新基线 TypeScript 通过，相关测试 38 项通过。
-- Mobile 最终代码全量：952 项，925 通过，27 项既有跳过，0 失败；Hermes 无 Segmenter 和通知上下文定位均有针对性回归。
+- Mobile 最终代码全量：953 项，926 通过，27 项既有跳过，0 失败；Hermes 无 Segmenter 和通知上下文定位均有针对性回归。
 - Android 14 x86_64 诊断壳 `fans.ecfc.app.anywhereqa` 已独立构建安装，保留正式包；真实登录和随意门信息流已跑通。诊断包不交付为正式签名 Release。
 - 测试媒体为本地合成图片/视频；不能据此宣称实际生产 Instagram 媒体或 ARM64 真机验收通过。
 

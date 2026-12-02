@@ -21,11 +21,13 @@ export const anywhereDoorApi = {
     return result
   },
   comment: async (userId: string, postId: string, content: string, parentId?: string) => {
+    const session = apiClient.getSessionGeneration()
     // Persist only the payload fingerprint and retry identity, never text or tokens.
     const fingerprint = await digestStringAsync(CryptoDigestAlgorithm.SHA256, JSON.stringify([userId, postId, parentId || null, content]))
     const storageKey = 'anywhere-door-submission-' + fingerprint
     let key = await SecureStore.getItemAsync(storageKey)
     if (!key) { key = randomUUID(); await SecureStore.setItemAsync(storageKey, key) }
+    if (session !== apiClient.getSessionGeneration()) throw Error('账号状态已变化，请在当前账号下重试')
     const result = await apiClient.post<{ comment: { id: string } }>(`${root}/${id(postId)}/comments`, { content, parentId }, { ...auth, headers: { 'Idempotency-Key': key } })
     if (typeof result?.comment?.id !== 'string') throw Error('评论提交结果尚未确认，请重试')
     // A cleanup failure must not turn a committed write into a failed submission.
