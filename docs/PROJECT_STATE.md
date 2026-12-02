@@ -54,3 +54,6 @@
 ## 2026-12-02 随意门 Android 原生候选
 
 基于远端 master 5c64173，独立 feature/anywhere-door-native。新增原生信息流、多媒体详情、评论/回复/删除、幂等互动、通知定位及系统分享。Web 配套 API 支持 Bearer，不增加数据库模型或同步规则。功能矩阵及验证边界见 [ANYWHERE_DOOR_NATIVE.md](ANYWHERE_DOOR_NATIVE.md)。本轮只交付草稿 PR，不合并、不部署、不发布 APK、不修改版本号。
+
+## 2026-12-03 随意门 V3 设备验收
+390dp、夜间、原生分享、回复/分页及网络恢复已取得设备证据。断网冷启动发现新的 Fabric 原生 SIGSEGV，已按官方 screens #4413 精确回补，重建及回归进行中；未发布。详见 [稳定性记录](ANYWHERE_DOOR_V3_STABILITY.md)。
