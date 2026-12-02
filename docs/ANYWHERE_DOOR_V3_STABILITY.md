@@ -33,3 +33,11 @@
 记录时修补后原生诊断构建仍在执行；新故障门禁未解除。未合并、部署、上传正式 APK 或切换版本。历史风险接受不覆盖新故障。
 
 本机证据目录 `C:/Users/Eason/Documents/ChatGPT/APP/anywhere-native-qa/` 保留 `v3-native-crash-raw.log`、`v3-native-exit-info.log`、`v3-db-state.json`、`v3-screens-patched-build.log` 及 `v3-*.png`。完整 DropBox 记录在受保护的隔离 QA 私有目录，不提交可能含内存内容的转储。
+
+## 修补后续接结果
+
+Debug 原生重建成功（11 分 2 秒，452 个任务，34 个重新执行）。覆盖安装保留合成账号。APK SHA-256 为 `BA25EA9530331AD8F2F08764159ABF9D597EC82C3D0AF3D6189A9E3AE9D432A3`；修补后 screens Build ID 为 `d7d399ff928d33c94e570f99cd1a8d3efcca34ba`。
+
+首次联网、断网启动正常；三次额外定向对照（联网、断网、启动中断网）均实际显示预期界面、PID 保持稳定，离线两项在恢复后回到已登录页面。`am start -W` 的等待超时独立记录，没有据此判定崩溃或成功。视频实际播放、系统分享及返回、评论页面、后台恢复、账号切换、退出和重新登录均完成复核。没有再次发生原生崩溃；原始崩溃与完整记录仍保留。
+
+此结果验证了已知初始化竞态回补后的定向回归，不把有限次数未复现表述为绝对不存在故障。[设备验收明细](ANYWHERE_DOOR_NATIVE_QA.md#v3-独占设备验收2026-12-03) 与 [摘要/截图 manifest](evidence/anywhere-door/v3/manifest.json) 区分修补前后。最终合并源码的正式 Release 安装升级和线上观察尚待执行。
