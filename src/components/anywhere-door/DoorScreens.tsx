@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, RefreshControl, Share, Text, TextInput, View } from 'react-native'
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -68,20 +68,13 @@ export function DoorDetailScreen() {
   const [content, setContent] = useState('')
   const [replyTo, setReplyTo] = useState<DoorComment | null>(null)
   const [tab, setTab] = useState<'media' | 'comments'>(focus || view === 'comments' ? 'comments' : 'media')
-  const list = useRef<FlatList<DoorComment>>(null)
-  const focusRetry = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const focusAttempts = useRef(0)
   const post = state.details[postId]
   const count = doorCommentLength(content)
   useFocusEffect(useCallback(() => { if (auth.status === 'authenticated' && postId) void store.detail(postId, focus) }, [store, postId, focus, auth.status]))
   useEffect(() => { setContent(''); setReplyTo(null) }, [store, postId])
   useEffect(() => { if (focus || view === 'comments') setTab('comments') }, [focus, view])
-  const focusedIndex = post?.comments.findIndex(c => c.id === focus || c.replies.some(r => r.id === focus)) ?? -1
-  useEffect(() => {
-    focusAttempts.current = 0
-    if (tab === 'comments' && focusedIndex >= 0) list.current?.scrollToIndex({ index: focusedIndex, animated: true, viewPosition: 0 })
-    return () => { if (focusRetry.current) clearTimeout(focusRetry.current) }
-  }, [tab, focusedIndex, focus])
+  const focusedRoot = post?.comments.find(c => c.id === focus || c.replies.some(r => r.id === focus))
+  const focusedComment = focusedRoot?.id === focus ? focusedRoot : focusedRoot?.replies.find(r => r.id === focus)
   const reply = (comment: DoorReply, root?: DoorComment) => <View key={comment.id} style={{ padding: 12, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: comment.id === focus ? colors.background : colors.surface }}>
     <Text style={{ color: colors.text, fontWeight: '700' }}>{comment.author.nickname}</Text><Text style={{ color: colors.textMuted, fontSize: 12 }}>{new Date(comment.createdAt).toLocaleString('zh-CN')}</Text><Text selectable style={{ color: colors.text, lineHeight: 22, marginTop: 6 }}>{comment.content}</Text>
     <View style={{ flexDirection: 'row' }}>{!root ? <Action title="回复" onPress={() => setReplyTo(comment as DoorComment)} /> : null}{comment.canDelete ? <Action title="删除" disabled={state.busy['write:' + postId]} onPress={() => Alert.alert('删除评论', '确认删除这条评论？', [{ text: '取消' }, { text: '删除', style: 'destructive', onPress: () => void store.remove(postId, comment.id) }])} /> : null}</View>
@@ -93,14 +86,9 @@ export function DoorDetailScreen() {
       {!post ? state.busy['detail:' + postId] ? <ActivityIndicator color={colors.accent} /> : <Text style={{ color: colors.textMuted, padding: 24 }}>动态不可用，可能已删除或当前未开放。</Text> : <>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border }}><Action title="动态内容" onPress={() => setTab('media')} /><Action title={`院友评论 ${post.commentCount}`} onPress={() => setTab('comments')} /><Action title="分享" onPress={() => void Share.share({ title: '随意门 · ' + post.authorUsername, message: `${post.caption?.slice(0, 120) || '私家E院随意门'}\n${doorLink(postId)}` }).catch(() => Alert.alert('分享暂不可用'))} /></View>
         {tab === 'media' ? <FlatList data={[post]} keyExtractor={item => item.id} refreshControl={<RefreshControl refreshing={Boolean(state.busy['detail:' + postId])} onRefresh={() => void store.detail(postId)} />} renderItem={() => <><Header post={post} /><DoorMedia key={postId} media={post.media} /><Text selectable style={{ color: colors.text, padding: 16, lineHeight: 24 }}>{post.caption || '暂无文字说明'}</Text><Action title={`${post.viewerLiked ? '♥ 取消赞' : '♡ 点赞'} ${post.likeCount}`} disabled={state.busy['write:' + postId]} onPress={() => void store.like(postId)} /><Error message={state.errors['like:' + postId]} retry={() => void store.like(postId)} /></>} /> : <>
-          <FlatList ref={list} data={post.comments} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12 }}
-            onScrollToIndexFailed={event => {
-              list.current?.scrollToOffset({ offset: event.averageItemLength * event.index, animated: false })
-              if (focusRetry.current) clearTimeout(focusRetry.current)
-              if (focusAttempts.current++ < 3) focusRetry.current = setTimeout(() => list.current?.scrollToIndex({ index: event.index, animated: true, viewPosition: 0 }), 250)
-            }}
+          <FlatList data={post.comments} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12 }}
             refreshControl={<RefreshControl refreshing={Boolean(state.busy['detail:' + postId])} onRefresh={() => void store.detail(postId)} />}
-            ListHeaderComponent={focus && focusedIndex < 0 ? <Text style={{ color: colors.textMuted, padding: 12 }}>通知中的评论可能尚未加载或已删除；可继续加载评论和回复。</Text> : null}
+            ListHeaderComponent={focus ? focusedComment ? <View style={{ borderBottomWidth: 2, borderColor: colors.accent }}><Text style={{ color: colors.accent, padding: 12 }}>通知定位 · 以下为对应评论</Text>{reply(focusedComment, focusedRoot?.id === focus ? undefined : focusedRoot)}</View> : <Text style={{ color: colors.textMuted, padding: 12 }}>通知中的评论可能尚未加载或已删除；可继续加载评论和回复。</Text> : null}
             ListEmptyComponent={<Text style={{ color: colors.textMuted, padding: 24 }}>还没有评论，留下第一句吧。</Text>}
             renderItem={({ item }) => <View>{reply(item)}<View style={{ marginLeft: 18 }}>{item.replies.map(r => reply(r, item))}{item.replyCount > item.replies.length || item.repliesNextCursor ? <Action title={`查看更多回复（${item.replyCount}）`} disabled={state.busy['comments:' + item.id]} onPress={() => void store.comments(postId, item.id)} /> : null}<Error message={state.errors['comments:' + item.id]} retry={() => void store.comments(postId, item.id)} /></View></View>}
             ListFooterComponent={<><Error message={state.errors['comments:' + postId]} retry={() => void store.comments(postId)} />{post.commentsNextCursor ? <Action title="加载更多评论" disabled={state.busy['comments:' + postId]} onPress={() => void store.comments(postId)} /> : null}</>} />

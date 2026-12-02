@@ -14,7 +14,7 @@ const renderer = require('react-test-renderer') as { create(element: React.React
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const item: rules.DoorDetail = { id:'p',authorUsername:'同步作者',authorAvatarUrl:'/avatar.png',caption:'原生多媒体动态',publishedAt:'2026-12-01T00:00:00Z',media:[{id:'m',type:'IMAGE',url:'/image.png',thumbnailUrl:null,width:800,height:600}],mediaType:'IMAGE',likeCount:0,commentCount:1,viewerLiked:false,comments:[{id:'c',content:'真实组件评论',createdAt:'2026-12-01T00:00:00Z',author:{id:'u',nickname:'院友甲'},canDelete:true,replies:[],replyCount:0,repliesNextCursor:null}],commentsNextCursor:null }
-function harness() {
+function harness(params: {postId:string;comment?:string} = {postId:'p'}) {
   const calls={likes:0,comments:0,shares:0,backs:0}
   const api: DoorApi={feed:async()=>({items:[item],nextCursor:null}),detail:async()=>structuredClone(item),comments:async()=>({comments:[],nextCursor:null,replyCount:0}),like:async(_id,liked)=>{calls.likes++;return{liked,likeCount:liked?1:0}},comment:async()=>{calls.comments++},remove:async()=>({})}
   const store=new AnywhereDoorStore(api,'u')
@@ -28,7 +28,7 @@ function harness() {
   FlatList.displayName='NativeListFixture'
   const native={View:'View',Text:'Text',Pressable:'Pressable',TextInput:'TextInput',ActivityIndicator:'Spinner',RefreshControl:'RefreshControl',KeyboardAvoidingView:'KeyboardAvoidingView',FlatList,Platform:{OS:'android'},Alert:{alert(){}},Share:{share:async()=>{calls.shares++}}}
   const router={push(){},replace(){},canGoBack:()=>true,back(){calls.backs++}}
-  const modules:Record<string,unknown>={react:React,'react/jsx-runtime':require('react/jsx-runtime'),'react-native':native,'expo-router':{useRouter:()=>router,useLocalSearchParams:()=>({postId:'p'}),useFocusEffect:(callback:()=>void|(()=>void))=>React.useEffect(callback,[callback]),Stack:{Screen:(props:{options:{headerLeft?:()=>React.ReactNode}})=>React.createElement('StackScreen',props,props.options.headerLeft?.())}},'@/src/auth/AuthProvider':{useAuth:()=>({status:'authenticated',user:{id:'u'},sessionGeneration:1})},'@/src/components/Screen':{Screen:({children}:{children:React.ReactNode})=>React.createElement('Screen',null,children)},'@/src/components/Avatar':{Avatar:'Avatar'},'@/src/theme':{useAppTheme:()=>({colors,isDark:false})},'@/src/config/env':{env:{apiBaseUrl:'https://ecfc.fans'}},'@/src/lib/anywhere-door':rules,'./DoorProvider':{useAnywhereDoorStore:()=>store},'./DoorMedia':{DoorMedia:'DoorMedia'}}
+  const modules:Record<string,unknown>={react:React,'react/jsx-runtime':require('react/jsx-runtime'),'react-native':native,'expo-router':{useRouter:()=>router,useLocalSearchParams:()=>params,useFocusEffect:(callback:()=>void|(()=>void))=>React.useEffect(callback,[callback]),Stack:{Screen:(props:{options:{headerLeft?:()=>React.ReactNode}})=>React.createElement('StackScreen',props,props.options.headerLeft?.())}},'@/src/auth/AuthProvider':{useAuth:()=>({status:'authenticated',user:{id:'u'},sessionGeneration:1})},'@/src/components/Screen':{Screen:({children}:{children:React.ReactNode})=>React.createElement('Screen',null,children)},'@/src/components/Avatar':{Avatar:'Avatar'},'@/src/theme':{useAppTheme:()=>({colors,isDark:false})},'@/src/config/env':{env:{apiBaseUrl:'https://ecfc.fans'}},'@/src/lib/anywhere-door':rules,'./DoorProvider':{useAnywhereDoorStore:()=>store},'./DoorMedia':{DoorMedia:'DoorMedia'}}
   const module={exports:{}} as {exports:{DoorFeedScreen:React.ComponentType;DoorDetailScreen:React.ComponentType}}
   const code=ts.transpileModule(readFileSync('src/components/anywhere-door/DoorScreens.tsx','utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
   runInNewContext(code,{module,exports:module.exports,require:(id:string)=>{if(!(id in modules))throw Error('Unexpected component import '+id);return modules[id]},console})
@@ -58,5 +58,14 @@ test('actual detail switches to independent comments and prevents double submit'
   assert.equal(h.calls.shares,1)
   await renderer.act(()=>button(view.root,'返回')())
   assert.equal(h.calls.backs,1)
+  await renderer.act(()=>view.unmount())
+})
+
+test('notification target is visible in a context header without relying on virtualized scroll measurement',async()=>{
+  const h=harness({postId:'p',comment:'c'});let view!:ReturnType<typeof renderer.create>
+  await renderer.act(async()=>{view=renderer.create(React.createElement(h.DoorDetailScreen))})
+  assert.equal(view.root.findAllByType('DoorMedia').length,0)
+  assert.ok(view.root.findAllByType('Text').some(node=>node.props.children==='通知定位 · 以下为对应评论'))
+  assert.equal((view.root.findAllByType('FlatList')[0].props.data as rules.DoorComment[])[0].id,'c')
   await renderer.act(()=>view.unmount())
 })
