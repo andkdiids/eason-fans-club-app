@@ -15,8 +15,8 @@ const renderer = require('react-test-renderer') as { create(element: React.React
 
 const item: rules.DoorDetail = { id:'p',authorUsername:'同步作者',authorAvatarUrl:'/avatar.png',caption:'原生多媒体动态',publishedAt:'2026-12-01T00:00:00Z',media:[{id:'m',type:'IMAGE',url:'/image.png',thumbnailUrl:null,width:800,height:600}],mediaType:'IMAGE',likeCount:0,commentCount:1,viewerLiked:false,comments:[{id:'c',content:'真实组件评论',createdAt:'2026-12-01T00:00:00Z',author:{id:'u',nickname:'院友甲'},canDelete:true,replies:[],replyCount:0,repliesNextCursor:null}],commentsNextCursor:null }
 function harness(params: {postId:string;comment?:string} = {postId:'p'}) {
-  const calls={likes:0,comments:0,shares:0,backs:0}
-  const api: DoorApi={feed:async()=>({items:[item],nextCursor:null}),detail:async()=>structuredClone(item),comments:async()=>({comments:[],nextCursor:null,replyCount:0}),like:async(_id,liked)=>{calls.likes++;return{liked,likeCount:liked?1:0}},comment:async()=>{calls.comments++},remove:async()=>({})}
+  const calls={likes:0,comments:0,shares:0,backs:0,focuses:[] as (string|undefined)[]}
+  const api: DoorApi={feed:async()=>({items:[item],nextCursor:null}),detail:async(_id,focus)=>{calls.focuses.push(focus);return structuredClone(item)},comments:async()=>({comments:[],nextCursor:null,replyCount:0}),like:async(_id,liked)=>{calls.likes++;return{liked,likeCount:liked?1:0}},comment:async()=>{calls.comments++},remove:async()=>({})}
   const store=new AnywhereDoorStore(api,'u')
   const colors={text:'#202020',textMuted:'#646464',accent:'#925614',surface:'#ffffff',background:'#fafafa',border:'#dddddd',danger:'#a90000'}
   const FlatList=React.forwardRef<unknown,Record<string,unknown>>((props,ref)=>{
@@ -67,5 +67,8 @@ test('notification target is visible in a context header without relying on virt
   assert.equal(view.root.findAllByType('DoorMedia').length,0)
   assert.ok(view.root.findAllByType('Text').some(node=>node.props.children==='通知定位 · 以下为对应评论'))
   assert.equal((view.root.findAllByType('FlatList')[0].props.data as rules.DoorComment[])[0].id,'c')
+  const refresh = (view.root.findAllByType('FlatList')[0].props.refreshControl as React.ReactElement<{onRefresh:()=>void}>).props.onRefresh
+  await renderer.act(async()=>refresh())
+  assert.deepEqual(h.calls.focuses,['c','c'])
   await renderer.act(()=>view.unmount())
 })
