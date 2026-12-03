@@ -7,7 +7,7 @@ const root = '/api/anywhere-door'
 const auth = { authenticated: true }
 const id = encodeURIComponent
 export const anywhereDoorApi = {
-  feed: (cursor?: string | null) => apiClient.get(root + (cursor ? '?cursor=' + id(cursor) : ''), auth, parseDoorPage),
+  feed: (cursor?: string | null) => apiClient.get(root + '?commentsPreview=1' + (cursor ? '&cursor=' + id(cursor) : ''), auth, parseDoorPage),
   detail: (postId: string, focus?: string) => apiClient.get(root + '/' + id(postId) + (focus ? '?focus=' + id(focus) : ''), auth, parseDoorDetail),
   comments: (postId: string, cursor?: string | null, parentId?: string) => {
     const query = new URLSearchParams({ limit: '20' })
