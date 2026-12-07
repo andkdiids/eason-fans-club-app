@@ -3,12 +3,14 @@ import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pre
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Screen } from '@/src/components/Screen'
-import { Avatar } from '@/src/components/Avatar'
 import { useAppTheme } from '@/src/theme'
-import { env } from '@/src/config/env'
 import { useAnywhereDoorStore } from './DoorProvider'
-import { doorCommentLengthIsExact, doorCommentLength, doorLink, doorMediaUrl, type DoorComment, type DoorPost, type DoorReply } from '@/src/lib/anywhere-door'
+import { doorCommentLengthIsExact, doorCommentLength, doorLink, type DoorComment, type DoorPost, type DoorReply } from '@/src/lib/anywhere-door'
 import { DoorMedia } from './DoorMedia'
+import { DoorPlaybackProvider, useDoorPlayback } from './DoorPlayback'
+import { DoorFeedCard, DoorHeader, DoorPostActions } from './DoorFeedCard'
+import { doorPreloadPostIds, doorTimestamp } from '@/src/lib/door-playback-policy'
+import type { ViewToken } from 'react-native'
 
 function useDoor() {
   const auth = useAuth()
@@ -24,10 +26,6 @@ function Error({ message, retry }: { message?: string; retry: () => void }) {
   const { colors } = useAppTheme()
   return message ? <View accessibilityRole="alert" style={{ padding: 12 }}><Text style={{ color: colors.danger }}>{message}</Text><Action title="重试" onPress={retry} /></View> : null
 }
-function Header({ post }: { post: DoorPost }) {
-  const { colors } = useAppTheme()
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 }}><Avatar key={post.authorAvatarUrl} uri={doorMediaUrl(post.authorAvatarUrl, env.apiBaseUrl)} label={post.authorUsername} size={38} /><View style={{ flex: 1 }}><Text style={{ color: colors.text, fontWeight: '700' }}>{post.authorUsername}</Text><Text style={{ color: colors.textMuted, fontSize: 12 }}>{new Date(post.publishedAt).toLocaleString('zh-CN')}</Text></View></View>
-}
 function AuthPrompt() {
   const router = useRouter()
   const { colors } = useAppTheme()
@@ -38,27 +36,29 @@ function useDoorBack() {
   return () => router.canGoBack() ? router.back() : router.replace('/anywhere-door')
 }
 
-export function DoorFeedScreen() {
-  const { auth, store, state } = useDoor()
-  const { colors } = useAppTheme()
-  const router = useRouter()
+const doorViewabilityConfig = { viewAreaCoveragePercentThreshold: 10 }
+export function DoorFeedScreen() { return <DoorPlaybackProvider><DoorFeedContent /></DoorPlaybackProvider> }
+function DoorFeedContent() {
+  const { auth, store, state } = useDoor(), { colors } = useAppTheme(), pool = useDoorPlayback()
+  const [visible, setVisible] = useState<number[]>([0])
+  const changed = useCallback(({ viewableItems }: { viewableItems: ViewToken<DoorPost>[] }) => setVisible(viewableItems.filter(v => v.isViewable && v.index !== null).map(v => v.index!)), [])
+  const preload = doorPreloadPostIds(state.items, visible, pool.budget, pool.visibility, pool.active)
   useFocusEffect(useCallback(() => { if (auth.status === 'authenticated' && !store.snapshot().loaded) void store.feed(true) }, [auth.status, store]))
   return <Screen edges={['bottom']}><Stack.Screen options={{ title: '随意门', headerShown: true, headerStyle: { backgroundColor: colors.surface }, headerTintColor: colors.text }} />
-    {auth.status !== 'authenticated' ? <AuthPrompt /> : <FlatList data={state.items} keyExtractor={item => item.id} contentContainerStyle={{ paddingBottom: 24 }}
+    {auth.status !== 'authenticated' ? <AuthPrompt /> : <FlatList data={state.items} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24 }}
       refreshControl={<RefreshControl refreshing={Boolean(state.busy.refresh)} onRefresh={() => void store.feed(true)} />}
-      onEndReached={() => { if (state.nextCursor) void store.feed() }} onEndReachedThreshold={0.5} initialNumToRender={4} windowSize={5}
+      onViewableItemsChanged={changed} viewabilityConfig={doorViewabilityConfig} onScroll={pool.scrolled} scrollEventThrottle={100}
+      onEndReached={() => { if (state.nextCursor) void store.feed() }} onEndReachedThreshold={0.5} initialNumToRender={2} windowSize={3}
       ListHeaderComponent={<Error message={state.errors.refresh || state.errors.feed} retry={() => void store.feed(true)} />}
       ListEmptyComponent={state.busy.refresh || state.busy.feed ? <ActivityIndicator color={colors.accent} style={{ padding: 30 }} /> : <View style={{ padding: 24 }}><Text style={{ color: colors.textMuted }}>随意门正在等待第一批动态</Text><Action title="刷新" onPress={() => void store.feed(true)} /></View>}
       ListFooterComponent={state.busy.feed ? <ActivityIndicator color={colors.accent} /> : state.nextCursor ? <Action title="加载更多" onPress={() => void store.feed()} /> : null}
-      renderItem={({ item }) => <View style={{ backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.border, marginBottom: 10 }}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`查看 ${item.authorUsername} 的动态`} onPress={() => router.push({ pathname: '/anywhere-door/[postId]', params: { postId: item.id } })}><Header post={item} /><DoorMedia media={item.media.slice(0, 1)} preview /><Text numberOfLines={4} style={{ padding: 12, color: colors.text, lineHeight: 23 }}>{item.caption || '暂无文字说明'}</Text></Pressable>
-        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}><Action title={`${item.viewerLiked ? '♥ 取消赞' : '♡ 点赞'} ${item.likeCount}`} disabled={state.busy['write:' + item.id]} onPress={() => void store.like(item.id)} /><Action title={`评论 ${item.commentCount}${item.media.length > 1 ? ` · ${item.media.length} 项媒体` : ''}`} onPress={() => router.push({ pathname: '/anywhere-door/[postId]', params: { postId: item.id, view: 'comments' } })} /></View>
-        <Error message={state.errors['like:' + item.id]} retry={() => void store.like(item.id)} />
-      </View>} />}
+      renderItem={({ item, index }) => <DoorFeedCard item={item} detail={state.details[item.id]} store={store} busy={state.busy} errors={state.errors} visible={visible.includes(index)} preload={preload.includes(item.id)} />} />}
   </Screen>
 }
 
-export function DoorDetailScreen() {
+export function DoorDetailScreen() { return <DoorPlaybackProvider><DoorDetailContent /></DoorPlaybackProvider> }
+function DoorDetailContent() {
+  const playback = useDoorPlayback()
   const { postId: rawId, comment: rawFocus, view } = useLocalSearchParams<{ postId: string; comment?: string; view?: string }>()
   const postId = Array.isArray(rawId) ? rawId[0] : rawId
   const focus = Array.isArray(rawFocus) ? rawFocus[0] : rawFocus
@@ -76,7 +76,7 @@ export function DoorDetailScreen() {
   const focusedRoot = post?.comments.find(c => c.id === focus || c.replies.some(r => r.id === focus))
   const focusedComment = focusedRoot?.id === focus ? focusedRoot : focusedRoot?.replies.find(r => r.id === focus)
   const reply = (comment: DoorReply, root?: DoorComment) => <View key={comment.id} style={{ padding: 12, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: comment.id === focus ? colors.background : colors.surface }}>
-    <Text style={{ color: colors.text, fontWeight: '700' }}>{comment.author.nickname}</Text><Text style={{ color: colors.textMuted, fontSize: 12 }}>{new Date(comment.createdAt).toLocaleString('zh-CN')}</Text><Text selectable style={{ color: colors.text, lineHeight: 22, marginTop: 6 }}>{comment.content}</Text>
+    <Text style={{ color: colors.text, fontWeight: '700' }}>{comment.author.nickname}</Text><Text style={{ color: colors.textMuted, fontSize: 12 }}>{doorTimestamp(comment.createdAt)}</Text><Text selectable style={{ color: colors.text, lineHeight: 22, marginTop: 6 }}>{comment.content}</Text>
     <View style={{ flexDirection: 'row' }}>{!root ? <Action title="回复" onPress={() => setReplyTo(comment as DoorComment)} /> : null}{comment.canDelete ? <Action title="删除" disabled={state.busy['write:' + postId]} onPress={() => Alert.alert('删除评论', '确认删除这条评论？', [{ text: '取消' }, { text: '删除', style: 'destructive', onPress: () => void store.remove(postId, comment.id) }])} /> : null}</View>
     <Error message={state.errors['delete:' + comment.id]} retry={() => void store.remove(postId, comment.id)} />
   </View>
@@ -85,7 +85,7 @@ export function DoorDetailScreen() {
       <Error message={state.errors['detail:' + postId]} retry={() => void store.detail(postId, focus)} />
       {!post ? state.busy['detail:' + postId] ? <ActivityIndicator color={colors.accent} /> : <Text style={{ color: colors.textMuted, padding: 24 }}>动态不可用，可能已删除或当前未开放。</Text> : <>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.border }}><Action title="动态内容" onPress={() => setTab('media')} /><Action title={`院友评论 ${post.commentCount}`} onPress={() => setTab('comments')} /><Action title="分享" onPress={() => void Share.share({ title: '随意门 · ' + post.authorUsername, message: `${post.caption?.slice(0, 120) || '私家E院随意门'}\n${doorLink(postId)}` }).catch(() => Alert.alert('分享暂不可用'))} /></View>
-        {tab === 'media' ? <FlatList data={[post]} keyExtractor={item => item.id} refreshControl={<RefreshControl refreshing={Boolean(state.busy['detail:' + postId])} onRefresh={() => void store.detail(postId, focus)} />} renderItem={() => <><Header post={post} /><DoorMedia key={postId} media={post.media} /><Text selectable style={{ color: colors.text, padding: 16, lineHeight: 24 }}>{post.caption || '暂无文字说明'}</Text><Action title={`${post.viewerLiked ? '♥ 取消赞' : '♡ 点赞'} ${post.likeCount}`} disabled={state.busy['write:' + postId]} onPress={() => void store.like(postId)} /><Error message={state.errors['like:' + postId]} retry={() => void store.like(postId)} /></>} /> : <>
+        {tab === 'media' ? <FlatList onScroll={playback.scrolled} scrollEventThrottle={100} data={[post]} keyExtractor={item => item.id} refreshControl={<RefreshControl refreshing={Boolean(state.busy['detail:' + postId])} onRefresh={() => void store.detail(postId, focus)} />} renderItem={() => <><DoorHeader post={post} /><DoorMedia key={postId} media={post.media} /><Text selectable style={{ color: colors.text, padding: 16, lineHeight: 24 }}>{post.caption || '暂无文字说明'}</Text><DoorPostActions post={post} busy={Boolean(state.busy['write:' + postId])} onLike={() => void store.like(postId)} onComment={() => setTab('comments')} /><Error message={state.errors['like:' + postId]} retry={() => void store.like(postId)} /></>} /> : <>
           <FlatList data={post.comments} keyExtractor={item => item.id} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 12 }}
             refreshControl={<RefreshControl refreshing={Boolean(state.busy['detail:' + postId])} onRefresh={() => void store.detail(postId, focus)} />}
             ListHeaderComponent={focus ? focusedComment ? <View style={{ borderBottomWidth: 2, borderColor: colors.accent }}><Text style={{ color: colors.accent, padding: 12 }}>通知定位 · 以下为对应评论</Text>{reply(focusedComment, focusedRoot?.id === focus ? undefined : focusedRoot)}</View> : <Text style={{ color: colors.textMuted, padding: 12 }}>通知中的评论可能尚未加载或已删除；可继续加载评论和回复。</Text> : null}

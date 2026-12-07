@@ -32,6 +32,23 @@ test('rapid likes serialize one desired-state request and update both caches', a
   await s.feed(true); await s.detail('p'); const one = s.like('p'); await s.like('p'); pending.resolve({ liked: true, likeCount: 1 }); await one
   assert.equal(calls, 1); assert.equal(s.snapshot().items[0].viewerLiked, true); assert.equal(s.snapshot().details.p.likeCount, 1)
 })
+
+test('lost like acknowledgement reconciles the committed target without offering a reversing retry', async () => {
+  let committed=false,calls=0
+  const s=setup({like:async()=>{calls++;committed=true;throw Error('response lost')},detail:async()=>({...detail(),viewerLiked:committed,likeCount:committed?1:0})})
+  await s.feed(true);await s.like('p')
+  assert.equal(calls,1);assert.equal(s.snapshot().items[0].viewerLiked,true)
+  assert.equal(s.snapshot().errors['like:p'],'');assert.equal(s.snapshot().details.p.viewerLiked,true)
+})
+
+test('preview hydration avoids per-post detail reads and refresh invalidates stale previews',async()=>{
+  let reads=0,body='旧评论'
+  const c=()=>({id:'c',content:body,createdAt:'2026-12-01T00:00:00Z',author:{id:'user',nickname:'院友'},canDelete:true,replies:[],replyCount:0,repliesNextCursor:null})
+  const s=setup({feed:async()=>({items:[{...post(),commentsPreview:[c()],commentsPreviewNextCursor:'next'}],nextCursor:null}),detail:async()=>{reads++;return detail()}})
+  await s.feed(true);assert.equal(s.snapshot().details.p.comments[0].content,'旧评论');assert.equal(reads,0)
+  body='刷新后的评论';await s.feed(true);assert.equal(s.snapshot().details.p.comments[0].content,body)
+  assert.equal(s.snapshot().details.p.commentsNextCursor,'next')
+})
 test('lost like response retries the same desired state, never toggles it back', async () => {
   const intents: boolean[] = []; let count = 0
   const s = setup({ like: async (_id, liked) => { intents.push(liked); if (++count === 1) throw Error('connection lost'); return { liked, likeCount: 1 } } })

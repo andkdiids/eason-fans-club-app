@@ -1,7 +1,7 @@
 export type DoorMedia = { id: string; type: 'IMAGE' | 'VIDEO'; url: string; thumbnailUrl: string | null; width: number | null; height: number | null }
 export type DoorReply = { id: string; content: string; createdAt: string; author: { id: string; nickname: string }; canDelete: boolean }
 export type DoorComment = DoorReply & { replies: DoorReply[]; replyCount: number; repliesNextCursor: string | null }
-export type DoorPost = { id: string; authorUsername: string; authorAvatarUrl: string | null; caption: string | null; publishedAt: string; media: DoorMedia[]; mediaType: string; likeCount: number; commentCount: number; viewerLiked: boolean }
+export type DoorPost = { id: string; authorUsername: string; authorAvatarUrl: string | null; caption: string | null; publishedAt: string; media: DoorMedia[]; mediaType: string; likeCount: number; commentCount: number; viewerLiked: boolean; commentsPreview?: DoorComment[]; commentsPreviewNextCursor?: string | null }
 export type DoorDetail = DoorPost & { comments: DoorComment[]; commentsNextCursor: string | null; focusComment?: DoorComment | null }
 export type DoorPage = { items: DoorPost[]; nextCursor: string | null }
 export type CommentPage = { comments: DoorComment[]; nextCursor: string | null; replyCount: number | null }
@@ -52,7 +52,7 @@ function validPost(value: unknown): boolean {
   return record(value) && typeof value.id === 'string' && typeof value.authorUsername === 'string' && typeof value.publishedAt === 'string' && Number.isFinite(Date.parse(value.publishedAt)) && (value.caption === null || typeof value.caption === 'string') && (value.authorAvatarUrl === null || typeof value.authorAvatarUrl === 'string') && typeof value.viewerLiked === 'boolean' && typeof value.likeCount === 'number' && Number.isSafeInteger(value.likeCount) && value.likeCount >= 0 && typeof value.commentCount === 'number' && Number.isSafeInteger(value.commentCount) && value.commentCount >= 0 && Array.isArray(value.media) && value.media.every(m => record(m) && typeof m.id === 'string' && ['IMAGE','VIDEO'].includes(String(m.type)) && typeof m.url === 'string' && (m.thumbnailUrl === null || typeof m.thumbnailUrl === 'string') && dimension(m.width) && dimension(m.height))
 }
 export function parseDoorPage(value: unknown): DoorPage {
-  if (!record(value) || !Array.isArray(value.items) || !value.items.every(validPost) || !cursor(value.nextCursor)) invalid()
+  if (!record(value) || !Array.isArray(value.items) || !value.items.every(p => validPost(p) && record(p) && (p.commentsPreview === undefined || (Array.isArray(p.commentsPreview) && p.commentsPreview.length <= 3 && p.commentsPreview.every(validComment) && cursor(p.commentsPreviewNextCursor)))) || !cursor(value.nextCursor)) invalid()
   return value as unknown as DoorPage
 }
 export function parseDoorDetail(value: unknown): DoorDetail {

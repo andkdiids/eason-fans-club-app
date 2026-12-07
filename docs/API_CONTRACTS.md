@@ -116,3 +116,7 @@ App 与 Web 共用门诊业务 API。App 使用现有认证客户端发送 Mobil
 ## 随意门原生候选（2026-12-02）
 
 完整接口表及旧 Web 兼容规则见 [ANYWHERE_DOOR_NATIVE.md](ANYWHERE_DOOR_NATIVE.md#api-契约及部署依赖)。复用 /api/anywhere-door；新增可选显式 liked、评论 Idempotency-Key 和详情 focus，不新增业务表。需要配套 Web API 先行集成；当前文档不代表生产已支持。
+
+### V4 评论预览候选（2026-12-03，未部署）
+
+Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可选 `commentsPreview`（最多三条现有 DoorComment）及 `commentsPreviewNextCursor`。不携带参数的既有 Web/Cookie 行为不变；评论排序、分页、删除权限及写入幂等沿用原契约。详见 [V4 候选说明](ANYWHERE_DOOR_V4.md)。Web 配套为 PR #243，原基线已通过真实隔离 MySQL/HTTP 7 项验证；2026-12-08 同步最新 main 后由当前 CI 重新核验。未部署，不得据此宣称生产已具备预览字段。

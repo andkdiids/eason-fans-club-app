@@ -50,7 +50,9 @@ export class AnywhereDoorStore {
       const page = await this.api.feed(cursor)
       if (version !== this.feedVersion) return
       const items = page.items.map(item => (revisions[item.id] || 0) !== (this.revisions[item.id] || 0) ? this.state.items.find(old => old.id === item.id) || this.state.details[item.id] || item : item)
-      this.update({ items: refresh ? mergeDoorItems([], items) : mergeDoorItems(this.state.items, items), nextCursor: page.nextCursor, loaded: true })
+      const details = { ...this.state.details }
+      for (const item of items) if (item.commentsPreview && (!details[item.id] || (revisions[item.id] || 0) === (this.revisions[item.id] || 0))) details[item.id] = { ...item, comments: item.commentsPreview, commentsNextCursor: item.commentsPreviewNextCursor || null }
+      this.update({ details, items: refresh ? mergeDoorItems([], items) : mergeDoorItems(this.state.items, items), nextCursor: page.nextCursor, loaded: true })
     })
   }
   detail(id: string, focus?: string) { return this.run('detail:' + id, async () => {
@@ -71,13 +73,30 @@ export class AnywhereDoorStore {
   private patch(id: string, patch: Partial<DoorDetail>) {
     this.revisions[id] = (this.revisions[id] || 0) + 1
     const current = this.state.details[id]
-    this.update({ items: this.state.items.map(item => item.id === id ? { ...item, ...patch } : item), details: current ? { ...this.state.details, [id]: { ...current, ...patch } } : this.state.details })
+    const nextDetail = current ? { ...current, ...patch } : patch.id === id && Array.isArray(patch.comments) ? patch as DoorDetail : null
+    this.update({ items: this.state.items.map(item => item.id === id ? { ...item, ...patch } : item), details: nextDetail ? { ...this.state.details, [id]: nextDetail } : this.state.details })
   }
   like(id: string) { return this.mutate('like:' + id, id, async () => {
     const post = this.state.details[id] || this.state.items.find(item => item.id === id)
     if (!post) return
-    const result = await this.api.like(id, !post.viewerLiked)
-    this.patch(id, { viewerLiked: result.liked, likeCount: result.likeCount })
+    const before = { viewerLiked: post.viewerLiked, likeCount: post.likeCount }
+    this.patch(id, { viewerLiked: !before.viewerLiked, likeCount: Math.max(0, before.likeCount + (before.viewerLiked ? -1 : 1)) })
+    try {
+      const result = await this.api.like(id, !before.viewerLiked)
+      this.patch(id, { viewerLiked: result.liked, likeCount: result.likeCount })
+    } catch (error) {
+      this.patch(id, before)
+      // A response can be lost after commit. Reconcile the actual target state;
+      // retain the original failure if the read is also unavailable.
+      try {
+        const actual = await this.api.detail(id)
+        if (this.active) this.patch(id, actual)
+        // Confirmed target state resolves a lost acknowledgement. Do not offer
+        // a toggle retry that would accidentally reverse the committed intent.
+        if (actual.viewerLiked === !before.viewerLiked) return
+      } catch {}
+      throw error
+    }
   }) }
   comments(id: string, parentId?: string) { return this.run('comments:' + (parentId || id), async () => {
     const revision = this.revisions[id] || 0
