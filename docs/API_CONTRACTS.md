@@ -119,4 +119,4 @@ App 与 Web 共用门诊业务 API。App 使用现有认证客户端发送 Mobil
 
 ### V4 评论预览候选（2026-12-03，未部署）
 
-Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可选 `commentsPreview`（最多三条现有 DoorComment）及 `commentsPreviewNextCursor`。不携带参数的既有 Web/Cookie 行为不变；评论排序、分页、删除权限及写入幂等沿用原契约。详见 [V4 候选说明](ANYWHERE_DOOR_V4.md)。Web 共享目录当前由个人主页优先，接口真实联调尚未执行，不得据此宣称生产已具备预览字段。
+Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可选 `commentsPreview`（最多三条现有 DoorComment）及 `commentsPreviewNextCursor`。不携带参数的既有 Web/Cookie 行为不变；评论排序、分页、删除权限及写入幂等沿用原契约。详见 [V4 候选说明](ANYWHERE_DOOR_V4.md)。Web 配套为 PR #243，原基线已通过真实隔离 MySQL/HTTP 7 项验证；2026-12-08 同步最新 main 后由当前 CI 重新核验。未部署，不得据此宣称生产已具备预览字段。

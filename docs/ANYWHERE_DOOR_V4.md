@@ -1,6 +1,6 @@
 # 随意门 V4 原生信息流候选
 
-2026-12-03。开发基线 Mobile master `4db02333f550c981be136a139cc64aaecbb60627`；生产仍为 beta.39/code52。本文不代表 V4 已发布。
+2026-12-03。开发基线 Mobile master `4db02333f550c981be136a139cc64aaecbb60627`；当日记录的生产为 beta.39/code52，本轮尚未重新核验正式版本。本文不代表 V4 已发布。
 
 ## 改动与边界
 
@@ -43,3 +43,15 @@ Web 唯一目录目前按负责人决定交由个人主页任务优先。评论�
 正式发布前重新核查 versionCode 占用，优先 beta.40/code53；从最终合并 HEAD 使用现有 Ubuntu CI 和正式签名机制构建，完整官方下载核验、CAS 普通更新及 15 分钟生产观察。当前没有生成或发布 V4 正式 APK，也没有修改 Version API。
 
 参考：[Expo SDK57 Video：预加载、缓存及首帧接口](https://docs.expo.dev/versions/v57.0.0/sdk/video/)。
+
+
+## 2026-12-08 联调续接（未发布）
+
+- Mobile 主仓库旧路径 E:/Eason/eason-fans-club-app 已不存在，原工作树的 Git 指针失效。保留 C:/Users/Eason/Documents/ChatGPT/APP/anywhere-door-native-mobile 原样，现有 PR #47 恢复检出到 E:/ECFC-Anywhere-Door-Mobile-V4；838 个已跟踪文件逐一比对一致，未重新开发功能。
+- Web PR #243 已从 main b109255e 同步至包含 69939948 的最新 main，保留已上线的处方、门诊和个人主页等修改。随意门差异无新增模型、迁移、Worker 或依赖。上轮误落其他分支的 CI 同名产物替换修复已恢复到本任务分支；不跳过测试汇总门禁。
+- 原基线真实 MySQL/HTTP 7 项通过，单条/三条动态均 3 次 SQL；本轮增加 CI 临时 MySQL + HTTP 自包含验证，结果以当前 Web HEAD 的实际 Run 为准。旧本地隔离数据目录保留，未重建；本轮未操作生产数据库。
+- 2026-12-03 的真实媒体验收使用只读取得的 11 月 28 日视频、11 月 9 日视频及 10 月 20 日五图的自有 CDN 引用；App 连接隔离 API，测试帖子明确标注隔离互动。取得原地播放、真实首帧、默认三条评论、原地回复/续页/本人删除、五图切换、360dp/390dp/夜间截图。真实媒体不等于生产写入验收；生产互动次数为零。
+- 生产媒体原始录屏/截图位于 C:/Users/Eason/Documents/ChatGPT/APP/anywhere-native-qa/v4-real-*。完整原始错误日志保存在受保护 QA private 目录，不提交 URL、账号口令或 Token。
+- 已知未关闭问题：一次真实样本 AAC 解码器初始化 Invalid to call at Released state，原地重试后可以播放，尚未证明根因或修复；断网后台恢复初次仍为加载态，恢复网络后首帧出现，不能据此宣称真实视频完整离线缓存通过。合成短片缓存无新增传输的旧证据继续仅限该样本。
+- 本轮检查 ADB 未发现设备，宿主剩余内存约 1.2GiB，没有强行启动模拟器或清理其他进程。真实视频缓存、剩余网络/后台/连续点赞及账号切换设备验收仍待补齐；ARM64 未测试。
+- 本轮仅开发、隔离测试、提交及更新 PR。两个 PR 保持 Draft；不合并、不部署、不上传 APK、不改变版本号或 Version API，等待负责人确认正式发布。
