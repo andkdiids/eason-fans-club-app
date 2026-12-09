@@ -59,6 +59,33 @@ jobs:
       - name: Package with a disposable key for private artifact transport only
         run: |
           set -euo pipefail
+          run_release_with_dns_retry() {
+            local label="$1" attempt log status failure
+            local -a pipeline_status
+            for attempt in 1 2 3; do
+              log="$RUNNER_TEMP/gradle-release-$label-$attempt.log"
+              set +e
+              ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" \
+                ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" \
+                ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease 2>&1 \
+                | sed "s/$pw/[REDACTED]/g" | tee "$log"
+              pipeline_status=("${PIPESTATUS[@]}")
+              set -e
+              if [ "${pipeline_status[1]}" -ne 0 ] || [ "${pipeline_status[2]}" -ne 0 ]; then
+                echo 'REDACTED_BUILD_LOG_PIPELINE_FAILED'
+                return 1
+              fi
+              status="${pipeline_status[0]}"
+              if [ "$status" -eq 0 ]; then return 0; fi
+              failure="$(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$log")"
+              if [ "$attempt" -eq 3 ] || ! printf '%s\n' "$failure" | grep -Eq 'Temporary failure in name resolution|UnknownHostException|Name or service not known'; then
+                return "$status"
+              fi
+              printf 'CONFIRMED_DNS_RETRY label=%s attempt=%s next=%s\n' "$label" "$attempt" "$((attempt+1))"
+              getent ahostsv4 dl.google.com || true
+              sleep 15
+            done
+          }
           stage="$RUNNER_TEMP/ecfc-transport.p12"
           pw="$(openssl rand -hex 24)"
           echo "::add-mask::$pw"
@@ -74,9 +101,7 @@ jobs:
           ) &
           heartbeat_pid=$!
           trap 'kill "$heartbeat_pid" 2>/dev/null || true' EXIT
-          ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" \
-            ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" \
-            ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          run_release_with_dns_retry primary
           apk=android/app/build/outputs/apk/release/app-release.apk
           test -s "$apk"
           mkdir -p "$RUNNER_TEMP/package-input"
@@ -99,6 +124,33 @@ jobs:
         timeout-minutes: 25
         run: |
           set -euo pipefail
+          run_release_with_dns_retry() {
+            local label="$1" attempt log status failure
+            local -a pipeline_status
+            for attempt in 1 2 3; do
+              log="$RUNNER_TEMP/gradle-release-$label-$attempt.log"
+              set +e
+              ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" \
+                ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" \
+                ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease 2>&1 \
+                | sed "s/$pw/[REDACTED]/g" | tee "$log"
+              pipeline_status=("${PIPESTATUS[@]}")
+              set -e
+              if [ "${pipeline_status[1]}" -ne 0 ] || [ "${pipeline_status[2]}" -ne 0 ]; then
+                echo 'REDACTED_BUILD_LOG_PIPELINE_FAILED'
+                return 1
+              fi
+              status="${pipeline_status[0]}"
+              if [ "$status" -eq 0 ]; then return 0; fi
+              failure="$(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$log")"
+              if [ "$attempt" -eq 3 ] || ! printf '%s\n' "$failure" | grep -Eq 'Temporary failure in name resolution|UnknownHostException|Name or service not known'; then
+                return "$status"
+              fi
+              printf 'CONFIRMED_DNS_RETRY label=%s attempt=%s next=%s\n' "$label" "$attempt" "$((attempt+1))"
+              getent ahostsv4 dl.google.com || true
+              sleep 15
+            done
+          }
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           primary_bundle=android/app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle
           test -s "$primary_bundle"
@@ -142,7 +194,7 @@ jobs:
           node <<'BEFORE_NODE'
           const fs=require('fs');const animation='src/components/shun-master/ShunLetterSendAnimation.tsx';const fixed=fs.readFileSync(animation,'utf8');const needle="const beat = (ms: number) => {\n  'worklet'\n  return ms / CLOCK\n}";if(!fixed.includes(needle))throw Error('EXACT_WORKLET_CONTROL_ANCHOR_MISSING');fs.writeFileSync(process.env.RUNNER_TEMP+'/shun-letter-fixed-source.tsx',fixed);fs.writeFileSync(animation,fixed.replace(needle,'const beat = (ms: number) => ms / CLOCK'));const gradle='android/app/build.gradle';const g=fs.readFileSync(gradle,'utf8');if(!g.includes('fans.ecfc.app.shunqa'))throw Error('QA_PACKAGE_ANCHOR_MISSING');fs.writeFileSync(gradle,g.replace('fans.ecfc.app.shunqa','fans.ecfc.app.shunbefore'));
           BEFORE_NODE
-          ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          run_release_with_dns_retry before-control
           mkdir -p "$RUNNER_TEMP/native-before-input"
           cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/native-before-input/input.apk"
           (
@@ -154,7 +206,7 @@ jobs:
           node <<'RESTORE_NODE'
           const fs=require('fs');fs.copyFileSync(process.env.RUNNER_TEMP+'/shun-letter-fixed-source.tsx','src/components/shun-master/ShunLetterSendAnimation.tsx');const gradle='android/app/build.gradle';fs.writeFileSync(gradle,fs.readFileSync(gradle,'utf8').replace('fans.ecfc.app.shunbefore','fans.ecfc.app.shunqa'));
           RESTORE_NODE
-          ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          run_release_with_dns_retry after-fix
           test -s android/app/build/outputs/apk/release/app-release.apk
           diagnostic_bundle=android/app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle
           grep -aq SHUN_NATIVE_DIAGNOSTIC_ONLY "$diagnostic_bundle"
@@ -179,4 +231,12 @@ jobs:
           name: shun-beta41-before-worklet-control
           path: ${{ runner.temp }}/native-before-input/
           if-no-files-found: error
+          retention-days: 2
+      - name: Preserve redacted failed Gradle diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shun-beta41-redacted-gradle-failures
+          path: ${{ runner.temp }}/gradle-release-*.log
+          if-no-files-found: ignore
           retention-days: 2
