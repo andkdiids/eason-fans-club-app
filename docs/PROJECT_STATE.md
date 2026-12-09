@@ -70,3 +70,9 @@ V3 续接：官方 screens #4413 回补已重新编译安装；390dp、夜间、
 现有 Mobile PR #47 继续复用，代码基线 83405aa，旧 CI 47063037314 为 933 PASS/31 SKIP/0 FAIL，另有 8 项原生测试通过；未重复旧 80 轮或 43 项认证回归。恢复检出与旧目录 838 文件一致，旧目录保留。
 Web PR #243 已同步最新 main 并恢复 CI 旧产物覆盖修复，正在对最终集成 HEAD 执行必要 CI 和自包含临时 MySQL/HTTP 测试。原始真实媒体截图、录屏、原地回复/分页/本人删除证据保留；AAC 初始化错误及真实媒体缓存完整性仍未关闭，本轮没有可用设备，不伪造通过。
 本轮不合并、不部署、不发布 APK、不切换 Version API。完整边界见 ANYWHERE_DOOR_V4.md 最新续接节。
+
+
+## 2026-12-10 顺大师留言 P0 调查
+独立 hotfix/shun-master-message-crash-v1，基线正式 beta.40/code53 的 6bf5b6d。源码、Web 对照和历史变更审计完成；新增测试证明返回后重新打开留言会清空草稿，已最小修复顺取及抓捕两个入口。原生闪退根因仍 UNKNOWN，不将草稿修复称为闪退修复。新增30轮隔离组件循环不替代设备/Release验收；设备系统ANR和宿主资源/ADB超时单独保留。详见 SHUN_MESSAGE_CRASH_HOTFIX_V1.md。未发布、未修改后端或账务规则。
+
+续查捕获原生 Worklets UI 错误：发送后动画调用普通JS辅助函数 beat()，堆栈位于 ShunLetterSendAnimation.tsx:79。补 worklet 指令，实际 Babel/跨 realm 回归由6失败变6通过，相关33测试通过；30轮原生隔离与最终Release验证进行中，尚未发布。仅点击打开输入框的原报告触发仍未复现，不能将两者完全等同。

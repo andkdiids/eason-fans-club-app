@@ -752,7 +752,7 @@ function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
                 <Text style={[styles.cardBody, { color: theme.colors.text }]}>{take.person?.nickname || '幸运 EF'} · 获得 {take.amount} 挂号费</Text>
                 {take.usedItems?.length ? <Text style={[styles.cardMeta, { color: theme.colors.accent }]}>{take.usedItems.map(item => item.name).join(' + ')}</Text> : null}
                 {take.person ? <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>UID {take.person.uid}</Text> : null}
-                <PrimaryButton title="给 TA 留句话" onPress={() => { setTakeMessage(''); setTakeStep('write'); setError('') }} />
+                <PrimaryButton title="给 TA 留句话" onPress={() => { setTakeStep('write'); setError('') }} />
                 <SecondaryButton title="不留言" onPress={closeTake} disabled={busy} />
               </> : null}
               {takeStep === 'write' ? <>
@@ -835,7 +835,7 @@ function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
                       <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>本次共获得 {caught.recovered + caught.bonusAwarded} 挂号费</Text>
                     </Animated.View>
                   ) : null}
-                  <PrimaryButton title="给 TA 留句话" onPress={() => { setCaptureMessage(''); setCaptureStep('write'); setError('') }} />
+                  <PrimaryButton title="给 TA 留句话" onPress={() => { setCaptureStep('write'); setError('') }} />
                   <SecondaryButton title="不留言" onPress={closeCaught} disabled={busy} />
                 </> : <>
                   <Text style={[styles.cardBody, { color: theme.colors.textMuted }]}>本次抓捕未成功，无法追回挂号费。</Text>

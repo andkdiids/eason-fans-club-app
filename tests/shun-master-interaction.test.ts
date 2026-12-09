@@ -45,6 +45,9 @@ type Options = {
   }
   /** The server refuses the take with SHUN_CLOSED, as it does at a boundary. */
   closedOnAttempt?: boolean
+  roundOverride?: Record<string, unknown>
+  letterFailures?: number
+  deferLetter?: boolean
 }
 
 class MockApiError extends Error {
@@ -87,7 +90,9 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
     label: '10:00–22:00', open: false, nextOpenAt: '2026-11-26T02:00:00.000Z',
   }
   let openHours = options.openHours
-  const round = { ...baseRound, bonusAwarded: options.bonus ?? 0 }
+  let letterFailures = options.letterFailures ?? 0
+  let finishLetter: (() => void) | undefined
+  const round = { ...baseRound, bonusAwarded: options.bonus ?? 0, ...options.roundOverride }
   const modules: Record<string, unknown> = {
     react: React,
     'react/jsx-runtime': await import('react/jsx-runtime'),
@@ -173,7 +178,7 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
           return round
         },
         notify: async (roundId: string) => { calls.notifies.push(roundId); return { status: 'SENT_PLAIN' } },
-        sendLetter: async (roundId: string, message: string) => { calls.letters.push([roundId, message]); return { status: 'SENT_LETTER' } },
+        sendLetter: async (roundId: string, message: string) => { calls.letters.push([roundId, message]); if (letterFailures-- > 0) throw new Error('隔离断网：请重试'); if (options.deferLetter) await new Promise<void>(resolve => { finishLetter = resolve }); return { status: 'SENT_LETTER' } },
         captureNotify: async (roundId: string) => { calls.captureNotifies.push(roundId); return { status: 'SENT_PLAIN' } },
         sendCaptureLetter: async (roundId: string, message: string) => { calls.captureLetters.push([roundId, message]); return { status: 'SENT_LETTER' } },
         startCapture: async (roundId: string) => {
@@ -240,6 +245,7 @@ async function renderScreen(t: { after: (fn: () => Promise<void>) => void }, opt
     .some(value => value.includes(text))
   return {
     tree, button, press, type, hasText, calls, pages,
+    finishLetter: () => act(async () => { assert.ok(finishLetter); finishLetter() }),
     rerender: () => act(async () => tree.update(React.createElement(module.exports.default))),
     closeGame: () => { enabled = false },
   }
@@ -409,4 +415,104 @@ test('a disabled window reads as all-day open and keeps the take available', asy
   await screen.press('顺一手')
   assert.deepEqual(screen.calls.attempts, ['request-1'])
   assert.ok(screen.hasText('顺走啦！'))
+})
+
+test('message draft survives returning to the same settled result and reopening compose', async t => {
+  const app = await renderScreen(t)
+  await app.press('顺一手')
+  await app.press('给 TA 留句话')
+  await app.type('中文 English 😀 保留草稿')
+  await app.press('返回')
+  assert.ok(app.hasText('顺走啦！'))
+  await app.press('给 TA 留句话')
+  assert.equal(app.tree.root.findByType('input' as React.ElementType).props.value, '中文 English 😀 保留草稿')
+  assert.equal(app.calls.attempts.length, 1)
+})
+
+test('failed letter retains draft and round; retry does not repeat the settlement', async t => {
+  const app = await renderScreen(t, { letterFailures: 1 })
+  await app.press('顺一手')
+  await app.press('给 TA 留句话')
+  await app.type('断网重试 English 😀')
+  await app.press('寄出', true)
+  assert.equal(app.tree.root.findByType('input' as React.ElementType).props.value, '断网重试 English 😀')
+  assert.ok(app.hasText('隔离断网：请重试'))
+  await app.press('寄出', true)
+  assert.deepEqual(app.calls.letters, [['round-1', '断网重试 English 😀'], ['round-1', '断网重试 English 😀']])
+  assert.equal(app.calls.attempts.length, 1)
+  assert.equal(app.calls.notifies.length, 0)
+})
+
+test('in-flight letter excludes repeated submission and premature completion', async t => {
+  const app = await renderScreen(t, { deferLetter: true })
+  await app.press('顺一手')
+  await app.press('给 TA 留句话', true)
+  await app.type('只有一笔留言')
+  await app.press('寄出', true)
+  assert.ok(app.hasText('正在寄出…'))
+  assert.equal(app.calls.letters.length, 1)
+  assert.equal(app.calls.attempts.length, 1)
+  await app.finishLetter()
+  assert.ok(app.hasText('跳过动画'))
+  await app.press('跳过动画', true)
+  assert.ok(app.hasText('留言已送达！'))
+})
+
+test('missing optional target profile does not break result-to-compose or send', async t => {
+  for (const person of [null, { uid: 9 }, { uid: 9, nickname: null, avatarUrl: null }]) {
+    const app = await renderScreen(t, { roundOverride: { person } })
+    await app.press('顺一手')
+    await app.press('给 TA 留句话')
+    await app.type('目标资料缺失仍按顺取记录发信')
+    await app.press('寄出')
+    assert.deepEqual(app.calls.letters, [['round-1', '目标资料缺失仍按顺取记录发信']])
+    assert.equal(app.calls.attempts.length, 1)
+  }
+})
+
+test('30 isolated component cycles preserve settlement and message invariants', async t => {
+  for (let i = 0; i < 30; i++) {
+    const app = await renderScreen(t, { dark: i % 2 === 0, reduced: i % 3 === 0 })
+    await app.press('顺一手', true)
+    await app.press('给 TA 留句话', true)
+    await app.type('第' + (i + 1) + '轮 English 😀')
+    if (i % 3 === 0) {
+      await app.press('返回')
+      assert.ok(app.hasText('顺走啦！'))
+      await app.press('不留言', true)
+      assert.equal(app.calls.notifies.length, 1)
+      assert.equal(app.calls.letters.length, 0)
+    } else {
+      await app.press('寄出', true)
+      assert.equal(app.calls.letters.length, 1)
+      await app.press('跳过动画', true)
+      await app.press('完成', true)
+    }
+    assert.equal(app.calls.attempts.length, 1, 'exactly one settlement in cycle ' + (i + 1))
+  }
+})
+
+test('capture letter draft also survives returning to its settled result', async t => {
+  const app = await renderScreen(t, { record: 'round-1', mode: 2 })
+  await app.press('EF 2')
+  await app.press('给 TA 留句话')
+  await app.type('抓捕留言 English 😀')
+  await app.press('返回')
+  await app.press('给 TA 留句话')
+  assert.equal(app.tree.root.findByType('input' as React.ElementType).props.value, '抓捕留言 English 😀')
+  assert.equal(app.calls.guesses.length, 1)
+  assert.equal(app.calls.attempts.length, 0)
+})
+
+test('an unresolved send can settle after unmount without repeating any API operation', async t => {
+  const app = await renderScreen(t, { deferLetter: true })
+  await app.press('顺一手')
+  await app.press('给 TA 留句话')
+  await app.type('切走页面时发送仍只有一次')
+  await app.press('寄出', true)
+  await act(async () => app.tree.unmount())
+  await app.finishLetter()
+  assert.equal(app.calls.letters.length, 1)
+  assert.equal(app.calls.attempts.length, 1)
+  assert.equal(app.calls.notifies.length, 0)
 })
