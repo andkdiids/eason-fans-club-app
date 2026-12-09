@@ -1,4 +1,4 @@
-name: Build anywhere-door beta.40 packaging input
+name: Build Shun message hotfix beta.41 packaging input
 
 on:
   workflow_dispatch:
@@ -11,9 +11,9 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-22.04
-    timeout-minutes: 65
+    timeout-minutes: 90
     env:
-      SOURCE_SHA: 6bf5b6da745352d5903a6e35a24137466df63b18
+      SOURCE_SHA: 4428e68a5a31343818de93cd8b6bf1858f80c4bb
       CI: '1'
       NODE_ENV: production
       EXPO_NO_TELEMETRY: '1'
@@ -34,7 +34,7 @@ jobs:
       - name: Check out the reviewed Android merge
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 6bf5b6da745352d5903a6e35a24137466df63b18
+          ref: 4428e68a5a31343818de93cd8b6bf1858f80c4bb
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           npm ci
-          node -e 'const {expo}=require("./app.json"); if(expo.version!=="1.0.0-beta.40" || expo.android.versionCode!==53 || expo.android.package!=="fans.ecfc.app" || expo.scheme!=="ecfc") process.exit(1)'
+          node -e 'const {expo}=require("./app.json"); if(expo.version!=="1.0.0-beta.41" || expo.android.versionCode!==54 || expo.android.package!=="fans.ecfc.app" || expo.scheme!=="ecfc") process.exit(1)'
           npx expo prebuild --platform android --no-install
           node --version
           java -version
@@ -90,9 +90,93 @@ jobs:
       - name: Store private transport artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: anywhere-beta40-final-package
+          name: shun-beta41-final-package
           path: ${{ runner.temp }}/package-input/
           if-no-files-found: error
           retention-days: 2
 
+      - name: Build separate synthetic native Release diagnostic
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          primary_bundle=android/app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle
+          test -s "$primary_bundle"
+          if grep -aq SHUN_NATIVE_DIAGNOSTIC_ONLY "$primary_bundle"; then echo 'PRODUCTION_BUNDLE_CONTAINS_DIAGNOSTIC'; exit 1; fi
+          export EXPO_PUBLIC_API_BASE_URL='http://127.0.0.1:33491/SHUN_NATIVE_DIAGNOSTIC_ONLY'
+          node <<'FIXTURE_NODE'
+          // Diagnostic identity/configuration only, after the public APK is frozen.
+          // Real root/navigation/auth/API client/screen stay in use; data come from a
+          // loopback synthetic server. No production service is accessed by this variant.
+          const fs=require('fs');
+          if(process.env.GITHUB_ACTIONS!=='true'||process.env.RUNNER_ENVIRONMENT!=='github-hosted')throw Error('DIAGNOSTIC_BUILD_REQUIRES_TEMPORARY_GITHUB_RUNNER');
+          const config=JSON.parse(fs.readFileSync('app.json','utf8'));
+          if(config.expo.android.package!=='fans.ecfc.app'||config.expo.version!=='1.0.0-beta.41'||config.expo.android.versionCode!==54)throw Error('DIAGNOSTIC_SOURCE_IDENTITY_MISMATCH');
+          const endpoint='http://127.0.0.1:33491/SHUN_NATIVE_DIAGNOSTIC_ONLY';
+          if(process.env.EXPO_PUBLIC_API_BASE_URL!==endpoint)throw Error('DIAGNOSTIC_LOOPBACK_ENDPOINT_REQUIRED');
+          if(fs.existsSync('.env.local'))throw Error('DO_NOT_OVERWRITE_LOCAL_ENV');
+          fs.writeFileSync('.env.local','EXPO_PUBLIC_API_BASE_URL='+endpoint+'\n');
+          config.expo.android.package='fans.ecfc.app.shunqa';config.expo.scheme='ecfcshunqa';config.expo.name='顺大师隔离 Release 验证';fs.writeFileSync('app.json',JSON.stringify(config,null,2)+'\n');
+          const gradle='android/app/build.gradle';let g=fs.readFileSync(gradle,'utf8');const id=/applicationId\s+["']fans\.ecfc\.app["']/g;if((g.match(id)||[]).length!==1)throw Error('DIAGNOSTIC_APPLICATION_ID_ANCHOR');g=g.replace(id,'applicationId "fans.ecfc.app.shunqa"');g+='\nreact { extraPackagerArgs = ["--reset-cache"] }\n';fs.writeFileSync(gradle,g);
+          const manifest='android/app/src/main/AndroidManifest.xml';let m=fs.readFileSync(manifest,'utf8').replaceAll('android:scheme="ecfc"','android:scheme="ecfcshunqa"');
+          const attr='android:networkSecurityConfig="@xml/shun_diagnostic_network"';m=/android:networkSecurityConfig="[^"]+"/.test(m)?m.replace(/android:networkSecurityConfig="[^"]+"/,attr):m.replace('<application ','<application '+attr+' ');fs.writeFileSync(manifest,m);
+          fs.mkdirSync('android/app/src/main/res/xml',{recursive:true});fs.writeFileSync('android/app/src/main/res/xml/shun_diagnostic_network.xml','<?xml version="1.0" encoding="utf-8"?><network-security-config><base-config cleartextTrafficPermitted="false"><trust-anchors><certificates src="system"/></trust-anchors></base-config><domain-config cleartextTrafficPermitted="true"><domain>127.0.0.1</domain><domain>localhost</domain></domain-config></network-security-config>\n');
+          const strings='android/app/src/main/res/values/strings.xml';fs.writeFileSync(strings,fs.readFileSync(strings,'utf8').replace(/<string name="app_name">[^<]*<\/string>/,'<string name="app_name">顺大师隔离 Release 验证</string>'));
+          console.log('DIAGNOSTIC_ONLY_PACKAGE=fans.ecfc.app.shunqa');console.log('DIAGNOSTIC_REAL_APP_ROOT_AND_AUTH=YES');
 
+          FIXTURE_NODE
+          stage="$RUNNER_TEMP/ecfc-qa-transport.p12"
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          keytool -genkeypair -keystore "$stage" -storetype PKCS12 -keyalg RSA -keysize 2048 -alias transport -dname 'CN=PRIVATE NATIVE DIAGNOSTIC TRANSPORT' -storepass "$pw" -keypass "$pw" -validity 2
+          (
+            while sleep 120; do
+              printf 'DIAGNOSTIC_BUILD_HEARTBEAT %s\n' "$(date -u +%FT%TZ)"
+              free -m
+              df -h "$RUNNER_TEMP"
+              ps -C java -o pid,pcpu,rss,etime,comm || true
+            done
+          ) &
+          heartbeat_pid=$!
+          trap 'kill "$heartbeat_pid" 2>/dev/null || true' EXIT
+          node <<'BEFORE_NODE'
+          const fs=require('fs');const animation='src/components/shun-master/ShunLetterSendAnimation.tsx';const fixed=fs.readFileSync(animation,'utf8');const needle="const beat = (ms: number) => {\n  'worklet'\n  return ms / CLOCK\n}";if(!fixed.includes(needle))throw Error('EXACT_WORKLET_CONTROL_ANCHOR_MISSING');fs.writeFileSync(process.env.RUNNER_TEMP+'/shun-letter-fixed-source.tsx',fixed);fs.writeFileSync(animation,fixed.replace(needle,'const beat = (ms: number) => ms / CLOCK'));const gradle='android/app/build.gradle';const g=fs.readFileSync(gradle,'utf8');if(!g.includes('fans.ecfc.app.shunqa'))throw Error('QA_PACKAGE_ANCHOR_MISSING');fs.writeFileSync(gradle,g.replace('fans.ecfc.app.shunqa','fans.ecfc.app.shunbefore'));
+          BEFORE_NODE
+          ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          mkdir -p "$RUNNER_TEMP/native-before-input"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/native-before-input/input.apk"
+          (
+            cd "$RUNNER_TEMP/native-before-input"
+            sha256sum input.apk > SHA256SUMS
+            printf '%s\n' "$SOURCE_SHA" > SOURCE_SHA
+            printf '%s\n' 'PRIVATE NEGATIVE CONTROL ONLY. Same synthetic diagnostic, only beat worklet directive reverted to its prior production helper. fans.ecfc.app.shunbefore. Not an unmodified historical APK. Never publish.' > DIAGNOSTIC_ONLY.txt
+          )
+          node <<'RESTORE_NODE'
+          const fs=require('fs');fs.copyFileSync(process.env.RUNNER_TEMP+'/shun-letter-fixed-source.tsx','src/components/shun-master/ShunLetterSendAnimation.tsx');const gradle='android/app/build.gradle';fs.writeFileSync(gradle,fs.readFileSync(gradle,'utf8').replace('fans.ecfc.app.shunbefore','fans.ecfc.app.shunqa'));
+          RESTORE_NODE
+          ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          test -s android/app/build/outputs/apk/release/app-release.apk
+          diagnostic_bundle=android/app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle
+          grep -aq SHUN_NATIVE_DIAGNOSTIC_ONLY "$diagnostic_bundle"
+          mkdir -p "$RUNNER_TEMP/native-diagnostic-input"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/native-diagnostic-input/input.apk"
+          (
+            cd "$RUNNER_TEMP/native-diagnostic-input"
+            sha256sum input.apk > SHA256SUMS
+            printf '%s\n' "$SOURCE_SHA" > SOURCE_SHA
+            printf '%s\n' 'PRIVATE DIAGNOSTIC ONLY. Synthetic API/account, no production transactions. fans.ecfc.app.shunqa. Never upload to official distribution. Real final-source App root, navigation, auth, screen and API client. Only loopback API config and diagnostic identity differ.' > DIAGNOSTIC_ONLY.txt
+          )
+      - name: Store separate private native Release diagnostic
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shun-beta41-native-diagnostic
+          path: ${{ runner.temp }}/native-diagnostic-input/
+          if-no-files-found: error
+          retention-days: 2
+      - name: Store private negative-control Release diagnostic
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: shun-beta41-before-worklet-control
+          path: ${{ runner.temp }}/native-before-input/
+          if-no-files-found: error
+          retention-days: 2
