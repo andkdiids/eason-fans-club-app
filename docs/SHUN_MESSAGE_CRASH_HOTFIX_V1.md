@@ -38,3 +38,13 @@ Raw local evidence: C:/Users/Eason/Documents/ChatGPT/APP/shun-message-hotfix-v1 
 
 Local final verification: 22/22 targeted component cases passed (including one 30-cycle synthetic component loop); complete Mobile run 971 total / 944 pass / 27 conditional or historical skip / 0 fail. Final TypeScript and changed-file ESLint passed. No native or Release pass is inferred. CI may enable additional environment-specific cases and is recorded separately.
 
+
+## New native evidence and cause-specific fix
+
+The serial isolated Android/Fabric run reproduced a blocking UI Runtime error after the letter API confirmed success: [Worklets] Tried to synchronously call a Remote Function. Called "beat" on the UI Runtime. Stack: ShunLetterSendAnimation.tsx:79, scrim useAnimatedStyle. The helper beat(ms) was a normal JS function captured by worklets. All eight styles call it. This is a verified defect in the shared take/capture letter animation; merely opening the compose view still did not reproduce a crash. Do not conflate the two trigger descriptions.
+
+The cause-specific fix adds the worklet directive to that helper and preserves the 1500ms animation and all business rules. A regression compiles the actual component with the locked Expo/Worklets Babel plugins and runs emitted UI functions in a separate realm, retaining ordinary functions as non-callable remote references. Before the fix all six frame/motion cases failed on animation.beat; after the fix they pass. Together with the screen/API contract tests: 33/33 pass. Native repeat testing is running separately. No dependency/engine upgrade, error swallowing or feature removal.
+
+Raw worklet-error-before-fix.png, worklet-before-fix-logcat.log, worklet-error-before-fix.mp4 and worklet-compiled-before-fix.log are retained in the local evidence directory. The earlier zero-completed native run failed on this exact real error, not an arbitrary driver timeout.
+
+Next reserved release: 1.0.0-beta.41/code54, based on current production beta.40/code53 with no competing modern Mobile release PR. Final publication still requires the actual final merged-source build, Release verification and normal pipeline gates.

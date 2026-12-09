@@ -21,7 +21,10 @@ import { useAppTheme } from '@/src/theme'
 export const SHUN_LETTER_ANIMATION_MS = 1500
 
 const CLOCK = SHUN_LETTER_ANIMATION_MS
-const beat = (ms: number) => ms / CLOCK
+const beat = (ms: number) => {
+  'worklet'
+  return ms / CLOCK
+}
 
 const STAGE_WIDTH = 252
 const STAGE_HEIGHT = 168

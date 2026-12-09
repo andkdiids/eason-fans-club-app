@@ -37,3 +37,8 @@
 - 仅版本元数据及对应精确断言升级；依赖锁版本不变。V4 信息流、原地视频、评论预览及互动沿用候选验收成果。
 - AAC 初始化异常风险已由负责人接受；真实缓存完整性、ARM64 及实际体验留待负责人验收，不声称修复或通过。
 - 最终合并 HEAD 的 Ubuntu 构建、签名、上传和 CAS 结果待实际执行后补充。
+
+
+## 1.0.0-beta.41 / code54 — Shun letter hotfix candidate (not yet published)
+
+Reserved after checking production beta.40/code53. Fixes a reproduced non-worklet helper call in the shared letter animation and preserves drafts when reopening a settled result. Publication/signature/final merged HEAD remain pending; no distribution or Version API change has occurred.
