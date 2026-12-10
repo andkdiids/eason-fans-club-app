@@ -1,22 +1,21 @@
-name: Build Shun message hotfix beta.41 packaging input
-
+name: Verify Shun hotfix private full-App Release variants
 on:
-  workflow_dispatch:
+  workflow_dispatch: null
   push:
-    branches: [automation/anywhere-beta40-package]
-
+    branches:
+      - automation/anywhere-beta40-package
 permissions:
   contents: read
-
+  actions: read
 jobs:
   package:
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       SOURCE_SHA: 4428e68a5a31343818de93cd8b6bf1858f80c4bb
-      CI: '1'
+      CI: "1"
       NODE_ENV: production
-      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_TELEMETRY: "1"
     steps:
       - name: Reserve disk on the temporary GitHub runner
         run: |
@@ -43,7 +42,7 @@ jobs:
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
       - name: Prepare Android production sources
         env:
           NODE_ENV: development
@@ -56,72 +55,16 @@ jobs:
           node --version
           java -version
           ./android/gradlew --version
-      - name: Package with a disposable key for private artifact transport only
-        run: |
-          set -euo pipefail
-          run_release_with_dns_retry() {
-            local label="$1" attempt log status failure
-            local -a pipeline_status
-            for attempt in 1 2 3; do
-              log="$RUNNER_TEMP/gradle-release-$label-$attempt.log"
-              set +e
-              ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" \
-                ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" \
-                ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease 2>&1 \
-                | sed "s/$pw/[REDACTED]/g" | tee "$log"
-              pipeline_status=("${PIPESTATUS[@]}")
-              set -e
-              if [ "${pipeline_status[1]}" -ne 0 ] || [ "${pipeline_status[2]}" -ne 0 ]; then
-                echo 'REDACTED_BUILD_LOG_PIPELINE_FAILED'
-                return 1
-              fi
-              status="${pipeline_status[0]}"
-              if [ "$status" -eq 0 ]; then return 0; fi
-              failure="$(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$log")"
-              if [ "$attempt" -eq 3 ] || ! printf '%s\n' "$failure" | grep -Eq 'Temporary failure in name resolution|UnknownHostException|Name or service not known'; then
-                return "$status"
-              fi
-              printf 'CONFIRMED_DNS_RETRY label=%s attempt=%s next=%s\n' "$label" "$attempt" "$((attempt+1))"
-              getent ahostsv4 dl.google.com || true
-              sleep 15
-            done
-          }
-          stage="$RUNNER_TEMP/ecfc-transport.p12"
-          pw="$(openssl rand -hex 24)"
-          echo "::add-mask::$pw"
-          keytool -genkeypair -keystore "$stage" -storetype PKCS12 -keyalg RSA -keysize 2048 \
-            -alias transport -dname 'CN=PRIVATE BUILD TRANSPORT' -storepass "$pw" -keypass "$pw" -validity 2
-          (
-            while sleep 120; do
-              printf 'BUILD_HEARTBEAT %s\n' "$(date -u +%FT%TZ)"
-              free -m
-              df -h "$RUNNER_TEMP"
-              ps -C java -o pid,pcpu,rss,etime,comm || true
-            done
-          ) &
-          heartbeat_pid=$!
-          trap 'kill "$heartbeat_pid" 2>/dev/null || true' EXIT
-          run_release_with_dns_retry primary
-          apk=android/app/build/outputs/apk/release/app-release.apk
-          test -s "$apk"
-          mkdir -p "$RUNNER_TEMP/package-input"
-          cp "$apk" "$RUNNER_TEMP/package-input/input.apk"
-          (
-            cd "$RUNNER_TEMP/package-input"
-            sha256sum input.apk > SHA256SUMS
-            printf '%s\n' "$SOURCE_SHA" > SOURCE_SHA
-          )
-          echo 'Transport APK only. Official local signature and APK verification are required before distribution.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Store private transport artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - name: Read already-built final-source transport artifact; do not rebuild production
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: shun-beta41-final-package
-          path: ${{ runner.temp }}/package-input/
-          if-no-files-found: error
-          retention-days: 2
-
+          path: ${{ runner.temp }}/verified-primary
+          github-token: ${{ github.token }}
+          run-id: "48415174670"
+          repository: andkdiids/eason-fans-club-app
       - name: Build separate synthetic native Release diagnostic
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: |
           set -euo pipefail
           run_release_with_dns_retry() {
@@ -132,7 +75,7 @@ jobs:
               set +e
               ECFC_ANDROID_KEYSTORE_FILE="$stage" ECFC_ANDROID_KEYSTORE_PASSWORD="$pw" \
                 ECFC_ANDROID_KEY_ALIAS=transport ECFC_ANDROID_KEY_PASSWORD="$pw" \
-                ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease 2>&1 \
+                ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease -PreactNativeArchitectures=x86_64 2>&1 \
                 | sed "s/$pw/[REDACTED]/g" | tee "$log"
               pipeline_status=("${PIPESTATUS[@]}")
               set -e
@@ -152,8 +95,17 @@ jobs:
             done
           }
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          primary_bundle=android/app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle
+          echo 'VERIFY_FROZEN_PRODUCTION_TRANSPORT'
+          test "$(cat "$RUNNER_TEMP/verified-primary/SOURCE_SHA")" = "$SOURCE_SHA"
+          (cd "$RUNNER_TEMP/verified-primary" && sha256sum -c SHA256SUMS)
+          primary_bundle="$RUNNER_TEMP/verified-primary/primary.bundle"
+          unzip -p "$RUNNER_TEMP/verified-primary/input.apk" assets/index.android.bundle > "$primary_bundle"
           test -s "$primary_bundle"
+          stage="$RUNNER_TEMP/ecfc-diagnostic-transport.p12"
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          keytool -genkeypair -keystore "$stage" -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 2 -alias transport -storepass "$pw" -keypass "$pw" -dname 'CN=Private Diagnostic Transport' >/dev/null 2>&1
+          echo 'BUILD_PRIVATE_X86_64_VARIANTS_ONLY'
           if grep -aq SHUN_NATIVE_DIAGNOSTIC_ONLY "$primary_bundle"; then echo 'PRODUCTION_BUNDLE_CONTAINS_DIAGNOSTIC'; exit 1; fi
           export EXPO_PUBLIC_API_BASE_URL='http://127.0.0.1:33491/SHUN_NATIVE_DIAGNOSTIC_ONLY'
           node <<'FIXTURE_NODE'
@@ -208,7 +160,7 @@ jobs:
           RESTORE_NODE
           run_release_with_dns_retry after-fix
           test -s android/app/build/outputs/apk/release/app-release.apk
-          diagnostic_bundle=android/app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle
+          diagnostic_bundle=android/app/build/generated/assets/react/release/index.android.bundle
           grep -aq SHUN_NATIVE_DIAGNOSTIC_ONLY "$diagnostic_bundle"
           mkdir -p "$RUNNER_TEMP/native-diagnostic-input"
           cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/native-diagnostic-input/input.apk"
