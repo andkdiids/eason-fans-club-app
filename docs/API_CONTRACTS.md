@@ -120,3 +120,9 @@ App 与 Web 共用门诊业务 API。App 使用现有认证客户端发送 Mobil
 ### V4 评论预览候选（2026-12-03，未部署）
 
 Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可选 `commentsPreview`（最多三条现有 DoorComment）及 `commentsPreviewNextCursor`。不携带参数的既有 Web/Cookie 行为不变；评论排序、分页、删除权限及写入幂等沿用原契约。详见 [V4 候选说明](ANYWHERE_DOOR_V4.md)。Web 配套为 PR #243，原基线已通过真实隔离 MySQL/HTTP 7 项验证；2026-12-08 同步最新 main 后由当前 CI 重新核验。未部署，不得据此宣称生产已具备预览字段。
+
+### 创作者收益 V2（Web #502 候选配套）
+
+- `GET /api/studio/frame-revenue`：复用 App Bearer 及 Web Cookie 会话；服务器仅依认证身份查本人，客户端不提交创作者或用户 ID。
+- 原生界面透传 `month`、`productId`、`page` 筛选。已到账从 `actual` 读取，`summary.thisWeekPending` 不计入到账，明细 `SETTLED` 表示已结算而非逐笔余额更新。
+- 原生可处理未部署端点、旧版缺少 `actual` 的响应和认证不可用；不自行推算、结算或写账。依赖对应 Web 版本先正式支持 Bearer。
