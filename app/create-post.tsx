@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform,
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { randomUUID } from 'expo-crypto'
-import { livePhotoApi } from '@/src/api/live-photo'
+import { livePhotoApi, withNativeLivePhotoDeadline } from '@/src/api/live-photo'
 import { adminCenterApi } from '@/src/api/admin-center'
 import { forumApi } from '@/src/api/forum'
 import { phase4Api } from '@/src/api/phase4'
@@ -19,7 +19,7 @@ import { PostRichTextEditor } from '@/src/components/PostRichTextEditor'
 import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { livePhotoId, livePhotoMarker, livePhotoUrl } from '@/src/lib/live-media'
-import { classifyPostSelection } from '@/src/lib/live-photo-selection'
+import { classifyPostSelection, LIVE_PHOTO_STATIC_NOTICE } from '@/src/lib/live-photo-selection'
 import { prepareLivePhotoCover } from '@/src/lib/live-photo-cover'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { getInitialNewPostBoardId, getNewPostBoards } from '@/src/lib/post-board-access'
@@ -45,6 +45,8 @@ type Attachment = {
   height?: number
   remoteUrl?: string
   remoteMediaId?: string
+  staticLiveFallback?: boolean
+  fallbackTemporaryUri?: string
   state: 'ready' | 'uploading' | 'uploaded' | 'failed'
   error?: string
   live?: { requestId: string; videoUri?: string; videoName?: string; assetId?: string; extracted?: { coverUri: string; videoUri: string }; appleIdentifier?: string; normalizedCoverUri?: string; normalizedTemporaryUris?: string[] }
@@ -113,6 +115,10 @@ export default function CreatePostScreen() {
   const hydrated = useRef(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveRef = useRef<() => Promise<void>>(async () => undefined)
+  const uploadForDraftRef = useRef<(item: Attachment) => Promise<string>>(async () => '')
+  const activeAttachmentUploads = useRef(new Map<string, Promise<string>>())
+  const savingDraftRef = useRef(false)
+  const staticLiveNoticeShown = useRef(false)
   const editBaseline = useRef<string | null>(null)
   const removedAttachments = useRef(new Set<string>())
   const uploadingAttachments = useRef(new Set<string>())
@@ -128,6 +134,7 @@ export default function CreatePostScreen() {
         if (!uploads.has(item.id)) {
           removeExtractedFiles(item.live?.extracted)
           removeTemporaryFiles(item.live?.normalizedTemporaryUris)
+          removeTemporaryFiles(item.fallbackTemporaryUri ? [item.fallbackTemporaryUri] : undefined)
         }
       }
     }
@@ -271,13 +278,21 @@ export default function CreatePostScreen() {
   }, [checkingAnnouncementPermission, sessionGeneration])
 
   const saveDraft = useCallback(async () => {
-    if (!hydrated.current || !boardId || editPostId) return
+    if (!hydrated.current || !boardId || editPostId || savingDraftRef.current) return
+    const generation = sessionGenerationRef.current
     const content = richContentToPlainText(richContent)
-    const imageUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
-    if (!shouldPersistPostDraft({ title, content, imageUrls })) return
+    const hasFallback = attachments.some(item => item.staticLiveFallback && !item.remoteUrl)
+    const persistedUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
+    if (!hasFallback && !shouldPersistPostDraft({ title, content, imageUrls: persistedUrls })) return
+    savingDraftRef.current = true
     setSaving(true)
-    setNotice(null)
     try {
+      const imageUrls = (await Promise.all(attachments.map(async item => {
+        if (item.remoteUrl) return item.remoteUrl
+        return item.staticLiveFallback ? await uploadForDraftRef.current(item) : null
+      }))).filter((url): url is string => Boolean(url))
+      if (!mounted.current || generation !== sessionGenerationRef.current) return
+      if (!shouldPersistPostDraft({ title, content, imageUrls })) return
       const response = await phase4Api.saveDraft({
         expectedVersion: draftVersion,
         boardId,
@@ -287,12 +302,13 @@ export default function CreatePostScreen() {
         imageUrls,
       })
       setDraftVersion(response.draft.version)
-      setNotice('草稿已同步')
+      setNotice(previous => previous === LIVE_PHOTO_STATIC_NOTICE ? previous : '草稿已同步')
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setNotice('草稿已在其他设备更新，请重新打开草稿')
       else setNotice(getUserFacingErrorMessage(error, '草稿同步失败，稍后可重试'))
     } finally {
-      setSaving(false)
+      savingDraftRef.current = false
+      if (mounted.current && generation === sessionGenerationRef.current) setSaving(false)
     }
   }, [attachments, boardId, draftVersion, editPostId, richContent, title])
 
@@ -338,12 +354,12 @@ export default function CreatePostScreen() {
       setErrorMessage('无法读取所选原始照片，请重新选择完整文件')
       return
     }
-    if (selection.missingVideo) setErrorMessage('部分实况照片缺少配对视频，请同时选择原始照片和视频')
-    else if (selection.unsupported) setNotice('未配对的视频未添加')
+    setErrorMessage(selection.unreadable ? '部分图片无法读取，请重新选择未添加的图片' : null)
+    if (selection.unsupported) setNotice('未配对的视频未添加')
     for (const extra of selection.media.slice(MAX_IMAGES - attachments.length)) {
       removeExtractedFiles(extra.extracted)
     }
-    const next = selection.media.slice(0, MAX_IMAGES - attachments.length).map(({ asset, kind, size, video, extracted, requestId, appleIdentifier }, index) => {
+    const next = selection.media.slice(0, MAX_IMAGES - attachments.length).map(({ asset, kind, size, video, extracted, requestId, appleIdentifier, staticFallback }, index) => {
       const type = resolveImageMimeType(asset.mimeType, asset.uri)
       return {
         id: `${Date.now()}-${index}-${asset.uri}`,
@@ -353,12 +369,18 @@ export default function CreatePostScreen() {
         size,
         width: asset.width,
         height: asset.height,
+        ...(staticFallback ? { staticLiveFallback: true } : {}),
         ...(kind === 'live-photo' ? { live: { requestId, videoUri: extracted?.videoUri || video?.uri, videoName: video?.fileName || 'paired.mp4', extracted, appleIdentifier } } : {}),
         state: size > MAX_FILE_SIZE ? 'failed' as const : 'ready' as const,
         error: size > MAX_FILE_SIZE ? '图片及动态资源超过 20MB' : undefined,
       }
     })
     setAttachments((current) => [...current, ...next])
+    // A downgraded selection is still usable immediately, like a normal image.
+    // Upload only its still in the background so a normal draft can retain it.
+    for (const item of next) {
+      if (item.staticLiveFallback && item.state === 'ready') void uploadOne(item).catch(() => undefined)
+    }
   }
 
   const removeImage = (id: string) => {
@@ -366,101 +388,141 @@ export default function CreatePostScreen() {
     removedAttachments.current.add(id)
     if (target?.remoteUrl) setRichContent((current) => removeRichTextImage(current, target.remoteUrl!))
     if (target?.live?.assetId && !target.remoteMediaId) void livePhotoApi.cancel(target.live.assetId).catch(() => undefined)
-    if (target?.live && !uploadingAttachments.current.has(id)) {
-      removeExtractedFiles(target.live.extracted)
-      removeTemporaryFiles(target.live.normalizedTemporaryUris)
+    if (target && !uploadingAttachments.current.has(id)) {
+      removeExtractedFiles(target.live?.extracted)
+      removeTemporaryFiles(target.live?.normalizedTemporaryUris)
+      removeTemporaryFiles(target.fallbackTemporaryUri ? [target.fallbackTemporaryUri] : undefined)
     }
     setAttachments((current) => current.filter((item) => item.id !== id))
   }
 
-  const uploadOne = async (item: Attachment) => {
-    if (item.remoteUrl) return item.remoteUrl
-    if (item.size && item.size > MAX_FILE_SIZE) throw new ApiError(413, 'CONTENT_IMAGE_TOO_LARGE', '图片超过 20MB，请选择较小的图片')
-    setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'uploading', error: undefined } : row))
-    if (item.live) {
-      if (uploadingAttachments.current.has(item.id)) throw new ApiError(409, 'UPLOAD_IN_PROGRESS', '照片正在上传，请稍候')
-      const generation = sessionGenerationRef.current
-      const active = () => mounted.current && generation === sessionGenerationRef.current && !removedAttachments.current.has(item.id)
-      uploadingAttachments.current.add(item.id)
-      let assetId = item.live.assetId
-      let normalizedUris = item.live.normalizedTemporaryUris
-      try {
-        if (!assetId) {
-          let coverUri = item.live.normalizedCoverUri || item.uri
-          if (!item.live.normalizedCoverUri) {
-            let prepared: Awaited<ReturnType<typeof prepareLivePhotoCover>>
-            try {
-              prepared = await prepareLivePhotoCover({ uri: item.uri, width: item.width, height: item.height, appleIdentifier: item.live.appleIdentifier })
-            } catch {
-              throw new ApiError(422, 'LIVE_PHOTO_HEIC_UNSUPPORTED', '当前设备无法处理 HEIC 封面，请选择兼容的原片后重试')
-            }
-            if (prepared) {
-              normalizedUris = prepared.temporaryUris
-              if (!active()) throw new Error('Upload cancelled')
-              coverUri = prepared.uri
-              setAttachments(current => current.map(row => row.id === item.id && row.live ? {
-                ...row, live: { ...row.live, normalizedCoverUri: prepared!.uri, normalizedTemporaryUris: prepared!.temporaryUris },
-              } : row))
-            }
-          }
-          const combinedBytes = new File(coverUri).size + (item.live.videoUri ? new File(item.live.videoUri).size : 0)
-          if (combinedBytes > MAX_FILE_SIZE) throw new ApiError(413, 'CONTENT_IMAGE_TOO_LARGE', '转换后的照片和动态资源超过 20MB，请选择较小的原片')
-          const response = await livePhotoApi.upload({
-            coverUri, coverName: item.live.normalizedCoverUri || coverUri !== item.uri ? 'live-cover.jpg' : item.name, videoUri: item.live.videoUri,
-            videoName: item.live.videoName || undefined, requestId: item.live.requestId,
-          })
-          assetId = response.asset.id
-          if (!active()) {
-            if (generation === sessionGenerationRef.current) void livePhotoApi.cancel(assetId).catch(() => undefined)
-            throw new Error('Upload cancelled')
-          }
-          setAttachments(current => current.map(row => row.id === item.id && row.live ? { ...row, live: { ...row.live, assetId } } : row))
-        }
-        const asset = await livePhotoApi.waitUntilReady(assetId, active)
-        const marker = livePhotoMarker(asset.id)
-        setAttachments(current => current.map(row => row.id === item.id ? { ...row, state: 'uploaded', remoteUrl: marker, uri: livePhotoUrl(asset.id, 'cover')! } : row))
-        return marker
-      } catch (error) {
-        if (active()) {
-          const message = getUserFacingErrorMessage(error, '动态照片上传失败，可点击重试')
-          const failedProcessing = error instanceof ApiError && error.code === 'LIVE_PHOTO_PROCESSING_FAILED'
-          const nextRequestId = failedProcessing ? randomUUID() : undefined
-          if (failedProcessing && assetId) void livePhotoApi.cancel(assetId).catch(() => undefined)
-          setAttachments(current => current.map(row => row.id === item.id ? {
-            ...row, state: 'failed', error: message,
-            ...(failedProcessing && row.live && nextRequestId ? { live: { ...row.live, assetId: undefined, requestId: nextRequestId } } : {}),
-          } : row))
-        }
-        throw error
-      } finally {
-        uploadingAttachments.current.delete(item.id)
-        if (!active()) {
-          removeExtractedFiles(item.live.extracted)
-          removeTemporaryFiles(normalizedUris)
+  const uploadOne = (item: Attachment) => {
+    if (item.remoteUrl) return Promise.resolve(item.remoteUrl)
+    const pending = activeAttachmentUploads.current.get(item.id)
+    if (pending) return pending
+    const operation = uploadOneInternal(item).finally(() => activeAttachmentUploads.current.delete(item.id))
+    activeAttachmentUploads.current.set(item.id, operation)
+    return operation
+  }
+
+  const uploadOneInternal = async (item: Attachment) => {
+    const generation = sessionGenerationRef.current
+    const active = () => mounted.current && generation === sessionGenerationRef.current && !removedAttachments.current.has(item.id)
+    const assertActive = () => { if (!active()) throw new Error('Upload cancelled') }
+    const showStaticNotice = () => {
+      if (!active() || staticLiveNoticeShown.current) return
+      staticLiveNoticeShown.current = true
+      setNotice(LIVE_PHOTO_STATIC_NOTICE)
+    }
+    const uploadStatic = async (still: Attachment) => {
+      assertActive()
+      if (still.size && still.size > MAX_FILE_SIZE) throw new ApiError(413, 'CONTENT_IMAGE_TOO_LARGE', '图片超过 20MB，请选择较小的图片')
+      const form = new FormData()
+      form.append('file', new File(still.uri), resolveImageFilename(still.name, still.uri, still.type))
+      const response = await phase4Api.uploadContentImage(form)
+      assertActive()
+      setAttachments(current => current.map(row => row.id === item.id
+        ? { ...still, state: 'uploaded', uri: response.url, remoteUrl: response.url, fallbackTemporaryUri: undefined }
+        : row))
+      if (still.fallbackTemporaryUri) removeTemporaryFiles([still.fallbackTemporaryUri])
+      if (still.staticLiveFallback) showStaticNotice()
+      return response.url
+    }
+
+    setAttachments(current => current.map(row => row.id === item.id ? { ...row, state: 'uploading', error: undefined } : row))
+    uploadingAttachments.current.add(item.id)
+    let still = item
+    try {
+      if (!item.live) return await uploadStatic(still)
+      const live = item.live
+      let assetId = live.assetId
+      let normalizedUris = live.normalizedTemporaryUris
+      let abandoned = false
+      let cleanedAssetId: string | undefined
+      const discard = (id?: string) => {
+        if (id && id !== cleanedAssetId && generation === sessionGenerationRef.current) {
+          cleanedAssetId = id
+          void livePhotoApi.cancel(id).catch(() => undefined)
         }
       }
-    }
-    const file = new File(item.uri)
-    const filename = resolveImageFilename(item.name, item.uri, item.type)
-    const form = new FormData()
-    form.append('file', file, filename)
-    try {
-      const response = await phase4Api.uploadContentImage(form)
-      setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'uploaded', remoteUrl: response.url, uri: response.url } : row))
-      return response.url
+      const assertLiveActive = () => {
+        assertActive()
+        if (abandoned) throw new Error('Live photo attempt ended')
+      }
+      try {
+        const asset = await withNativeLivePhotoDeadline(async () => {
+          if (!assetId) {
+            let coverUri = live.normalizedCoverUri || item.uri
+            if (!live.normalizedCoverUri) {
+              const prepared = await prepareLivePhotoCover({ uri: item.uri, width: item.width, height: item.height, appleIdentifier: live.appleIdentifier })
+              if (prepared) {
+                if (abandoned || !active()) {
+                  removeTemporaryFiles(prepared.temporaryUris)
+                  throw new Error('Live photo attempt ended')
+                }
+                normalizedUris = prepared.temporaryUris
+                coverUri = prepared.uri
+              }
+            }
+            assertLiveActive()
+            const combinedBytes = new File(coverUri).size + (live.videoUri ? new File(live.videoUri).size : 0)
+            if (combinedBytes > MAX_FILE_SIZE) throw new ApiError(413, 'CONTENT_IMAGE_TOO_LARGE', '照片和动态资源超过 20MB')
+            const { asset: received } = await livePhotoApi.upload({
+              coverUri, coverName: coverUri !== item.uri ? 'live-cover.jpg' : item.name, videoUri: live.videoUri,
+              videoName: live.videoName || undefined, requestId: live.requestId,
+            })
+            assetId = received.id
+            if (abandoned || !active()) discard(assetId)
+            assertLiveActive()
+          }
+          return livePhotoApi.waitUntilReady(assetId, () => !abandoned && active())
+        })
+        assertActive()
+        const marker = livePhotoMarker(asset.id)
+        setAttachments(current => current.map(row => row.id === item.id
+          ? { ...row, state: 'uploaded', remoteUrl: marker, uri: livePhotoUrl(asset.id, 'cover')!, live: { ...live, assetId: asset.id, extracted: undefined, normalizedCoverUri: undefined, normalizedTemporaryUris: undefined } }
+          : row))
+        removeExtractedFiles(live.extracted)
+        removeTemporaryFiles(normalizedUris)
+        return marker
+      } catch {
+        abandoned = true
+        discard(assetId)
+        removeTemporaryFiles(normalizedUris)
+        if (!active()) {
+          removeExtractedFiles(live.extracted)
+          assertActive()
+        }
+        // Keep the original still (or the unmodified extracted HEIC cover),
+        // never the normalized/re-encoded dynamic cover. Delete only the clip.
+        if (live.extracted) removeTemporaryFiles([live.extracted.videoUri])
+        still = {
+          ...item, live: undefined, size: new File(item.uri).size, state: 'uploading',
+          staticLiveFallback: true, fallbackTemporaryUri: live.extracted?.coverUri,
+        }
+        setAttachments(current => current.map(row => row.id === item.id ? still : row))
+        return await uploadStatic(still)
+      }
     } catch (error) {
-      const message = getUserFacingErrorMessage(error, '图片上传失败，可点击重试')
-      setAttachments((current) => current.map((row) => row.id === item.id ? { ...row, state: 'failed', error: message } : row))
+      if (active()) {
+        const message = getUserFacingErrorMessage(error, '图片上传失败，可点击重试')
+        setAttachments(current => current.map(row => row.id === item.id ? { ...row, state: 'failed', error: message } : row))
+      }
       throw error
+    } finally {
+      uploadingAttachments.current.delete(item.id)
+      if (!active() && still.fallbackTemporaryUri) removeTemporaryFiles([still.fallbackTemporaryUri])
     }
   }
+
+  useLayoutEffect(() => { uploadForDraftRef.current = uploadOne })
 
   const retryUpload = async (item: Attachment) => {
     const generation = sessionGenerationRef.current
     setErrorMessage(null)
     try {
       await uploadOne(item)
-      if (item.live && mounted.current && generation === sessionGenerationRef.current) setNotice('动态照片已上传')
+      // The upload path shows the fallback notice itself; do not override it with a dynamic-success message.
     } catch (error) {
       if (mounted.current && generation === sessionGenerationRef.current) {
         setErrorMessage(getUserFacingErrorMessage(error, '图片上传失败，可点击重试'))
