@@ -107,7 +107,7 @@ function RevenueBody() {
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: helpVisible }} onPress={() => setHelpVisible((value) => !value)}>
       <Text style={textColor}>收益说明 {helpVisible ? '⌃' : '⌄'}</Text>
     </Pressable>
-    {helpVisible ? <Text style={mutedColor}>提成和底薪分开计算，共用月度上限。待发款项不计入已到账，以服务器账本为准。</Text> : null}
+    {helpVisible ? <Text style={mutedColor}>提成和底薪分开计算，共用月度上限。待发款项不计入已到账，请以到账记录为准。</Text> : null}
     {actual.salaryRows.length ? <>
       <Text style={[styles.heading, textColor]}>底薪明细</Text>
       {actual.salaryRows.map((salary) => <View key={salary.id} style={styles.row}>
