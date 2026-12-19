@@ -51,3 +51,15 @@ test('upload retries keep their request ID, send both resources and poll only un
   await assert.rejects(module.exports.livePhotoApi.waitUntilReady(asset.id, () => false), /动态照片仍在处理/)
   assert.equal(polls, 2, 'an exited session cannot issue another status request')
 })
+
+test('hard deadline returns on a never-settling native live upload', async () => {
+  class TestApiError extends Error { constructor(public status: number, public code: string, message: string) { super(message) } }
+  const module = { exports: {} as { withNativeLivePhotoDeadline: (fn: () => Promise<unknown>, ms: number) => Promise<unknown> } }
+  runInNewContext(js, {
+    module, exports: module.exports,
+    require: (name: string) => name === './client' ? { ApiError: TestApiError } : {},
+    setTimeout, clearTimeout, Date,
+  })
+  await assert.rejects(module.exports.withNativeLivePhotoDeadline(() => new Promise(() => {}), 15), { code: 'LIVE_PHOTO_TIMEOUT' })
+  assert.equal(await module.exports.withNativeLivePhotoDeadline(async () => 'ok', 200), 'ok')
+})

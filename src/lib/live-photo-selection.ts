@@ -8,32 +8,43 @@ import { readAppleStillIdentifier, readAppleVideoIdentifier } from './apple-live
 const HEAD_LIMIT = 512 * 1024
 const TAIL_LIMIT = 1024 * 1024
 const COPY_CHUNK = 256 * 1024
+const MAX_LIVE_BYTES = 20 * 1024 * 1024
+export const LIVE_PHOTO_STATIC_NOTICE = '未能讀取實況效果，已自動轉為普通圖片。'
 
 function inspectFile(asset: ImagePickerAsset) {
   const file = new File(asset.uri)
   const size = file.size
+  if (!Number.isSafeInteger(size) || size <= 0) throw new Error('MEDIA_UNREADABLE')
   const handle = file.open(FileMode.ReadOnly)
   try {
     const head = handle.readBytes(Math.min(size, HEAD_LIMIT))
+    if (!head.length) throw new Error('MEDIA_UNREADABLE')
     const imageContainer = detectImageContainer(head)
     const videoContainer = detectVideoContainer(head)
     let tail: Uint8Array | undefined
-    if (size > HEAD_LIMIT && videoContainer !== 'unknown') {
-      handle.offset = Math.max(HEAD_LIMIT, size - TAIL_LIMIT)
-      tail = handle.readBytes(size - handle.offset)
+    let appleIdentifier: string | undefined
+    let dynamicUnavailable = false
+    try {
+      if (size > HEAD_LIMIT && videoContainer !== 'unknown') {
+        handle.offset = Math.max(HEAD_LIMIT, size - TAIL_LIMIT)
+        tail = handle.readBytes(size - handle.offset)
+      }
+      const readAt = (offset: number, length: number) => {
+        handle.offset = offset
+        return handle.readBytes(length)
+      }
+      appleIdentifier = size <= MAX_LIVE_BYTES
+        ? imageContainer !== 'unknown' ? readAppleStillIdentifier(size, readAt)
+          : videoContainer !== 'unknown' ? readAppleVideoIdentifier(size, readAt) : undefined
+        : undefined
+    } catch {
+      // The still/header survived even if optional paired metadata did not.
+      dynamicUnavailable = true
     }
-    const readAt = (offset: number, length: number) => {
-      handle.offset = offset
-      return handle.readBytes(length)
-    }
-    const appleIdentifier = size <= 20 * 1024 * 1024
-      ? imageContainer !== 'unknown' ? readAppleStillIdentifier(size, readAt)
-        : videoContainer !== 'unknown' ? readAppleVideoIdentifier(size, readAt) : undefined
-      : undefined
     // Some Android document providers omit mimeType for an image. Preserve
     // the previous static-image path while still detecting video by magic.
     const mime = asset.mimeType || (asset.type === 'image' || asset.type === 'livePhoto' ? 'image/*' : undefined)
-    return { head, tail, size, mime, appleIdentifier }
+    return { head, tail, size, mime, appleIdentifier, dynamicUnavailable }
   } finally {
     handle.close()
   }
@@ -89,65 +100,77 @@ export type SelectedPostMedia = {
   extracted?: { coverUri: string; videoUri: string }
   appleIdentifier?: string
   requestId: string
+  staticFallback?: boolean
 }
 
 export function classifyPostSelection(assets: ImagePickerAsset[]) {
-  const inspected = assets.map(inspectFile)
-  const classified = classifySelection(inspected)
+  const inspected = assets.map(asset => {
+    try { return inspectFile(asset) } catch { return null }
+  })
+  const classified = classifySelection(inspected.map(item => item || { head: new Uint8Array(), size: 0 }))
   const media: SelectedPostMedia[] = []
   let missingVideo = false
   let unsupported = 0
-  try {
-    for (let index = 0; index < assets.length; index++) {
-      const item = classified[index]
-      if (item.kind === 'video') {
-        if (!classified.some(candidate => candidate.pairedVideoIndex === index)) unsupported++
-        continue
-      }
-      const explicitPair = assets[index].pairedVideoAsset
-      const explicitIdentifier = explicitPair && item.appleIdentifier ? inspectSelection(inspectFile(explicitPair)).appleIdentifier : undefined
-      if (item.appleIdentifier && explicitIdentifier && item.appleIdentifier !== explicitIdentifier.toLowerCase()) {
-        missingVideo = true
-        unsupported++
-        continue
-      }
-      const invalidMotion = item.motionPhotoClaimed && item.kind === 'image'
-      if (item.kind === 'unsupported' || ((item.notifyMissingVideo || invalidMotion) && !explicitPair)) {
-        missingVideo ||= Boolean(item.notifyMissingVideo || invalidMotion)
-        unsupported++
-        continue
-      }
-      const extracted = item.kind === 'image' && !explicitPair && inspected[index].size <= 20 * 1024 * 1024
-        ? extractHeicMotion(assets[index], inspected[index].head, inspected[index].size)
-        : null
-      const videoIndex = item.pairedVideoIndex
-      if (assets[index].type === 'livePhoto' && !explicitPair && videoIndex === undefined && !extracted && item.kind !== 'live-photo') {
-        missingVideo = true
-        continue
-      }
-      const videoSize = explicitPair ? new File(explicitPair.uri).size : videoIndex === undefined ? 0 : inspected[videoIndex].size
-      media.push({
-        asset: assets[index],
-        kind: item.kind === 'live-photo' || explicitPair || extracted ? 'live-photo' : 'image',
-        size: inspected[index].size + videoSize,
-        video: explicitPair || (videoIndex === undefined ? undefined : assets[videoIndex]),
-        extracted: extracted || undefined,
-        appleIdentifier: item.appleIdentifier && (explicitPair ? explicitIdentifier?.toLowerCase() === item.appleIdentifier : item.pairing === 'APPLE')
-          ? item.appleIdentifier : undefined,
-        requestId: randomUUID(),
-      })
+  let unreadable = 0
+  for (let index = 0; index < assets.length; index++) {
+    const asset = assets[index]
+    const header = inspected[index]
+    const item = classified[index]
+    if (!header) { unreadable++; continue }
+    if (item.kind === 'video') {
+      if (!classified.some(candidate => candidate.pairedVideoIndex === index)) unsupported++
+      continue
     }
-  } catch (error) {
-    // If any later selection fails, discard only the temporary files this
-    // selection created; otherwise they remain inaccessible in the cache.
-    for (const item of media) {
-      if (!item.extracted) continue
-      for (const uri of Object.values(item.extracted)) {
-        const file = new File(uri)
-        if (file.exists) file.delete()
+    if (item.kind === 'unsupported') { unsupported++; continue }
+    const addStill = (staticFallback: boolean) => {
+      if (staticFallback) missingVideo = true
+      media.push({ asset, kind: 'image', size: header.size, requestId: randomUUID(), ...(staticFallback ? { staticFallback: true } : {}) })
+    }
+
+    const explicitPair = asset.pairedVideoAsset
+    const videoIndex = item.pairedVideoIndex
+    const video = explicitPair || (videoIndex === undefined ? undefined : assets[videoIndex])
+    let videoSize = videoIndex === undefined ? 0 : inspected[videoIndex]?.size ?? 0
+    let explicitIdentifier: string | undefined
+    if (explicitPair) {
+      try {
+        const explicit = inspectFile(explicitPair)
+        const metadata = inspectSelection(explicit)
+        explicitIdentifier = metadata.appleIdentifier?.toLowerCase()
+        if (explicit.dynamicUnavailable || metadata.videoContainer === 'unknown'
+          || (item.appleIdentifier && explicitIdentifier && item.appleIdentifier !== explicitIdentifier)) {
+          addStill(true)
+          continue
+        }
+        videoSize = explicit.size
+      } catch {
+        addStill(true)
+        continue
       }
     }
-    throw error
+    if (header.dynamicUnavailable && item.kind !== 'live-photo' && !video) {
+      addStill(asset.type === 'livePhoto' || item.notifyMissingVideo === true || item.motionPhotoClaimed === true)
+      continue
+    }
+    let extracted: NonNullable<SelectedPostMedia['extracted']> | null = null
+    if (item.kind === 'image' && !video && header.size <= MAX_LIVE_BYTES) {
+      try { extracted = extractHeicMotion(asset, header.head, header.size) }
+      catch { addStill(true); continue }
+    }
+    if (item.kind !== 'live-photo' && !video && !extracted) {
+      addStill(asset.type === 'livePhoto' || item.notifyMissingVideo === true || item.motionPhotoClaimed === true)
+      continue
+    }
+    if (!extracted && header.size + videoSize > MAX_LIVE_BYTES) {
+      addStill(true)
+      continue
+    }
+    media.push({
+      asset, kind: 'live-photo', size: header.size + videoSize, video, extracted: extracted || undefined,
+      appleIdentifier: item.appleIdentifier && (explicitPair ? explicitIdentifier === item.appleIdentifier : item.pairing === 'APPLE')
+        ? item.appleIdentifier : undefined,
+      requestId: randomUUID(),
+    })
   }
-  return { media, missingVideo, unsupported }
+  return { media, missingVideo, unsupported, unreadable }
 }
