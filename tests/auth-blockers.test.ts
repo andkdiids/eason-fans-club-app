@@ -335,10 +335,10 @@ test('auth request-matrix diagnostics cover all four requests without printing a
   }
 })
 
-test('the release is Beta.41 and Android versionCode 54', () => {
+test('Android releases keep valid beta metadata without downgrading the auth-blocker fix', () => {
   const config = JSON.parse(read('app.json')) as { expo: { version: string; android: { versionCode: number } } }
-  assert.equal(config.expo.version, '1.0.0-beta.41')
-  assert.equal(config.expo.android.versionCode, 54)
+  assert.match(config.expo.version, /^1\.0\.0-beta\.[1-9][0-9]*$/)
+  assert.ok(Number.isSafeInteger(config.expo.android.versionCode) && config.expo.android.versionCode >= 54)
 })
 
 test('the four blocker requests and the normal mobile auth API share the same native request client', () => {
