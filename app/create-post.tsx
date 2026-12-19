@@ -418,7 +418,9 @@ export default function CreatePostScreen() {
       assertActive()
       if (still.size && still.size > MAX_FILE_SIZE) throw new ApiError(413, 'CONTENT_IMAGE_TOO_LARGE', '图片超过 20MB，请选择较小的图片')
       const form = new FormData()
-      form.append('file', new File(still.uri), resolveImageFilename(still.name, still.uri, still.type))
+      const file = new File(still.uri)
+      const filename = resolveImageFilename(still.name, still.uri, still.type)
+      form.append('file', file, filename)
       const response = await phase4Api.uploadContentImage(form)
       assertActive()
       setAttachments(current => current.map(row => row.id === item.id
