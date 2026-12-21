@@ -16,6 +16,7 @@ function normalizeFeature(value: unknown): MobileEcenterFeature | null {
   return {
     featureKey: value.featureKey,
     label: value.label,
+    ...(value.featureKey === 'PASSWORD_PACKET' && typeof value.packetStatus === 'string' ? { packetStatus: value.packetStatus } : {}),
     href: typeof value.href === 'string' ? value.href : '',
     icon: typeof value.icon === 'string' ? value.icon : undefined,
     title: typeof value.title === 'string' ? value.title : undefined,

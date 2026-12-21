@@ -7,6 +7,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import { useRouter } from 'expo-router'
 import { getUserFacingErrorMessage } from '@/src/api/client'
+import { states as packetStates } from '@/src/lib/password-packet'
 import { ecenterApi } from '@/src/api/ecenter'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { isAuthRestoring } from '@/src/auth/lifecycle'
@@ -112,6 +113,7 @@ const iconNames: Record<string, { ios: string; android: string }> = {
   feedback: { ios: 'bubble.left.and.exclamationmark.bubble.right', android: 'feedback' },
   forum: { ios: 'square.and.pencil', android: 'edit_note' },
   friends: { ios: 'person.2', android: 'group' },
+  packet: { ios: 'envelope', android: 'mail' },
   gift: { ios: 'gift', android: 'card_giftcard' },
   home: { ios: 'house', android: 'home' },
   music: { ios: 'music.note', android: 'music_note' },
@@ -137,7 +139,7 @@ function EcenterEntry({ feature, editing, onNavigate, onMove, onToggleHidden }: 
   return <View testID={`ecenter-entry-${feature.featureKey}`} style={styles.entry}>
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !enabled }} accessibilityHint={enabled ? undefined : '暂未开放'} onPress={() => onNavigate(feature)} style={({ pressed }) => [styles.entryPress, pressed && { backgroundColor: theme.colors.surfaceMuted }]}>
       <View style={styles.entryIcon} testID={`ecenter-entry-icon-${feature.featureKey}`}><FeatureIcon icon={feature.icon} color={iconColor} /></View>
-      <Text testID={`ecenter-entry-label-${feature.featureKey}`} style={[styles.entryLabel, { color: enabled ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={2} ellipsizeMode="tail">{feature.label}</Text>
+      <Text testID={`ecenter-entry-label-${feature.featureKey}`} style={[styles.entryLabel, { color: enabled ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={2} ellipsizeMode="tail">{feature.label}{feature.packetStatus && packetStates[feature.packetStatus] ? '\n' + packetStates[feature.packetStatus] : ''}</Text>
     </Pressable>
     {editing && feature.editable !== false ? <View style={styles.editActions}><Pressable accessibilityLabel={`上移${feature.label}`} onPress={() => onMove(feature.featureKey, -1)}><Text style={{ color: theme.colors.accent }}>↑</Text></Pressable><Pressable accessibilityLabel={`下移${feature.label}`} onPress={() => onMove(feature.featureKey, 1)}><Text style={{ color: theme.colors.accent }}>↓</Text></Pressable>{feature.hideable ? <Pressable accessibilityLabel={`${feature.hidden ? '显示' : '隐藏'}${feature.label}`} onPress={() => onToggleHidden(feature.featureKey)}><Text style={{ color: theme.colors.accent }}>{feature.hidden ? '显示' : '隐藏'}</Text></Pressable> : null}</View> : null}
   </View>
