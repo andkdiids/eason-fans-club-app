@@ -148,10 +148,12 @@ function PacketScreen({ uid }: { uid: string }) {
     [run],
   )
   const lookup = useCallback(
-    (current?: Packet) =>
+    (current?: Packet, submitted?: string) =>
       run('查询', async (valid) => {
         Keyboard.dismiss()
-        const value = password.trim()
+        // Android can deliver IME submit before the last onChangeText render.
+        const value = (submitted ?? password).trim()
+        if (submitted !== undefined) setPassword(value)
         if (!value) {
           setError('请输入红包口令')
           return
@@ -447,7 +449,7 @@ function PacketScreen({ uid }: { uid: string }) {
                 accessibilityLabel="红包口令"
                 style={s.input}
                 returnKeyType="go"
-                onSubmitEditing={() => void lookup()}
+                onSubmitEditing={({ nativeEvent }) => void lookup(undefined, nativeEvent.text)}
               />
               <Button
                 label={'粘贴口令'}

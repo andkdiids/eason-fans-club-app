@@ -135,6 +135,11 @@ async function renderPacket() {
   }
   const text = (value: string) => tree.root.findAllByType('Text').some((t) => t.props.children === value)
   return {
+    submitNative: (text: string) => act(() => {
+      const submit = tree.root.findAllByType('TextInput')[0].props.onSubmitEditing as
+        (event: { nativeEvent: { text: string } }) => void
+      submit({ nativeEvent: { text } })
+    }),
     calls,
     click,
     button,
@@ -184,5 +189,16 @@ test('lost committed response is restored without another grant or premature ani
   assert.equal(h.openings(), 0)
   assert.ok(!h.button('开红包'))
   assert.deepEqual(h.calls, ['LOOKUP', 'CLAIM', 'LOOKUP'])
+  await h.close()
+})
+
+test('IME submit uses the native event text before the last change render, also for the subsequent claim', async () => {
+  const h = await renderPacket()
+  await h.submitNative('  测试\n')
+  assert.ok(h.button('开红包'))
+  h.mode('success')
+  await h.click('开红包')
+  assert.ok(h.text('挂号费 +77'))
+  assert.deepEqual(h.calls, ['LOOKUP', 'CLAIM'])
   await h.close()
 })
