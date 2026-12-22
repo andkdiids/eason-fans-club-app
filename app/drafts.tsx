@@ -7,7 +7,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
-import { canConfirmDraftSelection, compatibleNativeDraft, DRAFT_BATCH_LIMIT, DRAFT_DELETE_CONFIRMATION, mergeDraftPage, type DraftIdentity, type DraftPage, type DraftRow } from '@/src/lib/post-draft-lifecycle'
+import { canConfirmDraftSelection, compatibleNativeDraft, DRAFT_BATCH_LIMIT, DRAFT_DELETE_CONFIRMATION, draftIdPattern, mergeDraftPage, type DraftIdentity, type DraftPage, type DraftRow } from '@/src/lib/post-draft-lifecycle'
 import type { CloudDraft } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
 
@@ -44,7 +44,7 @@ function OwnerDrafts() {
     setLoading(true)
     try {
       let result = await listOwnerDrafts(after ? { after } : {})
-      const legacy = result.legacy
+      const legacy = result.legacy && !session.terminal.has(result.legacy.id) ? result.legacy : null
       let inputRows = [...result.rows]
       if (!after) {
         for (let index = 1; result.nextCursor && index < session.loadedPages; index++) {
@@ -57,7 +57,7 @@ function OwnerDrafts() {
       if (!current()) return
       if (after) session.loadedPages++
       setRows(previous => mergeDraftPage(previous, inputRows, session.terminal, !after))
-      setSelected(previous => previous.filter(item => (after || inputRows.some(row => row.id === item.id && row.version === item.version && row.state === 'ACTIVE')) && !session.terminal.has(item.id)))
+      setSelected(previous => previous.filter(item => (after || inputRows.some(row => row.id === item.id && row.version === item.version && row.state === 'ACTIVE') || (legacy?.id === item.id && legacy.version === item.version)) && !session.terminal.has(item.id)))
       setPage(previous => after ? { ...result, legacy: previous?.legacy ?? null } as DraftPage : result)
       setStale(false)
       setMessage(null)
@@ -90,7 +90,13 @@ function OwnerDrafts() {
   const coherent = useRef({ canManage, rows, legacy: page?.legacy })
   useLayoutEffect(() => { coherent.current = { canManage, rows, legacy: page?.legacy } }, [canManage, rows, page])
   const active = rows.filter((row) => row.state === 'ACTIVE')
-  const all = !page?.nextCursor && active.length > 0 && active.every(row => selected.some(item => item.id === row.id && item.version === row.version))
+  const selectableLegacy = page?.protocol === 'v2' && page.legacy && draftIdPattern.test(page.legacy.id) ? page.legacy : null
+  const withLegacy = (identities: readonly DraftIdentity[]): DraftIdentity[] => [
+    ...identities.map(({ id, version }) => ({ id, version })),
+    ...(selectableLegacy ? [{ id: selectableLegacy.id, version: selectableLegacy.version }] : []),
+  ]
+  const activeSelection = withLegacy(active)
+  const all = !page?.nextCursor && activeSelection.length > 0 && activeSelection.every(row => selected.some(item => item.id === row.id && item.version === row.version))
 
   function open(draft: CloudDraft, legacy = false) {
     if (stale || removing) return
@@ -119,7 +125,7 @@ function OwnerDrafts() {
     if (all) { setSelected([]); return }
     const session = owner.current
     if (!canManage || !session.mounted || session.loading || session.blocked) return
-    if (!page?.nextCursor) { setSelected(active.map(row => ({ id: row.id, version: row.version }))); return }
+    if (!page?.nextCursor) { setSelected(activeSelection); return }
     session.loading = true
     const sequence = ++session.read
     const current = () => session.mounted && session.read === sequence
@@ -139,7 +145,7 @@ function OwnerDrafts() {
       const combined = mergeDraftPage(rows, scanned, session.terminal, false)
       session.loadedPages += pages
       setRows(combined)
-      setSelected(combined.flatMap(row => row.state === 'ACTIVE' ? [{ id: row.id, version: row.version }] : []))
+      setSelected(withLegacy(combined.filter(row => row.state === 'ACTIVE')))
       setPage(previous => previous ? { ...previous, nextCursor: after } as DraftPage : previous)
       setMessage(after ? '仅选中已加载的草稿。更多草稿请继续加载。' : null)
     } catch {
@@ -154,7 +160,9 @@ function OwnerDrafts() {
     const session = owner.current
     const live = coherent.current
     if (!session.mounted || session.blocked || !live.canManage) return
-    if (legacy ? live.legacy?.id !== legacy.id || live.legacy.version !== legacy.version : !canConfirmDraftSelection(identities, live.rows)) {
+    const legacyTarget = legacy ? identities.find(item => item.id === legacy.id) : undefined
+    if ((legacy && (!legacyTarget || legacyTarget.version !== legacy.version || live.legacy?.id !== legacy.id || live.legacy.version !== legacy.version)) ||
+      !canConfirmDraftSelection(identities.filter(item => item.id !== legacy?.id), live.rows)) {
       setMessage('草稿已在其他设备更新，请刷新后重新选择。')
       return
     }
@@ -165,12 +173,11 @@ function OwnerDrafts() {
     setMessage(null)
     const deleted = new Set<string>()
     try {
-      let targets = identities
+      const targets = identities
       if (legacy) {
         const row = await adoptOwnerLegacyDraft(legacy)
         if (!session.mounted) return
         if (row.version !== legacy.version) throw new Error('DRAFT_CONFLICT')
-        targets = [row]
       }
       for (let i = 0; i < targets.length && session.mounted; i += DRAFT_BATCH_LIMIT) {
         const chunk = targets.slice(i, i + DRAFT_BATCH_LIMIT)
@@ -202,10 +209,12 @@ function OwnerDrafts() {
 
   function confirm(identities: readonly DraftIdentity[], legacy?: CloudDraft) {
     if ((!identities.length && !legacy) || !canManage || removing || loading) return
-    const count = legacy ? 1 : identities.length
+    const selectedLegacy = legacy ?? (selectableLegacy && identities.some(item => item.id === selectableLegacy.id) ? selectableLegacy : undefined)
+    const targets = legacy && !identities.some(item => item.id === legacy.id) ? [...identities, { id: legacy.id, version: legacy.version }] : identities
+    const count = targets.length
     Alert.alert(count === 1 ? '删除草稿' : `删除 ${count} 篇草稿`, DRAFT_DELETE_CONFIRMATION, [
       { text: '取消', style: 'cancel' },
-      { text: '删除', style: 'destructive', onPress: () => { void remove(identities, legacy) } },
+      { text: '删除', style: 'destructive', onPress: () => { void remove(targets, selectedLegacy) } },
     ])
   }
 
@@ -215,14 +224,15 @@ function OwnerDrafts() {
   const danger = { color: theme.colors.danger }
   function card(draft: CloudDraft, row?: DraftRow) {
     const processing = row?.state === 'SUBMITTING'
-    const selectedRow = row && selected.some(item => item.id === row.id)
-    const canSelect = row?.state === 'ACTIVE' && canManage && !removing && !loading
+    const selectedRow = selected.some(item => item.id === draft.id && item.version === draft.version)
+    const selectable = row?.state === 'ACTIVE' || (!row && selectableLegacy?.id === draft.id)
+    const canSelect = selectable && canManage && !removing && !loading
     return <View key={draft.id} style={[styles.card, { borderColor: theme.colors.border, backgroundColor: selectedRow ? theme.colors.accentSoft : theme.colors.surface }]}>
       <Pressable accessibilityRole="button" accessibilityState={{ selected: Boolean(selectedRow), disabled: Boolean(processing || stale || removing) }}
         disabled={Boolean(processing || stale || removing || (managing && !canSelect))}
-        onLongPress={canSelect ? () => { setManaging(true); if (!selectedRow && row) toggle(row) } : undefined}
-        onPress={() => { if (managing && row) toggle(row); else open(draft, !row) }}>
-        <Text style={[styles.cardTitle, color]} numberOfLines={2}>{managing && row ? (selectedRow ? '☑ ' : '☐ ') : ''}{draft.title || '未命名草稿'}</Text>
+        onLongPress={canSelect ? () => { setManaging(true); if (!selectedRow) toggle(draft) } : undefined}
+        onPress={() => { if (managing && selectable) toggle(draft); else open(draft, !row) }}>
+        <Text style={[styles.cardTitle, color]} numberOfLines={2}>{managing && selectable ? (selectedRow ? '☑ ' : '☐ ') : ''}{draft.title || '未命名草稿'}</Text>
         <Text style={muted} numberOfLines={3}>{draft.content || '还没有正文'}</Text>
         <Text style={[styles.meta, muted]}>{new Date(draft.updatedAt).toLocaleString('zh-CN')} · {draft.imageUrls.length} 张图片{draft.videoAssetIds?.length ? ` · ${draft.videoAssetIds.length} 个视频` : ''}</Text>
       </Pressable>
@@ -245,7 +255,7 @@ function OwnerDrafts() {
       <ErrorView message={message || '草稿暂时无法加载'} onRetry={() => void refresh()} /> :
       <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refresh()} />}>
         {!canManage ? <Text style={muted}>{stale ? '当前为上次同步的内容，刷新后可继续操作。' : '当前暂不支持删除草稿。'}</Text> : null}
-        {active.length > 0 && canManage ? <View style={styles.topBar}>
+        {activeSelection.length > 0 && canManage ? <View style={styles.topBar}>
           <Pressable accessibilityRole="button" disabled={removing || loading} onPress={() => { setManaging(!managing); setSelected([]) }}><Text style={accent}>{managing ? '完成' : '管理'}</Text></Pressable>
           {managing ? <>
             <Pressable accessibilityRole="button" disabled={removing || loading} onPress={() => void selectAll()}><Text style={accent}>{all ? '取消全选' : '全选'}</Text></Pressable>

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { canConfirmDraftSelection, compatibleNativeDraft, DraftSaveReplay, mergeDraftPage, readDraftPage, type DraftRow } from '../src/lib/post-draft-lifecycle'
 import { adoptOwnerLegacyDraft, deleteOwnerDrafts, listOwnerDrafts, publishOwnerDraft, saveLegacyDraft, saveOwnerDraft, type DraftPayload } from '../src/api/post-draft-lifecycle'
-import { ApiError, type ApiClient } from '../src/api/client'
+import { ApiError, ApiClient } from '../src/api/client'
 import type { CloudDraft } from '../src/types/phase4'
 
 const id = 'e608a763-10f2-4ca2-899c-60fca3355e67'
@@ -112,4 +114,87 @@ test('a lost save reply is reconciled with its original draft snapshot before se
   assert.equal(await replay.save({ title: 'new' }, send, () => false), 'new')
   assert.deepEqual(sent, ['old', 'old', 'new'])
   assert.equal(replay.hasPending, false)
+})
+// Wire-level fixture mirrors Web #516 (830cb9fa) response and header contract.
+// This uses real ApiClient HTTP/Bearer serialization, NOT the Web route or a production account.
+test('actual HTTP draft transport preserves exact identities, user scope and idempotent delete receipt', async () => {
+  const observed: { method: string; owner: string; path: string; ids: string[]; body: unknown; protocol: string | undefined; cookie: string | undefined }[] = []
+  let current: DraftRow = row
+  let deleteGrants = 0
+  let loseFirstReceipt = true
+  let serverError: unknown
+  const server = createServer(async (req, res) => {
+    try {
+      const owner = String(req.headers.authorization || '')
+      const url = new URL(req.url!, 'http://127.0.0.1')
+      const ids = url.searchParams.getAll('id')
+      const chunks: Buffer[] = []
+      for await (const chunk of req) chunks.push(Buffer.from(chunk))
+      const body: unknown = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null
+      const protocol = String(req.headers['x-post-draft-lifecycle'] || '') || undefined
+      observed.push({ method: req.method!, owner, path: url.pathname, ids, body, protocol, cookie: req.headers.cookie })
+      assert.equal(url.pathname, '/api/posts/draft')
+      const json = (status: number, payload: unknown) => {
+        res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' })
+        res.end(JSON.stringify(payload))
+      }
+      assert.equal(protocol, '2')
+      assert.equal(req.headers.cookie, undefined)
+      assert.ok(owner === 'Bearer qa-owner-a' || owner === 'Bearer qa-owner-b')
+      if (req.method === 'GET') {
+        json(200, { ok: true, writesEnabled: true, drafts: owner === 'Bearer qa-owner-a' && ids.includes(id) ? [current] : [], legacyDraft: null })
+      } else if (req.method === 'DELETE') {
+        const selection = (body as { drafts: { id: string; version: number }[] }).drafts
+        assert.equal(selection.length, 1)
+        assert.equal(selection[0].id, id)
+        if (owner !== 'Bearer qa-owner-a') return json(409, { ok: false, code: 'DRAFT_GONE' })
+        if (current.state === 'ACTIVE' && selection[0].version !== current.version) return json(409, { ok: false, code: 'DRAFT_CONFLICT' })
+        if (current.state === 'ACTIVE') {
+          current = inactive
+          deleteGrants++
+          if (loseFirstReceipt) {
+            loseFirstReceipt = false
+            // Simulate a committed DELETE whose HTTP reply never reaches the device.
+            req.socket.destroy()
+            return
+          }
+        }
+        json(200, { ok: true, deleted: [id] })
+      } else assert.fail('Unexpected wire method: ' + req.method)
+    } catch (error) {
+      serverError = error
+      if (!res.headersSent) res.writeHead(500)
+      res.end()
+    }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    const makeClient = (token: string) => {
+      const client = new ApiClient(`http://127.0.0.1:${address.port}`)
+      client.configureAuthSession({ getRefreshToken: async () => null, saveRefreshToken: async () => undefined,
+        clearRefreshToken: async () => undefined, refresh: async () => { throw new Error('Unexpected token refresh') } })
+      client.setAccessToken(token)
+      return client
+    }
+    const a = makeClient('qa-owner-a'), b = makeClient('qa-owner-b')
+    assert.deepEqual((await listOwnerDrafts({ ids: [id, other] }, a)).rows, [row])
+    assert.deepEqual((await listOwnerDrafts({ ids: [id] }, b)).rows, [])
+    await assert.rejects(deleteOwnerDrafts([{ id, version: 4 }], b), { code: 'DRAFT_GONE' })
+    await assert.rejects(deleteOwnerDrafts([{ id, version: 3 }], a), { code: 'DRAFT_CONFLICT' })
+    assert.deepEqual((await listOwnerDrafts({ ids: [id] }, a)).rows, [row])
+    const selection = [{ id, version: 4 }]
+    await assert.rejects(deleteOwnerDrafts(selection, a))
+    assert.deepEqual((await listOwnerDrafts({ ids: [id] }, a)).rows, [inactive])
+    assert.deepEqual(await deleteOwnerDrafts(selection, a), [id])
+    assert.equal(deleteGrants, 1)
+    assert.deepEqual(observed[0].ids, [id, other])
+    assert.deepEqual(observed.filter(item => item.method === 'DELETE' && item.owner === 'Bearer qa-owner-a').slice(-2).map(item => item.body), [{ drafts: selection }, { drafts: selection }])
+    assert.equal(serverError, undefined)
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+  }
 })
