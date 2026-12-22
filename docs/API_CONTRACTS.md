@@ -126,3 +126,5 @@ Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可
 - `GET /api/studio/frame-revenue`：复用 App Bearer 及 Web Cookie 会话；服务器仅依认证身份查本人，客户端不提交创作者或用户 ID。
 - 原生界面透传 `month`、`productId`、`page` 筛选。已到账从 `actual` 读取，`summary.thisWeekPending` 不计入到账，明细 `SETTLED` 表示已结算而非逐笔余额更新。
 - 原生可处理未部署端点、旧版缺少 `actual` 的响应和认证不可用；不自行推算、结算或写账。依赖对应 Web 版本先正式支持 Bearer。
+
+- 2026-12-23 复核正式 Web #502 / ea3feac：原生读取现有 month、date、productId、page、productPage、settlementPage，独立分页。月额度使用 summary.effective/cap/progress/remaining（与 ctual.monthPaid 分开）；底薪行只在 pointLogId 存在且正到账值时标记已到账。累计待发、小数结余与历史结算采用服务端原字段。仅展示封顶前预计，不执行任何结算或账本写入。
