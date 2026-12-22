@@ -6,6 +6,8 @@ import ts from 'typescript'
 import { canRequestBadgeMotion, readBadgeMotion } from '../src/lib/badge-motion'
 import { BadgesApi } from '../src/api/badges'
 import type { ApiClient } from '../src/api/client'
+import { equippedFrameGeometry, readEquippedFrame } from '../src/lib/equipped-avatar-frame'
+import { advanceOriginalBadgeFrame } from '../src/lib/original-badge-frame-clock'
 import type { Badge } from '../src/types/badges'
 
 const source = (path: string) => readFileSync(path, 'utf8')
@@ -64,4 +66,56 @@ test('public profile and rich editor retain separate ordinary crop and original 
   assert.match(post, /onPickGif=\{\(\) => pickRichImage\(true\)\}/)
   assert.match(source('app/badges/[badgeId].tsx'), /badgesApi\.motion\(badge\)/)
   assert.doesNotMatch(source('src/components/BadgeImage.tsx'), /badgesApi\.motion/)
+})
+test('viewer displays first frame, honors unequal native durations, repetition and exact terminal frame', () => {
+  const durations = [30, 80, 20, 30, 80, 20]
+  let index = 0
+  let advances = 0
+  const disposed: number[] = []
+  const frames = durations.map((_, n) => ({ n, dispose: () => disposed.push(n) }))
+  const decoder = { currentFrameDuration: () => durations[index], getCurrentFrame: () => frames[index], decodeNextFrame: () => { advances++; if (index === durations.length - 1) return -1; index++; return durations[index] } }
+  const frame = { value: null as typeof frames[number] | null }, deadline = { value: -1 }, finished = { value: false }
+  const tick = (time: number) => advanceOriginalBadgeFrame(decoder, time, frame, deadline, finished)
+  tick(0); assert.equal(frame.value?.n, 0); assert.equal(advances, 0)
+  tick(29); assert.equal(frame.value?.n, 0)
+  tick(30); assert.equal(frame.value?.n, 1)
+  tick(109); assert.equal(frame.value?.n, 1)
+  tick(110); assert.equal(frame.value?.n, 2)
+  tick(130); assert.equal(frame.value?.n, 3)
+  tick(160); assert.equal(frame.value?.n, 4)
+  tick(240); assert.equal(frame.value?.n, 5)
+  tick(260); assert.equal(finished.value, true); assert.equal(frame.value?.n, 5)
+  tick(500); assert.equal(advances, 6)
+  assert.deepEqual(disposed, [0,1,2,3,4])
+  const material = source('src/components/angel-gift/BadgeMaterial.tsx')
+  assert.match(material, /<SkiaImage image=\{artwork\}/)
+  assert.match(material, /<Specular \{\.\.\.props\} image=\{artwork\}/)
+  assert.match(material, /props.mode === 'viewer' && props.owned && props.motionUri/)
+})
+test('profile avatar frame uses exact UID keyed server result, real geometry and no inferred asset', () => {
+  const frame = { frameId: 'f1', name: 'animated', imageUrl: 'https://media.example.test/frame.gif', avatarScale: .5, frameScale: 1, avatarOffsetX: 10, avatarOffsetY: -5 }
+  const response = { frames: { '27': frame } }
+  assert.equal(readEquippedFrame(response, 74), null)
+  assert.equal(readEquippedFrame(response, 27), frame)
+  assert.deepEqual(equippedFrameGeometry(50, frame), { size: 100, left: -35, top: -20 })
+  assert.equal(readEquippedFrame({ frames: { '27': { ...frame, avatarScale: 0 } } }, 27), null)
+  const profile = source('src/components/FullProfileView.tsx')
+  const avatar = source('src/components/FramedAvatar.tsx')
+  assert.match(profile, /<FramedAvatar uid=\{profile.uid\}/)
+  assert.match(avatar, /\/api\/avatar-frames\/equipped\?uids=/)
+  assert.match(avatar, /record\?\.key === key/)
+  assert.match(avatar, /resizeMode="contain"/)
+})
+
+test('Android prebuild plugin enables Fresco full animated GIF and WebP codecs idempotently', () => {
+  const module = { exports: null as null | ((config: unknown) => unknown) }
+  const properties = [{ type: 'property', key: 'expo.webp.animated', value: 'false' }]
+  const config = { modResults: properties }
+  runInNewContext(source('plugins/withAnimatedWebp.js'), { module, require: () => ({ withGradleProperties: (value: unknown, mod: (value: unknown) => unknown) => mod(value) }) })
+  module.exports!(config); module.exports!(config)
+  for (const key of ['expo.gif.enabled', 'expo.webp.enabled', 'expo.webp.animated']) {
+    assert.equal(properties.filter(row => row.key === key).length, 1)
+    assert.equal(properties.find(row => row.key === key)?.value, 'true')
+  }
+  assert.match(source('app.json'), /withAnimatedWebp/)
 })
