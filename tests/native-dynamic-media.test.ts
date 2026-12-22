@@ -119,3 +119,65 @@ test('Android prebuild plugin enables Fresco full animated GIF and WebP codecs i
   }
   assert.match(source('app.json'), /withAnimatedWebp/)
 })
+test('authorization is network/lifecycle state, never scheduled by the renderer', () => {
+  const material = source('src/components/angel-gift/BadgeMaterial.tsx')
+  const authorization = source('src/components/angel-gift/useAuthorizedBadgeMotion.ts')
+  assert.doesNotMatch(material, /setState|setMotion/)
+  assert.match(material, /useAuthorizedBadgeMotion\(badge, detailsVisible\)/)
+  assert.match(authorization, /useFocusEffect/)
+  assert.match(authorization, /!badge.isOwned \|\| badge.isHidden \|\| detailsVisible/)
+  assert.match(authorization, /generation !== apiClient.getSessionGeneration\(\)/)
+  assert.match(authorization, /active && uri && generation === apiClient.getSessionGeneration\(\)/)
+  assert.doesNotMatch(authorization, /useFrameCallback|requestAnimationFrame|setInterval/)
+  assert.match(source('src/components/angel-gift/useOriginalBadgeFrames.ts'), /advanceOriginalBadgeFrame\(decoder, info.timestamp, frame, deadline, finished\)/)
+})
+test('actual authorized motion hook discards a stale account detail and an unfocused motion response', async () => {
+  type Visible = import('../src/types/angel-gift').AngelGiftVisibleBadge
+  type Result = { badge: Badge }
+  const pendingDetails: ((value: Result) => void)[] = []
+  const pendingMotion: ((value: string | null) => void)[] = []
+  let generation = 10
+  let state: { key: string; uri: string } | null = null
+  let focus: (() => (() => void) | undefined) | undefined
+  const modules: Record<string, unknown> = {
+    react: { useCallback: (callback: unknown) => callback, useState: () => [state, (value: typeof state) => { state = value }] },
+    'expo-router': { useFocusEffect: (callback: typeof focus) => { focus = callback } },
+    '@/src/auth/AuthProvider': { useAuth: () => ({ sessionGeneration: generation }) },
+    '@/src/api/client': { apiClient: { getSessionGeneration: () => generation } },
+    '@/src/api/badges': { badgesApi: {
+      detail: () => new Promise<Result>(resolve => pendingDetails.push(resolve)),
+      motion: () => new Promise<string | null>(resolve => pendingMotion.push(resolve)),
+    } },
+  }
+  const module = { exports: {} as typeof import('../src/components/angel-gift/useAuthorizedBadgeMotion') }
+  const js = ts.transpileModule(source('src/components/angel-gift/useAuthorizedBadgeMotion.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  runInNewContext(js, { module, exports: module.exports, require: (name: string) => modules[name] })
+  const visible = { id: 'badge/1', name: 'badge', isOwned: true, isHidden: false, imageUrl: null, rarity: 'COMMON', obtainedAt: null } as Visible
+  const render = () => module.exports.useAuthorizedBadgeMotion(visible, false)
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(render(), null)
+  const oldCleanup = focus!()!
+  generation++
+  pendingDetails.shift()!({ badge })
+  await flush()
+  assert.equal(pendingMotion.length, 0)
+  oldCleanup()
+  render()
+  const blur = focus!()!
+  pendingDetails.shift()!({ badge })
+  await flush()
+  assert.equal(pendingMotion.length, 1)
+  blur()
+  pendingMotion.shift()!('https://media.example.test/old.gif')
+  await flush()
+  assert.equal(render(), null)
+  const cleanup = focus!()!
+  pendingDetails.shift()!({ badge })
+  await flush()
+  pendingMotion.shift()!('https://media.example.test/new.gif')
+  await flush()
+  assert.equal(render(), 'https://media.example.test/new.gif')
+  generation++
+  assert.equal(render(), null)
+  cleanup()
+})

@@ -5,7 +5,6 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 import Animated, { cancelAnimation, Easing, SensorType, useAnimatedReaction, useAnimatedSensor, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { DeviceMotion } from 'expo-sensors'
-import { useFocusEffect } from 'expo-router'
 import { badgeFoilStyle, badgeMaterialTracking, badgeTiltGlowIntensity, combineBadgeTilt, getBadgeRarityLabel, resolveBadgeDragTilt, resolveBadgeTilt, shouldRunBadgeMotion, type BadgeMotionAngles } from '@/src/lib/angel-gift-material'
 import { UNOWNED_BADGE_COLOR_MATRIX } from '@/src/lib/angel-gift-batch'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
@@ -13,9 +12,7 @@ import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
 import { useBadgeImageUri, useBadgeSkiaImage } from './useBadgeImage'
 import { useOriginalBadgeFrames } from './useOriginalBadgeFrames'
-import { badgesApi } from '@/src/api/badges'
-import { apiClient } from '@/src/api/client'
-import { useAuth } from '@/src/auth/AuthProvider'
+import { useAuthorizedBadgeMotion } from './useAuthorizedBadgeMotion'
 
 type ArtworkProps = {
   id: string; imageUrl: string | null; rarity: string; size: number; owned?: boolean
@@ -386,28 +383,14 @@ export function OwnedBadgeViewer({ badge, reduced, enabled, clock, onClose, stat
   const cardWidth = Math.max(240, Math.min(screenWidth - 48, 400, (screenHeight - 56) / 1.5))
   const artworkSize = cardWidth * (controls ? 0.46 : 0.64)
   const [diagnostic, setDiagnostic] = useState<MotionDiagnostic | null>(null)
-  const { sessionGeneration } = useAuth()
-  const [motion, setMotion] = useState<{ key: string; uri: string } | null>(null)
-  const motionKey = JSON.stringify([sessionGeneration, badge.id, badge.isOwned, badge.isHidden])
-  useFocusEffect(useCallback(() => {
-    if (!badge.isOwned || badge.isHidden || detailsVisible) return
-    let active = true
-    const generation = apiClient.getSessionGeneration()
-    void badgesApi.detail(badge.id).then(({ badge: detail }) => {
-      if (!active || generation !== apiClient.getSessionGeneration()) return null
-      return badgesApi.motion(detail)
-    }).then(uri => {
-      if (active && uri && generation === apiClient.getSessionGeneration()) setMotion({ key: motionKey, uri })
-    }).catch(() => undefined)
-    return () => { active = false; setMotion(null) }
-  }, [badge.id, badge.isHidden, badge.isOwned, detailsVisible, motionKey]))
+  const motionUri = useAuthorizedBadgeMotion(badge, detailsVisible)
   const onDiagnostic = useCallback((value: MotionDiagnostic) => setDiagnostic(value), [])
   return <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={detailsVisible && onDetailsBack ? onDetailsBack : onClose}>
     <GestureHandlerRootView style={styles.modalRoot} unstable_forceActive>
       <View style={styles.backdrop}>
         <Pressable accessibilityLabel="关闭勋章详情" onPress={onClose} style={StyleSheet.absoluteFill} />
         {detailsVisible ? <View accessibilityViewIsModal style={[styles.detailsPanel, { width: cardWidth, maxHeight: screenHeight - 80, backgroundColor: theme.colors.surface }]}>{details}</View> : <View style={{ width: cardWidth, height: cardWidth * 1.5 }}>
-          <MotionBadge badge={badge} motionUri={motion?.key === motionKey ? motion.uri : null} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} onClose={onClose} statusLabel={statusLabel} description={description} controls={controls} />
+          <MotionBadge badge={badge} motionUri={motionUri} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} onClose={onClose} statusLabel={statusLabel} description={description} controls={controls} />
         </View>}
         {__DEV__ ? <Text pointerEvents="none" style={[styles.diagnostic, { color: theme.colors.text }]}>{diagnostic ? 'sensorX ' + diagnostic.sensorX.toFixed(1) + '°  sensorY ' + diagnostic.sensorY.toFixed(1) + '°\neffectiveTiltX ' + diagnostic.effectiveTiltX.toFixed(1) + '°  effectiveTiltY ' + diagnostic.effectiveTiltY.toFixed(1) + '°\nlightX ' + diagnostic.lightX.toFixed(2) + '  lightY ' + diagnostic.lightY.toFixed(2) + ' · sensor ' + (diagnostic.calibrated ? 'active' : 'static') : '等待 DeviceMotion 数据…'}</Text> : null}
       </View>
