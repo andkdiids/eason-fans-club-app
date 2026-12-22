@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
+import { openOriginalGif, ORIGINAL_GIF_PICKER, OriginalGifError } from '@/src/lib/gif-original'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -344,6 +345,7 @@ export default function CreatePostScreen() {
       mediaTypes: ['images', 'videos', 'livePhotos'],
       allowsMultipleSelection: true,
       selectionLimit: Math.max(2, (MAX_IMAGES - attachments.length) * 2),
+      allowsEditing: false,
       quality: 1,
     })
     if (result.canceled) return
@@ -532,35 +534,47 @@ export default function CreatePostScreen() {
     }
   }
 
-  const pickRichImage = async () => {
+  const pickRichImage = async (asGif = false) => {
+    const generation = sessionGenerationRef.current
+    const active = () => mounted.current && generation === sessionGenerationRef.current
     if (attachments.length >= MAX_IMAGES) {
       setErrorMessage(`最多添加 ${MAX_IMAGES} 张图片`)
       return null
     }
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
+    if (!active()) return null
     if (!permission.granted) {
       Alert.alert('需要照片权限', '允许访问照片后，才能插入图片。')
       return null
     }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: false, quality: 0.82 })
-    if (result.canceled || !result.assets?.length) return null
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: false, ...(asGif ? ORIGINAL_GIF_PICKER : { quality: 0.82 }) })
+    if (result.canceled || !result.assets?.length || !active()) return null
     const asset = result.assets[0]
-    if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE) {
+    let original: ReturnType<typeof openOriginalGif> | null = null
+    try { if (asGif) original = openOriginalGif(asset) } catch (error) {
+      if (active()) setErrorMessage(error instanceof OriginalGifError ? error.message : "GIF invalid")
+      return null
+    }
+    const size = original?.size ?? asset.fileSize
+    if (size && size > MAX_FILE_SIZE) {
       setErrorMessage('图片超过 20MB，请选择较小的图片')
       return null
     }
-    const type = resolveImageMimeType(asset.mimeType, asset.uri)
-    const name = resolveImageFilename(asset.fileName, asset.uri, type)
-    const attachment: Attachment = { id: `rich-image-${Date.now()}`, uri: asset.uri, name, type, size: asset.fileSize, state: 'uploading' }
+    const type = original?.type ?? resolveImageMimeType(asset.mimeType, asset.uri)
+    const name = original?.name ?? resolveImageFilename(asset.fileName, asset.uri, type)
+    const attachment: Attachment = { id: `rich-image-${Date.now()}`, uri: asset.uri, name, type, size, state: 'uploading' }
     setAttachments((current) => [...current, attachment])
     try {
       const form = new FormData()
-      form.append('file', new File(asset.uri), name)
+      if (!active()) return null
+      form.append('file', original?.file ?? new File(asset.uri), name)
       const response = await phase4Api.uploadContentImage(form)
+      if (!active()) return null
       setAttachments((current) => current.map((item) => item.id === attachment.id ? { ...item, uri: response.url, remoteUrl: response.url, state: 'uploaded' } : item))
       setErrorMessage(null)
       return response.url
     } catch (error) {
+      if (!active()) return null
       const message = getUserFacingErrorMessage(error, '图片上传失败，请稍后重试')
       setAttachments((current) => current.map((item) => item.id === attachment.id ? { ...item, state: 'failed', error: message } : item))
       setErrorMessage(message)
@@ -726,7 +740,7 @@ export default function CreatePostScreen() {
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>标题</Text>
           <TextInput maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>正文</Text>
-          <PostRichTextEditor value={richContent} onChange={setRichContent} onPickImage={pickRichImage} disabled={publishing} />
+          <PostRichTextEditor value={richContent} onChange={setRichContent} onPickImage={pickRichImage} onPickGif={() => pickRichImage(true)} disabled={publishing} />
           <View style={styles.sectionHeader}>
             <Text style={[styles.label, { color: theme.colors.textMuted }]}>图片 {attachments.length}/{MAX_IMAGES}</Text>
             <View style={styles.attachmentActions}>

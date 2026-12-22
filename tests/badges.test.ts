@@ -153,6 +153,6 @@ test('mutation failures reload canonical equipment and image failures use a safe
   assert.match(detail, /server remains the source of truth/)
   assert.match(center, /mutationLock\.current/)
   assert.match(detail, /mutationLock\.current/)
-  assert.match(image, /onError=\{\(\) => setFailed\(true\)\}/)
+  assert.match(image, /onError=\{\(\) => \{ if \(uri === motionUri\) setFailedMotion\(uri\); else setFailed\(true\) \}\}/)
   assert.match(image, /图片不可用/)
 })

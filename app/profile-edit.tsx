@@ -1,11 +1,12 @@
-import { useCallback, useState } from 'react'
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useRef, useState } from 'react'
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { profileApi } from '@/src/api/profile'
 import { Screen } from '@/src/components/Screen'
+import { openOriginalGif, ORIGINAL_GIF_PICKER, OriginalGifError } from '@/src/lib/gif-original'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
 
@@ -31,6 +32,7 @@ export default function ProfileEditScreen() {
   const [uploading, setUploading] = useState<'avatar' | 'background' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const picking = useRef(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -56,32 +58,47 @@ export default function ProfileEditScreen() {
     void load()
   }, [load]))
 
-  const chooseImage = useCallback(async (kind: 'avatar' | 'background') => {
-    if (uploading || saving) return
-    const selection = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: kind === 'avatar' ? [1, 1] : [16, 9],
-      quality: 0.9,
-    })
-    if (selection.canceled || !selection.assets[0]) return
-    setUploading(kind)
-    setError(null)
-    setSaved(false)
+  const chooseImage = useCallback(async (kind: 'avatar' | 'background', gif: boolean, generation: number) => {
+    const isCurrent = () => generation === apiClient.getSessionGeneration()
+    if (uploading || saving || picking.current || !isCurrent()) return
+    picking.current = true
     try {
+      // Keep the original crop/quality for ordinary pictures; a GIF must never enter that path.
+      const selection = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        ...(gif ? ORIGINAL_GIF_PICKER : { allowsEditing: true, aspect: kind === 'avatar' ? [1, 1] : [16, 9], quality: 0.9 }),
+      })
+      if (selection.canceled || !selection.assets[0] || !isCurrent()) return
+      setUploading(kind)
+      setError(null)
+      setSaved(false)
       const asset = selection.assets[0]
+      const original = gif ? openOriginalGif(asset) : null
       const form = new FormData()
       form.append('kind', kind)
-      form.append('file', new File(asset.uri), asset.fileName || `${kind}.jpg`)
+      form.append('file', original?.file ?? new File(asset.uri), original?.name ?? asset.fileName ?? `${kind}.jpg`)
+      if (!isCurrent()) return
       const response = await profileApi.uploadProfileImage(form)
+      if (!isCurrent()) return
       setProfile((current) => ({ ...current, [kind === 'avatar' ? 'avatarUrl' : 'backgroundUrl']: response.url }))
       setSaved(true)
     } catch (cause) {
-      setError(getUserFacingErrorMessage(cause, '图片上传失败，请重试。'))
+      if (isCurrent()) setError(cause instanceof OriginalGifError ? cause.message : getUserFacingErrorMessage(cause, '图片上传失败，请重试。'))
     } finally {
+      picking.current = false
       setUploading(null)
     }
   }, [saving, uploading])
+
+  const showImageChoice = (kind: 'avatar' | 'background') => {
+    if (uploading || saving || picking.current) return
+    const generation = apiClient.getSessionGeneration()
+    Alert.alert(kind === 'avatar' ? '更换头像' : '更换主页背景', '普通图片可裁剪；动态 GIF 请直接上传原动图，以保留完整动画。', [
+      { text: '取消', style: 'cancel' },
+      { text: '普通图片（裁剪）', onPress: () => void chooseImage(kind, false, generation) },
+      { text: '动态 GIF（原动图）', onPress: () => void chooseImage(kind, true, generation) },
+    ])
+  }
 
   const save = useCallback(async () => {
     if (saving || !profile.nickname.trim()) return
@@ -124,7 +141,7 @@ export default function ProfileEditScreen() {
                   <Text style={[styles.fieldTitle, { color: theme.colors.text }]}>头像</Text>
                   <Text style={[styles.description, { color: theme.colors.textMuted }]}>支持常见图片格式，上传后立即保存。</Text>
                 </View>
-                <Pressable accessibilityRole="button" accessibilityLabel="更换头像" disabled={uploading !== null} onPress={() => void chooseImage('avatar')} style={[styles.smallButton, { borderColor: theme.colors.border }]}>
+                <Pressable accessibilityRole="button" accessibilityLabel="更换头像" disabled={uploading !== null} onPress={() => showImageChoice('avatar')} style={[styles.smallButton, { borderColor: theme.colors.border }]}>
                   {uploading === 'avatar' ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: '600' }}>更换</Text>}
                 </Pressable>
               </View>
@@ -137,7 +154,7 @@ export default function ProfileEditScreen() {
                   <Text style={[styles.fieldTitle, { color: theme.colors.text }]}>主页背景</Text>
                   <Text style={[styles.description, { color: theme.colors.textMuted }]}>建议使用横向图片。</Text>
                 </View>
-                <Pressable accessibilityRole="button" accessibilityLabel="更换主页背景" disabled={uploading !== null} onPress={() => void chooseImage('background')} style={[styles.smallButton, { borderColor: theme.colors.border }]}>
+                <Pressable accessibilityRole="button" accessibilityLabel="更换主页背景" disabled={uploading !== null} onPress={() => showImageChoice('background')} style={[styles.smallButton, { borderColor: theme.colors.border }]}>
                   {uploading === 'background' ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: '600' }}>更换</Text>}
                 </Pressable>
               </View>

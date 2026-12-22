@@ -4,9 +4,11 @@ import { resolveMediaUrl } from '@/src/lib/media-url'
 import type { Badge } from '@/src/types/badges'
 import { useAppTheme } from '@/src/theme'
 
-export function BadgeImage({ badge, size = 64 }: { badge: Pick<Badge, 'imageUrl' | 'name'>; size?: number }) {
+export function BadgeImage({ badge, size = 64, motionUri }: { badge: Pick<Badge, 'imageUrl' | 'name'>; size?: number; motionUri?: string | null }) {
   const theme = useAppTheme()
-  const uri = resolveMediaUrl(badge.imageUrl)
+  const poster = resolveMediaUrl(badge.imageUrl)
+  const [failedMotion, setFailedMotion] = useState<string | null>(null)
+  const uri = motionUri && motionUri !== failedMotion ? motionUri : poster
   const [failed, setFailed] = useState(false)
 
   useEffect(() => setFailed(false), [uri])
@@ -19,7 +21,7 @@ export function BadgeImage({ badge, size = 64 }: { badge: Pick<Badge, 'imageUrl'
     )
   }
 
-  return <Image accessibilityLabel={badge.name} onError={() => setFailed(true)} resizeMode="contain" source={{ uri }} style={{ width: size, height: size }} />
+  return <Image accessibilityLabel={badge.name} onError={() => { if (uri === motionUri) setFailedMotion(uri); else setFailed(true) }} resizeMode="contain" source={{ uri }} style={{ width: size, height: size }} />
 }
 
 const styles = StyleSheet.create({

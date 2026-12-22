@@ -83,3 +83,9 @@ Web PR #243 已同步最新 main 并恢复 CI 旧产物覆盖修复，正在对�
 - 缺少、无法核验或损坏的动态配对资源不再丢弃可读取的静态封面；独立选项互不影响。动态处理失败或到达截止时间时，继续走现有普通图片上传，并清理本次可确认的无效实况任务和临时文件。
 - 已成功降级的图片只以普通图片地址写入草稿；随有效实况选择时保留原有实况播放路径。未修改布局、图片质量标准、应用版本或正式数据。
 - 验证：原生选择、封面及 API 定向测试 7 项、发布器上传函数 2 项通过；改动文件 ESLint、TypeScript 通过。属于合成测试，未完成 iOS/Android 真机和正式环境验收；正式 App 当前未提供普通独立视频的发布入口，此处未改范围。
+
+### 2026-12-23 — Native original GIF and authorized badge motion candidate
+- Based on beta.43 official master; no version or signing change.
+- Profile avatar/background and rich-text inline media offer explicit original GIF selection (quality 1, no crop), validate GIF87a/GIF89a and pass selected file bytes to existing multipart APIs. Ordinary crop/quality remains unchanged.
+- Standard post picker explicitly disables crop. Detail-only motion uses existing server hasMotion/visibility/ownership gates and authenticated motion endpoint; gallery keeps server poster. Focus/session change discards late motion responses; errors use static poster.
+- This is not proof of animated WebP playback, combined native detail GIF+foil, exact OS picker/device decoding, or true-device performance; native ordinary badge detail previously had no foil. Existing Skia foil rendering elsewhere is unchanged. No production API change or APK publish.
