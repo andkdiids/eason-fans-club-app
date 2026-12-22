@@ -14,6 +14,7 @@ export type MobileEcenterFeature = {
   showInCenter?: boolean
   hidden?: boolean
   requiresAdmin?: boolean
+  packetStatus?: string
   showsUnread?: boolean
 }
 
@@ -22,6 +23,7 @@ export type MobileEcenterFeature = {
 // honest disabled status. Actionable entries below point only to routes that
 // exist in this app; these local rows are never sent as server preferences.
 const requiredMobileEcenterFeatures: readonly MobileEcenterFeature[] = [
+  { featureKey: 'PASSWORD_PACKET', label: '口令红包', href: '/material-redemptions/redeem/packet', icon: 'packet', sortOrder: 25, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'SHUN_MASTER', label: '顺大师', href: '/shun-master', icon: 'star', sortOrder: 24, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'CREATE_POST', label: '发布帖子', href: '/posts/new', icon: 'forum', sortOrder: 14, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'CHECKIN', label: '每日挂号', href: '/checkin', icon: 'check', sortOrder: 15, editable: false, hideable: false, isEnabled: true, showInCenter: true },
@@ -61,6 +63,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
 
 export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   ANYWHERE_DOOR: '/anywhere-door',
+  PASSWORD_PACKET: '/password-packet',
   SHUN_MASTER: '/shun-master',
   CLINIC: '/clinic',
   CHECKIN: '/checkin',
