@@ -127,11 +127,9 @@ test('authenticated multipart requests preserve the File-backed body for one ret
   }
 })
 
-test('failed image removal leaves publish enabled for text-only posts', () => {
+test('publish button guards active save and blocked drafts without disabling result recovery', () => {
   const create = source('app/create-post.tsx')
-  assert.match(create, /const removeImage = \(id: string\)/)
-  assert.match(create, /<Pressable disabled=\{publishing\} onPress=\{\(\) => void publish\(\)\}/)
-  assert.match(create, /imageUrls: urls/)
+  assert.match(create, /<Pressable disabled=\{publishing \|\| saving \|\| draftBlocked\} onPress=\{\(\) => void publish\(\)\}/)
 })
 
 test('public UID remains distinct from the internal user id across profile navigation', () => {

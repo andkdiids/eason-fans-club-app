@@ -77,12 +77,24 @@ Web PR #243 已同步最新 main 并恢复 CI 旧产物覆盖修复，正在对�
 
 续查捕获原生 Worklets UI 错误：发送后动画调用普通JS辅助函数 beat()，堆栈位于 ShunLetterSendAnimation.tsx:79。补 worklet 指令，实际 Babel/跨 realm 回归由6失败变6通过，相关33测试通过；30轮原生隔离与最终Release验证进行中，尚未发布。仅点击打开输入框的原报告触发仍未复现，不能将两者完全等同。
 
-
 ## 2026-12-20 实况照片降级 P0（App 候选）
 
 - 缺少、无法核验或损坏的动态配对资源不再丢弃可读取的静态封面；独立选项互不影响。动态处理失败或到达截止时间时，继续走现有普通图片上传，并清理本次可确认的无效实况任务和临时文件。
 - 已成功降级的图片只以普通图片地址写入草稿；随有效实况选择时保留原有实况播放路径。未修改布局、图片质量标准、应用版本或正式数据。
 - 验证：原生选择、封面及 API 定向测试 7 项、发布器上传函数 2 项通过；改动文件 ESLint、TypeScript 通过。属于合成测试，未完成 iOS/Android 真机和正式环境验收；正式 App 当前未提供普通独立视频的发布入口，此处未改范围。
+
+## 2026-12-20 草稿生命周期 V2 App 候选
+
+- Android/iOS 共用原生草稿箱：单/批删、全选/取消、长按管理、指定文案确认，只在精确删除回执或已删除终态后更新。处理中不删；失败保留，跨账号不共享缓存。
+- App 重新进入、回到前台、Web 联网事件及原生前台有界重读同步。编辑保存绑定草稿及版本，丢回执先重试原快照；发布需明确草稿终态，不执行裸删除或自动迁移旧记录。旧端点始终只走兼容路径，不开启 V2 删除。
+- 需要 Web #516 服务端及后续 Web 客户端先通过联调；App #50 的实况回退单独保留。原生发布器不擅自省略其无法编辑的视频、混排、贴纸及私密等网页草稿属性。历史残留及媒体清理由 Web 另行验证；本地不访问真实账号、数据库或媒体，不推正式 APK。
+
+## 2026-12-23 草稿生命周期 V2 App 续接
+
+- PR #51 原 HEAD 703e1a205 的 Mobile CI 50567559712 已通过。官方 master 4a5294c735de2c335d3d2f79cb0d569376453d1b（beta.43/code56，含原生口令红包 #53）已无冲突合入候选；草稿修改范围仍为原有 13 个文件，无版本号或签名变更。
+- 最新集成基线 bf3b1009bc5c887c2e81a85baa44dd79e5e87650：草稿真实组件/逻辑、Phase4、Profile 及原生红包定向回归 38/38 通过，TypeScript 与变更 ESLint 通过。隔离夹具不代替真实跨端 HTTP、真机或生产验收。Web #516/#517/#518 仍待合并、联调与分阶段开关发布；本轮不启用正式删除、改真实草稿或发布 APK。
+
+- 续接审计补齐了旧单例与 V2 草稿并存时的长按、全选/取消全选和单删。只有确认后按原 ID/version 迁移旧草稿，并随其他已选项按精确批次删除；迁移版本不符则不发送 DELETE，已确认终态不能被陈旧列表复活。新增真实组件四场景及 127.0.0.1 HTTP 隔离夹具（Web #516 序列化形状，真实 Native ApiClient/Bearer；不是 Web 服务端或真机），验证另一 owner 不可见/不可删、过期版本拒绝、丢响应查询终态及幂等重试只删除一次。最终 42/42 定向回归、TypeScript 和修改文件 ESLint 通过。
 
 ### 2026-12-23 — Native original GIF and authorized badge motion candidate
 - Based on beta.43 official master; no version or signing change.
@@ -94,3 +106,4 @@ Web PR #243 已同步最新 main 并恢复 CI 旧产物覆盖修复，正在对�
 - Profile avatar frame reads only the server public equipped-frame map for the exact UID; uses existing Web placement formula and native transparent contain image. Android Expo prebuild enables the Fresco gif/webp/animated-webp codecs. No new service, no production or version changes.
 - Deterministic simulated native-codec frame clock tests cover uneven delays/first frame/repetition/end; UID and placement tests cover invalid or missing frames; actual device decoding/animated alpha visual review, animated WebP on iOS, all avatar surfaces and Web-specific custom frame effect templates are not validated.
 - Exact remote 1fd31a4 Mobile checks run 51156099704 passed Android generate/native compilation, TypeScript and lint but failed full tests. Local exact-tree run reproduced one failure: beta8-artwork-motion's whole-material no-state-update assertion matched the newly named setter used only for an authorization response. The authorization lifecycle is now a dedicated focus/session hook (no frame/timer scheduling); original regression assertion remains unchanged. Added runtime hook test for stale account detail, unfocused motion fetch, valid response and account-key invalidation.
+- #54 后续候选基于已保护合并的 #51 配置（1.0.0-beta.44/code57）；发帖富文本保留原图 GIF 入口与草稿提交未决时禁止编辑的条件。既有 beta44 正式制品仍只包含草稿生命周期；这条候选没有用于发布。 本地 TypeScript 及原生动态素材、草稿管理和发表回执定向测试 20/20 通过；不代表 iOS/Android 真机视觉体验通过。

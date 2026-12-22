@@ -64,6 +64,7 @@ test('public profile and rich editor retain separate ordinary crop and original 
   assert.match(post, /asGif \? ORIGINAL_GIF_PICKER : \{ quality: 0.82 \}/)
   assert.match(post, /original\?\.file \?\? new File\(asset.uri\)/)
   assert.match(post, /onPickGif=\{\(\) => pickRichImage\(true\)\}/)
+  assert.match(post, /<PostRichTextEditor[^>]*[\s\S]*?onPickGif=\{\(\) => pickRichImage\(true\)\} disabled=\{publishing \|\| submitPending\}/)
   assert.match(source('app/badges/[badgeId].tsx'), /badgesApi\.motion\(badge\)/)
   assert.doesNotMatch(source('src/components/BadgeImage.tsx'), /badgesApi\.motion/)
 })
