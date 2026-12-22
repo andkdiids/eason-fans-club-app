@@ -35,7 +35,7 @@ export const phase4Api = {
   uploadContentImage: (form: FormData) => apiClient.post<{ url: string; mimeType: string }>('/api/uploads/content-image', form, { authenticated: true }),
   draft: () => apiClient.get<DraftResponse>('/api/posts/draft', { authenticated: true }),
   saveDraft: (body: { expectedVersion: number | null; boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls: string[] }) => apiClient.put<DraftWriteResponse>('/api/posts/draft', body, { authenticated: true }),
-  deleteDraft: () => apiClient.delete<{ ok: boolean }>('/api/posts/draft', { authenticated: true }),
+
   search: (keyword: string, page = 1) => apiClient.get<SearchResponse>(`/api/search${query({ q: keyword, page })}`, { authenticated: true }),
   me: () => apiClient.get<{ profile: Record<string, unknown> | null }>('/api/users/me', { authenticated: true }),
   publicModules: (uid: number, module: 'posts' | 'badges' | 'replies' | 'recent-messages' = 'posts', page = 1, groupId?: string | null) => apiClient.get<PublicModuleResponse>(`/api/users/${encodeURIComponent(formatPublicUid(uid))}/public-modules${query({ module, page, groupId })}`, { authenticated: true }),

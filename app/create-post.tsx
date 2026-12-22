@@ -1,14 +1,15 @@
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { randomUUID } from 'expo-crypto'
 import { livePhotoApi, withNativeLivePhotoDeadline } from '@/src/api/live-photo'
 import { adminCenterApi } from '@/src/api/admin-center'
 import { forumApi } from '@/src/api/forum'
 import { phase4Api } from '@/src/api/phase4'
+import { adoptOwnerLegacyDraft, listOwnerDrafts, publishOwnerDraft, saveLegacyDraft, saveOwnerDraft, type DraftPayload, type DraftCreatePayload } from '@/src/api/post-draft-lifecycle'
 import { postsApi } from '@/src/api/posts'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { EmptyView } from '@/src/components/EmptyView'
@@ -24,6 +25,7 @@ import { prepareLivePhotoCover } from '@/src/lib/live-photo-cover'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { getInitialNewPostBoardId, getNewPostBoards } from '@/src/lib/post-board-access'
 import { shouldPersistPostDraft } from '@/src/lib/post-draft'
+import { compatibleNativeDraft, draftIdPattern, DraftSaveReplay, record } from '@/src/lib/post-draft-lifecycle'
 import { defaultPostScheduleLocal, getPostScheduleDateChoices, postPublishModePayload, postScheduleErrorMessage, updatePostScheduleDate, updatePostScheduleTime, validatePostSchedule, type PostExpiryType, type PostPublishMode } from '@/src/lib/post-scheduling'
 import { publishPostMutation } from '@/src/lib/post-mutation-events'
 import { DEFAULT_TEXT_CARD_TEMPLATE_ID } from '@/src/lib/text-card-templates'
@@ -79,10 +81,29 @@ function draftAttachments(draft: CloudDraft | null): Attachment[] {
   }))
 }
 
+function makeDraftPayload(boardId: string, title: string, richContent: RichTextContent, imageUrls: string[],
+  mode: PostPublishMode, scheduledLocal: string, expiryType: PostExpiryType | null): DraftPayload {
+  return { boardId, title, content: richContentToPlainText(richContent), richContent, imageUrls, expiryType,
+    publishSettings: { visibility: 'PUBLIC', mode, scheduledLocal: mode === 'SCHEDULED' ? scheduledLocal : '' } }
+}
+
+const draftPayloadKey = (value: DraftPayload) => JSON.stringify(value)
+type SubmitAttempt = { createKey: string; draft: CloudDraft; protocol: 'v2' | 'legacy'; payload: DraftCreatePayload }
+
 export default function CreatePostScreen() {
+  const { user, sessionGeneration, status } = useAuth()
+  const params = useLocalSearchParams<{ lifecycleDraftId?: string; legacyDraftId?: string; editPostId?: string; newDraft?: string }>()
+  if (status !== 'authenticated' || !user) return <Screen><ErrorView title="需要登录" message="登录后才能发帖。" /></Screen>
+  const key = [user.id, sessionGeneration, params.lifecycleDraftId, params.legacyDraftId, params.editPostId, params.newDraft].join(':')
+  return <CreatePostOwner key={key} />
+}
+
+function CreatePostOwner() {
   const theme = useAppTheme()
   const router = useRouter()
-  const params = useLocalSearchParams<{ editPostId?: string | string[] }>()
+  const params = useLocalSearchParams<{ editPostId?: string | string[]; lifecycleDraftId?: string; legacyDraftId?: string; adoptLegacy?: string; newDraft?: string }>()
+  const lifecycleDraftId = typeof params.lifecycleDraftId === 'string' ? params.lifecycleDraftId : undefined
+  const legacyDraftId = typeof params.legacyDraftId === 'string' ? params.legacyDraftId : undefined
   const editPostId = typeof params.editPostId === 'string' ? params.editPostId : Array.isArray(params.editPostId) ? params.editPostId[0] : undefined
   const { status, user, sessionGeneration } = useAuth()
   const sessionGenerationRef = useRef(sessionGeneration)
@@ -104,7 +125,17 @@ export default function CreatePostScreen() {
   const [scheduleTimeDraft, setScheduleTimeDraft] = useState('18:00')
   const [expiryType, setExpiryType] = useState<PostExpiryType | null>(null)
   const [canScheduleNextDay, setCanScheduleNextDay] = useState(false)
-  const [draftVersion, setDraftVersion] = useState<number | null>(null)
+  const [draftBlocked, setDraftBlocked] = useState(false)
+  const [submitPending, setSubmitPending] = useState(false)
+  const draftProtocol = useRef<'v2' | 'legacy' | null>(null)
+  const draftAcknowledged = useRef<CloudDraft | null>(null)
+  const lifecycleEditId = useRef<string | null>(null)
+  const draftKey = useRef('')
+  const [saveReplay] = useState(() => new DraftSaveReplay<DraftPayload>())
+  const draftBusy = useRef(false)
+  const blockedRef = useRef(false)
+  const rechecking = useRef(false)
+  const submitAttempt = useRef<SubmitAttempt | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [publishing, setPublishing] = useState(false)
@@ -117,7 +148,6 @@ export default function CreatePostScreen() {
   const saveRef = useRef<() => Promise<void>>(async () => undefined)
   const uploadForDraftRef = useRef<(item: Attachment) => Promise<string>>(async () => '')
   const activeAttachmentUploads = useRef(new Map<string, Promise<string>>())
-  const savingDraftRef = useRef(false)
   const staticLiveNoticeShown = useRef(false)
   const editBaseline = useRef<string | null>(null)
   const removedAttachments = useRef(new Set<string>())
@@ -210,7 +240,7 @@ export default function CreatePostScreen() {
           error: media.broken ? '原图链接可能已失效' : undefined,
         }))
         setAttachments(nextAttachments)
-        setDraftVersion(null)
+        draftAcknowledged.current = null
         editBaseline.current = JSON.stringify({
           boardId: post.boardId,
           title: post.title || '',
@@ -218,7 +248,13 @@ export default function CreatePostScreen() {
           attachments: nextAttachments.map(({ remoteMediaId, remoteUrl, name }) => ({ remoteMediaId, remoteUrl, name })),
         })
       } else {
-        const [boardResponse, draftResponse] = await Promise.all([phase4Api.boards(), phase4Api.draft()])
+        if ((lifecycleDraftId && !draftIdPattern.test(lifecycleDraftId)) || (legacyDraftId && !/^[a-z0-9_-]{1,128}$/i.test(legacyDraftId))) {
+          throw new ApiError(400, 'INVALID_DRAFT_ID', '草稿链接无效，请返回草稿箱。')
+        }
+        const [boardResponse, draftResponse] = await Promise.all([
+          phase4Api.boards(),
+          listOwnerDrafts(lifecycleDraftId ? { ids: [lifecycleDraftId] } : {}),
+        ])
         if (!isCurrent()) return
         availableBoardsRef.current = boardResponse.boards
         let canCreateAnnouncement = false
@@ -232,16 +268,58 @@ export default function CreatePostScreen() {
         }
         const availableBoards = getNewPostBoards(boardResponse.boards, canCreateAnnouncement)
         if (!isCurrent()) return
+        let draft: CloudDraft | null = null
+        if (draftResponse.protocol === 'v2') {
+          if (!draftResponse.writesEnabled) throw new ApiError(409, 'DRAFT_PAUSED', '草稿编辑暂不可用，原内容已保留。')
+          let row = draftResponse.rows.find(item => item.id === lifecycleDraftId)
+          if (lifecycleDraftId && !row && draftResponse.legacy?.id === lifecycleDraftId) {
+            const legacy = draftResponse.legacy
+            if (params.adoptLegacy !== String(legacy.version) || !compatibleNativeDraft(legacy)) {
+              throw new ApiError(409, 'DRAFT_CONFLICT', '旧草稿有更新，请返回草稿箱重新打开。')
+            }
+            await adoptOwnerLegacyDraft(legacy)
+            if (!isCurrent()) return
+            const migrated = await listOwnerDrafts({ ids: [lifecycleDraftId] })
+            if (!isCurrent()) return
+            if (!migrated.writesEnabled) throw new ApiError(409, 'DRAFT_PAUSED', '草稿编辑暂不可用。')
+            row = migrated.rows.find(item => item.id === lifecycleDraftId)
+          }
+          if (lifecycleDraftId && row?.state !== 'ACTIVE') {
+            throw new ApiError(409, 'DRAFT_UNAVAILABLE', row?.state === 'SUBMITTING' ? '草稿正在处理中，请稍后查看。' : '草稿已变化，请返回草稿箱刷新。')
+          }
+          if (legacyDraftId) throw new ApiError(409, 'DRAFT_CHANGED', '草稿已更新，请返回草稿箱刷新。')
+          draft = row?.state === 'ACTIVE' ? row.draft : null
+          draftProtocol.current = 'v2'
+          lifecycleEditId.current = draft?.id ?? randomUUID().toLowerCase()
+        } else {
+          if (lifecycleDraftId || (legacyDraftId && draftResponse.legacy?.id !== legacyDraftId) || (params.newDraft === '1' && draftResponse.legacy)) {
+            throw new ApiError(409, 'DRAFT_CHANGED', '请返回草稿箱打开当前草稿。')
+          }
+          draft = draftResponse.legacy
+          draftProtocol.current = 'legacy'
+          lifecycleEditId.current = null
+        }
+        if (draft && !compatibleNativeDraft(draft)) throw new ApiError(409, 'DRAFT_WEB_ONLY', '此草稿请在网页继续编辑，原内容和附件已保留。')
         setBoards(availableBoards)
-        const draft = draftResponse.draft
-        setBoardId(getInitialNewPostBoardId(draft?.boardId, availableBoards))
-        setTitle(draft?.title || '')
-        setRichContent(isRichTextContent(draft?.richContent) ? draft.richContent : plainTextToRichContent(draft?.content || ''))
+        draftAcknowledged.current = draft
+        const initialBoard = getInitialNewPostBoardId(draft?.boardId, availableBoards)
+        const initialTitle = draft?.title || ''
+        const initialRich = isRichTextContent(draft?.richContent) ? draft.richContent : plainTextToRichContent(draft?.content || '')
+        const settings = record(draft?.publishSettings)
+        const initialMode = settings?.mode === 'SCHEDULED' ? 'SCHEDULED' as const : 'IMMEDIATE' as const
+        const initialTime = typeof settings?.scheduledLocal === 'string' ? settings.scheduledLocal : ''
+        const expiry = draft?.expiryType
+        const initialExpiry = expiry === 'TODAY' || expiry === 'HOURS_24' || expiry === 'DAYS_3' || expiry === 'DAYS_7' ? expiry : null
+        draftKey.current = draftPayloadKey(makeDraftPayload(initialBoard, initialTitle, initialRich, draft?.imageUrls ?? [], initialMode, initialTime, initialExpiry))
+        setBoardId(initialBoard)
+        setTitle(initialTitle)
+        setRichContent(initialRich)
         setAttachments(draftAttachments(draft))
-        setDraftVersion(draft?.version ?? null)
+        setPublishMode(initialMode)
+        setScheduledLocal(initialTime)
+        setExpiryType(initialExpiry)
       }
-      // Schedule mode and expiry are editing-session choices. Do not hydrate
-      // stale values from an older draft after the async draft request returns.
+      // Restore schedule and expiry only from the exact hydrated draft.
       try {
         const modules = await adminCenterApi.capabilities()
         if (!isCurrent()) return
@@ -255,7 +333,7 @@ export default function CreatePostScreen() {
     } finally {
       if (isCurrent()) setLoading(false)
     }
-  }, [editPostId, sessionGeneration])
+  }, [editPostId, legacyDraftId, lifecycleDraftId, params.adoptLegacy, params.newDraft, sessionGeneration])
 
   const retryAnnouncementPermission = useCallback(async () => {
     if (!availableBoardsRef.current.length || checkingAnnouncementPermission) return
@@ -277,41 +355,59 @@ export default function CreatePostScreen() {
     }
   }, [checkingAnnouncementPermission, sessionGeneration])
 
+  const saveSnapshot = useCallback((payload: DraftPayload, ensureCurrent: () => void) =>
+    saveReplay.save(payload, async (snapshot) => {
+      const id = lifecycleEditId.current
+      const before = draftAcknowledged.current
+      ensureCurrent()
+      const saved = draftProtocol.current === 'v2' && id
+        ? (await saveOwnerDraft(id, before?.version ?? null, snapshot)).draft
+        : draftProtocol.current === 'legacy'
+          ? await saveLegacyDraft(before, snapshot)
+          : null
+      ensureCurrent()
+      if (!saved) throw new Error('DRAFT_SYNC_UNAVAILABLE')
+      draftAcknowledged.current = saved
+      draftKey.current = draftPayloadKey(snapshot)
+      return saved
+    }, error => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429),
+  [saveReplay])
+
   const saveDraft = useCallback(async () => {
-    if (!hydrated.current || !boardId || editPostId || savingDraftRef.current) return
-    const generation = sessionGenerationRef.current
-    const content = richContentToPlainText(richContent)
+    if (!hydrated.current || !boardId || editPostId || draftBusy.current || blockedRef.current || submitAttempt.current) return
+    const persistedUrls = attachments.flatMap(item => item.remoteUrl ? [item.remoteUrl] : [])
     const hasFallback = attachments.some(item => item.staticLiveFallback && !item.remoteUrl)
-    const persistedUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
-    if (!hasFallback && !shouldPersistPostDraft({ title, content, imageUrls: persistedUrls })) return
-    savingDraftRef.current = true
+    const initial = makeDraftPayload(boardId, title, richContent, persistedUrls, publishMode, scheduledLocal, expiryType)
+    if (!hasFallback && (!shouldPersistPostDraft(initial) || (!saveReplay.hasPending && draftPayloadKey(initial) === draftKey.current))) return
+    draftBusy.current = true
     setSaving(true)
+    setNotice(previous => previous === LIVE_PHOTO_STATIC_NOTICE ? previous : null)
+    const generation = sessionGenerationRef.current
+    const ensure = () => {
+      if (!mounted.current || generation !== sessionGenerationRef.current) throw new Error('DRAFT_SESSION_ENDED')
+    }
     try {
       const imageUrls = (await Promise.all(attachments.map(async item => {
         if (item.remoteUrl) return item.remoteUrl
         return item.staticLiveFallback ? await uploadForDraftRef.current(item) : null
       }))).filter((url): url is string => Boolean(url))
-      if (!mounted.current || generation !== sessionGenerationRef.current) return
-      if (!shouldPersistPostDraft({ title, content, imageUrls })) return
-      const response = await phase4Api.saveDraft({
-        expectedVersion: draftVersion,
-        boardId,
-        title,
-        content,
-        richContent,
-        imageUrls,
-      })
-      setDraftVersion(response.draft.version)
+      ensure()
+      const payload = makeDraftPayload(boardId, title, richContent, imageUrls, publishMode, scheduledLocal, expiryType)
+      if (!shouldPersistPostDraft(payload) || (!saveReplay.hasPending && draftPayloadKey(payload) === draftKey.current)) return
+      await saveSnapshot(payload, ensure)
       setNotice(previous => previous === LIVE_PHOTO_STATIC_NOTICE ? previous : '草稿已同步')
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) setNotice('草稿已在其他设备更新，请重新打开草稿')
-      else setNotice(getUserFacingErrorMessage(error, '草稿同步失败，稍后可重试'))
+      if (!mounted.current || generation !== sessionGenerationRef.current) return
+      if (error instanceof ApiError && error.status === 409) {
+        blockedRef.current = true
+        setDraftBlocked(true)
+        setNotice('草稿已在其他设备更新或删除，当前内容仍保留在本页。请返回草稿箱重新打开。')
+      } else setNotice(getUserFacingErrorMessage(error, '草稿同步失败，内容已保留，可稍后重试。'))
     } finally {
-      savingDraftRef.current = false
+      draftBusy.current = false
       if (mounted.current && generation === sessionGenerationRef.current) setSaving(false)
     }
-  }, [attachments, boardId, draftVersion, editPostId, richContent, title])
-
+  }, [attachments, boardId, editPostId, expiryType, publishMode, richContent, saveReplay, saveSnapshot, scheduledLocal, title])
   useEffect(() => {
     saveRef.current = saveDraft
   }, [saveDraft])
@@ -320,19 +416,55 @@ export default function CreatePostScreen() {
     if (status === 'authenticated') void load()
   }, [load, sessionGeneration, status])
 
+  const recheckDraft = useCallback(async () => {
+    const id = lifecycleEditId.current
+    const version = draftAcknowledged.current?.version
+    if (!id || !version || draftProtocol.current !== 'v2' || !hydrated.current || blockedRef.current || draftBusy.current || rechecking.current || saveReplay.hasPending) return
+    const generation = sessionGenerationRef.current
+    const isCurrent = () => mounted.current && generation === sessionGenerationRef.current && !draftBusy.current
+      && draftAcknowledged.current?.version === version
+    rechecking.current = true
+    try {
+      const checked = await listOwnerDrafts({ ids: [id] })
+      if (!isCurrent()) return
+      const row = checked.rows.find(item => item.id === id)
+      if (!row || row.state !== 'ACTIVE' || row.version !== version || !checked.writesEnabled) {
+        if (submitAttempt.current && (row?.state === 'SUBMITTING' || row?.state === 'PUBLISHED')) {
+          setNotice(row.state === 'PUBLISHED' ? '已收到发布结果，可以再次点发布确认原结果。' : '正在处理原提交，可返回草稿箱查看。')
+          return
+        }
+        blockedRef.current = true
+        setDraftBlocked(true)
+        setNotice(row?.state === 'SUBMITTING' ? '草稿正在处理中，请返回草稿箱查看。' : '草稿已更新或已结束，当前内容仍保留在本页。请返回草稿箱刷新。')
+      }
+    } catch {
+      // Lack of network is not terminal; retries stay bound to the same draft/version.
+    } finally { rechecking.current = false }
+  }, [saveReplay])
+
+  useFocusEffect(useCallback(() => {
+    if (editPostId) return
+    void recheckDraft()
+    const app = AppState.addEventListener('change', state => { if (state === 'active') void recheckDraft().then(() => saveRef.current()) })
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void recheckDraft().then(() => saveRef.current())
+    }, 15000)
+    return () => { app.remove(); clearInterval(timer) }
+  }, [editPostId, recheckDraft]))
+
   useEffect(() => {
     if (!textCardTextEdited) setTextCardText(title)
   }, [textCardTextEdited, title])
 
   useEffect(() => {
-    if (!hydrated.current || !boardId || editPostId) return
+    if (!hydrated.current || !boardId || editPostId || draftBlocked || submitPending) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
     const content = richContentToPlainText(richContent)
     const imageUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
     if (!shouldPersistPostDraft({ title, content, imageUrls })) return
     saveTimer.current = setTimeout(() => { void saveRef.current() }, 1000)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
-  }, [attachments, boardId, editPostId, richContent, title])
+  }, [attachments, boardId, draftBlocked, editPostId, expiryType, publishMode, richContent, scheduledLocal, submitPending, title])
 
   const pickImages = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
@@ -598,17 +730,20 @@ export default function CreatePostScreen() {
   }
 
   const publish = async () => {
-    if (publishing) return
+    if (publishing || draftBusy.current || blockedRef.current) return
+    const priorAttempt = submitAttempt.current
     const cleanTitle = title.trim()
     const cleanContent = richContentToPlainText(richContent)
-    if (!boardId) return setErrorMessage('请选择可发布分区')
-    if (cleanTitle.length < 3) return setErrorMessage('标题不能少于 3 个字')
-    if (cleanContent.length < 5) return setErrorMessage('正文不能少于 5 个字')
-    if (!editPostId && publishMode === 'SCHEDULED') {
+    if (!priorAttempt && !boardId) return setErrorMessage('请选择可发布分区')
+    if (!priorAttempt && cleanTitle.length < 3) return setErrorMessage('标题不能少于 3 个字')
+    if (!priorAttempt && cleanContent.length < 5) return setErrorMessage('正文不能少于 5 个字')
+    if (!priorAttempt && !editPostId && publishMode === 'SCHEDULED') {
       const validation = validatePostSchedule(scheduledLocal, canScheduleNextDay)
       if (validation.error) return setErrorMessage(postScheduleErrorMessage(validation.error))
     }
     setErrorMessage(null)
+    draftBusy.current = true
+    if (saveTimer.current) clearTimeout(saveTimer.current)
     setPublishing(true)
     const generation = sessionGenerationRef.current
     const ensureCurrentSubmission = () => {
@@ -636,17 +771,53 @@ export default function CreatePostScreen() {
         router.back()
         return
       }
-      const urls: string[] = []
-      for (const item of attachments) {
-        ensureAttachment(item)
-        urls.push(await uploadOne(item))
-        ensureAttachment(item)
+      let attempt = priorAttempt
+      if (!attempt) {
+        const urls: string[] = []
+        for (const item of attachments) {
+          ensureAttachment(item)
+          urls.push(await uploadOne(item))
+          ensureAttachment(item)
+        }
+        ensureCurrentSubmission()
+        const protocol = draftProtocol.current
+        if (!protocol) throw new Error('DRAFT_SYNC_UNAVAILABLE')
+        const snapshot = makeDraftPayload(boardId, cleanTitle, richContent, urls, publishMode, scheduledLocal, expiryType)
+        const draft = await saveSnapshot(snapshot, ensureCurrentSubmission)
+        const scheduleFields = postPublishModePayload(publishMode, scheduledLocal, expiryType, canScheduleNextDay)
+        attempt = { createKey: randomUUID().toLowerCase(), protocol, draft,
+          payload: { boardId, title: cleanTitle, content: cleanContent, richContent, imageUrls: urls, ...scheduleFields } }
+        submitAttempt.current = attempt
+        setSubmitPending(true)
       }
+      const response = await publishOwnerDraft(attempt)
       ensureCurrentSubmission()
-      const scheduleFields = postPublishModePayload(publishMode, scheduledLocal, expiryType, canScheduleNextDay)
-      const response = await phase4Api.createPost({ boardId, title: cleanTitle, content: cleanContent, richContent, imageUrls: urls, ...scheduleFields })
-      await phase4Api.deleteDraft().catch(() => undefined)
-      if (scheduleFields.publishMode === 'SCHEDULED') {
+      if (response.videoProcessingStatus === 'PROCESSING') {
+        setNotice('正在处理原提交，草稿已保留。可返回草稿箱查看。')
+        return
+      }
+      if (response.videoProcessingStatus === 'FAILED') {
+        const check = attempt.protocol === 'v2' ? await listOwnerDrafts({ ids: [attempt.draft.id] }) : null
+        ensureCurrentSubmission()
+        if (check?.rows.some(row => row.id === attempt.draft.id && row.state === 'ACTIVE')) {
+          blockedRef.current = true
+          setDraftBlocked(true)
+        }
+        setNotice('处理未完成，原草稿已保留。请返回草稿箱确认后重新编辑。')
+        return
+      }
+      if (attempt.protocol === 'v2') {
+        const confirmed = await listOwnerDrafts({ ids: [attempt.draft.id] })
+        ensureCurrentSubmission()
+        if (!confirmed.rows.some(row => row.id === attempt!.draft.id && row.state === 'PUBLISHED')) {
+          setNotice('正在确认原发布结果，草稿内容已保留。')
+          return
+        }
+      }
+      blockedRef.current = true
+      submitAttempt.current = null
+      setSubmitPending(false)
+      if (attempt.payload.publishMode === 'SCHEDULED') {
         Alert.alert('已提交定时发布', response.message || '帖子已提交，审核通过后将按计划时间发布。', [
           { text: '查看待发布内容', onPress: () => router.replace('/scheduled-posts') },
           { text: '稍后查看', style: 'cancel', onPress: () => router.back() },
@@ -655,9 +826,25 @@ export default function CreatePostScreen() {
       }
       router.replace(postDetailRoute(response.post.id, user?.uid))
     } catch (error) {
-      setErrorMessage(getUserFacingErrorMessage(error, '发布失败，当前内容已保留'))
+      if (!mounted.current || generation !== sessionGenerationRef.current) return
+      const attempt = submitAttempt.current
+      if (!attempt && !editPostId && error instanceof ApiError && error.status === 409) {
+        blockedRef.current = true
+        setDraftBlocked(true)
+      }
+      if (attempt && !priorAttempt && error instanceof ApiError && [400, 403, 422].includes(error.status)) {
+        const check = await listOwnerDrafts(attempt.protocol === 'v2' ? { ids: [attempt.draft.id] } : {}).catch(() => null)
+        if (!mounted.current || generation !== sessionGenerationRef.current) return
+        const stillActive = attempt.protocol === 'v2'
+          ? check?.rows.some(row => row.id === attempt.draft.id && row.state === 'ACTIVE' && row.version === attempt.draft.version)
+          : check?.protocol === 'legacy' && check.legacy?.id === attempt.draft.id && check.legacy.version === attempt.draft.version
+              && check.legacy.updatedAt === attempt.draft.updatedAt
+        if (stillActive) { submitAttempt.current = null; setSubmitPending(false) }
+      }
+      setErrorMessage(getUserFacingErrorMessage(error, '暂未确认发布，当前内容已保留。'))
     } finally {
-      setPublishing(false)
+      draftBusy.current = false
+      if (mounted.current && generation === sessionGenerationRef.current) setPublishing(false)
     }
   }
 
@@ -676,7 +863,7 @@ export default function CreatePostScreen() {
     onRetryUpload={retryTextCardUpload}
   />
 
-  const hasDraftContent = shouldPersistPostDraft({
+  const hasDraftContent = attachments.some(item => item.staticLiveFallback && !item.remoteUrl) || shouldPersistPostDraft({
     title,
     content: richContentToPlainText(richContent),
     imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
@@ -690,7 +877,7 @@ export default function CreatePostScreen() {
         {editPostId ? <View style={styles.topActionSpacer} /> : <View style={styles.attachmentActions}><Pressable onPress={() => router.push('/scheduled-posts')}><Text style={[styles.action, { color: theme.colors.accent }]}>定时发布</Text></Pressable><Pressable onPress={() => router.push('/drafts')}><Text style={[styles.action, { color: theme.colors.accent }]}>草稿</Text></Pressable></View>}
       </View>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView pointerEvents={publishing || submitPending ? 'none' : undefined} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>分区</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
             {boards.map((board) => <Pressable key={board.id} onPress={() => setBoardId(board.id)} style={[styles.chip, { borderColor: board.id === boardId ? theme.colors.accent : theme.colors.border, backgroundColor: board.id === boardId ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: board.id === boardId ? theme.colors.accent : theme.colors.textMuted }}>{board.name}</Text></Pressable>)}
@@ -724,9 +911,9 @@ export default function CreatePostScreen() {
             </View>
           </> : null}
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>标题</Text>
-          <TextInput maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
+          <TextInput editable={!publishing && !submitPending} maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
           <Text style={[styles.label, { color: theme.colors.textMuted }]}>正文</Text>
-          <PostRichTextEditor value={richContent} onChange={setRichContent} onPickImage={pickRichImage} disabled={publishing} />
+          <PostRichTextEditor value={richContent} onChange={setRichContent} onPickImage={pickRichImage} disabled={publishing || submitPending} />
           <View style={styles.sectionHeader}>
             <Text style={[styles.label, { color: theme.colors.textMuted }]}>图片 {attachments.length}/{MAX_IMAGES}</Text>
             <View style={styles.attachmentActions}>
@@ -750,8 +937,8 @@ export default function CreatePostScreen() {
           {notice ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{notice}{saving ? '…' : ''}</Text> : null}
           {errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
           <View style={styles.buttons}>
-            {editPostId ? null : <Pressable disabled={saving || publishing || !hasDraftContent} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving || !hasDraftContent ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
-            <Pressable disabled={publishing} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : publishMode === 'SCHEDULED' ? '提交定时发布' : '发布'}</Text>}</Pressable>
+            {editPostId ? null : <Pressable disabled={saving || publishing || draftBlocked || submitPending || !hasDraftContent} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving || !hasDraftContent ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
+            <Pressable disabled={publishing || saving || draftBlocked} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : submitPending ? '确认发布结果' : publishMode === 'SCHEDULED' ? '提交定时发布' : '发布'}</Text>}</Pressable>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

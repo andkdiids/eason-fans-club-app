@@ -76,9 +76,9 @@ test('Android Release signing plugin is registered in app config and keeps crede
   const source = readFileSync(join(projectRoot, 'plugins/withAndroidReleaseSigning.js'), 'utf8')
 
   assert.ok(appConfig.expo.plugins.includes('./plugins/withAndroidReleaseSigning'))
-  assert.equal(appConfig.expo.version, '1.0.0-beta.43')
+  assert.equal(appConfig.expo.version, '1.0.0-beta.44')
   assert.equal(appConfig.expo.android.package, 'fans.ecfc.app')
-  assert.equal(appConfig.expo.android.versionCode, 56)
+  assert.equal(appConfig.expo.android.versionCode, 57)
   assert.ok(appConfig.expo.plugins.some((plugin: unknown) => Array.isArray(plugin) && plugin[0] === 'expo-sensors'))
   assert.match(source, /System\.getenv\(name\)/)
   assert.match(source, /storePassword = ecfcReleaseKeystorePassword/)
