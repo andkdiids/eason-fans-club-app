@@ -18,7 +18,7 @@ function box(type: string, content: Uint8Array) {
   return bytes
 }
 
-test('selection preserves mixed media order, reports missing pairs and cleans extracted temporary files on failure', () => {
+test('selection preserves mixed media order, keeps readable stills when paired metadata is missing or broken and isolates unreadable entries', () => {
   const files = new Map<string, Uint8Array>()
   const mp4 = box('ftyp', Buffer.from('isom\0\0\0\0'))
   const heicStill = box('ftyp', Buffer.from('heic\0\0\0\0'))
@@ -63,7 +63,7 @@ test('selection preserves mixed media order, reports missing pairs and cleans ex
   runInNewContext(js, { module, exports: module.exports, require: (name: string) => modules[name], Uint8Array })
   const asset = (uri: string, mimeType?: string) => ({ uri, mimeType, type: 'image' })
   const result = module.exports.classifyPostSelection([asset('still.png'), asset('motion.heic', 'image/heic'), asset('motion.jpg', 'image/jpeg'), asset('missing.jpg', 'image/jpeg')])
-  assert.deepEqual(Array.from(result.media, item => [item.asset.uri, item.kind]), [['still.png', 'image'], ['motion.heic', 'live-photo'], ['motion.jpg', 'live-photo']])
+  assert.deepEqual(Array.from(result.media, item => [item.asset.uri, item.kind]), [['still.png', 'image'], ['motion.heic', 'live-photo'], ['motion.jpg', 'live-photo'], ['missing.jpg', 'image']])
   assert.equal(result.missingVideo, true)
   assert.equal(result.media[1].size, files.get('motion.heic')!.length)
   assert.deepEqual(files.get(result.media[1].extracted!.coverUri), heicStill)
@@ -85,14 +85,19 @@ test('selection preserves mixed media order, reports missing pairs and cleans ex
   const mismatch = module.exports.classifyPostSelection([
     { ...asset('missing.jpg', 'image/jpeg'), type: 'livePhoto', pairedVideoAsset: { uri: 'wrong.mov', mimeType: 'video/quicktime', type: 'video' } },
   ])
-  assert.equal(mismatch.media.length, 0)
+  assert.equal(mismatch.media.length, 1)
+  assert.equal(mismatch.media[0].kind, 'image')
   assert.equal(mismatch.missingVideo, true)
 
   const embedded = module.exports.classifyPostSelection([{ ...asset('motion.heic', 'image/heic'), type: 'livePhoto' }])
   assert.equal(embedded.media[0].kind, 'live-photo')
   assert.equal(embedded.missingVideo, false)
 
-  const before = [...files.keys()].sort()
-  assert.throws(() => module.exports.classifyPostSelection([asset('motion.heic', 'image/heic'), asset('broken.heic', 'image/heic')]), /HEIC_INVALID_BOX/)
-  assert.deepEqual([...files.keys()].sort(), before, 'failed selection must remove its own temporary extraction')
+  const broken = module.exports.classifyPostSelection([asset('motion.heic', 'image/heic'), asset('broken.heic', 'image/heic'), asset('lost.jpg', 'image/jpeg'), asset('still.png')])
+  assert.deepEqual(Array.from(broken.media, item => [item.asset.uri, item.kind]), [['motion.heic', 'live-photo'], ['broken.heic', 'image'], ['still.png', 'image']])
+  assert.equal(broken.missingVideo, true)
+  assert.equal((broken as {unreadable?: number}).unreadable, 1)
+  const noClip = module.exports.classifyPostSelection([{ ...asset('still.png', 'image/png'), type: 'livePhoto' }])
+  assert.equal(noClip.media[0].kind, 'image')
+  assert.equal(noClip.missingVideo, true)
 })
