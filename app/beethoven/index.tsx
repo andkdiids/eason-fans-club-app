@@ -11,6 +11,7 @@ import { BeethovenSession, useBeethovenSession } from '@/src/features/beethoven/
 import { readLocalBeethovenDraft, type LocalBeethovenDraft } from '@/src/features/beethoven/core/local-draft'
 import { beethovenProjectApi, type StudioProjectSummary } from '@/src/features/beethoven/core/project-api'
 import { normalizeBeadProjectData } from '@/src/features/beethoven/core/compat'
+import { CREATOR_REVENUE_ROUTE } from '@/src/features/beethoven/core/revenue'
 
 function MiniPattern({ draft }: { draft: LocalBeethovenDraft }) {
   const theme = useAppTheme()
@@ -147,6 +148,12 @@ export default function BeethovenHomeScreen() {
           </Pressable>
         ) : null}
 
+        {status === 'authenticated' ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push(CREATOR_REVENUE_ROUTE)} style={[styles.resumeRow, { borderBottomColor: theme.colors.border }]}>
+            <Text style={[styles.resumeTitle, { color: theme.colors.text }]}>我的收益</Text>
+            <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+          </Pressable>
+        ) : null}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>最近作品</Text>
           {projects.length > 0 ? <Text style={[styles.sectionNote, { color: theme.colors.textMuted }]}>最近更新</Text> : null}

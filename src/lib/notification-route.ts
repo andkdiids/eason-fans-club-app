@@ -1,10 +1,11 @@
 import { profileRouteForUid } from '@/src/lib/user-identity'
 import type { AppNotification } from '@/src/types/notification'
+import { CREATOR_REVENUE_ROUTE } from '@/src/features/beethoven/core/revenue'
 
 const FRIEND_REQUEST_KEY_PREFIX = 'friend-request:'
 const FRIEND_REQUEST_ACCEPTED_KEY_PREFIX = 'friend-request-accepted:'
 
-export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'shun-master' | 'clinic' | 'anywhere-door' | 'unsupported'
+export type NotificationTargetKind = 'friend-requests' | 'profile' | 'post' | 'message' | 'activity' | 'topic-activity' | 'admin-review' | 'shun-master' | 'clinic' | 'anywhere-door' | 'beethoven-revenue' | 'unsupported'
 
 export type NotificationRouteResolution = {
   targetKind: NotificationTargetKind
@@ -15,6 +16,7 @@ export type NotificationRouteResolution = {
     | { pathname: '/anywhere-door/[postId]'; params: { postId: string; comment?: string } }
     | '/friend-requests'
     | '/admin/reviews'
+    | typeof CREATOR_REVENUE_ROUTE
     | { pathname: '/post/[postId]'; params: { postId: string } }
     | { pathname: '/user/[uid]'; params: { uid: string } }
     | { pathname: '/messages/[conversationId]'; params: { conversationId: string } }
@@ -61,9 +63,13 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
     return { targetKind: 'friend-requests', resolvedRoute: '/friend-requests', route: '/friend-requests' }
   }
 
-  const url = internalUrl(item.targetUrl || item.link)
+  const target = item.targetUrl || item.link
+  const url = internalUrl(target)
   if (!url) return unsupported()
   const path = url.pathname
+  if (path === '/studio/revenue' && url.origin === 'https://mobile.invalid' && /^\/studio\/revenue(?:[?#]|$)/.test(target || '')) {
+    return { targetKind: 'beethoven-revenue', resolvedRoute: CREATOR_REVENUE_ROUTE, route: CREATOR_REVENUE_ROUTE }
+  }
   const socialPost = path.match(/^\/anywhere-door\/([a-zA-Z0-9_-]{1,191})$/)?.[1]
   if (socialPost) {
     const comment = url.hash.match(/^#comment-([a-zA-Z0-9_-]{1,191})$/)?.[1]

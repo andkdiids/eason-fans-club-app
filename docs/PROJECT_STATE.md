@@ -107,3 +107,14 @@ Web PR #243 已同步最新 main 并恢复 CI 旧产物覆盖修复，正在对�
 - Deterministic simulated native-codec frame clock tests cover uneven delays/first frame/repetition/end; UID and placement tests cover invalid or missing frames; actual device decoding/animated alpha visual review, animated WebP on iOS, all avatar surfaces and Web-specific custom frame effect templates are not validated.
 - Exact remote 1fd31a4 Mobile checks run 51156099704 passed Android generate/native compilation, TypeScript and lint but failed full tests. Local exact-tree run reproduced one failure: beta8-artwork-motion's whole-material no-state-update assertion matched the newly named setter used only for an authorization response. The authorization lifecycle is now a dedicated focus/session hook (no frame/timer scheduling); original regression assertion remains unchanged. Added runtime hook test for stale account detail, unfocused motion fetch, valid response and account-key invalidation.
 - #54 后续候选基于已保护合并的 #51 配置（1.0.0-beta.44/code57）；发帖富文本保留原图 GIF 入口与草稿提交未决时禁止编辑的条件。既有 beta44 正式制品仍只包含草稿生命周期；这条候选没有用于发布。 本地 TypeScript 及原生动态素材、草稿管理和发表回执定向测试 20/20 通过；不代表 iOS/Android 真机视觉体验通过。
+
+## 2026-12-19 创作者收益 App V2 候选
+- 原生「贝多芬与我」增加本人收益入口；站内收益通知将 Web 的固定目标映射到同一原生页面，不传入创作者 UID。
+- 复用当前 App 认证会话和 Web 本人收益只读接口；旧版或不可用后端显示明确提示，不展示虚假零余额。需要对应 Web 版本支持 Bearer。
+- 未推送、未构建正式 APK、未修改线上版本。Android/iOS 真机及正式联调待验；本地检查以提交记录为准。
+- 本地定向 31/31、全仓 TypeScript 与变更 ESLint 通过。含收益页组件夹具，检查账号切换丢弃旧回包及 401/404 重试；不是物理设备验收。
+
+## 2026-12-23 创作者收益 App V2 续接
+
+- #49 ec602703 原 CI 50497132104 通过；当前官方 master 4a5294c（App beta.43/code56）已合入，保持 #50 实况降级和 #53 原生口令红包，不含草稿 #51 或其他业务。正式 Web #502 接口 owner-only，复用真实字段完善月度额度、每周预计、待发/结余、作品/日期/结算分页和底薪账本状态显示。
+- 新增实际原生组件验证（旧回包隔离、401/404 重试、正确额度、筛选及分页）和真实 localhost HTTP 读接口夹具（合成 Bearer、#502 wire 格式，无正式用户）。定向含原生口令红包与实况降级 32/32，TypeScript 与变更 ESLint 通过。待最终托管 CI、正式认证联调和真机验收；未发布 APK、改版本、发放奖励或更改账务。
