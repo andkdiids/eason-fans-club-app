@@ -76,13 +76,11 @@ test('published posts and favorites use the real Bearer profile module API with 
   assert.match(profileV7, /profileApi\.module\(uid, 'favorites'\)/)
 })
 
-test('cloud draft reuses the existing single-draft contract and editor; no second draft store is added', () => {
+test('cloud drafts retain the authenticated legacy read and open the exact selected draft in the shared composer', () => {
   assert.match(phase4Api, /draft: \(\) => apiClient\.get<DraftResponse>\('\/api\/posts\/draft', \{ authenticated: true \}\)/)
-  assert.match(phase4Api, /saveDraft:[\s\S]*authenticated: true/)
-  assert.match(phase4Api, /deleteDraft:[\s\S]*authenticated: true/)
-  assert.match(draftScreen, /const \[draft, setDraft\] = useState<CloudDraft \| null>/)
-  assert.match(draftScreen, /router\.push\('\/create-post'\)/)
-  assert.match(createPost, /const \[boardResponse, draftResponse\] = await Promise\.all\(\[phase4Api\.boards\(\), phase4Api\.draft\(\)\]\)/)
+  assert.doesNotMatch(phase4Api, /\bdeleteDraft\s*:/)
+  assert.match(draftScreen, /pathname: '\/create-post', params: legacy \? \{ legacyDraftId: draft\.id \} : \{ lifecycleDraftId: draft\.id \}/)
+  assert.match(createPost, /listOwnerDrafts\(/)
   assert.match(profile, /const response = await phase4Api\.draft\(\)/)
   assert.match(profile, /router\.push\('\/create-post'\)/)
   assert.deepEqual(PROFILE_POST_SECTIONS.map((section) => section.label), ['合集', '收藏', '浏览历史'])
