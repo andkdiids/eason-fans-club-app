@@ -95,3 +95,26 @@ Web PR #243 已同步最新 main 并恢复 CI 旧产物覆盖修复，正在对�
 - 最新集成基线 bf3b1009bc5c887c2e81a85baa44dd79e5e87650：草稿真实组件/逻辑、Phase4、Profile 及原生红包定向回归 38/38 通过，TypeScript 与变更 ESLint 通过。隔离夹具不代替真实跨端 HTTP、真机或生产验收。Web #516/#517/#518 仍待合并、联调与分阶段开关发布；本轮不启用正式删除、改真实草稿或发布 APK。
 
 - 续接审计补齐了旧单例与 V2 草稿并存时的长按、全选/取消全选和单删。只有确认后按原 ID/version 迁移旧草稿，并随其他已选项按精确批次删除；迁移版本不符则不发送 DELETE，已确认终态不能被陈旧列表复活。新增真实组件四场景及 127.0.0.1 HTTP 隔离夹具（Web #516 序列化形状，真实 Native ApiClient/Bearer；不是 Web 服务端或真机），验证另一 owner 不可见/不可删、过期版本拒绝、丢响应查询终态及幂等重试只删除一次。最终 42/42 定向回归、TypeScript 和修改文件 ESLint 通过。
+
+### 2026-12-23 — Native original GIF and authorized badge motion candidate
+- Based on beta.43 official master; no version or signing change.
+- Profile avatar/background and rich-text inline media offer explicit original GIF selection (quality 1, no crop), validate GIF87a/GIF89a and pass selected file bytes to existing multipart APIs. Ordinary crop/quality remains unchanged.
+- Standard post picker explicitly disables crop. Detail-only motion uses existing server hasMotion/visibility/ownership gates and authenticated motion endpoint; gallery keeps server poster. Focus/session change discards late motion responses; errors use static poster.
+- This is not proof of animated WebP playback, combined native detail GIF+foil, exact OS picker/device decoding, or true-device performance; native ordinary badge detail previously had no foil. Existing Skia foil rendering elsewhere is unchanged. No production API change or APK publish.
+### Native dynamic visual follow-up for #54
+- Authorized public owned badge viewer now uses Skia native animated codec and a dedicated per-frame clock rather than the stock fixed-first-duration hook. The first frame is shown before decoding next; currentFrameDuration and native -1 termination are respected, encoded loop/disposal managed by Skia. Same shared decoded frame is painted and used for the existing specular alpha mask; existing viewer aura, stars, tilt, static gallery and draw logic preserved. Background pauses; focus loss, closing, or account generation change invalidates the source.
+- Profile avatar frame reads only the server public equipped-frame map for the exact UID; uses existing Web placement formula and native transparent contain image. Android Expo prebuild enables the Fresco gif/webp/animated-webp codecs. No new service, no production or version changes.
+- Deterministic simulated native-codec frame clock tests cover uneven delays/first frame/repetition/end; UID and placement tests cover invalid or missing frames; actual device decoding/animated alpha visual review, animated WebP on iOS, all avatar surfaces and Web-specific custom frame effect templates are not validated.
+- Exact remote 1fd31a4 Mobile checks run 51156099704 passed Android generate/native compilation, TypeScript and lint but failed full tests. Local exact-tree run reproduced one failure: beta8-artwork-motion's whole-material no-state-update assertion matched the newly named setter used only for an authorization response. The authorization lifecycle is now a dedicated focus/session hook (no frame/timer scheduling); original regression assertion remains unchanged. Added runtime hook test for stale account detail, unfocused motion fetch, valid response and account-key invalidation.
+- #54 后续候选基于已保护合并的 #51 配置（1.0.0-beta.44/code57）；发帖富文本保留原图 GIF 入口与草稿提交未决时禁止编辑的条件。既有 beta44 正式制品仍只包含草稿生命周期；这条候选没有用于发布。 本地 TypeScript 及原生动态素材、草稿管理和发表回执定向测试 20/20 通过；不代表 iOS/Android 真机视觉体验通过。
+
+## 2026-12-19 创作者收益 App V2 候选
+- 原生「贝多芬与我」增加本人收益入口；站内收益通知将 Web 的固定目标映射到同一原生页面，不传入创作者 UID。
+- 复用当前 App 认证会话和 Web 本人收益只读接口；旧版或不可用后端显示明确提示，不展示虚假零余额。需要对应 Web 版本支持 Bearer。
+- 未推送、未构建正式 APK、未修改线上版本。Android/iOS 真机及正式联调待验；本地检查以提交记录为准。
+- 本地定向 31/31、全仓 TypeScript 与变更 ESLint 通过。含收益页组件夹具，检查账号切换丢弃旧回包及 401/404 重试；不是物理设备验收。
+
+## 2026-12-23 创作者收益 App V2 续接
+
+- #49 ec602703 原 CI 50497132104 通过；当前官方 master 4a5294c（App beta.43/code56）已合入，保持 #50 实况降级和 #53 原生口令红包，不含草稿 #51 或其他业务。正式 Web #502 接口 owner-only，复用真实字段完善月度额度、每周预计、待发/结余、作品/日期/结算分页和底薪账本状态显示。
+- 新增实际原生组件验证（旧回包隔离、401/404 重试、正确额度、筛选及分页）和真实 localhost HTTP 读接口夹具（合成 Bearer、#502 wire 格式，无正式用户）。定向含原生口令红包与实况降级 32/32，TypeScript 与变更 ESLint 通过。待最终托管 CI、正式认证联调和真机验收；未发布 APK、改版本、发放奖励或更改账务。

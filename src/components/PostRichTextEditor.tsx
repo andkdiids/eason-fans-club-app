@@ -9,6 +9,7 @@ type Props = {
   value: RichTextContent
   onChange: (value: RichTextContent) => void
   onPickImage?: () => Promise<string | null>
+  onPickGif?: () => Promise<string | null>
   disabled?: boolean
   testID?: string
 }
@@ -39,7 +40,7 @@ function nodeTitle(node: RichTextNode) {
   return `暂不支持编辑的内容（${node.type}），保存时将原样保留`
 }
 
-export function PostRichTextEditor({ value, onChange, onPickImage, disabled = false, testID = 'post-rich-text-editor' }: Props) {
+export function PostRichTextEditor({ value, onChange, onPickImage, onPickGif, disabled = false, testID = 'post-rich-text-editor' }: Props) {
   const theme = useAppTheme()
   const [activeBlock, setActiveBlock] = useState(0)
   const [linkOpen, setLinkOpen] = useState(false)
@@ -54,11 +55,11 @@ export function PostRichTextEditor({ value, onChange, onPickImage, disabled = fa
   const commit = (next: RichTextContent) => onChange(next)
   const applyMark = (type: 'bold' | 'italic' | 'strike') => commit(toggleRichTextMark(current, activeBlock, type))
 
-  const addImage = async () => {
-    if (!onPickImage || imageBusy) return
+  const addImage = async (picker = onPickImage) => {
+    if (!picker || imageBusy) return
     setImageBusy(true)
     try {
-      const url = await onPickImage()
+      const url = await picker()
       if (url) commit(appendRichTextImage(current, url))
     } finally {
       setImageBusy(false)
@@ -103,6 +104,7 @@ export function PostRichTextEditor({ value, onChange, onPickImage, disabled = fa
         <ToolbarButton label="1. 列表" onPress={() => commit(wrapRichTextBlock(current, activeBlock, 'orderedList'))} />
         <ToolbarButton label="链接" onPress={() => { setLinkUrl(''); setLinkOpen(true) }} />
         <ToolbarButton label={imageBusy ? '上传中…' : '图片'} disabled={!onPickImage || imageBusy} onPress={() => void addImage()} />
+        {onPickGif ? <ToolbarButton label="GIF" disabled={imageBusy} onPress={() => void addImage(onPickGif)} /> : null}
         <ToolbarButton label="＋段落" onPress={() => { const next = appendRichTextBlock(current); commit(next); setActiveBlock(next.content.length - 1) }} />
         <ToolbarButton label="分隔线" onPress={() => commit(appendRichTextBlock(current, 'horizontalRule'))} />
       </ScrollView>

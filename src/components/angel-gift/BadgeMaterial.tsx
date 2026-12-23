@@ -11,11 +11,14 @@ import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
 import { useBadgeImageUri, useBadgeSkiaImage } from './useBadgeImage'
+import { useOriginalBadgeFrames } from './useOriginalBadgeFrames'
+import { useAuthorizedBadgeMotion } from './useAuthorizedBadgeMotion'
 
 type ArtworkProps = {
   id: string; imageUrl: string | null; rarity: string; size: number; owned?: boolean
   mode: 'gallery' | 'viewer' | 'reveal'; reduced: boolean; active?: boolean
   clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number>
+  motionUri?: string | null
   revealProgress?: SharedValue<number>
   accessibilityLabel?: string
   onReady?: () => void; onLoadError?: (error: Error) => void
@@ -24,7 +27,7 @@ type ArtworkProps = {
 const SPECULAR_POSITIONS = [0, 0.28, 0.45, 0.5, 0.55, 0.72, 1]
 const SILHOUETTE_MATRIX = [0, 0, 0, 0, 0.12, 0, 0, 0, 0, 0.15, 0, 0, 0, 0, 0.2, 0, 0, 0, 1, 0]
 
-function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress, reduced }: Omit<ArtworkProps, 'imageUrl'> & { image: SkImage }) {
+function Specular({ image, size, id, rarity, mode, clock, rotateX, rotateY, revealProgress, reduced }: Omit<ArtworkProps, 'imageUrl'> & { image: SkImage | SharedValue<SkImage | null> }) {
   const travel = useSharedValue(-1.5)
   const material = useMemo(() => badgeFoilStyle(id, rarity, true), [id, rarity])
   const colors = useMemo(() => [material.specular + '00', material.specular + '08', material.specular + '60', material.specular, material.specular + '60', material.specular + '08', material.specular + '00'], [material.specular])
@@ -157,7 +160,25 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
   </View>
 }
 
+function AnimatedBadgeArtwork(props: ArtworkProps & { motionUri: string }) {
+  const frame = useOriginalBadgeFrames(props.motionUri)
+  const { image } = useBadgeSkiaImage(props.imageUrl, 'visible')
+  const artwork = useDerivedValue(() => frame.value ?? image)
+  const auraColors = useMemo(() => { const specular = badgeFoilStyle(props.id, props.rarity, true).specular; return [specular + '58', specular + '20', '#FFF8E800'] }, [props.id, props.rarity])
+  const auraOpacity = useDerivedValue(() => 0.1 + badgeTiltGlowIntensity(props.rotateX?.value ?? 0, props.rotateY?.value ?? 0) * 0.36)
+  return <View style={{ width: props.size, height: props.size }}>
+    <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Circle cx={props.size / 2} cy={props.size / 2} r={props.size * 0.47} opacity={auraOpacity}>
+        <RadialGradient c={vec(props.size / 2, props.size / 2)} r={props.size * 0.47} positions={[0, 0.52, 1]} colors={auraColors} />
+      </Circle>
+      <SkiaImage image={artwork} x={0} y={0} width={props.size} height={props.size} fit="contain" />
+      {props.owned && props.active ? <Specular {...props} image={artwork} /> : null}
+    </Canvas>
+    {props.owned ? <BadgeSparkles size={props.size} clock={props.clock} rotateX={props.rotateX} rotateY={props.rotateY} /> : null}
+  </View>
+}
 export function BadgeArtwork(props: ArtworkProps) {
+  if (props.mode === 'viewer' && props.owned && props.motionUri) return <AnimatedBadgeArtwork key={props.motionUri} {...props} motionUri={props.motionUri} />
   return props.mode === 'gallery' && props.owned !== false ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} active={props.owned === false ? false : props.active} />
 }
 
@@ -218,7 +239,7 @@ function BadgeMotionSensor({ sensorX, sensorY, sensorReady }: { sensorX: SharedV
   return null
 }
 
-const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, reduced, clock, onDiagnostic, onClose, statusLabel, description, controls }: { badge: AngelGiftVisibleBadge; size: number; width: number; enabled: boolean; reduced: boolean; clock: SharedValue<number>; onDiagnostic: (value: MotionDiagnostic) => void; onClose: () => void; statusLabel?: string; description?: string | null; controls?: ReactNode }) {
+const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, reduced, clock, onDiagnostic, onClose, statusLabel, description, controls, motionUri }: { badge: AngelGiftVisibleBadge; size: number; width: number; enabled: boolean; reduced: boolean; clock: SharedValue<number>; onDiagnostic: (value: MotionDiagnostic) => void; onClose: () => void; statusLabel?: string; description?: string | null; controls?: ReactNode; motionUri?: string | null }) {
   const sensorX = useSharedValue(0)
   const sensorY = useSharedValue(0)
   const sensorReady = useSharedValue(false)
@@ -334,7 +355,7 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
         <View style={[styles.viewerStack, controls ? { paddingBottom: 108 } : null]} pointerEvents="none">
           <View style={[styles.viewerArtwork, { width: size, height: size }]}>
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, badgeArtworkMotion]}>
-              <BadgeArtwork id={badge.id} imageUrl={badge.isHidden && !badge.isOwned ? null : badge.imageUrl} rarity={badge.rarity} size={size} owned={badge.isOwned} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
+              <BadgeArtwork id={badge.id} imageUrl={badge.isHidden && !badge.isOwned ? null : badge.imageUrl} rarity={badge.rarity} size={size} owned={badge.isOwned} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} motionUri={motionUri} active reduced={reduced} />
             </Animated.View>
           </View>
           <View style={styles.viewerInformation}>
@@ -362,13 +383,14 @@ export function OwnedBadgeViewer({ badge, reduced, enabled, clock, onClose, stat
   const cardWidth = Math.max(240, Math.min(screenWidth - 48, 400, (screenHeight - 56) / 1.5))
   const artworkSize = cardWidth * (controls ? 0.46 : 0.64)
   const [diagnostic, setDiagnostic] = useState<MotionDiagnostic | null>(null)
+  const motionUri = useAuthorizedBadgeMotion(badge, detailsVisible)
   const onDiagnostic = useCallback((value: MotionDiagnostic) => setDiagnostic(value), [])
   return <Modal visible transparent animationType={reduced ? 'none' : 'fade'} onRequestClose={detailsVisible && onDetailsBack ? onDetailsBack : onClose}>
     <GestureHandlerRootView style={styles.modalRoot} unstable_forceActive>
       <View style={styles.backdrop}>
         <Pressable accessibilityLabel="关闭勋章详情" onPress={onClose} style={StyleSheet.absoluteFill} />
         {detailsVisible ? <View accessibilityViewIsModal style={[styles.detailsPanel, { width: cardWidth, maxHeight: screenHeight - 80, backgroundColor: theme.colors.surface }]}>{details}</View> : <View style={{ width: cardWidth, height: cardWidth * 1.5 }}>
-          <MotionBadge badge={badge} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} onClose={onClose} statusLabel={statusLabel} description={description} controls={controls} />
+          <MotionBadge badge={badge} motionUri={motionUri} width={cardWidth} size={artworkSize} enabled={enabled} reduced={reduced} clock={clock} onDiagnostic={onDiagnostic} onClose={onClose} statusLabel={statusLabel} description={description} controls={controls} />
         </View>}
         {__DEV__ ? <Text pointerEvents="none" style={[styles.diagnostic, { color: theme.colors.text }]}>{diagnostic ? 'sensorX ' + diagnostic.sensorX.toFixed(1) + '°  sensorY ' + diagnostic.sensorY.toFixed(1) + '°\neffectiveTiltX ' + diagnostic.effectiveTiltX.toFixed(1) + '°  effectiveTiltY ' + diagnostic.effectiveTiltY.toFixed(1) + '°\nlightX ' + diagnostic.lightX.toFixed(2) + '  lightY ' + diagnostic.lightY.toFixed(2) + ' · sensor ' + (diagnostic.calibrated ? 'active' : 'static') : '等待 DeviceMotion 数据…'}</Text> : null}
       </View>

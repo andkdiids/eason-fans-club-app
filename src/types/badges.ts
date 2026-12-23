@@ -65,6 +65,7 @@ export type Badge = Omit<EquippedBadge, 'rarity' | 'obtainedAt'> & {
   isWearable: boolean
   isEnabled: boolean
   sortOrder: number
+  hasMotion?: boolean
   status: 'OBTAINED' | 'NOT_OBTAINED' | 'HIDDEN'
   obtainedAt: string | null
   expiresAt?: string | null

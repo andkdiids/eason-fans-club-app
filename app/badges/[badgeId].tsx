@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { ErrorView } from '@/src/components/ErrorView'
@@ -22,6 +22,26 @@ function DetailRow({ label, value }: { label: string; value?: string | null }) {
 }
 
 export default function BadgeDetailScreen() {
+  const { user, sessionGeneration } = useAuth()
+  const { badgeId } = useLocalSearchParams<{ badgeId: string }>()
+  return <BadgeDetailOwner key={JSON.stringify([user?.id, sessionGeneration, badgeId])} />
+}
+
+function BadgeDetailMotionImage({ badge }: { badge: Badge }) {
+  const [motionUri, setMotionUri] = useState<string | null>(null)
+  useFocusEffect(useCallback(() => {
+    let active = true
+    const generation = apiClient.getSessionGeneration()
+    setMotionUri(null)
+    void badgesApi.motion(badge).then(uri => {
+      if (active && generation === apiClient.getSessionGeneration()) setMotionUri(uri)
+    }).catch(() => undefined)
+    return () => { active = false; setMotionUri(null) }
+  }, [badge]))
+  return <BadgeImage badge={badge} size={112} motionUri={motionUri} />
+}
+
+function BadgeDetailOwner() {
   const theme = useAppTheme()
   const { user } = useAuth()
   const router = useRouter()
@@ -32,24 +52,31 @@ export default function BadgeDetailScreen() {
   const [pending, setPending] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const mutationLock = useRef(false)
+  const loadSequence = useRef(0)
 
   const load = useCallback(async (refresh = false) => {
     if (!badgeId || Array.isArray(badgeId)) return
+    const sequence = ++loadSequence.current
+    const generation = apiClient.getSessionGeneration()
+    const current = () => sequence === loadSequence.current && generation === apiClient.getSessionGeneration()
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setErrorMessage(null)
     try {
-      setBadge((await badgesApi.detail(badgeId)).badge)
+      const response = await badgesApi.detail(badgeId)
+      if (current()) setBadge(response.badge)
     } catch (error) {
+      if (!current()) return
+      setBadge(null)
       setErrorMessage(getUserFacingErrorMessage(error, '勋章详情暂时无法加载'))
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (current()) { setLoading(false); setRefreshing(false) }
     }
   }, [badgeId])
 
   useFocusEffect(useCallback(() => {
     void load()
+    return () => { loadSequence.current++ }
   }, [load]))
 
   const toggleEquip = async () => {
@@ -85,7 +112,7 @@ export default function BadgeDetailScreen() {
       <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>勋章详情</Text><View style={styles.topSpacer} /></View>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={[styles.hero, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <BadgeImage badge={badge} size={112} />
+          <BadgeDetailMotionImage badge={badge} />
           <Text style={[styles.name, { color: theme.colors.text }]}>{badge.name}</Text>
           {badge.status === 'OBTAINED' && badge.visibility === 'PUBLIC' && user ? <GlobalShareButton target={{ kind: 'badge', name: badge.name, rarityLabel: getBadgeRarityLabel(badge.rarity), uid: user.uid, ownerName: user.nickname, imageUrl: badge.imageUrl }} accessibilityLabel="分享公开勋章" /> : null}
           <Text style={[styles.status, { color: badge.status === 'OBTAINED' ? theme.colors.success : theme.colors.textMuted }]}>{badgeStatusLabel(badge)}</Text>
