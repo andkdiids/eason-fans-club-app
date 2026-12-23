@@ -24,7 +24,7 @@ import { profileApi, type ProfilePostCollection } from '@/src/api/profile'
 import { phase4Api, profileFromRecord } from '@/src/api/phase4'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { Avatar } from '@/src/components/Avatar'
+import { FramedAvatar } from '@/src/components/FramedAvatar'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { LiveMedia, stopLiveMedia } from '@/src/components/LiveMedia'
 import { livePhotoId } from '@/src/lib/live-media'
@@ -304,7 +304,7 @@ export function ProfileHero({
       <View style={styles.heroIdentityBlock}>
         <View style={styles.identityRow}>
           <View style={[styles.avatarFrame, { borderColor: hasCover ? theme.colors.mediaOverlayMuted : theme.colors.border }]}>
-            <Avatar uri={profile.avatarUrl} label={displayName} size={58} />
+            <FramedAvatar uid={profile.uid} uri={profile.avatarUrl} label={displayName} size={58} />
           </View>
           <View style={[styles.identityText, styles.identityTextLowered]} testID="profile-identity-text">
             <Text accessibilityRole="header" numberOfLines={1} style={[styles.identityName, textShadow, { color: nameColor }]}>{displayName}</Text>

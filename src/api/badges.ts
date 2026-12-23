@@ -1,6 +1,8 @@
 import { apiClient, type ApiClient } from '@/src/api/client'
+import { canRequestBadgeMotion, readBadgeMotion } from '@/src/lib/badge-motion'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import type {
+  Badge,
   BadgeCollection,
   BadgeDetailResponse,
   BadgeEquipmentMutationResponse,
@@ -22,6 +24,12 @@ export class BadgesApi {
 
   detail(badgeId: string) {
     return this.client.get<BadgeDetailResponse>(`/api/users/me/badges/${encodeURIComponent(badgeId)}`, { authenticated: true })
+  }
+
+  async motion(badge: Badge) {
+    if (!canRequestBadgeMotion(badge)) return null
+    const response = await this.client.get<unknown>(`/api/badges/${encodeURIComponent(badge.id)}/motion`, { authenticated: true })
+    return readBadgeMotion(response)
   }
 
   series(seriesId: string) {

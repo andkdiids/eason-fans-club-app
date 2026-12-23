@@ -66,6 +66,7 @@
         }
       ],
       "./plugins/withOptionalCameraFeature",
+      "./plugins/withAnimatedWebp",
       "./plugins/withAndroidReleaseSigning",
       [
         "expo-media-library",
