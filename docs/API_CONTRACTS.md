@@ -127,3 +127,11 @@ Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可
 - 旧单例更新带原 ID 和版本，发布带原 ID、版本与时间，不发无条件删除。V2 发布保留相同的创建请求标识，直到明确收到处理结果；只在精确确认已发布后退出当前编辑。
 - V2 批删单个请求至多 50 条并核对回执；较大选择分批，每批只按本次选中的原版本发送，未确认的条目保留。
 - 需先同步受支持的 Web 和 App 版本再开放正式写入；暂无真实跨端和真机验收。
+
+### 创作者收益 V2（Web #502 候选配套）
+
+- `GET /api/studio/frame-revenue`：复用 App Bearer 及 Web Cookie 会话；服务器仅依认证身份查本人，客户端不提交创作者或用户 ID。
+- 原生界面透传 `month`、`productId`、`page` 筛选。已到账从 `actual` 读取，`summary.thisWeekPending` 不计入到账，明细 `SETTLED` 表示已结算而非逐笔余额更新。
+- 原生可处理未部署端点、旧版缺少 `actual` 的响应和认证不可用；不自行推算、结算或写账。依赖对应 Web 版本先正式支持 Bearer。
+
+- 2026-12-23 复核正式 Web #502 / ea3feac：原生读取现有 month、date、productId、page、productPage、settlementPage，独立分页。月额度使用 summary.effective/cap/progress/remaining（与 actual.monthPaid 分开）；底薪行只在 pointLogId 存在且正到账值时标记已到账。累计待发、小数结余与历史结算采用服务端原字段。仅展示封顶前预计，不执行任何结算或账本写入。

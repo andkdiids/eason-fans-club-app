@@ -36,6 +36,16 @@ function notification(overrides: Partial<AppNotification> = {}): AppNotification
   }
 }
 
+test('creator salary notification opens the native owner-only revenue view', () => {
+  const target = resolveNotificationRoute(notification({ type: 'SYSTEM', targetUrl: '/studio/revenue?creatorId=ignored' }))
+  assert.equal(target.targetKind, 'beethoven-revenue')
+  assert.equal(target.route, '/beethoven/revenue')
+  const paths = ['//other.invalid/studio/revenue', '//mobile.invalid/studio/revenue', '/other/../studio/revenue', '/studio/revenues']
+  for (const targetUrl of paths) {
+    assert.equal(resolveNotificationRoute(notification({ type: 'SYSTEM', targetUrl })).route, null)
+  }
+})
+
 test('incoming and already-handled friend requests open the existing received requests screen', () => {
   const target = resolveNotificationRoute(notification())
   assert.equal(target.targetKind, 'friend-requests')
