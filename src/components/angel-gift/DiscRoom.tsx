@@ -28,7 +28,8 @@ import {
 } from 'react-native'
 import { getRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useFocusEffect } from 'expo-router'
-import Svg, { Circle, RadialGradient, Path, Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
+import Svg, { Circle, RadialGradient, Path, Defs, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg'
+import { BadgeFoilOverlay } from './BadgeMaterial'
 import { apiClient } from '@/src/api/client'
 import { env } from '@/src/config/env'
 import { motionAsset, parseClip, type Disc, type Shelf } from '@/src/lib/angel-cd'
@@ -93,7 +94,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#ffeed6af',
     borderRadius: 4,
-    backgroundColor: '#55363370',
+    backgroundColor: '#3a2c260f',
     overflow: 'hidden',
   },
   hole: {
@@ -157,19 +158,23 @@ const Glaze = memo(function Glaze({ foil = false }: { foil?: boolean }) {
               key={i}
               offset={i / 5}
               stopColor={c}
-              stopOpacity={(foil ? [0.45, 0.04, 0.42, 0.05, 0.25, 0.5] : [0.42, 0.01, 0.16, 0.01, 0.03, 0.22])[i]}
+              stopOpacity={(foil ? [0.26, 0.03, 0.26, 0.04, 0.18, 0.30] : [0.27, 0.01, 0.10, 0.02, 0.04, 0.14])[i]}
             />
           ))}
         </LinearGradient>
       </Defs>
       <Rect width="100%" height="100%" fill="url(#shine)" />
       {!foil && (
-        <Rect x="1%" y="1%" width="98%" height="98%" rx={3} stroke="#fff6df66" fill="none" strokeWidth={0.65} />
+        <>
+          <Rect x="1%" y="1%" width="98%" height="98%" rx={3} stroke="#fff6df88" fill="none" strokeWidth={0.65} />
+          <Rect x="1%" y="1%" width="98%" height="1.5%" fill="#faf0d440" />
+          <Rect x="97%" y="2%" width="2%" height="96%" fill="#faf0d430" />
+        </>
       )}
     </Svg>
   )
 })
-const Medal = memo(function Medal({ disc, active }: { disc: Disc; active: boolean }) {
+const Medal = memo(function Medal({ disc, active, size }: { disc: Disc; active: boolean; size: number }) {
   const [motion, setMotion] = useState<{ id: string; uri: string }>()
   const id = active && disc.motion ? disc.badgeId : undefined
   useEffect(() => {
@@ -188,7 +193,7 @@ const Medal = memo(function Medal({ disc, active }: { disc: Disc; active: boolea
       present = false
     }
   }, [id])
-  return id && motion?.id === id ? (
+  const artwork = id && motion?.id === id ? (
     <Image
       accessibilityLabel={disc.title}
       resizeMode="contain"
@@ -199,6 +204,12 @@ const Medal = memo(function Medal({ disc, active }: { disc: Disc; active: boolea
   ) : (
     <Art uri={disc.image} label={disc.title} />
   )
+  return <View style={StyleSheet.absoluteFill}>
+    {artwork}
+    {active && disc.owned !== false && disc.image ? <BadgeFoilOverlay id={disc.badgeId || disc.id}
+      imageUrl={disc.image.startsWith('/') && !disc.image.startsWith('//') ? env.apiBaseUrl + disc.image : disc.image}
+      rarity={disc.hidden ? 'LIMITED' : 'COMMON'} size={size} /> : null}
+  </View>
 })
 const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) {
   return (
@@ -223,25 +234,21 @@ const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) 
     </View>
   )
 })
+const SpinePrint = memo(function SpinePrint({ disc }: { disc: Disc }) {
+  const title = Array.from(disc.spine || disc.album || disc.title).slice(0, 24).join('')
+  return <Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 16 144" preserveAspectRatio="none">
+    <Defs><LinearGradient id="spineMetal"><Stop offset="0" stopColor="#10090d"/><Stop offset="0.48" stopColor="#48332d"/><Stop offset="1" stopColor="#0b090c"/></LinearGradient></Defs>
+    <Rect width="16" height="144" fill="url(#spineMetal)" />
+    <Path d="M1 0V144 M15 0V144" stroke="#e1c4a06b" strokeWidth="0.8" />
+    {['E','C','F','C'].map((letter, i) => <SvgText key={i} x="8" y={12 + i * 9} fill="#fae2bb" textAnchor="middle" fontSize="7" fontWeight="700">{letter}</SvgText>)}
+    <Path d="M3 45H13 M3 133H13" stroke="#ecd4b27a" strokeWidth="0.7" />
+    <SvgText x="8" y="51" fill="#e8d2b4" fontSize="7" transform="rotate(90 8 51)">{title}</SvgText>
+  </Svg>
+})
 const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boolean }) {
   return (
-    <View style={[styles.cover, { borderLeftWidth: 12, borderLeftColor: '#24191c' }]}>
-      <View
-        style={{
-          position: 'absolute',
-          left: -11,
-          top: 3,
-          bottom: 3,
-          width: 10,
-          flexDirection: 'row',
-          justifyContent: 'space-evenly',
-        }}
-      >
-        {[0, 1, 2].map((i) => (
-          <View key={i} style={{ width: 1, backgroundColor: '#f5dec166' }} />
-        ))}
-      </View>
-      <View style={styles.layer}>
+    <View style={styles.cover}>
+      <View style={[styles.layer, { left: '10%', right: 2 }]}>
         {empty ? (
           <View style={{ width: '83%', aspectRatio: 1 }}>
             <Well />
@@ -251,13 +258,13 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
         ) : (
           <View
             style={{
-              height: '82%',
+              height: '88%',
               aspectRatio: 1,
               overflow: 'hidden',
-              borderRadius: 200,
-              backgroundColor: '#876e58',
-              borderWidth: 2,
-              borderColor: disc.color,
+              borderRadius: 3,
+              backgroundColor: '#32242c',
+              borderWidth: 1,
+              borderColor: '#dac3a65c',
               alignItems: 'center',
               justifyContent: 'center',
             }}
@@ -270,8 +277,10 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
           </View>
         )}
       </View>
+      <View pointerEvents="none" style={{ position: 'absolute', left: '12%', right: '4%', top: '5%', bottom: '5%', borderWidth: 1, borderColor: '#eee3b837' }} />
       <Glaze />
-      <View style={{ position: 'absolute', bottom: 0, width: '100%', backgroundColor: '#160d11c9', padding: 3 }}>
+      <View style={{ position: 'absolute', left: 0, width: '10%', top: 0, bottom: 0 }}><SpinePrint disc={disc} /></View>
+      <View style={{ position: 'absolute', bottom: 2, left: '11%', right: 2, backgroundColor: '#160d118c', padding: 2 }}>
         <Text style={styles.label} numberOfLines={1}>
           {disc.album || disc.title}
         </Text>
@@ -336,6 +345,19 @@ const Wood = memo(function Wood() {
       ))}
     </Svg>
   )
+})
+const ShelfDepth = memo(function ShelfDepth() {
+  return <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 330 255" preserveAspectRatio="none">
+    <Defs>
+      <LinearGradient id="cabinetBack" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#100b11"/><Stop offset="0.48" stopColor="#432a27"/><Stop offset="1" stopColor="#100a0d"/></LinearGradient>
+      <RadialGradient id="cabinetLight" cx="52%" cy="0%" rx="50%" ry="75%"><Stop offset="0" stopColor="#e4a36c" stopOpacity="0.30"/><Stop offset="1" stopColor="#160b11" stopOpacity="0"/></RadialGradient>
+    </Defs>
+    <Path d="M5 5 L325 5 L297 165 L33 165 Z" fill="#1e1216" stroke="#92623b5c" />
+    <Path d="M30 36 L300 36 L297 156 L33 156 Z" fill="url(#cabinetBack)" stroke="#e5aa7c44" />
+    {Array.from({length: 18}, (_, i) => <Path key={i} d={'M32 '+(40+i*6)+' H298'} stroke={i%2?'#130b0c99':'#d99a6312'} strokeWidth="1"/>)}
+    <Path d="M5 5 L30 36 L33 156 L5 195 Z M325 5 L300 36 L297 156 L325 195 Z" fill="#3e2428" stroke="#ba8a5b44" />
+    <Path d="M30 36 H300 L297 156 H33 Z" fill="url(#cabinetLight)" />
+  </Svg>
 })
 type Point = { x: number; y: number }
 function Rotor({
@@ -443,6 +465,8 @@ function Transport({
   clip,
   source,
   visible,
+  bars,
+  onSampling,
   volume,
   paused,
   finish,
@@ -451,6 +475,8 @@ function Transport({
   clip: Clip
   source: Source
   visible: boolean
+  bars: Animated.Value[]
+  onSampling: (enabled: boolean) => void
   volume: number
   paused: boolean
   finish: (failure: boolean) => void
@@ -460,12 +486,10 @@ function Transport({
   useEffect(() => {
     onPlaying(status.playing)
   }, [status.playing, onPlaying])
-  const [bars] = useState(() => Array.from({ length: 20 }, () => new Animated.Value(0.04)))
-  const [sampling, setSampling] = useState(false)
   useEffect(() => {
     let disposed = false
     let detach: (() => void) | undefined
-    setSampling(false)
+    onSampling(false)
     if (!visible || !status.playing || !player.isAudioSamplingSupported) return
     void getRecordingPermissionsAsync()
       .then(({ granted }) => {
@@ -489,16 +513,16 @@ function Transport({
           player.setAudioSamplingEnabled(false)
         }
         player.setAudioSamplingEnabled(true)
-        setSampling(true)
+        onSampling(true)
       })
       .catch(() => {
-        if (!disposed) setSampling(false)
+        if (!disposed) onSampling(false)
       })
     return () => {
       disposed = true
       detach?.()
     }
-  }, [player, visible, status.playing, bars])
+  }, [player, visible, status.playing, bars, onSampling])
   useEffect(() => {
     applyDeckVolume(player, volume)
   }, [player, volume])
@@ -525,14 +549,7 @@ function Transport({
       <Text style={styles.label}>
         {Math.floor(status.currentTime)} / {Math.ceil(clip.durationMs / 1000)} s
       </Text>
-      {sampling
-        ? bars.map((bar, i) => (
-            <Animated.View
-              key={i}
-              style={{ backgroundColor: '#e8b276', width: 3, height: 24, transform: [{ scaleY: bar }] }}
-            />
-          ))
-        : null}
+
     </View>
   ) : null
 }
@@ -549,6 +566,8 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
   const generation = useRef(0)
   const [session, setSession] = useState<{ clip: Clip; source: Source; id: number } | null>(null)
   const [volume, setVolume] = useState(7)
+  const [bars] = useState(() => Array.from({ length: 20 }, () => new Animated.Value(0.04)))
+  const [sampling, setSampling] = useState(false)
   const [loaded, setLoaded] = useState<Disc>()
   const [paused, setPaused] = useState(false)
   const [message, setMessage] = useState('')
@@ -666,6 +685,8 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
       <Transport
         onPlaying={setPlaying}
         visible={visible}
+        bars={bars}
+        onSampling={setSampling}
         volume={volume}
         key={id}
         clip={session.clip}
@@ -704,7 +725,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
               height: diameter,
               alignItems: 'center',
               justifyContent: 'center',
-              right: '7.5%',
+              right: '15%',
             }}
           >
             <Well />
@@ -720,7 +741,14 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
               />
             ) : null}
           </View>
-          <View style={{ position: 'absolute', right: 6, width: 32, alignItems: 'center', gap: 3 }}>
+          <View pointerEvents="none" accessibilityLabel={sampling && playing && !paused ? '实时声纹' : '声纹未活动'}
+            style={{ position: 'absolute', right: 39, width: 48, height: '76%', borderWidth: 1, borderColor: '#9c796756', borderRadius: 3,
+              backgroundColor: '#100f14', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 0.7 }}>
+            {bars.map((bar, i) => <Animated.View key={i} style={{ width: 1.5, height: '76%', borderRadius: 1,
+              backgroundColor: sampling && playing && !paused ? '#e8b276' : '#8b725536',
+              transform: [{ scaleY: sampling && playing && !paused ? bar : 0.08 }] }} />)}
+          </View>
+          <View style={{ position: 'absolute', right: 6, width: 30, alignItems: 'center', gap: 3 }}>
             <Pressable
               accessibilityRole="adjustable"
               accessibilityLabel="试听音量"
@@ -931,7 +959,7 @@ function Case({
             transform: [{ scale: hinge.interpolate({ inputRange: [0, 1], outputRange: [0.64, 1] }) }],
           }}
         >
-          <View style={[styles.tray, { width: size, height: size / 1.13 }]}>
+          <View style={[styles.tray, { width: size, height: size / 1.13, borderBottomWidth: 4, borderBottomColor: '#0b080d' }]}>
             <View
               style={{
                 width: size * 0.81,
@@ -941,7 +969,7 @@ function Case({
                 borderWidth: 4,
                 backgroundColor: '#0e0a0b',
               }}
-            />
+            ><Well /></View>
             {[0, 1, 2, 3].map((i) => (
               <View
                 key={i}
@@ -1011,7 +1039,7 @@ function Case({
           }}
         >
           {drop && (
-            <View style={[styles.cover, { backgroundColor: '#e8d3b208', borderColor: '#f4dcc08c' }]}>
+            <View style={[styles.cover, { backgroundColor: '#fff8e609', borderColor: '#f4dcc099', borderBottomWidth: 3 }]}>
               <Glaze />
               {[0.08, 0.87].map((top) => (
                 <View
@@ -1073,7 +1101,7 @@ function Case({
             ],
           }}
         >
-          <Medal disc={disc} active={badge && complete && !reduced} />
+          <Medal disc={disc} size={size * 1.2} active={badge && complete && !reduced} />
         </Animated.View>
       </Animated.View>
       <View style={styles.row}>
@@ -1275,7 +1303,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
           borderColor: '#604331',
         }}
       >
-        <Glaze />
+        <ShelfDepth />
         <Text style={[styles.label, { fontSize: 10, color: shelf.accent, marginTop: 6 }]}>{shelf.label}</Text>
         <View
           style={{
@@ -1485,6 +1513,8 @@ export function DiscAwards({
 }) {
   const [index, setIndex] = useState(0)
   const [skip, setSkip] = useState(reduced)
+  const { width } = useWindowDimensions()
+  const awardSize = Math.max(1, (width - 36) * 0.65)
   const current = draws[index]
   const match = current.badge ? shelf.prizes.find((p) => p.badgeId === current.badge?.id) : undefined
   const disc: Disc = {
@@ -1520,8 +1550,8 @@ export function DiscAwards({
             reduced={reduced}
           />
         ) : current.badge ? (
-          <View style={{ width: '65%', aspectRatio: 1, alignSelf: 'center' }}>
-            <Medal disc={disc} active={!reduced} />
+          <View style={{ width: awardSize, aspectRatio: 1, alignSelf: 'center' }}>
+            <Medal disc={disc} size={awardSize} active={!reduced} />
           </View>
         ) : null}
         <Text style={styles.title}>{current.prizeName}</Text>

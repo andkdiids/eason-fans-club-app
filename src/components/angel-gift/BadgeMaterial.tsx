@@ -157,6 +157,15 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
   </View>
 }
 
+// The native GIF stays the visible image. Only an alpha-masked specular layer
+// is drawn above it, using its static artwork as the material silhouette.
+export function BadgeFoilOverlay({ id, imageUrl, rarity, size }: Pick<ArtworkProps, 'id' | 'imageUrl' | 'rarity' | 'size'>) {
+  const { image } = useBadgeSkiaImage(imageUrl, 'result')
+  return image ? <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+    <Specular id={id} rarity={rarity} size={size} mode="reveal" reduced={false} image={image} />
+  </Canvas> : null
+}
+
 export function BadgeArtwork(props: ArtworkProps) {
   return props.mode === 'gallery' && props.owned !== false ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} active={props.owned === false ? false : props.active} />
 }
