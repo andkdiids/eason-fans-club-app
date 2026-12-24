@@ -46,9 +46,11 @@ jobs:
             fi
           done
           sudo apt-get clean
+          if command -v docker >/dev/null && [[ -z "$(docker ps -q)" ]]; then docker image prune -a -f; fi
           df -h "$GITHUB_WORKSPACE"
+          df -h /mnt || true
           available="$(df --output=avail -B1 "$GITHUB_WORKSPACE" | tail -1 | tr -d ' ')"
-          [[ "$available" =~ ^[0-9]+$ && "$available" -ge 32212254720 ]] || { echo 'ANDROID_RELEASE_INSUFFICIENT_HOST_DISK'; exit 1; }
+          [[ "$available" =~ ^[0-9]+$ && "$available" -ge 21474836480 ]] || { echo 'ANDROID_RELEASE_INSUFFICIENT_HOST_DISK'; exit 1; }
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
@@ -66,9 +68,24 @@ jobs:
           set -euo pipefail
           npm ci --include=dev
           npx expo prebuild --platform android --no-install
+          # Retain the exact NDK from the locked React Native version catalog.
+          ndk="$(sed -n 's/^ndkVersion = "\([0-9.]*\)".*/\1/p' node_modules/react-native/gradle/libs.versions.toml)"
+          [[ "$ndk" == 27.1.12297006 ]] || { echo ANDROID_NDK_VERSION_CHANGED; exit 1; }
+          sdk="$(realpath "$ANDROID_HOME")"
+          [[ "$sdk" == /usr/local/lib/android/sdk ]] || { echo ANDROID_HOST_SDK_PATH_CHANGED; exit 1; }
+          if [[ -d "$sdk/ndk" ]]; then
+            for candidate in "$sdk"/ndk/*; do
+              [[ -d "$candidate" && ! -L "$candidate" ]] || continue
+              version="$(basename "$candidate")"
+              [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$version" != "$ndk" ]] || continue
+              [[ "$(realpath "$candidate")" == "$sdk/ndk/$version" ]] || exit 1
+              sudo du -sh "$candidate" || true
+              sudo rm -rf -- "$candidate"
+            done
+          fi
           df -h "$GITHUB_WORKSPACE"
           available="$(df --output=avail -B1 "$GITHUB_WORKSPACE" | tail -1 | tr -d ' ')"
-          [[ "$available" =~ ^[0-9]+$ && "$available" -ge 26843545600 ]] || { echo 'ANDROID_RELEASE_INSUFFICIENT_BUILD_DISK'; exit 1; }
+          [[ "$available" =~ ^[0-9]+$ && "$available" -ge 25769803776 ]] || { echo 'ANDROID_RELEASE_INSUFFICIENT_BUILD_DISK'; exit 1; }
       - name: Compile Release APK with disposable CI-only signer
         shell: bash
         run: |
