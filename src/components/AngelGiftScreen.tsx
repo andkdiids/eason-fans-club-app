@@ -1,4 +1,4 @@
-import { DiscAwards, DiscRoom } from '@/src/components/angel-gift/DiscRoom'
+import { DiscAwards, DiscRoom, DeckHost } from '@/src/components/angel-gift/DiscRoom'
 import { randomUUID } from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -122,12 +122,26 @@ export function AngelGiftScreen() {
     const next = new Set(viewableItems.map((item) => item.item.id))
     setVisibleIds((current) => current.size === next.size && [...next].every((id) => current.has(id)) ? current : next)
   }, [])
+  const [avoidDraw, setAvoidDraw] = useState(false)
+  const dock = useRef({ list: 0, campaignTop: 0, stats: 0, section: 0, row: 0, height: 0, scroll: 0, occupied: false })
+  const checkDock = useCallback((patch: Partial<typeof dock.current>) => {
+    const bounds = Object.assign(dock.current, patch)
+    const distance = bounds.list + bounds.scroll - bounds.campaignTop - bounds.section - bounds.row
+    const bottom = width < 768 ? 132 : 80
+    const statsDistance = bounds.list + bounds.scroll - bounds.campaignTop - bounds.stats
+    const occupied = statsDistance > bottom - 6 && distance - bounds.height < bottom + 50
+    if (occupied !== bounds.occupied) {
+      bounds.occupied = occupied
+      setAvoidDraw(occupied)
+    }
+  }, [width])
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement } = event.nativeEvent
+    checkDock({ scroll: contentOffset.y })
     const bounds = poolBounds.current
     const visible = contentOffset.y < bounds.y + bounds.height && contentOffset.y + layoutMeasurement.height > bounds.y
     if (visible !== poolVisibility.current) { poolVisibility.current = visible; setPoolVisible(visible) }
-  }, [])
+  }, [checkDock])
   const onSelectBadge = useCallback((badge: AngelGiftVisibleBadge) => setSelectedBadge(badge), [setSelectedBadge])
   const renderBadge = useCallback(({ item }: { item: AngelGiftVisibleBadge }) => <BadgeGalleryCard
     badge={item}
@@ -540,6 +554,7 @@ export function AngelGiftScreen() {
           </Pressable>
         </View>
 
+        <DeckHost avoid={avoidDraw}>
         <FlatList
           data={campaign?.collection.visibleBadges || []}
           keyExtractor={(badge) => badge.id}
@@ -551,6 +566,7 @@ export function AngelGiftScreen() {
           windowSize={5}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
+          onLayout={e => checkDock({ list: e.nativeEvent.layout.height })}
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentContainerStyle={styles.content}
@@ -572,7 +588,7 @@ export function AngelGiftScreen() {
           ) : null}
           {loadError && page ? <InlineNotice message={loadError.message} tone="danger" /> : null}
           {campaign && page && !switching ? (
-            <Animated.View style={themeTransitionStyle}>
+            <Animated.View style={themeTransitionStyle} onLayout={e => checkDock({ campaignTop: e.nativeEvent.layout.y })}>
               <View onLayout={(event) => { poolBounds.current = event.nativeEvent.layout }}>
                 {campaign.cdShelf ? <DiscRoom key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} reduced={Boolean(reducedMotion)} /> : <GalaxyPool
                   reduced={Boolean(reducedMotion)}
@@ -584,13 +600,13 @@ export function AngelGiftScreen() {
                 />}
               </View>
 
-              <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} testID="angel-gift-balanced-stats">
+              <View onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
                 <Stat label="累计抽取" value={page.user ? String(page.user.totalCount) : '—'} />
               </View>
 
-              <View style={styles.drawSection}>
-                <View style={styles.drawActions}>
+              <View style={styles.drawSection} onLayout={e => checkDock({ section: e.nativeEvent.layout.y })}>
+                <View style={styles.drawActions} onLayout={e => checkDock({ row: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height })}>
                   {([1, 5, 10] as const).map((count) => <Pressable key={count} accessibilityRole="button" accessibilityLabel={`${count === 1 ? '单抽' : `${count}连抽`}，预计消耗 ${campaign.drawCost * count} 挂号费`} accessibilityState={{ disabled: drawDisabled(count) }} disabled={drawDisabled(count)} onPress={() => void requestDraw(count)} testID={count === 1 ? 'angel-gift-draw' : `angel-gift-draw-${count}`} style={({ pressed }) => [styles.drawOption, { borderColor: drawPalette.border, backgroundColor: drawDisabled(count) ? drawPalette.disabled : pressed ? drawPalette.pressed : drawPalette.background }, campaign.cdShelf && !drawDisabled(count) ? { backgroundColor: count === 1 ? "#dab181" : "#402f30", borderColor:"#ac845f" } : null, pressed && !drawDisabled(count) ? styles.drawOptionPressed : null]}>
                     <Text style={[styles.drawOptionText, { color: campaign.cdShelf && !drawDisabled(count) ? count === 1 ? "#34231a" : "#f5d9b9" : drawPalette.title }]}>{campaign.cdShelf ? "执药 "+count+" 次" : count === 1 ? '单抽' : `${count} 连抽`}</Text>
                     <Text style={[styles.drawOptionCost, { color: campaign.cdShelf && !drawDisabled(count) ? count === 1 ? "#503421" : "#eacfa9" : drawPalette.cost }]}>{campaign.drawCost * count} 挂号费</Text>
@@ -659,6 +675,7 @@ export function AngelGiftScreen() {
             {historyHasMore ? <ActionButton title={loadingHistory ? '正在加载…' : '查看更多记录'} onPress={() => void loadMoreHistory()} disabled={loadingHistory} /> : null}
           </View> : null}
         />
+        </DeckHost>
         {revealVisible ? <AngelGiftReveal
           phase={revealPhase}
           draw={drawResult}

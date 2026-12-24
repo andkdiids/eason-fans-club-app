@@ -1,6 +1,18 @@
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  type ReactNode,
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
+import {
+  BackHandler,
   Animated,
   Easing,
   AppState,
@@ -151,6 +163,9 @@ const Glaze = memo(function Glaze({ foil = false }: { foil?: boolean }) {
         </LinearGradient>
       </Defs>
       <Rect width="100%" height="100%" fill="url(#shine)" />
+      {!foil && (
+        <Rect x="1%" y="1%" width="98%" height="98%" rx={3} stroke="#fff6df66" fill="none" strokeWidth={0.65} />
+      )}
     </Svg>
   )
 })
@@ -314,8 +329,8 @@ const Wood = memo(function Wood() {
       {Array.from({ length: 50 }, (_, i) => (
         <Path
           key={i}
-          d={'M0 ' + i * 4 + ' q80 ' + ((i % 5) - 2) + ' 165 0 t165 0'}
-          stroke="#f9e2bd12"
+          d={'M0 ' + i * 4 + ' q80 ' + ((i % 5) - 2) + ' 165 -3 t165 -3 m-330 8 q90 -4 165 -3 t165 -3'}
+          stroke={i % 2 ? '#28161338' : '#ffcb8a20'}
           fill="none"
         />
       ))}
@@ -619,6 +634,33 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
   return {
     play,
     loaded,
+    mini: loaded ? (
+      <View style={{ width: 31, height: 31 }}>
+        <Rotor disc={loaded} size={31} playing={playing && !paused} reduced={reduced} ejecting={false} />
+      </View>
+    ) : null,
+    miniTitle: session?.clip.title || loaded?.title,
+    miniControl: session ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={paused ? '继续唱片' : '暂停唱片'}
+        onPress={() => setPaused((v) => !v)}
+        style={{
+          height: 44,
+          width: 44,
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: 5,
+          backgroundColor: '#4d4237',
+          borderWidth: 1,
+          borderColor: '#a08b6d',
+        }}
+      >
+        <Svg width={15} height={15} viewBox="0 0 16 16">
+          <Path fill="#fff0d5" d={paused ? 'M3 1 L15 8 L3 15 Z' : 'M3 2H6V14H3Z M10 2H13V14H10Z'} />
+        </Svg>
+      </Pressable>
+    ) : null,
     busy: !!session || !!message,
     transport: session ? (
       <Transport
@@ -981,12 +1023,151 @@ function Case({
     </>
   )
 }
+// A sibling of the list keeps the controls independent of its scroll position.
+const DeckSlot = createContext<((node: ReactNode) => void) | null>(null)
+const AvoidActions = createContext(false)
+export function DeckHost({ children, avoid }: { children: ReactNode; avoid: boolean }) {
+  const [panel, setPanel] = useState<ReactNode>(null)
+  return (
+    <DeckSlot.Provider value={setPanel}>
+      <AvoidActions.Provider value={avoid}>{children}</AvoidActions.Provider>
+      {panel}
+    </DeckSlot.Provider>
+  )
+}
+function FloatingDeck({
+  transport,
+  controls,
+  expanded,
+  close,
+  toggle,
+  mini,
+  miniTitle,
+  miniControl,
+}: {
+  transport: ReactNode
+  controls: ReactNode
+  expanded: boolean
+  close: () => void
+  toggle: () => void
+  mini: ReactNode
+  miniControl: ReactNode
+  miniTitle?: string
+}) {
+  const publish = useContext(DeckSlot)
+  const { width, height } = useWindowDimensions()
+  const inset = useSafeAreaInsets()
+  const mobile = width < 768
+  const short = height <= 490
+  const right = Math.max(inset.right, mobile ? (short && expanded ? 94 : 12) : 20)
+  // Screen already applies the system bar insets. Dock below the draw row only on collision.
+  const avoid = useContext(AvoidActions)
+  const bottom = (short && expanded && mobile) || (avoid && !expanded) ? 16 : mobile ? 132 : 80
+  const panelWidth = Math.min(short ? 242 : mobile ? 270 : 330, width - right - Math.max(12, inset.left))
+  useFocusEffect(
+    useCallback(() => {
+      if (!expanded) return
+      const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+        close()
+        return true
+      })
+      return () => listener.remove()
+    }, [expanded, close]),
+  )
+  useLayoutEffect(() => () => publish?.(null), [publish])
+  useLayoutEffect(() => {
+    publish?.(
+      <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 52 }]}>
+        {expanded && <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起唱片机" onPress={close} />}
+        <View
+          pointerEvents="box-none"
+          style={{ position: 'absolute', right, bottom, width: panelWidth, alignItems: 'flex-end', gap: 8 }}
+        >
+          <ScrollView
+            pointerEvents={expanded ? 'auto' : 'none'}
+            style={{
+              display: expanded ? 'flex' : 'none',
+              width: '100%',
+              maxHeight: Math.max(100, height - bottom - inset.top - inset.bottom - 78),
+              backgroundColor: '#28191c',
+              borderRadius: 9,
+            }}
+          >
+            {transport}
+            {expanded ? controls : null}
+          </ScrollView>
+          {controls ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Pressable
+                accessibilityLabel={expanded ? '收起唱片机' : '展开唱片机'}
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+                onPress={toggle}
+                style={{
+                  ...shadow,
+                  backgroundColor: '#392321',
+                  flexShrink: 1,
+                  borderColor: '#bd9069',
+                  borderWidth: 1,
+                  borderRadius: 9,
+                  minHeight: 44,
+                  paddingHorizontal: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 7,
+                }}
+              >
+                {!expanded && mini ? (
+                  mini
+                ) : (
+                  <Svg width={17} height={17} viewBox="0 0 18 18">
+                    <Circle cx={9} cy={9} r={8} stroke={brass} fill="none" />
+                    <Circle cx={9} cy={9} r={2} stroke={brass} fill="none" />
+                    <Path d="M4 9Q4 5 8 4M14 9Q14 13 10 14" stroke={brass} fill="none" />
+                  </Svg>
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{ flexShrink: 1, color: brass, fontSize: 10, fontWeight: '700', letterSpacing: 1 }}
+                >
+                  {!expanded && mini ? miniTitle : 'CD'}
+                </Text>
+                <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: '#e8b17e' }} />
+              </Pressable>
+              {!expanded && miniControl}
+            </View>
+          ) : null}
+        </View>
+      </View>,
+    )
+  }, [
+    publish,
+    expanded,
+    transport,
+    controls,
+    close,
+    toggle,
+    mini,
+    miniTitle,
+    miniControl,
+    right,
+    bottom,
+    panelWidth,
+    height,
+    inset.top,
+    inset.bottom,
+  ])
+  return null
+}
+
 export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; shelf: Shelf; reduced: boolean }) {
   const [cabinet, setCabinet] = useState(false)
   const discs = cabinet ? shelf.cabinet : shelf.prizes
   const [selected, setSelected] = useState<string>()
   const disc = discs.find((d) => d.id === selected)
   const [expanded, setExpanded] = useState(false)
+  const collapse = useCallback(() => setExpanded(false), [])
+  const toggleDeck = useCallback(() => setExpanded((value) => !value), [])
   const deck = useDeck(campaignId, expanded && !disc, reduced)
   const absent = (item: Disc) =>
     !!deck.loaded &&
@@ -1077,6 +1258,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
                     { perspective: 640 },
                     { translateX: i * w * 0.215 },
                     { translateY: -i * 4 },
+                    { scale: 1 - i * 0.025 },
                     { rotateY: -3 - i * 19 + 'deg' },
                   ],
                 }}
@@ -1130,8 +1312,16 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
           <Key text="›" disabled={position + 1 >= discs.length} press={() => move(1)} />
         </View>
       </View>
-      <View style={{ minHeight: expanded && !disc ? 24 : 0, justifyContent: "center" }}>{deck.transport}</View>
-      {!disc && expanded ? deck.controls : null}
+      <FloatingDeck
+        transport={deck.transport}
+        controls={!disc && (hasMusic || deck.busy) ? deck.controls : null}
+        expanded={expanded && !disc}
+        close={collapse}
+        toggle={toggleDeck}
+        mini={deck.mini}
+        miniControl={deck.miniControl}
+        miniTitle={deck.miniTitle}
+      />
       <View style={styles.row}>
         <Key
           text={cabinet ? '本期唱片池' : '收藏柜'}
@@ -1140,9 +1330,6 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
             setCabinet(!cabinet)
           }}
         />
-        {hasMusic || deck.busy ? (
-          <Key text={expanded ? '收起 CD 机' : 'CD 机'} press={() => setExpanded(!expanded)} />
-        ) : null}
       </View>
       {disc ? (
         <Modal transparent visible animationType="none" onRequestClose={close}>
