@@ -830,6 +830,10 @@ function Case({
 }) {
   const { width, height } = useWindowDimensions()
   const size = Math.min(216, width * 0.48, height * 0.4)
+  // Web inspectDialog at <=600px reserves space left of the tray for the open lid.
+  const narrowInspect = !!drop && width <= 600
+  const caseScale = narrowInspect ? 0.78 : 1
+  const caseShift = narrowInspect ? Math.min(54, Math.max(38, width * 0.135)) : 0
   const [hinge] = useState(() => new Animated.Value(reduced ? 1 : 0))
   const [morph] = useState(() => new Animated.Value(reduced && auto ? 1 : 0))
   const [badge, setBadge] = useState(auto)
@@ -879,7 +883,7 @@ function Case({
     onPanResponderMove: (_, g) => {
       if (play && !badge) {
         if (Math.hypot(g.dx, g.dy) > 6) onDrag?.()
-        offset.setValue({ x: g.dx, y: g.dy })
+        offset.setValue({ x: g.dx / caseScale, y: g.dy / caseScale })
       }
     },
     onPanResponderTerminate: () => offset.setValue({ x: 0, y: 0 }),
@@ -907,6 +911,8 @@ function Case({
       <Animated.View
         style={{
           transform: [
+            { translateX: morph.interpolate({ inputRange: [0, 1], outputRange: [caseShift, 0] }) },
+            { scale: morph.interpolate({ inputRange: [0, 1], outputRange: [caseScale, 1] }) },
             { perspective: 900 },
             {
               rotateY: entrance.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['80deg', '-12deg', '0deg'] }),
