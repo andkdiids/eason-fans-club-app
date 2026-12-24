@@ -108,7 +108,7 @@ function Key({ text, press, disabled = false }: { text: string; press: () => voi
     </Pressable>
   )
 }
-function Art({ uri, label }: { uri?: string; label: string }) {
+const Art = memo(function Art({ uri, label }: { uri?: string; label: string }) {
   const [failed, setFailed] = useState<string>()
   const src = uri?.startsWith('/') && !uri.startsWith('//') ? env.apiBaseUrl + uri : uri
   return src && /^https:\/\//.test(src) && failed !== src ? (
@@ -124,8 +124,8 @@ function Art({ uri, label }: { uri?: string; label: string }) {
       {label}
     </Text>
   )
-}
-function Glaze({ foil = false }: { foil?: boolean }) {
+})
+const Glaze = memo(function Glaze({ foil = false }: { foil?: boolean }) {
   return (
     <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%">
       <Defs>
@@ -146,8 +146,8 @@ function Glaze({ foil = false }: { foil?: boolean }) {
       <Rect width="100%" height="100%" fill="url(#shine)" />
     </Svg>
   )
-}
-function Medal({ disc, active }: { disc: Disc; active: boolean }) {
+})
+const Medal = memo(function Medal({ disc, active }: { disc: Disc; active: boolean }) {
   const [motion, setMotion] = useState<{ id: string; uri: string }>()
   const id = active && disc.motion ? disc.badgeId : undefined
   useEffect(() => {
@@ -177,8 +177,8 @@ function Medal({ disc, active }: { disc: Disc; active: boolean }) {
   ) : (
     <Art uri={disc.image} label={disc.title} />
   )
-}
-function Plate({ disc, size }: { disc: Disc; size: number }) {
+})
+const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) {
   return (
     <View
       style={{
@@ -200,7 +200,7 @@ function Plate({ disc, size }: { disc: Disc; size: number }) {
       <View style={styles.hole} />
     </View>
   )
-}
+})
 const Lid = memo(function Lid({ disc }: { disc: Disc }) {
   return (
     <View style={[styles.cover, { borderLeftWidth: 12, borderLeftColor: '#24191c' }]}>
@@ -490,6 +490,7 @@ function Case({
   const [offset] = useState(() => new Animated.ValueXY())
   const [entrance] = useState(() => new Animated.Value(timing && !reduced ? 0 : 1))
   const [complete, setComplete] = useState(reduced)
+  const morphStarted = useRef(Boolean(reduced && auto))
   const [ready, setReady] = useState(reduced)
   useEffect(() => {
     const open = Animated.timing(hinge, {
@@ -514,7 +515,8 @@ function Case({
     return () => a.stop()
   }, [hinge, reduced, entrance, timing, rarity])
   useEffect(() => {
-    if (!ready) return
+    if (!ready || (!badge && !morphStarted.current)) return
+    morphStarted.current = true
     const a = Animated.timing(morph, {
       toValue: badge ? 1 : 0,
       duration: reduced ? 0 : 940,
