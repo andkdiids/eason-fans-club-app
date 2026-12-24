@@ -813,6 +813,7 @@ function Case({
   disc,
   reduced,
   drop,
+  onDrag,
   play,
   auto = false,
   timing,
@@ -820,6 +821,7 @@ function Case({
 }: {
   disc: Disc
   reduced: boolean
+  onDrag?: () => void
   drop?: React.RefObject<View | null>
   play?: (point?: Point) => void
   auto?: boolean
@@ -875,7 +877,10 @@ function Case({
     onStartShouldSetPanResponder: () => ready && (!!play || disc.type === 'BADGE'),
     onMoveShouldSetPanResponder: (_, g) => !!play && ready && !badge && Math.hypot(g.dx, g.dy) > 5,
     onPanResponderMove: (_, g) => {
-      if (play && !badge) offset.setValue({ x: g.dx, y: g.dy })
+      if (play && !badge) {
+        if (Math.hypot(g.dx, g.dy) > 6) onDrag?.()
+        offset.setValue({ x: g.dx, y: g.dy })
+      }
     },
     onPanResponderTerminate: () => offset.setValue({ x: 0, y: 0 }),
     onPanResponderRelease: (_, g) => {
@@ -947,6 +952,29 @@ function Case({
             ))}
           </View>
         </Animated.View>
+        {drop && (
+          <Animated.View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              opacity: Animated.multiply(hinge, fade),
+              transform: [{ translateX: -size * 0.54 }],
+              height: size / 1.13,
+              width: size * 0.09,
+              backgroundColor: '#332521',
+              borderColor: '#d6b897aa',
+              borderWidth: 1,
+              borderRadius: 2,
+              flexDirection: 'row',
+              justifyContent: 'space-evenly',
+            }}
+          >
+            {[0, 1, 2, 3].map((i) => (
+              <View key={i} style={{ width: 1, backgroundColor: i % 2 ? '#faebd270' : '#130e17cc' }} />
+            ))}
+            <Glaze />
+          </Animated.View>
+        )}
         <Animated.View
           {...drag.panHandlers}
           style={{
@@ -964,14 +992,49 @@ function Case({
             width: size,
             height: size / 1.13,
             transformOrigin: 'left center',
-            opacity: hinge.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] }),
+            opacity: drop ? 1 : hinge.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] }),
             transform: [
               { perspective: 850 },
-              { rotateY: hinge.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '-146deg'] }) },
+              {
+                rotateY: hinge.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ['0deg', drop ? '-137deg' : '-146deg'],
+                }),
+              },
             ],
           }}
         >
-          <Lid disc={disc} />
+          {drop && (
+            <View style={[styles.cover, { backgroundColor: '#e8d3b208', borderColor: '#f4dcc08c' }]}>
+              <Glaze />
+              {[0.08, 0.87].map((top) => (
+                <View
+                  key={top}
+                  style={{
+                    position: 'absolute',
+                    top: (top * size) / 1.13,
+                    right: 2,
+                    width: 6,
+                    height: 9,
+                    borderRadius: 2,
+                    backgroundColor: '#efe1ca66',
+                  }}
+                />
+              ))}
+            </View>
+          )}
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                opacity: drop
+                  ? hinge.interpolate({ inputRange: [0, 0.48, 0.7, 1], outputRange: [1, 1, 0, 0] })
+                  : 1,
+              },
+            ]}
+          >
+            <Lid disc={disc} />
+          </Animated.View>
         </Animated.View>
         <Animated.View
           pointerEvents="none"
@@ -1165,6 +1228,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
   const discs = cabinet ? shelf.cabinet : shelf.prizes
   const [selected, setSelected] = useState<string>()
   const disc = discs.find((d) => d.id === selected)
+  const [inspectDeck, setInspectDeck] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const collapse = useCallback(() => setExpanded(false), [])
   const toggleDeck = useCallback(() => setExpanded((value) => !value), [])
@@ -1244,6 +1308,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
                 accessibilityLabel={'打开 ' + item.title}
                 onPress={() => {
                   setExpanded(false)
+                  setInspectDeck(false)
                   setSelected(item.id)
                 }}
                 style={{
@@ -1253,7 +1318,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
                   backgroundColor: '#47393980',
                   borderRadius: 6,
                   ...shadow,
-                  opacity: 1 - i * 0.13,
+                  opacity: disc?.id === item.id ? 0 : 1 - i * 0.13,
                   transform: [
                     { perspective: 640 },
                     { translateX: i * w * 0.215 },
@@ -1332,9 +1397,14 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
         />
       </View>
       {disc ? (
-        <Modal transparent visible animationType="none" onRequestClose={close}>
+        <Modal
+          transparent
+          visible
+          animationType="none"
+          onRequestClose={inspectDeck ? () => setInspectDeck(false) : close}
+        >
           <ScrollView
-            style={{ backgroundColor: '#130e12f7' }}
+            style={{ backgroundColor: '#150e19b0' }}
             contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 22, gap: 12 }}
           >
             <Text style={styles.title}>{disc.title}</Text>
@@ -1353,6 +1423,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
               disc={disc}
               reduced={reduced}
               drop={drop}
+              onDrag={inspectDeck ? undefined : () => setInspectDeck(true)}
               play={
                 disc.audioAvailable
                   ? (point) => {
@@ -1364,13 +1435,31 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
               }
             />
             {disc.description ? <Text style={styles.label}>{disc.description}</Text> : null}
-            {hasMusic || deck.busy ? (
-              <View ref={drop} collapsable={false}>
-                {deck.controls}
-              </View>
-            ) : null}
             <Key text="收起唱片" press={close} />
           </ScrollView>
+          {hasMusic || deck.busy ? (
+            <View
+              pointerEvents="box-none"
+              style={{
+                position: 'absolute',
+                right: 12,
+                bottom: 12,
+                width: Math.min(270, width - 24),
+                alignItems: 'flex-end',
+                gap: 8,
+              }}
+            >
+              <View
+                pointerEvents={inspectDeck ? 'auto' : 'none'}
+                ref={drop}
+                collapsable={false}
+                style={{ width: '100%', opacity: inspectDeck ? 1 : 0 }}
+              >
+                {deck.controls}
+              </View>
+              <Key text={inspectDeck ? '收起 CD 机' : 'CD'} press={() => setInspectDeck((v) => !v)} />
+            </View>
+          ) : null}
         </Modal>
       ) : null}
     </View>
