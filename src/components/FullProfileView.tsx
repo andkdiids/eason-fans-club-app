@@ -18,7 +18,7 @@ import { useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Svg, { Circle, Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { ApiError } from '@/src/api/client'
+import { ApiError, apiClient } from '@/src/api/client'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection } from '@/src/api/profile'
 import { phase4Api, profileFromRecord } from '@/src/api/phase4'
@@ -28,6 +28,8 @@ import { Avatar } from '@/src/components/Avatar'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { LiveMedia, stopLiveMedia } from '@/src/components/LiveMedia'
 import { livePhotoId } from '@/src/lib/live-media'
+import { scopedPostCoverSource } from '@/src/lib/post-cover'
+import { ScopedPostCoverImage } from '@/src/components/ScopedPostCoverImage'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { Screen } from '@/src/components/Screen'
@@ -448,25 +450,30 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
 
 export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, shareTarget }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void; shareTarget?: GlobalShareTarget }) {
   const theme = useAppTheme()
-  const [failed, setFailed] = useState(false)
+  const { sessionGeneration } = useAuth()
+  const [index, setIndex] = useState(0)
   const [opacity] = useState(() => new Animated.Value(0))
-  const uri = resolveMediaUrl(tile.uri)
+  const candidates = tile.coverCandidates || [tile.uri]
+  const raw = candidates[index]
+  const source = scopedPostCoverSource(raw ?? null, sessionGeneration, apiClient.getAccessToken(), apiClient.getProtectedMediaHeaders())
+  const uri = source?.uri
 
   useEffect(() => {
-    setFailed(false)
+    setIndex(0)
     opacity.setValue(0)
-  }, [opacity, uri])
+  }, [opacity, tile.uri, sessionGeneration])
 
   return (
     <View style={[styles.mediaTile, { aspectRatio, backgroundColor: theme.colors.surfaceMuted, borderRadius: 5 }]}>
       <Pressable accessibilityLabel={onLongPress ? '打开帖子，长按可从合集移除' : '打开作品'} accessibilityRole="button" hitSlop={3} onLongPress={onLongPress} delayLongPress={480} onPress={onPress} style={StyleSheet.absoluteFill}>
-      {uri && livePhotoId(uri) ? <LiveMedia cover={uri} onOpen={onPress} onLongPress={onLongPress} style={StyleSheet.absoluteFill} /> : uri && !failed ? (
+      {raw && livePhotoId(raw) ? <LiveMedia key={sessionGeneration + ':' + raw} cover={raw} onOpen={onPress} onLongPress={onLongPress} onCoverError={() => setIndex(current => current === index ? current + 1 : current)} style={StyleSheet.absoluteFill} /> : source ? (
         <Animated.Image
-          onError={() => setFailed(true)}
+          key={sessionGeneration + ':' + uri}
+          onError={() => setIndex(current => current === index ? current + 1 : current)}
           onLoad={() => Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: true }).start()}
           resizeMethod="resize"
           resizeMode="cover"
-          source={{ uri }}
+          source={[source]}
           style={[StyleSheet.absoluteFill, { opacity }]}
         />
       ) : <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.surfaceMuted }]} />}
@@ -523,7 +530,7 @@ export function ProfilePostCollectionList({
       {groups.map((group) => (
         <View key={group.id} style={[styles.collectionRow, { borderBottomColor: theme.colors.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`打开${group.name}，${group.itemCount} 个帖子`} onPress={() => onOpen(group)} style={styles.collectionRowMain}>
-            {group.preview ? <Image source={{ uri: resolveMediaUrl(group.preview.uri) || group.preview.uri }} resizeMode="cover" resizeMethod="resize" style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} /> : <View style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} />}
+            {group.preview ? <ScopedPostCoverImage uri={group.preview.uri} resizeMode="cover" resizeMethod="resize" style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} /> : <View style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} />}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={[styles.collectionName, { color: theme.colors.text }]}>{group.name}</Text>
               <Text style={[styles.collectionCount, { color: theme.colors.textMuted }]}>{group.itemCount} 个帖子</Text>
@@ -565,7 +572,7 @@ export function ProfilePublicLibraries({
       {status === 'error' ? <View style={styles.inlineLoader}><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>部分公开内容暂时无法加载</Text><Pressable accessibilityRole="button" onPress={onRetry}><Text style={{ color: theme.colors.accent, fontSize: 12 }}>重试</Text></Pressable></View> : null}
       {visibleGroups.map((group) => (
         <Pressable key={group.id} accessibilityRole="button" accessibilityLabel={`打开公开合集：${group.name}`} onPress={() => onOpenGroup(group)} style={[styles.publicLibraryRow, { borderBottomColor: theme.colors.border }]}>
-          {group.preview ? <Image source={{ uri: resolveMediaUrl(group.preview.uri) || group.preview.uri }} resizeMode="cover" resizeMethod="resize" style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} /> : null}
+          {group.preview ? <ScopedPostCoverImage uri={group.preview.uri} resizeMode="cover" resizeMethod="resize" style={[styles.collectionPreview, { backgroundColor: theme.colors.surfaceMuted }]} /> : null}
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={[styles.collectionName, { color: theme.colors.text }]}>{group.name}</Text>
             <Text style={[styles.collectionCount, { color: theme.colors.textMuted }]}>{group.itemCount} 个帖子 · 公开</Text>

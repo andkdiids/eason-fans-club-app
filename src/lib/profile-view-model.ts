@@ -1,3 +1,5 @@
+import { postMediaCover } from './post-cover'
+
 export type ProfileTabId = 'works' | 'collections'
 export type ProfileWorkTypeId = 'posts' | 'salon' | 'beethoven'
 export type ProfilePostSectionId = 'published' | 'groups' | 'favorites' | 'history'
@@ -23,6 +25,7 @@ export type ProfileWallTile = {
   postId: string
   title?: string
   uri: string
+  coverCandidates?: string[]
   isMultiImage: boolean
   isVideo: boolean
   aspectRatio: number
@@ -167,13 +170,13 @@ export function profileTileFromPost(postId: string, postValue: unknown): Profile
   const media = Array.isArray(postValue.media) ? postValue.media.filter(isRecord) : []
   const first = media[0]
   if (first) {
-    const type = typeof first.type === 'string' ? first.type.toUpperCase() : 'IMAGE'
-    const isVideo = type === 'VIDEO'
-    const uriValue = isVideo ? first.thumbnail : first.thumbnail || first.url
+    const { candidates, isVideo } = postMediaCover(first)
+    const uriValue = candidates[0]
     if (typeof uriValue === 'string' && uriValue.trim()) {
       return {
         postId,
         uri: uriValue.trim(),
+        ...(candidates.length > 1 ? { coverCandidates: candidates } : {}),
         isMultiImage: media.length > 1,
         isVideo,
         aspectRatio: validRatio(first.width, first.height),
