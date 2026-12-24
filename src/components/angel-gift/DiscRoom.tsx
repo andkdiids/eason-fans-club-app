@@ -2,6 +2,7 @@ import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Animated,
+  Easing,
   AppState,
   Image,
   Modal,
@@ -15,7 +16,7 @@ import {
 } from 'react-native'
 import { getRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useFocusEffect } from 'expo-router'
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
+import Svg, { Circle, RadialGradient, Path, Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { apiClient } from '@/src/api/client'
 import { env } from '@/src/config/env'
 import { motionAsset, parseClip, type Disc, type Shelf } from '@/src/lib/angel-cd'
@@ -53,12 +54,18 @@ const styles = StyleSheet.create({
   },
   layer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   deck: {
-    backgroundColor: '#282326',
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 2,
-    borderColor: '#93765d',
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 330,
+    backgroundColor: '#3c2925',
+    padding: 11,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderBottomWidth: 5,
+    borderColor: '#a48367',
+    borderBottomColor: '#3a2320',
     gap: 6,
+    ...shadow,
   },
   tray: {
     borderWidth: 2,
@@ -74,7 +81,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#ffeed6af',
     borderRadius: 4,
-    backgroundColor: '#553633',
+    backgroundColor: '#55363370',
     overflow: 'hidden',
   },
   hole: {
@@ -201,11 +208,30 @@ const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) 
     </View>
   )
 })
-const Lid = memo(function Lid({ disc }: { disc: Disc }) {
+const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boolean }) {
   return (
     <View style={[styles.cover, { borderLeftWidth: 12, borderLeftColor: '#24191c' }]}>
+      <View
+        style={{
+          position: 'absolute',
+          left: -11,
+          top: 3,
+          bottom: 3,
+          width: 10,
+          flexDirection: 'row',
+          justifyContent: 'space-evenly',
+        }}
+      >
+        {[0, 1, 2].map((i) => (
+          <View key={i} style={{ width: 1, backgroundColor: '#f5dec166' }} />
+        ))}
+      </View>
       <View style={styles.layer}>
-        {disc.background ? (
+        {empty ? (
+          <View style={{ width: '83%', aspectRatio: 1 }}>
+            <Well />
+          </View>
+        ) : disc.background ? (
           <Art uri={disc.background} label={disc.title} />
         ) : (
           <View
@@ -240,10 +266,165 @@ const Lid = memo(function Lid({ disc }: { disc: Disc }) {
 })
 type Clip = NonNullable<ReturnType<typeof parseClip>>
 type Source = { uri: string; headers: Record<string, string> }
+const Well = memo(function Well() {
+  return (
+    <Svg width="100%" height="100%" viewBox="0 0 100 100">
+      <Defs>
+        <RadialGradient id="groove">
+          <Stop offset="0" stopColor="#17121c" />
+          <Stop offset="0.13" stopColor="#17121c" />
+          <Stop offset="0.15" stopColor="#433540" />
+          <Stop offset="0.19" stopColor="#241c25" />
+          <Stop offset="0.91" stopColor="#241c25" />
+          <Stop offset="0.96" stopColor="#07060a" />
+          <Stop offset="1" stopColor="#514045" />
+        </RadialGradient>
+        <LinearGradient id="pin">
+          <Stop offset="0" stopColor="#cca393" />
+          <Stop offset="0.35" stopColor="#423542" />
+          <Stop offset="0.65" stopColor="#a68b86" />
+          <Stop offset="1" stopColor="#332b36" />
+        </LinearGradient>
+      </Defs>
+      <Circle cx="50" cy="50" r="49" fill="url(#groove)" stroke="#b38c74" strokeWidth="0.65" />
+      <Circle cx="50" cy="50" r="39" stroke="#ba9c8e61" strokeDasharray="1 2" fill="none" />
+      <Circle cx="50" cy="50" r="6.5" fill="url(#pin)" stroke="#e1b899" />
+      <Circle cx="50" cy="50" r="3" fill="#18141b" />
+    </Svg>
+  )
+})
+const Wood = memo(function Wood() {
+  return (
+    <Svg
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      width="100%"
+      height="100%"
+      viewBox="0 0 330 200"
+      preserveAspectRatio="none"
+    >
+      <Defs>
+        <LinearGradient id="walnut" x1="0" y1="0" x2="1" y2="0.15">
+          {['#634533', '#91674b', '#3c2925', '#3c2925', '#906448', '#55382d'].map((c, i) => (
+            <Stop key={i} offset={[0, 0.09, 0.15, 0.85, 0.9, 1][i]} stopColor={c} />
+          ))}
+        </LinearGradient>
+      </Defs>
+      <Rect width="330" height="200" rx="8" fill="url(#walnut)" />
+      {Array.from({ length: 50 }, (_, i) => (
+        <Path
+          key={i}
+          d={'M0 ' + i * 4 + ' q80 ' + ((i % 5) - 2) + ' 165 0 t165 0'}
+          stroke="#f9e2bd12"
+          fill="none"
+        />
+      ))}
+    </Svg>
+  )
+})
+type Point = { x: number; y: number }
+function Rotor({
+  disc,
+  size,
+  playing,
+  ejecting,
+  from,
+  reduced,
+}: {
+  disc: Disc
+  size: number
+  playing: boolean
+  ejecting: boolean
+  from?: Point
+  reduced: boolean
+}) {
+  const [turn] = useState(() => new Animated.Value(0))
+  const [travel] = useState(() => new Animated.Value(reduced ? 1 : 0))
+  const seat = useRef<View>(null)
+  const [origin, setOrigin] = useState<Point>()
+  useEffect(() => {
+    if (reduced || !playing || ejecting) return
+    let live = true
+    const spin = (n: number) => {
+      if (!live) return
+      turn.setValue(n % 1)
+      Animated.timing(turn, {
+        toValue: 1,
+        duration: Math.round(6000 * (1 - (n % 1))),
+        easing: Easing.linear,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start(({ finished }) => {
+        if (finished && live) spin(0)
+      })
+    }
+    turn.stopAnimation(spin)
+    return () => {
+      live = false
+      turn.stopAnimation()
+    }
+  }, [turn, playing, ejecting, reduced])
+  useEffect(() => {
+    if (!origin || reduced) return
+    const a = Animated.timing(travel, {
+      toValue: ejecting ? 2 : 1,
+      duration: ejecting ? 310 : 425,
+      easing: Easing.bezier(0.18, 0.68, 0.27, 1),
+      useNativeDriver: true,
+    })
+    a.start()
+    return () => a.stop()
+  }, [origin, ejecting, reduced, travel])
+  const interp = (outputRange: number[]) => travel.interpolate({ inputRange: [0, 0.76, 1, 1.44, 2], outputRange })
+  return (
+    <View
+      ref={seat}
+      collapsable={false}
+      onLayout={() =>
+        seat.current?.measureInWindow((x, y, w, h) =>
+          setOrigin(
+            (o) =>
+              o ??
+              (from ? { x: from.x - x - w / 2, y: from.y - y - h / 2 } : { x: 0, y: -Math.min(78, h * 0.63) }),
+          ),
+        )
+      }
+      style={{ position: 'absolute', width: size, height: size }}
+    >
+      <Animated.View
+        style={{
+          opacity: origin || reduced ? interp([0.86, 1, 1, 1, 0]) : 0,
+          transform: [
+            { perspective: 800 },
+            { translateX: interp([origin?.x ?? 0, 0, 0, 0, 0]) },
+            { translateY: interp([origin?.y ?? 0, -5, 0, 8, 60]) },
+            {
+              rotateX: travel.interpolate({
+                inputRange: [0, 0.76, 1, 1.44, 2],
+                outputRange: ['18deg', '6deg', '0deg', '13deg', '16deg'],
+              }),
+            },
+            { scale: interp([0.76, 0.95, 1, 0.92, 0.74]) },
+          ],
+        }}
+      >
+        <Animated.View
+          renderToHardwareTextureAndroid={playing}
+          style={{
+            transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }],
+          }}
+        >
+          <Plate size={size} disc={disc} />
+        </Animated.View>
+      </Animated.View>
+    </View>
+  )
+}
 function applyDeckVolume(player: ReturnType<typeof useAudioPlayer>, level: number) {
   player.volume = level / 10
 }
 function Transport({
+  onPlaying,
   clip,
   source,
   visible,
@@ -251,6 +432,7 @@ function Transport({
   paused,
   finish,
 }: {
+  onPlaying: (value: boolean) => void
   clip: Clip
   source: Source
   visible: boolean
@@ -260,6 +442,9 @@ function Transport({
 }) {
   const player = useAudioPlayer(source, { updateInterval: 250 })
   const status = useAudioPlayerStatus(player)
+  useEffect(() => {
+    onPlaying(status.playing)
+  }, [status.playing, onPlaying])
   const [bars] = useState(() => Array.from({ length: 20 }, () => new Animated.Value(0.04)))
   const [sampling, setSampling] = useState(false)
   useEffect(() => {
@@ -336,7 +521,16 @@ function Transport({
     </View>
   ) : null
 }
-function useDeck(campaignId: string, visible: boolean) {
+function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
+  const [playing, setPlaying] = useState(false)
+  const [from, setFrom] = useState<Point>()
+  const [ejecting, setEjecting] = useState(false)
+  const [drawerWidth, setWidth] = useState(0)
+  const { height, width } = useWindowDimensions()
+  const compact = height <= 490
+  const diameter = Math.max(compact ? 85 : 122, drawerWidth / (compact ? 2.55 : 2.05)) * 0.86
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
   const generation = useRef(0)
   const [session, setSession] = useState<{ clip: Clip; source: Source; id: number } | null>(null)
   const [volume, setVolume] = useState(7)
@@ -345,6 +539,9 @@ function useDeck(campaignId: string, visible: boolean) {
   const [message, setMessage] = useState('')
   const stop = useCallback((failed = false) => {
     generation.current++
+    clearTimeout(timer.current)
+    setEjecting(false)
+    setPlaying(false)
     setLoaded(undefined)
     setSession(null)
     setPaused(false)
@@ -361,14 +558,32 @@ function useDeck(campaignId: string, visible: boolean) {
       }
     }, [stop]),
   )
+  const eject = useCallback(() => {
+    if (reduced || !visible) {
+      stop()
+      return
+    }
+    generation.current++
+    setEjecting(true)
+    setSession(null)
+    setPlaying(false)
+    setPaused(false)
+    setMessage('正在取出唱片')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => stop(), 345)
+  }, [visible, reduced, stop])
   const id = session?.id
   const finish = useCallback(
     (failed: boolean) => {
-      if (id === generation.current) stop(failed)
+      if (id === generation.current) {
+        if (failed) stop(true)
+        else eject()
+      }
     },
-    [id, stop],
+    [id, stop, eject],
   )
-  async function play(disc: Disc) {
+  async function play(disc: Disc, point?: Point) {
+    setFrom(point)
     stop()
     setLoaded(disc)
     const request = generation.current
@@ -407,6 +622,7 @@ function useDeck(campaignId: string, visible: boolean) {
     busy: !!session || !!message,
     transport: session ? (
       <Transport
+        onPlaying={setPlaying}
         visible={visible}
         volume={volume}
         key={id}
@@ -417,49 +633,135 @@ function useDeck(campaignId: string, visible: boolean) {
       />
     ) : null,
     controls: (
-      <View style={styles.deck}>
-        <Text style={[styles.label, { textAlign: 'left', fontWeight: '700' }]}>唱片机</Text>
+      <View style={[styles.deck, { alignSelf: 'flex-end', maxWidth: compact ? 242 : width < 768 ? 270 : 330 }]}>
+        <Wood />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Text style={{ color: '#f5dec1', fontSize: 13, letterSpacing: 1.56, fontWeight: '700' }}>唱片机</Text>
+          <Text style={{ fontSize: 10, color: '#ffca89', backgroundColor: '#130e11', padding: 4 }}>
+            ● {paused ? '已暂停' : playing ? '正在播放' : loaded ? '唱片已放入' : '等待放入唱片'}
+          </Text>
+        </View>
         <View
+          onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
           style={{
-            borderColor: '#83684e',
-            borderWidth: 1,
-            borderRadius: 6,
-            backgroundColor: '#19151b',
+            width: '100%',
+            aspectRatio: compact ? 2.55 : 2.05,
+            minHeight: compact ? 85 : 122,
+            backgroundColor: '#19141e',
+            borderWidth: 2,
+            borderColor: '#8a7370',
+            borderTopColor: '#c7a891',
+            borderRadius: 5,
+            justifyContent: 'center',
             alignItems: 'center',
-            padding: 10,
-            gap: 6,
           }}
         >
           <View
             style={{
-              overflow: 'hidden',
-              width: 54,
-              height: 54,
-              borderRadius: 27,
-              borderWidth: 2,
-              borderColor: '#c3986c',
-              backgroundColor: '#554438',
-              justifyContent: 'center',
+              width: diameter,
+              height: diameter,
               alignItems: 'center',
+              justifyContent: 'center',
+              right: '7.5%',
             }}
           >
-            {loaded ? <Art uri={loaded.image} label={loaded.title} /> : null}
-            <Glaze foil />
-            <View style={styles.ring} />
-            <View style={styles.hole} />
+            <Well />
+            {loaded && diameter > 0 ? (
+              <Rotor
+                key={loaded.id}
+                disc={loaded}
+                playing={playing && !paused && !ejecting}
+                size={diameter * 0.94}
+                from={from}
+                reduced={reduced}
+                ejecting={ejecting}
+              />
+            ) : null}
           </View>
-          <Text style={styles.label}>
+          <View style={{ position: 'absolute', right: 6, width: 32, alignItems: 'center', gap: 3 }}>
+            <Pressable
+              accessibilityRole="adjustable"
+              accessibilityLabel="试听音量"
+              accessibilityValue={{ min: 0, max: 100, now: volume * 10 }}
+              accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+              onAccessibilityAction={(e) =>
+                setVolume((v) =>
+                  Math.min(10, Math.max(0, v + (e.nativeEvent.actionName === 'increment' ? 1 : -1))),
+                )
+              }
+              hitSlop={6}
+              onPress={(e) => setVolume(Math.max(0, Math.min(10, Math.round(10 - e.nativeEvent.locationY / 6))))}
+              style={{
+                height: 60,
+                width: 20,
+                backgroundColor: '#101012',
+                justifyContent: 'flex-end',
+                borderColor: '#ad8c76',
+                borderWidth: 1,
+                borderRadius: 3,
+              }}
+            >
+              <View
+                pointerEvents="none"
+                style={{ marginHorizontal: 5, height: volume * 5.8, backgroundColor: '#c6a470' }}
+              />
+            </Pressable>
+            <Text style={{ fontSize: 9, color: '#f2d9af' }}>{volume * 10}%</Text>
+          </View>
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: 0.5 }]}>
+            <Glaze />
+          </View>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Text
+            style={{
+              flex: 1,
+              color: '#fff0d5',
+              backgroundColor: '#1c1515d9',
+              borderWidth: 1,
+              borderColor: '#a38673a0',
+              padding: 5,
+              fontSize: 10,
+              borderRadius: 4,
+            }}
+            numberOfLines={2}
+          >
             {session ? session.clip.artist + ' · ' + session.clip.title : message || '将唱片拖到这里试听'}
           </Text>
-        </View>
-        <View style={styles.row}>
-          <Key text={paused ? '继续' : '暂停'} disabled={!session} press={() => setPaused((p) => !p)} />
-          <Key text="取出唱片" press={() => stop()} />
-        </View>
-        <View style={styles.row}>
-          <Key text="音量 −" disabled={!volume} press={() => setVolume((v) => Math.max(0, v - 1))} />
-          <Text style={styles.label}>{volume * 10}%</Text>
-          <Key text="音量 +" disabled={volume === 10} press={() => setVolume((v) => Math.min(10, v + 1))} />
+          {[false, true].map((isEject) => (
+            <Pressable
+              key={String(isEject)}
+              accessibilityRole="button"
+              accessibilityLabel={isEject ? '取出唱片' : paused ? '继续' : '暂停'}
+              disabled={isEject ? !loaded || ejecting : !session}
+              onPress={isEject ? eject : () => setPaused((v) => !v)}
+              hitSlop={4}
+              style={{
+                height: 36,
+                width: 36,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: 4,
+                backgroundColor: '#a68b86',
+                borderWidth: 1,
+                borderColor: '#f5dec1',
+                opacity: (isEject ? !loaded : !session) ? 0.45 : 1,
+              }}
+            >
+              <Svg width={20} height={20} viewBox="0 0 24 24">
+                <Path
+                  fill="#20151c"
+                  d={
+                    isEject
+                      ? 'M3 15 L12 5 21 15Z M3 18H21V20H3Z'
+                      : paused
+                        ? 'M8 5.5v13l11-6.5z'
+                        : 'M7 5h3v14H7zM14 5h3v14h-3z'
+                  }
+                />
+              </Svg>
+            </Pressable>
+          ))}
         </View>
       </View>
     ),
@@ -477,7 +779,7 @@ function Case({
   disc: Disc
   reduced: boolean
   drop?: React.RefObject<View | null>
-  play?: () => void
+  play?: (point?: Point) => void
   auto?: boolean
   timing?: Shelf['timings']
   rarity?: string
@@ -544,7 +846,8 @@ function Case({
       const { moveX, moveY } = g
       offset.setValue({ x: 0, y: 0 })
       drop?.current?.measureInWindow((x, y, w, h) => {
-        if (drop.current && moveX >= x && moveX <= x + w && moveY >= y && moveY <= y + h) play?.()
+        if (drop.current && moveX >= x && moveX <= x + w && moveY >= y && moveY <= y + h)
+          play?.({ x: moveX, y: moveY })
       })
     },
   })
@@ -673,7 +976,7 @@ function Case({
             }}
           />
         ) : null}
-        {play ? <Key text="放入 CD 机" press={play} disabled={!ready} /> : null}
+        {play ? <Key text="放入 CD 机" press={() => play()} disabled={!ready} /> : null}
       </View>
     </>
   )
@@ -684,8 +987,11 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
   const [selected, setSelected] = useState<string>()
   const disc = discs.find((d) => d.id === selected)
   const [expanded, setExpanded] = useState(false)
-  const deck = useDeck(campaignId, expanded && !disc)
-  const absent = (item: Disc) => item.playbackPrizeId === deck.loaded?.playbackPrizeId
+  const deck = useDeck(campaignId, expanded && !disc, reduced)
+  const absent = (item: Disc) =>
+    !!deck.loaded &&
+    (item.playbackPrizeId === deck.loaded.playbackPrizeId ||
+      (!!item.badgeId && item.badgeId === deck.loaded.badgeId))
   const drop = useRef<View>(null)
   const { width } = useWindowDimensions()
   const [index, setIndex] = useState(0)
@@ -731,6 +1037,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
             transform: [{ perspective: 360 }, { rotateX: '54deg' }],
           }}
         >
+          <Wood />
           {Array.from({ length: 12 }, (_, i) => (
             <View
               key={i}
@@ -738,7 +1045,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
                 height: 8,
                 borderTopWidth: 1,
                 borderColor: '#38261f',
-                backgroundColor: i % 2 ? '#81563a' : '#593822',
+                backgroundColor: i % 2 ? '#81563a66' : '#59382255',
               }}
             />
           ))}
@@ -762,7 +1069,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
                   position: 'absolute',
                   width: w,
                   height: w / 1.13,
-                  backgroundColor: '#473939',
+                  backgroundColor: '#47393980',
                   borderRadius: 6,
                   ...shadow,
                   opacity: 1 - i * 0.13,
@@ -774,35 +1081,20 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
                   ],
                 }}
               >
-                {absent(item) ? (
-                  <View
-                    style={{
-                      flex: 1,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: '#352827',
-                      borderWidth: 2,
-                      borderColor: '#cdb79f',
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: w * 0.74,
-                        height: w * 0.74,
-                        borderRadius: w,
-                        borderWidth: 3,
-                        borderColor: '#b29b8488',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <Text style={styles.label}>试听中</Text>
-                    </View>
-                    <Glaze />
-                  </View>
-                ) : (
-                  <Lid disc={item} />
-                )}
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 3,
+                    bottom: -3,
+                    left: -5,
+                    right: 3,
+                    borderRadius: 4,
+                    borderWidth: 2,
+                    borderColor: '#856959',
+                    backgroundColor: '#231a1c99',
+                  }}
+                />
+                <Lid disc={item} empty={absent(item)} />
               </Pressable>
             )
           })}
@@ -838,7 +1130,7 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
           <Key text="›" disabled={position + 1 >= discs.length} press={() => move(1)} />
         </View>
       </View>
-      <View>{deck.transport}</View>
+      <View style={{ minHeight: expanded && !disc ? 24 : 0, justifyContent: "center" }}>{deck.transport}</View>
       {!disc && expanded ? deck.controls : null}
       <View style={styles.row}>
         <Key
@@ -876,10 +1168,10 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
               drop={drop}
               play={
                 disc.audioAvailable
-                  ? () => {
+                  ? (point) => {
                       close()
                       setExpanded(true)
-                      void deck.play(disc)
+                      void deck.play(disc, point)
                     }
                   : undefined
               }
