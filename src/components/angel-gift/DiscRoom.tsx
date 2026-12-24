@@ -1,5 +1,5 @@
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Animated,
   AppState,
@@ -13,7 +13,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { getRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useFocusEffect } from 'expo-router'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { apiClient } from '@/src/api/client'
@@ -201,7 +201,7 @@ function Plate({ disc, size }: { disc: Disc; size: number }) {
     </View>
   )
 }
-function Lid({ disc }: { disc: Disc }) {
+const Lid = memo(function Lid({ disc }: { disc: Disc }) {
   return (
     <View style={[styles.cover, { borderLeftWidth: 12, borderLeftColor: '#24191c' }]}>
       <View style={styles.layer}>
@@ -222,6 +222,7 @@ function Lid({ disc }: { disc: Disc }) {
             }}
           >
             <Art uri={disc.image} label={disc.title} />
+
             <Glaze foil />
             <View style={styles.ring} />
             <View style={styles.hole} />
@@ -236,22 +237,71 @@ function Lid({ disc }: { disc: Disc }) {
       </View>
     </View>
   )
-}
+})
 type Clip = NonNullable<ReturnType<typeof parseClip>>
 type Source = { uri: string; headers: Record<string, string> }
+function applyDeckVolume(player: ReturnType<typeof useAudioPlayer>, level: number) {
+  player.volume = level / 10
+}
 function Transport({
   clip,
   source,
+  visible,
+  volume,
   paused,
   finish,
 }: {
   clip: Clip
   source: Source
+  visible: boolean
+  volume: number
   paused: boolean
   finish: (failure: boolean) => void
 }) {
   const player = useAudioPlayer(source, { updateInterval: 250 })
   const status = useAudioPlayerStatus(player)
+  const [bars] = useState(() => Array.from({ length: 20 }, () => new Animated.Value(0.04)))
+  const [sampling, setSampling] = useState(false)
+  useEffect(() => {
+    let disposed = false
+    let detach: (() => void) | undefined
+    setSampling(false)
+    if (!visible || !status.playing || !player.isAudioSamplingSupported) return
+    void getRecordingPermissionsAsync()
+      .then(({ granted }) => {
+        if (disposed || !granted) return
+        let last = 0
+        const subscription = player.addListener('audioSampleUpdate', (sample) => {
+          const frames = sample.channels[0]?.frames
+          const now = Date.now()
+          if (disposed || !frames?.length || now - last < 66) return
+          last = now
+          bars.forEach((bar, i) => {
+            const start = Math.floor((i * frames.length) / bars.length)
+            const end = Math.floor(((i + 1) * frames.length) / bars.length)
+            let peak = 0
+            for (let j = start; j < end; j++) peak = Math.max(peak, Math.abs(frames[j]))
+            bar.setValue(Math.max(0.04, Math.min(1, peak)))
+          })
+        })
+        detach = () => {
+          subscription.remove()
+          player.setAudioSamplingEnabled(false)
+        }
+        player.setAudioSamplingEnabled(true)
+        setSampling(true)
+      })
+      .catch(() => {
+        if (!disposed) setSampling(false)
+      })
+    return () => {
+      disposed = true
+      detach?.()
+    }
+  }, [player, visible, status.playing, bars])
+  useEffect(() => {
+    applyDeckVolume(player, volume)
+  }, [player, volume])
   useEffect(() => {
     if (Date.now() >= clip.expiresAtMs) {
       finish(false)
@@ -270,15 +320,32 @@ function Transport({
     const timer = setTimeout(() => finish(false), Math.max(0, Math.min(limit, 2147483647)))
     return () => clearTimeout(timer)
   }, [clip, status.error, status.currentTime, status.playing, status.didJustFinish, finish])
-  return null
+  return visible ? (
+    <View style={styles.row}>
+      <Text style={styles.label}>
+        {Math.floor(status.currentTime)} / {Math.ceil(clip.durationMs / 1000)} s
+      </Text>
+      {sampling
+        ? bars.map((bar, i) => (
+            <Animated.View
+              key={i}
+              style={{ backgroundColor: '#e8b276', width: 3, height: 24, transform: [{ scaleY: bar }] }}
+            />
+          ))
+        : null}
+    </View>
+  ) : null
 }
-function useDeck(campaignId: string) {
+function useDeck(campaignId: string, visible: boolean) {
   const generation = useRef(0)
   const [session, setSession] = useState<{ clip: Clip; source: Source; id: number } | null>(null)
+  const [volume, setVolume] = useState(7)
+  const [loaded, setLoaded] = useState<Disc>()
   const [paused, setPaused] = useState(false)
   const [message, setMessage] = useState('')
   const stop = useCallback((failed = false) => {
     generation.current++
+    setLoaded(undefined)
     setSession(null)
     setPaused(false)
     setMessage(failed ? '播放失败，请重新放入唱片' : '')
@@ -303,6 +370,7 @@ function useDeck(campaignId: string) {
   )
   async function play(disc: Disc) {
     stop()
+    setLoaded(disc)
     const request = generation.current
     setMessage('正在读取试听片段…')
     try {
@@ -335,9 +403,18 @@ function useDeck(campaignId: string) {
   }
   return {
     play,
+    loaded,
     busy: !!session || !!message,
     transport: session ? (
-      <Transport key={id} clip={session.clip} source={session.source} paused={paused} finish={finish} />
+      <Transport
+        visible={visible}
+        volume={volume}
+        key={id}
+        clip={session.clip}
+        source={session.source}
+        paused={paused}
+        finish={finish}
+      />
     ) : null,
     controls: (
       <View style={styles.deck}>
@@ -366,6 +443,7 @@ function useDeck(campaignId: string) {
               alignItems: 'center',
             }}
           >
+            {loaded ? <Art uri={loaded.image} label={loaded.title} /> : null}
             <Glaze foil />
             <View style={styles.ring} />
             <View style={styles.hole} />
@@ -376,7 +454,12 @@ function useDeck(campaignId: string) {
         </View>
         <View style={styles.row}>
           <Key text={paused ? '继续' : '暂停'} disabled={!session} press={() => setPaused((p) => !p)} />
-          <Key text="停止" press={() => stop()} />
+          <Key text="取出唱片" press={() => stop()} />
+        </View>
+        <View style={styles.row}>
+          <Key text="音量 −" disabled={!volume} press={() => setVolume((v) => Math.max(0, v - 1))} />
+          <Text style={styles.label}>{volume * 10}%</Text>
+          <Key text="音量 +" disabled={volume === 10} press={() => setVolume((v) => Math.min(10, v + 1))} />
         </View>
       </View>
     ),
@@ -443,11 +526,19 @@ function Case({
     return () => a.stop()
   }, [badge, ready, morph, reduced])
   const drag = PanResponder.create({
-    onStartShouldSetPanResponder: () => !!play && ready && !badge,
+    onStartShouldSetPanResponder: () => ready && (!!play || disc.type === 'BADGE'),
     onMoveShouldSetPanResponder: (_, g) => !!play && ready && !badge && Math.hypot(g.dx, g.dy) > 5,
-    onPanResponderMove: (_, g) => offset.setValue({ x: g.dx, y: g.dy }),
+    onPanResponderMove: (_, g) => {
+      if (play && !badge) offset.setValue({ x: g.dx, y: g.dy })
+    },
     onPanResponderTerminate: () => offset.setValue({ x: 0, y: 0 }),
     onPanResponderRelease: (_, g) => {
+      if (Math.hypot(g.dx, g.dy) < 6) {
+        offset.setValue({ x: 0, y: 0 })
+        if (disc.type === 'BADGE') setBadge((v) => !v)
+        return
+      }
+      if (badge || !play) return
       const { moveX, moveY } = g
       offset.setValue({ x: 0, y: 0 })
       drop?.current?.measureInWindow((x, y, w, h) => {
@@ -455,6 +546,9 @@ function Case({
       })
     },
   })
+  const lift = hinge.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0, 0, -12] })
+  const rise = morph.interpolate({ inputRange: [0, 1], outputRange: [0, -18] })
+  const scale = morph.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 1.22, 1.2 / 0.76] })
   const fade = morph.interpolate({ inputRange: [0, 0.38, 0.82, 1], outputRange: [1, 1, 0, 0] })
   return (
     <>
@@ -511,11 +605,7 @@ function Case({
           style={{
             position: 'absolute',
             opacity: fade,
-            transform: [
-              ...offset.getTranslateTransform(),
-              { translateY: hinge.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0, 0, -12] }) },
-              { scale: morph.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 1.22, 1.35] }) },
-            ],
+            transform: [...offset.getTranslateTransform(), { translateY: lift }, { translateY: rise }, { scale }],
           }}
         >
           <Plate disc={disc} size={size * 0.76} />
@@ -546,7 +636,11 @@ function Case({
             width: size,
             height: size,
             opacity: morph.interpolate({ inputRange: [0, 0.25, 0.85, 1], outputRange: [0, 0.9, 0, 0] }),
-            transform: [{ scale: morph.interpolate({ inputRange: [0, 1], outputRange: [0.76, 1.42] }) }],
+            transform: [
+              { translateY: lift },
+              { translateY: rise },
+              { scale: morph.interpolate({ inputRange: [0, 1], outputRange: [0.76, 1.42] }) },
+            ],
           }}
         />
         <Animated.View
@@ -556,7 +650,11 @@ function Case({
             width: size * 1.2,
             height: size * 1.2,
             opacity: morph.interpolate({ inputRange: [0, 0.35, 0.85, 1], outputRange: [0, 0, 1, 1] }),
-            transform: [{ scale: morph.interpolate({ inputRange: [0, 1], outputRange: [0.68, 1] }) }],
+            transform: [
+              { translateY: lift },
+              { translateY: rise },
+              { scale: Animated.multiply(scale, 0.76 / 1.2) },
+            ],
           }}
         >
           <Medal disc={disc} active={badge && complete && !reduced} />
@@ -583,11 +681,12 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
   const discs = cabinet ? shelf.cabinet : shelf.prizes
   const [selected, setSelected] = useState<string>()
   const disc = discs.find((d) => d.id === selected)
-  const deck = useDeck(campaignId)
+  const [expanded, setExpanded] = useState(false)
+  const deck = useDeck(campaignId, expanded && !disc)
+  const absent = (item: Disc) => item.playbackPrizeId === deck.loaded?.playbackPrizeId
   const drop = useRef<View>(null)
   const { width } = useWindowDimensions()
   const [index, setIndex] = useState(0)
-  const [expanded, setExpanded] = useState(false)
   const hasMusic = discs.some((item) => item.audioAvailable)
   const position = Math.max(0, Math.min(discs.length - 1, index))
   const current = discs[position]
@@ -602,7 +701,6 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
   const close = () => setSelected(undefined)
   return (
     <View style={[styles.room, { backgroundColor: shelf.background }]}>
-      {deck.transport}
       {shelf.artwork ? (
         <View pointerEvents="none" style={[styles.layer, { opacity: 0.32 }]}>
           <Art uri={shelf.artwork} label="" />
@@ -651,10 +749,13 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
             return (
               <Pressable
                 key={item.id}
-                disabled={i !== 0}
+                disabled={i !== 0 || absent(item)}
                 accessibilityRole="button"
                 accessibilityLabel={'打开 ' + item.title}
-                onPress={() => setSelected(item.id)}
+                onPress={() => {
+                  setExpanded(false)
+                  setSelected(item.id)
+                }}
                 style={{
                   position: 'absolute',
                   width: w,
@@ -671,7 +772,35 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
                   ],
                 }}
               >
-                <Lid disc={item} />
+                {absent(item) ? (
+                  <View
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: '#352827',
+                      borderWidth: 2,
+                      borderColor: '#cdb79f',
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: w * 0.74,
+                        height: w * 0.74,
+                        borderRadius: w,
+                        borderWidth: 3,
+                        borderColor: '#b29b8488',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={styles.label}>试听中</Text>
+                    </View>
+                    <Glaze />
+                  </View>
+                ) : (
+                  <Lid disc={item} />
+                )}
               </Pressable>
             )
           })}
@@ -707,7 +836,8 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
           <Key text="›" disabled={position + 1 >= discs.length} press={() => move(1)} />
         </View>
       </View>
-      {!disc && (expanded || deck.busy) ? deck.controls : null}
+      <View>{deck.transport}</View>
+      {!disc && expanded ? deck.controls : null}
       <View style={styles.row}>
         <Key
           text={cabinet ? '本期唱片池' : '收藏柜'}
@@ -716,7 +846,9 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
             setCabinet(!cabinet)
           }}
         />
-        {hasMusic ? <Key text={expanded ? '收起 CD 机' : 'CD 机'} press={() => setExpanded(!expanded)} /> : null}
+        {hasMusic || deck.busy ? (
+          <Key text={expanded ? '收起 CD 机' : 'CD 机'} press={() => setExpanded(!expanded)} />
+        ) : null}
       </View>
       {disc ? (
         <Modal transparent visible animationType="none" onRequestClose={close}>
@@ -740,7 +872,15 @@ export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; s
               disc={disc}
               reduced={reduced}
               drop={drop}
-              play={disc.audioAvailable ? () => void deck.play(disc) : undefined}
+              play={
+                disc.audioAvailable
+                  ? () => {
+                      close()
+                      setExpanded(true)
+                      void deck.play(disc)
+                    }
+                  : undefined
+              }
             />
             {disc.description ? <Text style={styles.label}>{disc.description}</Text> : null}
             {hasMusic || deck.busy ? (
