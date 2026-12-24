@@ -533,7 +533,7 @@ export function AngelGiftScreen() {
           </Pressable>
           <View style={styles.headerCopy}>
             <Text style={[styles.headerTitle, { color: theme.colors.text }]}>天使的礼物</Text>
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{page?.moduleSubtitle || '唱片收藏柜'}</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{page?.moduleSubtitle || (campaign?.cdShelf ? '唱片收藏柜' : '收藏每一枚属于你的星光')}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="刷新天使的礼物" disabled={drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)} onPress={() => { if (!drawLock.current && !switchLock.current) void load(true) }} style={styles.refreshButton} hitSlop={8}>
             <Text style={[styles.refreshGlyph, { color: theme.colors.accent }]}>↻</Text>
