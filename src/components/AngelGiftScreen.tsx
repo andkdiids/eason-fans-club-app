@@ -600,7 +600,7 @@ export function AngelGiftScreen() {
                 />}
               </View>
 
-              <View onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} testID="angel-gift-balanced-stats">
+              <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
                 <Stat label="累计抽取" value={page.user ? String(page.user.totalCount) : '—'} />
               </View>
