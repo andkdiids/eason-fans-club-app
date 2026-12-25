@@ -6,6 +6,8 @@ export type Disc = {
   badgeId?: string
   owned?: boolean
   motion?: boolean
+  tier?: string
+  serial?: string
   audioAvailable: boolean
   order: number
   color: string
@@ -56,6 +58,8 @@ function discs(rows: unknown, theme: Record<string, unknown>): Disc[] {
         title,
         type,
         color,
+        tier: ({ white: '白', blue: '蓝', purple: '紫', gold: '金' } as Record<string, string>)[tier],
+        serial: typeof p.serialNumber === 'number' ? '#' + p.serialNumber : undefined,
         hidden: p.isHiddenBadge === true,
         badgeId: str(p.badgeId),
         owned: typeof p.owned === 'boolean' ? p.owned : undefined,
@@ -161,4 +165,28 @@ export function motionAsset(value: unknown) {
   } catch {
     return
   }
+}
+
+export function createDiscGesture() {
+  let held = 0
+  let moving = false
+  return {
+    start(time: number) {
+      held = time
+      moving = false
+    },
+    begin(time: number, dx: number, dy: number) {
+      if (time - held < 285 || Math.hypot(dx, dy) < 6) return false
+      moving = true
+      return true
+    },
+    active: () => moving,
+  }
+}
+
+export function discInDeck(item: Disc, loaded?: Disc) {
+  return (
+    !!loaded &&
+    (item.playbackPrizeId === loaded.playbackPrizeId || (!!item.badgeId && item.badgeId === loaded.badgeId))
+  )
 }
