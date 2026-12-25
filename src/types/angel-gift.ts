@@ -10,13 +10,15 @@ export type AngelGiftVisibleBadge = {
 }
 
 export type AngelGiftDraw = {
+  animationRarity?: string
+  playbackPrizeId?: string
   id: string
   campaignId: string
   campaignTitle: string
   drawCost: number
   prizeType: string
   prizeName: string
-  badge: { id: string; name: string; imageUrl: string | null; rarity: string | null } | null
+  badge: { motion?: boolean; id: string; name: string; imageUrl: string | null; rarity: string | null } | null
   rewardAmount: number | null
   resultType: string
   isNewBadge: boolean
@@ -64,6 +66,7 @@ export type AngelGiftRecycleAllResult = Readonly<{
 }>
 
 export type AngelGiftCampaign = {
+  cdShelf?: import('../lib/angel-cd').Shelf
   id: string
   title: string
   subtitle: string | null

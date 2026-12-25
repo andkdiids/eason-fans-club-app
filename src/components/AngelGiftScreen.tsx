@@ -1,3 +1,4 @@
+import { DiscAwards, DiscRoom, DeckHost } from '@/src/components/angel-gift/DiscRoom'
 import { randomUUID } from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -106,7 +107,8 @@ export function AngelGiftScreen() {
   const refreshAfterReveal = useRef(false)
   const screenMounted = useRef(true)
   const { width } = useWindowDimensions()
-  const [poolVisible, setPoolVisible] = useState(true)
+  const [poolInViewport, setPoolVisible] = useState(true)
+  const poolVisible = poolInViewport && !page?.campaign?.cdShelf
   const poolBounds = useRef({ y: 0, height: 280 })
   const poolVisibility = useRef(true)
   const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(new Set())
@@ -120,12 +122,26 @@ export function AngelGiftScreen() {
     const next = new Set(viewableItems.map((item) => item.item.id))
     setVisibleIds((current) => current.size === next.size && [...next].every((id) => current.has(id)) ? current : next)
   }, [])
+  const [avoidDraw, setAvoidDraw] = useState(false)
+  const dock = useRef({ list: 0, campaignTop: 0, stats: 0, section: 0, row: 0, height: 0, scroll: 0, occupied: false })
+  const checkDock = useCallback((patch: Partial<typeof dock.current>) => {
+    const bounds = Object.assign(dock.current, patch)
+    const distance = bounds.list + bounds.scroll - bounds.campaignTop - bounds.section - bounds.row
+    const bottom = width < 768 ? 132 : 80
+    const statsDistance = bounds.list + bounds.scroll - bounds.campaignTop - bounds.stats
+    const occupied = statsDistance > bottom - 6 && distance - bounds.height < bottom + 50
+    if (occupied !== bounds.occupied) {
+      bounds.occupied = occupied
+      setAvoidDraw(occupied)
+    }
+  }, [width])
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement } = event.nativeEvent
+    checkDock({ scroll: contentOffset.y })
     const bounds = poolBounds.current
     const visible = contentOffset.y < bounds.y + bounds.height && contentOffset.y + layoutMeasurement.height > bounds.y
     if (visible !== poolVisibility.current) { poolVisibility.current = visible; setPoolVisible(visible) }
-  }, [])
+  }, [checkDock])
   const onSelectBadge = useCallback((badge: AngelGiftVisibleBadge) => setSelectedBadge(badge), [setSelectedBadge])
   const renderBadge = useCallback(({ item }: { item: AngelGiftVisibleBadge }) => <BadgeGalleryCard
     badge={item}
@@ -327,7 +343,7 @@ export function AngelGiftScreen() {
     drawResultRef.current = null
     skipRequested.current = false
     readiness.current = { result: false, image: false, charge: false }
-    if (count === 1) dispatchReveal('START')
+    if (count === 1 && !campaign.cdShelf) dispatchReveal('START')
     setDrawing(true)
     setActionError(null)
     setDrawResult(null)
@@ -340,7 +356,9 @@ export function AngelGiftScreen() {
         if (!screenMounted.current || authUserRef.current !== userId) return
         setPendingDraw(request)
       }
-      const result = await angelGiftApi.draw({ campaignId: request.campaignId, idempotencyKey: request.idempotencyKey, drawCount: request.drawCount })
+      const receipt = recovery ? await angelGiftApi.committed(request) : null
+      if (!screenMounted.current || authUserRef.current !== userId || selectedCampaignRef.current !== request.campaignId) return
+      const result = receipt ?? await angelGiftApi.draw({ campaignId: request.campaignId, idempotencyKey: request.idempotencyKey, drawCount: request.drawCount })
       if (!screenMounted.current || authUserRef.current !== userId) return
       try {
         await clearPendingAngelGiftDraw(userId)
@@ -358,7 +376,7 @@ export function AngelGiftScreen() {
       } else {
         refreshAfterReveal.current = true
       }
-      if (count !== 1) {
+      if (count !== 1 || campaign.cdShelf) {
         setBatchDraws(result.draws)
         setDrawing(false)
         if (refreshAfterReveal.current) { refreshAfterReveal.current = false; void load(true) }
@@ -380,13 +398,13 @@ export function AngelGiftScreen() {
     } catch (error) {
       if (!screenMounted.current || authUserRef.current !== userId) return
       skipRequested.current = false
-      if (error instanceof ApiError && isDefinitiveAngelGiftDrawRejection(error.code)) {
+      if (!recovery && error instanceof ApiError && isDefinitiveAngelGiftDrawRejection(error.code)) {
         try { await clearPendingAngelGiftDraw(userId); setPendingDraw(null) } catch { setPendingError('无法清除上次抽取状态，请重新进入后核对。') }
         setActionError(getUserFacingErrorMessage(error, '结果暂未确认，请稍后重试。'))
       } else {
         setActionError(error instanceof Error && error.message === 'DRAW_STORAGE_UNAVAILABLE' ? '本次抽取没有发送，请重新进入后再试。' : '结果暂未确认。请使用原请求重试，避免重复扣费。')
       }
-      if (count === 1) dispatchReveal('FAILED')
+      if (count === 1 && !campaign.cdShelf) dispatchReveal('FAILED')
       drawLock.current = false
       setDrawing(false)
     }
@@ -529,13 +547,14 @@ export function AngelGiftScreen() {
           </Pressable>
           <View style={styles.headerCopy}>
             <Text style={[styles.headerTitle, { color: theme.colors.text }]}>天使的礼物</Text>
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>收藏每一枚属于你的星光</Text>
+            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{page?.moduleSubtitle || (campaign?.cdShelf ? '唱片收藏柜' : '收藏每一枚属于你的星光')}</Text>
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="刷新天使的礼物" disabled={drawing || switching || Boolean(batchDraws) || isAngelGiftDrawLocked(revealPhase)} onPress={() => { if (!drawLock.current && !switchLock.current) void load(true) }} style={styles.refreshButton} hitSlop={8}>
             <Text style={[styles.refreshGlyph, { color: theme.colors.accent }]}>↻</Text>
           </Pressable>
         </View>
 
+        <DeckHost avoid={avoidDraw}>
         <FlatList
           data={campaign?.collection.visibleBadges || []}
           keyExtractor={(badge) => badge.id}
@@ -547,14 +566,15 @@ export function AngelGiftScreen() {
           windowSize={5}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
+          onLayout={e => checkDock({ list: e.nativeEvent.layout.height })}
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentContainerStyle={styles.content}
           refreshControl={<RefreshControl refreshing={refreshing} enabled={!drawing && !switching && !batchDraws && !isAngelGiftDrawLocked(revealPhase)} onRefresh={() => { if (!drawLock.current && !switchLock.current) void load(true) }} tintColor={theme.colors.accent} />}
           ListHeaderComponent={<View>
           {options.length ? <View style={styles.themeTabs}>
-            {options.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: selectedCampaignId === option.id, disabled: drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase) }} disabled={drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase)} onPress={() => void selectCampaign(option.id)} style={styles.themeButton}>
-              <Text numberOfLines={1} style={[styles.themeTitle, { color: selectedCampaignId === option.id ? theme.colors.text : theme.colors.textMuted, fontWeight: selectedCampaignId === option.id ? '700' : '500' }]}>{option.title}</Text>
+            {options.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: selectedCampaignId === option.id, disabled: drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase) }} disabled={drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase)} onPress={() => void selectCampaign(option.id)} style={[styles.themeButton, { flex:1, borderWidth:1,borderRadius:10,borderColor:selectedCampaignId===option.id?"#ae7843":theme.colors.border,backgroundColor:selectedCampaignId===option.id?"#341d1d":theme.colors.surface }]}><Text style={{fontSize:11,color:selectedCampaignId===option.id?"#ffd78a":theme.colors.textMuted}}>{option.status==="ACTIVE"?"进行中":option.status}</Text>
+              <Text numberOfLines={2} style={[styles.themeTitle, { color: selectedCampaignId === option.id ? "#fff3d8" : theme.colors.textMuted, fontWeight: selectedCampaignId === option.id ? '700' : '500' }]}>{option.title}</Text>
               {selectedCampaignId === option.id ? <View style={[styles.themeUnderline, { backgroundColor: theme.colors.accent }]} /> : null}
             </Pressable>)}
           </View> : null}
@@ -568,28 +588,28 @@ export function AngelGiftScreen() {
           ) : null}
           {loadError && page ? <InlineNotice message={loadError.message} tone="danger" /> : null}
           {campaign && page && !switching ? (
-            <Animated.View style={themeTransitionStyle}>
+            <Animated.View style={themeTransitionStyle} onLayout={e => checkDock({ campaignTop: e.nativeEvent.layout.y })}>
               <View onLayout={(event) => { poolBounds.current = event.nativeEvent.layout }}>
-                <GalaxyPool
+                {campaign.cdShelf ? <DiscRoom key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} reduced={Boolean(reducedMotion)} /> : <GalaxyPool
                   reduced={Boolean(reducedMotion)}
                   active={motion.active && poolVisible && !revealing}
                   quality={motion.quality}
                   clock={motion.clock}
                   rotation={motion.rotation}
                   charge={motion.charge}
-                />
+                />}
               </View>
 
-              <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} testID="angel-gift-balanced-stats">
+              <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
                 <Stat label="累计抽取" value={page.user ? String(page.user.totalCount) : '—'} />
               </View>
 
-              <View style={styles.drawSection}>
-                <View style={styles.drawActions}>
-                  {([1, 5, 10] as const).map((count) => <Pressable key={count} accessibilityRole="button" accessibilityLabel={`${count === 1 ? '单抽' : `${count}连抽`}，预计消耗 ${campaign.drawCost * count} 挂号费`} accessibilityState={{ disabled: drawDisabled(count) }} disabled={drawDisabled(count)} onPress={() => void requestDraw(count)} testID={count === 1 ? 'angel-gift-draw' : `angel-gift-draw-${count}`} style={({ pressed }) => [styles.drawOption, { borderColor: drawPalette.border, backgroundColor: drawDisabled(count) ? drawPalette.disabled : pressed ? drawPalette.pressed : drawPalette.background }, pressed && !drawDisabled(count) ? styles.drawOptionPressed : null]}>
-                    <Text style={[styles.drawOptionText, { color: drawPalette.title }]}>{count === 1 ? '单抽' : `${count} 连抽`}</Text>
-                    <Text style={[styles.drawOptionCost, { color: drawPalette.cost }]}>{campaign.drawCost * count} 挂号费</Text>
+              <View style={styles.drawSection} onLayout={e => checkDock({ section: e.nativeEvent.layout.y })}>
+                <View style={styles.drawActions} onLayout={e => checkDock({ row: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height })}>
+                  {([1, 5, 10] as const).map((count) => <Pressable key={count} accessibilityRole="button" accessibilityLabel={`${count === 1 ? '单抽' : `${count}连抽`}，预计消耗 ${campaign.drawCost * count} 挂号费`} accessibilityState={{ disabled: drawDisabled(count) }} disabled={drawDisabled(count)} onPress={() => void requestDraw(count)} testID={count === 1 ? 'angel-gift-draw' : `angel-gift-draw-${count}`} style={({ pressed }) => [styles.drawOption, { borderColor: drawPalette.border, backgroundColor: drawDisabled(count) ? drawPalette.disabled : pressed ? drawPalette.pressed : drawPalette.background }, campaign.cdShelf && !drawDisabled(count) ? { backgroundColor: count === 1 ? "#dab181" : "#402f30", borderColor:"#ac845f" } : null, pressed && !drawDisabled(count) ? styles.drawOptionPressed : null]}>
+                    <Text style={[styles.drawOptionText, { color: campaign.cdShelf && !drawDisabled(count) ? count === 1 ? "#34231a" : "#f5d9b9" : drawPalette.title }]}>{campaign.cdShelf ? "执药 "+count+" 次" : count === 1 ? '单抽' : `${count} 连抽`}</Text>
+                    <Text style={[styles.drawOptionCost, { color: campaign.cdShelf && !drawDisabled(count) ? count === 1 ? "#503421" : "#eacfa9" : drawPalette.cost }]}>{campaign.drawCost * count} 挂号费</Text>
                   </Pressable>)}
                 </View>
                 {drawing ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>正在确认抽取结果…</Text> : null}
@@ -622,7 +642,7 @@ export function AngelGiftScreen() {
               ) : null}
 
               <View style={styles.collectionSection}>
-                <SectionHeading>勋章柜</SectionHeading>
+                {campaign.cdShelf ? <SectionHeading>本期药柜</SectionHeading> : <SectionHeading>勋章柜</SectionHeading>}
                 <Text style={[styles.body, { color: theme.colors.textMuted }]}>已拥有 {campaign.collection.visibleOwnedCount} / {campaign.collection.visibleTotalCount}</Text>
                 <Pressable accessibilityRole="button" accessibilityLabel="打开余药架" onPress={() => router.push({ pathname: '/angel-gift/pharmacy', params: { campaignId: campaign.id } })} style={[styles.pharmacyEntry, { borderBottomColor: theme.colors.border }]}>
                   <Text style={[styles.pharmacyTitle, { color: theme.colors.text }]}>余药架</Text>
@@ -655,6 +675,7 @@ export function AngelGiftScreen() {
             {historyHasMore ? <ActionButton title={loadingHistory ? '正在加载…' : '查看更多记录'} onPress={() => void loadMoreHistory()} disabled={loadingHistory} /> : null}
           </View> : null}
         />
+        </DeckHost>
         {revealVisible ? <AngelGiftReveal
           phase={revealPhase}
           draw={drawResult}
@@ -671,7 +692,7 @@ export function AngelGiftScreen() {
           onDrawAgain={drawAgain}
           onViewCollection={() => { dismissReveal(); if (campaign) router.push({ pathname: '/angel-gift/pharmacy', params: { campaignId: campaign.id } }) }}
         /> : null}
-        {batchDraws ? <AngelGiftBatchReveal draws={batchDraws} reduced={Boolean(reducedMotion)} onClose={() => { setBatchDraws(null); drawLock.current = false }} /> : null}
+        {batchDraws && campaign?.cdShelf ? <DiscAwards draws={batchDraws} shelf={campaign.cdShelf} reduced={Boolean(reducedMotion)} close={() => { setBatchDraws(null); drawLock.current = false }} /> : batchDraws ? <AngelGiftBatchReveal draws={batchDraws} reduced={Boolean(reducedMotion)} onClose={() => { setBatchDraws(null); drawLock.current = false }} /> : null}
         {selectedBadge?.isOwned ? <OwnedBadgeViewer badge={selectedBadge} reduced={Boolean(reducedMotion)} enabled={motion.sensorActive} clock={motion.clock} onClose={() => setSelectedBadge(null)} /> : null}
         {drawConfirmation ? <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={cancelRequestedDraw}>
           <View style={[styles.confirmationScrim, { backgroundColor: theme.colors.modalScrim, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
@@ -736,8 +757,8 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 18, fontWeight: '700' },
   refreshButton: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   refreshGlyph: { fontSize: 25 },
-  themeTabs: { minHeight: 54, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', gap: 20 },
-  themeButton: { maxWidth: '46%', minWidth: 100, minHeight: 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  themeTabs: { minHeight: 54, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'center', gap: 8, marginVertical: 10 },
+  themeButton: { maxWidth: '46%', minWidth: 100, minHeight: 76, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
   themeTitle: { fontSize: 15, lineHeight: 22, textAlign: 'center' },
   themeUnderline: { width: 24, height: 2, borderRadius: 1, position: 'absolute', bottom: 5 },
   themeLoading: { minHeight: 180, alignItems: 'center', justifyContent: 'center' },
@@ -747,7 +768,7 @@ const styles = StyleSheet.create({
   drawOptionText: { fontSize: 14, fontWeight: '700' },
   drawOptionCost: { fontSize: 10, marginTop: 2 },
   pendingBlock: { gap: 8 },
-  content: { paddingHorizontal: 20, paddingBottom: 36 },
+  content: { paddingHorizontal: 12, paddingBottom: 36 },
   campaignHeader: { paddingTop: 20, paddingBottom: 18, gap: 7 },
   campaignTitleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   campaignCopy: { flex: 1 },

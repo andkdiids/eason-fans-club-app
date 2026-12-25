@@ -1,0 +1,120 @@
+name: Android Ubuntu Release candidate
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'app.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/components/angel-gift/**'
+      - '.github/workflows/android-release-candidate.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'app.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/components/angel-gift/**'
+      - '.github/workflows/android-release-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: android-release-candidate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      NODE_ENV: production
+    steps:
+      - name: Reserve disk for the full multi-ABI Android Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The first hosted job exhausted its disk during :app:assembleRelease.
+          # Only this disposable hosted image is affected; never clean a self-hosted machine.
+          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux && "${GITHUB_ACTIONS:-}" == true ]]
+          df -h "$GITHUB_WORKSPACE"
+          for path in /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/system-images /usr/local/lib/android/sdk/emulator /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /usr/share/swift /opt/az /usr/lib/google-cloud-sdk; do
+            if [[ -d "$path" && ! -L "$path" ]]; then
+              sudo du -sh "$path" || true
+              sudo rm -rf -- "$path"
+            fi
+          done
+          sudo apt-get clean
+          if command -v docker >/dev/null && [[ -z "$(docker ps -q)" ]]; then docker image prune -a -f; fi
+          df -h "$GITHUB_WORKSPACE"
+          df -h /mnt || true
+          available="$(df --output=avail -B1 "$GITHUB_WORKSPACE" | tail -1 | tr -d ' ')"
+          [[ "$available" =~ ^[0-9]+$ && "$available" -ge 21474836480 ]] || { echo 'ANDROID_RELEASE_INSUFFICIENT_HOST_DISK'; exit 1; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Generate exact Release native project
+        run: |
+          set -euo pipefail
+          npm ci --include=dev
+          npx expo prebuild --platform android --no-install
+          # Retain the exact NDK from the locked React Native version catalog.
+          ndk="$(sed -n 's/^ndkVersion = "\([0-9.]*\)".*/\1/p' node_modules/react-native/gradle/libs.versions.toml)"
+          [[ "$ndk" == 27.1.12297006 ]] || { echo ANDROID_NDK_VERSION_CHANGED; exit 1; }
+          sdk="$(realpath "$ANDROID_HOME")"
+          [[ "$sdk" == /usr/local/lib/android/sdk ]] || { echo ANDROID_HOST_SDK_PATH_CHANGED; exit 1; }
+          if [[ -d "$sdk/ndk" ]]; then
+            for candidate in "$sdk"/ndk/*; do
+              [[ -d "$candidate" && ! -L "$candidate" ]] || continue
+              version="$(basename "$candidate")"
+              [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$version" != "$ndk" ]] || continue
+              [[ "$(realpath "$candidate")" == "$sdk/ndk/$version" ]] || exit 1
+              sudo du -sh "$candidate" || true
+              sudo rm -rf -- "$candidate"
+            done
+          fi
+          df -h "$GITHUB_WORKSPACE"
+          available="$(df --output=avail -B1 "$GITHUB_WORKSPACE" | tail -1 | tr -d ' ')"
+          [[ "$available" =~ ^[0-9]+$ && "$available" -ge 25769803776 ]] || { echo 'ANDROID_RELEASE_INSUFFICIENT_BUILD_DISK'; exit 1; }
+      - name: Compile Release APK with disposable CI-only signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Do not import or transmit the official signing key to CI.
+          # This is only a compilable candidate, never an official APK.
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci-candidate.p12" -storetype PKCS12 -storepass ci-candidate-only -keypass ci-candidate-only -alias ci-candidate -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Candidate Do Not Distribute"
+          export ECFC_ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/ci-candidate.p12"
+          export ECFC_ANDROID_KEYSTORE_PASSWORD=ci-candidate-only
+          export ECFC_ANDROID_KEY_ALIAS=ci-candidate
+          export ECFC_ANDROID_KEY_PASSWORD=ci-candidate-only
+          ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          unset ECFC_ANDROID_KEYSTORE_FILE ECFC_ANDROID_KEYSTORE_PASSWORD ECFC_ANDROID_KEY_ALIAS ECFC_ANDROID_KEY_PASSWORD
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          mkdir -p "$RUNNER_TEMP/release-candidate"
+          cp "$apk" "$RUNNER_TEMP/release-candidate/CI-CANDIDATE-NOT-OFFICIAL.apk"
+          git rev-parse HEAD > "$RUNNER_TEMP/release-candidate/source-sha.txt"
+          cd "$RUNNER_TEMP/release-candidate"
+          sha256sum CI-CANDIDATE-NOT-OFFICIAL.apk > sha256.txt
+          tools=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs CI-CANDIDATE-NOT-OFFICIAL.apk > ci-signer.txt
+          "$tools/aapt" dump badging CI-CANDIDATE-NOT-OFFICIAL.apk | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^native-code:" > badging.txt
+          unzip -l CI-CANDIDATE-NOT-OFFICIAL.apk | grep 'assets/index.android.bundle' > embedded-bundle.txt
+          cat source-sha.txt sha256.txt badging.txt
+      - name: Retain candidate for local official signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-ubuntu-release-candidate-NOT-OFFICIAL
+          path: ${{ runner.temp }}/release-candidate
+          if-no-files-found: error
+          retention-days: 3

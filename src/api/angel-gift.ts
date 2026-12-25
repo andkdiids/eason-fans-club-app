@@ -1,3 +1,4 @@
+import { parseShelf } from '../lib/angel-cd'
 import { ApiError, apiClient, type ApiClient } from '@/src/api/client'
 import type {
   AngelGiftDraw,
@@ -109,6 +110,7 @@ function parsePageData(value: unknown): AngelGiftPageData {
     if (!Array.isArray(visibleBadges)) throw contractError()
     const collection = rawCollection
     campaign = {
+      cdShelf: parseShelf(source),
       id: stringValue(source.id),
       title: stringValue(source.title),
       subtitle: nullableString(source.subtitle),
@@ -178,6 +180,7 @@ function parseDraw(value: unknown): AngelGiftDraw {
   if (value.badge !== null) {
     if (!isRecord(value.badge)) throw contractError()
     badge = {
+      ...(value.badge.motion === true ? { motion: true } : {}),
       id: stringValue(value.badge.id),
       name: stringValue(value.badge.name),
       imageUrl: nullableString(value.badge.imageUrl),
@@ -189,6 +192,8 @@ function parseDraw(value: unknown): AngelGiftDraw {
     campaignId: stringValue(value.campaignId),
     campaignTitle: stringValue(value.campaignTitle),
     drawCost: numberValue(value.drawCost),
+    ...(typeof value.playbackPrizeId === 'string' ? { playbackPrizeId: value.playbackPrizeId } : {}),
+    ...(typeof value.animationRarity === 'string' ? { animationRarity: value.animationRarity } : {}),
     prizeType: stringValue(value.prizeType),
     prizeName: stringValue(value.prizeName),
     badge,
@@ -252,6 +257,16 @@ export function createAngelGiftApi(client: AngelGiftApiClient = apiClient) {
     history: async (campaignId: string, page: number) => {
       const params = new URLSearchParams({ campaignId, page: String(page), pageSize: '10' })
       return parseHistoryEnvelope(await client.get<unknown>('/api/angel-gift/history?' + params.toString(), { authenticated: true }))
+    },
+    committed: async (input: { campaignId: string; idempotencyKey: string; drawCount: AngelGiftDrawCount }) => {
+      try {
+        const envelope = await client.post<unknown>('/api/angel-gift/draw-result', input, { authenticated: true })
+        if (!isRecord(envelope) || !isRecord(envelope.data) || envelope.data.duplicateRequest !== true) throw contractError()
+        return parseDrawEnvelope({ ...envelope, data: { ...envelope.data, page: null } }, input.drawCount, input.campaignId)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404 && error.code === 'DRAW_RESULT_PENDING') return null
+        throw error
+      }
     },
     draw: async (input: { campaignId: string; idempotencyKey: string; drawCount?: AngelGiftDrawCount }) => parseDrawEnvelope(await client.post<unknown>(
       '/api/angel-gift',

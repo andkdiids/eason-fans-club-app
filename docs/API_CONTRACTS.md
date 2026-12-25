@@ -127,3 +127,6 @@ Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可
 - 旧单例更新带原 ID 和版本，发布带原 ID、版本与时间，不发无条件删除。V2 发布保留相同的创建请求标识，直到明确收到处理结果；只在精确确认已发布后退出当前编辑。
 - V2 批删单个请求至多 50 条并核对回执；较大选择分批，每批只按本次选中的原版本发送，未确认的条目保留。
 - 需先同步受支持的 Web 和 App 版本再开放正式写入；暂无真实跨端和真机验收。
+
+### 天使的礼物 CD 展示与抽奖收据
+仅在返回 cdShelf 时启用收藏室。POST /api/angel-gift/draw-result 使用原 campaignId、drawCount、idempotencyKey，核对完整收据。仅明确 DRAW_RESULT_PENDING 时允许原键重试。POST /api/angel-gift/cd-preview 按 campaignId、prizeId 请求授权试听，限制同源、版本及有效期。见 ANGEL_CD.md。
