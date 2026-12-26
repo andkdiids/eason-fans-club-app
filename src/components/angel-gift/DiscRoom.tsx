@@ -1,3 +1,17 @@
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Reanimated, {
+  cancelAnimation,
+  Easing as Ease,
+  measure,
+  useAnimatedRef,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import { rackPose, rackTarget, createSpectrum, waveCount } from '@/src/lib/angel-rack'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
@@ -27,7 +41,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { getRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { AudioModule, getRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useFocusEffect } from 'expo-router'
 import Svg, {
   Circle,
@@ -349,6 +363,91 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
     </View>
   )
 })
+function RackCase({
+  item,
+  slot,
+  width,
+  progress,
+  active,
+  hidden,
+  empty,
+  open,
+}: {
+  item: Disc
+  slot: number
+  width: number
+  progress: SharedValue<number>
+  active: boolean
+  hidden: boolean
+  empty: boolean
+  open: () => void
+}) {
+  const pose = useAnimatedStyle(() => {
+    const t = rackPose(slot - progress.value, width)
+    return {
+      zIndex: t.layer,
+      opacity: t.opacity,
+      transform: [
+        { perspective: t.perspective },
+        { translateX: t.x },
+        { translateY: t.y },
+        { scale: t.scale },
+        { rotateX: t.pitch + 'deg' },
+        { rotateY: t.yaw + 'deg' },
+        { rotateZ: t.roll + 'deg' },
+      ],
+    }
+  })
+  const contact = useAnimatedStyle(() => {
+    const t = rackPose(slot - progress.value, width)
+    return { transform: [{ translateX: t.shadowShift }, { scaleX: t.shadowWidth }] }
+  })
+  return (
+    <Reanimated.View
+      pointerEvents={active ? 'auto' : 'none'}
+      style={[{ position: 'absolute', width, height: width / 1.13, display: hidden ? 'none' : 'flex' }, pose]}
+    >
+      <Reanimated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            height: 7,
+            bottom: -5,
+            left: 2,
+            right: 2,
+            backgroundColor: '#12070977',
+            borderRadius: 6,
+          },
+          contact,
+        ]}
+      />
+      <Pressable
+        disabled={empty || !active}
+        accessibilityRole="button"
+        accessibilityLabel={'打开 ' + item.title}
+        onPress={open}
+        style={{ flex: 1, backgroundColor: '#47393980', borderRadius: 6, ...shadow }}
+      >
+        <View
+          style={{
+            position: 'absolute',
+            top: 3,
+            bottom: -3,
+            left: -5,
+            right: 3,
+            borderRadius: 4,
+            borderWidth: 2,
+            borderColor: '#856959',
+            backgroundColor: '#231a1c99',
+          }}
+        />
+        <Lid disc={item} empty={empty} />
+      </Pressable>
+    </Reanimated.View>
+  )
+}
+
 type Clip = NonNullable<ReturnType<typeof parseClip>>
 type Source = { uri: string; headers: Record<string, string> }
 const Well = memo(function Well() {
@@ -545,9 +644,25 @@ function Rotor({
     </View>
   )
 }
+function volumeAt(y: number) {
+  return Math.min(10, Math.max(0, Math.round(10 - y / 6)))
+}
 function applyDeckVolume(player: ReturnType<typeof useAudioPlayer>, level: number) {
   player.volume = level / 10
 }
+const silence = Array<number>(waveCount).fill(0)
+function WaveBar({ levels, slot }: { levels: SharedValue<number[]>; slot: number }) {
+  const style = useAnimatedStyle(() => {
+    const v = levels.value[slot] || 0
+    return { transform: [{ scaleY: withTiming(v, { duration: v === 0 ? 190 : 82 }) }] }
+  })
+  return (
+    <Reanimated.View
+      style={[{ width: 1.5, height: '100%', borderRadius: 1, backgroundColor: '#e8b276' }, style]}
+    />
+  )
+}
+
 function Transport({
   onPlaying,
   clip,
@@ -563,7 +678,7 @@ function Transport({
   clip: Clip
   source: Source
   visible: boolean
-  bars: Animated.Value[]
+  bars: SharedValue<number[]>
   onSampling: (enabled: boolean) => void
   volume: number
   paused: boolean
@@ -574,43 +689,59 @@ function Transport({
   useEffect(() => {
     onPlaying(status.playing)
   }, [status.playing, onPlaying])
+  const requested = useRef(false)
   useEffect(() => {
     let disposed = false
     let detach: (() => void) | undefined
+    let expiry: ReturnType<typeof setTimeout> | undefined
+    let received = false
     onSampling(false)
-    if (!visible || !status.playing || !player.isAudioSamplingSupported) return
-    void getRecordingPermissionsAsync()
-      .then(({ granted }) => {
-        if (disposed || !granted) return
-        let last = 0
-        const subscription = player.addListener('audioSampleUpdate', (sample) => {
-          const frames = sample.channels[0]?.frames
-          const now = Date.now()
-          if (disposed || !frames?.length || now - last < 66) return
-          last = now
-          bars.forEach((bar, i) => {
-            const start = Math.floor((i * frames.length) / bars.length)
-            const end = Math.floor(((i + 1) * frames.length) / bars.length)
-            let peak = 0
-            for (let j = start; j < end; j++) peak = Math.max(peak, Math.abs(frames[j]))
-            bar.setValue(Math.max(0.04, Math.min(1, peak)))
-          })
-        })
-        detach = () => {
-          subscription.remove()
-          player.setAudioSamplingEnabled(false)
+    bars.set(silence)
+    if (!visible || paused || !status.playing || !player.isAudioSamplingSupported) return
+    // Android's Visualizer reads only this player's output session. No recorder is created.
+    async function attach() {
+      let permission = await getRecordingPermissionsAsync()
+      if (disposed) return
+      if (
+        !permission.granted &&
+        permission.canAskAgain &&
+        !requested.current &&
+        permission.status === 'undetermined'
+      ) {
+        requested.current = true
+        permission = await AudioModule.requestRecordingPermissionsAsync()
+      }
+      if (disposed || !permission.granted) return
+      const spectrum = createSpectrum()
+      const subscription = player.addListener('audioSampleUpdate', (sample) => {
+        const frames = sample.channels[0]?.frames
+        if (disposed || !frames?.length) return
+        if (!received) {
+          received = true
+          onSampling(true)
         }
-        player.setAudioSamplingEnabled(true)
-        onSampling(true)
+        bars.set(spectrum(frames))
+        clearTimeout(expiry)
+        expiry = setTimeout(() => {
+          if (!disposed) bars.set(silence)
+        }, 210)
       })
-      .catch(() => {
-        if (!disposed) onSampling(false)
-      })
+      detach = () => {
+        subscription.remove()
+        player.setAudioSamplingEnabled(false)
+      }
+      player.setAudioSamplingEnabled(true)
+    }
+    void attach().catch(() => {
+      if (!disposed) onSampling(false)
+    })
     return () => {
       disposed = true
+      clearTimeout(expiry)
       detach?.()
+      bars.set(silence)
     }
-  }, [player, visible, status.playing, bars, onSampling])
+  }, [player, visible, status.playing, paused, bars, onSampling])
   useEffect(() => {
     applyDeckVolume(player, volume)
   }, [player, volume])
@@ -653,7 +784,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
   const generation = useRef(0)
   const [session, setSession] = useState<{ clip: Clip; source: Source; id: number } | null>(null)
   const [volume, setVolume] = useState(7)
-  const [bars] = useState(() => Array.from({ length: 20 }, () => new Animated.Value(0.04)))
+  const bars = useSharedValue(silence)
   const [sampling, setSampling] = useState(false)
   const [loaded, setLoaded] = useState<Disc>()
   const [paused, setPaused] = useState(false)
@@ -843,64 +974,79 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
             ) : null}
           </View>
           <View
-            pointerEvents="none"
-            accessibilityLabel={sampling && playing && !paused ? '实时声纹' : '声纹未活动'}
             style={{
               position: 'absolute',
-              right: 39, width: 48,
-              height: '76%',
-              borderWidth: 1,
-              borderColor: '#9c796756',
-              borderRadius: 3,
-              backgroundColor: '#100f14',
+              right: 6,
               flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 0.7,
+              gap: 8,
+              alignItems: 'stretch',
+              height: 60,
             }}
           >
-            {bars.map((bar, i) => (
-              <Animated.View
-                key={i}
-                style={{
-                  width: 1.5,
-                  height: '76%',
-                  borderRadius: 1,
-                  backgroundColor: sampling && playing && !paused ? '#e8b276' : '#8b725536',
-                  transform: [{ scaleY: sampling && playing && !paused ? bar : 0.08 }],
-                }}
-              />
-            ))}
-          </View>
-          <View style={{ position: 'absolute', right: 6, width: 30, alignItems: 'center', gap: 3 }}>
-            <Pressable
-              accessibilityRole="adjustable"
-              accessibilityLabel="试听音量"
-              accessibilityValue={{ min: 0, max: 100, now: volume * 10 }}
-              accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-              onAccessibilityAction={(e) =>
-                setVolume((v) =>
-                  Math.min(10, Math.max(0, v + (e.nativeEvent.actionName === 'increment' ? 1 : -1))),
-                )
-              }
-              hitSlop={6}
-              onPress={(e) => setVolume(Math.max(0, Math.min(10, Math.round(10 - e.nativeEvent.locationY / 6))))}
+            <View
+              pointerEvents="none"
+              accessibilityLabel={sampling && playing && !paused ? '实时声纹' : '声纹未活动'}
               style={{
-                height: 60,
-                width: 20,
-                backgroundColor: '#101012',
-                justifyContent: 'flex-end',
-                borderColor: '#ad8c76',
+                width: 48,
                 borderWidth: 1,
+                borderColor: '#9c796756',
                 borderRadius: 3,
+                backgroundColor: '#100f14',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 0.7,
               }}
             >
+              {visible && silence.map((_, slot) => <WaveBar key={slot} slot={slot} levels={bars} />)}
+            </View>
+            <View style={{ width: 24, alignItems: 'center' }}>
               <View
-                pointerEvents="none"
-                style={{ marginHorizontal: 5, height: volume * 5.8, backgroundColor: '#c6a470' }}
-              />
-            </Pressable>
-            <Text style={{ fontSize: 9, color: '#f2d9af' }}>{volume * 10}%</Text>
+                accessible
+                onStartShouldSetResponder={() => true}
+                onMoveShouldSetResponder={() => true}
+                onResponderTerminationRequest={() => false}
+                onResponderGrant={(e) => setVolume(volumeAt(e.nativeEvent.locationY))}
+                onResponderMove={(e) => setVolume(volumeAt(e.nativeEvent.locationY))}
+                accessibilityRole="adjustable"
+                accessibilityLabel="试听音量"
+                accessibilityValue={{ min: 0, max: 100, now: volume * 10 }}
+                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                onAccessibilityAction={(e) =>
+                  setVolume((v) =>
+                    Math.min(10, Math.max(0, v + (e.nativeEvent.actionName === 'increment' ? 1 : -1))),
+                  )
+                }
+                hitSlop={4}
+                style={{
+                  height: 60,
+                  width: 20,
+                  backgroundColor: '#101012',
+                  justifyContent: 'flex-end',
+                  borderColor: '#ad8c76',
+                  borderWidth: 1,
+                  borderRadius: 3,
+                }}
+              >
+                <View
+                  pointerEvents="none"
+                  style={{ marginHorizontal: 5, height: volume * 5.8, backgroundColor: '#c6a470' }}
+                />
+              </View>
+              <Text
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  paddingTop: 2,
+                  width: 32,
+                  textAlign: 'center',
+                  fontSize: 9,
+                  color: '#f2d9af',
+                }}
+              >
+                {volume * 10}%
+              </Text>
+            </View>
           </View>
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: 0.5 }]}>
             <Glaze />
@@ -1288,6 +1434,7 @@ export function DeckHost({ children, avoid }: { children: ReactNode; avoid: bool
   )
 }
 function FloatingDeck({
+  browse,
   transport,
   controls,
   expanded,
@@ -1297,6 +1444,7 @@ function FloatingDeck({
   miniTitle,
   miniControl,
 }: {
+  browse: ReturnType<typeof Gesture.Pan>
   transport: ReactNode
   controls: ReactNode
   expanded: boolean
@@ -1330,7 +1478,11 @@ function FloatingDeck({
   useLayoutEffect(() => {
     publish?.(
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 52 }]}>
-        {expanded && <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起唱片机" onPress={close} />}
+        {expanded && (
+          <GestureDetector gesture={browse}>
+            <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起唱片机" onPress={close} />
+          </GestureDetector>
+        )}
         <View
           pointerEvents="box-none"
           style={{ position: 'absolute', right, bottom, width: panelWidth, alignItems: 'flex-end', gap: 8 }}
@@ -1394,6 +1546,7 @@ function FloatingDeck({
     )
   }, [
     publish,
+    browse,
     expanded,
     transport,
     controls,
@@ -1447,13 +1600,63 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
   const hasMusic = [...discs, ...shelf.cabinet].some((item) => item.type === 'BADGE' && !!item.image)
   const position = Math.max(0, Math.min(discs.length - 1, index))
   const current = discs[position]
-  const move = (delta: number) => setIndex(Math.max(0, Math.min(discs.length - 1, position + delta)))
-  const swipe = PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
-    onPanResponderRelease: (_, g) => {
-      if (Math.abs(g.dx) > 24) move(g.dx < 0 ? 1 : -1)
+  const max = Math.max(0, discs.length - 1)
+  const progress = useSharedValue(position)
+  const goal = useSharedValue(position)
+  const origin = useSharedValue(position)
+  const track = useSharedValue(width)
+  useEffect(() => {
+    progress.set(Math.min(progress.value, max))
+    goal.set(Math.min(goal.value, max))
+  }, [max, goal, progress])
+  useAnimatedReaction(
+    () => Math.round(progress.value),
+    (next, prev) => {
+      if (next !== prev) scheduleOnRN(setIndex, next)
     },
+  )
+  const snap = (target: number) => {
+    'worklet'
+    const dest = Math.min(max, Math.max(0, target))
+    goal.set(dest)
+    progress.set(reduced ? dest : withTiming(dest, { duration: 680, easing: Ease.out(Ease.exp) }))
+  }
+  const move = (delta: number) => snap(goal.value + delta)
+  const rack = useAnimatedRef<View>()
+  const gestureForRack = () =>
+    Gesture.Pan()
+      .activeOffsetX([-7, 7])
+      .failOffsetY([-8, 8])
+      .onStart(() => {
+        cancelAnimation(progress)
+        origin.set(progress.value)
+      })
+      .onUpdate((e) => {
+        progress.set(Math.min(max, Math.max(0, origin.value - e.translationX / Math.max(1, track.value * 0.22))))
+      })
+      .onEnd((e, success) => {
+        snap(rackTarget(progress.value, success ? e.velocityX : 0, max))
+      })
+  const swipe = gestureForRack()
+  // Gesture Handler registers this worklet now and measures the track only on native touch-down.
+  // eslint-disable-next-line react-hooks/refs -- measure runs on the UI thread after layout.
+  const browse = gestureForRack().onTouchesDown((event, manager) => {
+    'worklet'
+    const frame = measure(rack)
+    const touch = event.allTouches[0]
+    if (
+      !frame ||
+      !touch ||
+      touch.absoluteX < frame.pageX ||
+      touch.absoluteX > frame.pageX + frame.width ||
+      touch.absoluteY < frame.pageY ||
+      touch.absoluteY > frame.pageY + frame.height
+    )
+      manager.fail()
   })
+
+  const radius = Math.max(4, Math.floor(shelf.density / 2) + 1)
+  const first = Math.max(0, position - radius)
   const w = Math.min(195, width * 0.47)
   const close = () => {
     setSelected(undefined)
@@ -1509,57 +1712,35 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
               />
             ))}
           </View>
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} {...swipe.panHandlers}>
-            {!discs.length ? <Text style={styles.label}>暂无唱片</Text> : null}
-            {[3, 2, 1, 0].map((i) => {
-              const item = discs[position + i]
-              if (!item) return null
-              return (
-                <Pressable
+          <GestureDetector gesture={swipe}>
+            <View
+              ref={rack}
+              collapsable={false}
+              onLayout={(e) => {
+                track.set(e.nativeEvent.layout.width)
+              }}
+              style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+            >
+              {!discs.length ? <Text style={styles.label}>暂无唱片</Text> : null}
+              {discs.slice(first, position + radius + 1).map((item, n) => (
+                <RackCase
                   key={item.id}
-                  disabled={i !== 0 || absent(item)}
-                  accessibilityRole="button"
-                  accessibilityLabel={'打开 ' + item.title}
-                  onPress={() => {
+                  item={item}
+                  slot={first + n}
+                  width={w}
+                  progress={progress}
+                  active={first + n === position}
+                  hidden={disc?.id === item.id}
+                  empty={absent(item)}
+                  open={() => {
                     setExpanded(false)
                     setInspectDeck(false)
                     setSelected(item.id)
                   }}
-                  style={{
-                    position: 'absolute',
-                    width: w,
-                    height: w / 1.13,
-                    backgroundColor: '#47393980',
-                    borderRadius: 6,
-                    ...shadow,
-                    opacity: disc?.id === item.id ? 0 : 1 - i * 0.13,
-                    transform: [
-                      { perspective: 640 },
-                      { translateX: i * w * 0.215 },
-                      { translateY: -i * 4 },
-                      { scale: 1 - i * 0.025 },
-                      { rotateY: -3 - i * 19 + 'deg' },
-                    ],
-                  }}
-                >
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: 3,
-                      bottom: -3,
-                      left: -5,
-                      right: 3,
-                      borderRadius: 4,
-                      borderWidth: 2,
-                      borderColor: '#856959',
-                      backgroundColor: '#231a1c99',
-                    }}
-                  />
-                  <Lid disc={item} empty={absent(item)} />
-                </Pressable>
-              )
-            })}
-          </View>
+                />
+              ))}
+            </View>
+          </GestureDetector>
           <View
             style={{
               height: 9,
@@ -1593,6 +1774,7 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
         </View>
       </View>
       <FloatingDeck
+        browse={browse}
         transport={deck.transport}
         controls={!disc && (hasMusic || deck.busy) ? deck.controls : null}
         expanded={expanded && !disc}
