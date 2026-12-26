@@ -2,7 +2,12 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
-const dir = path.resolve(__dirname, '../node_modules/expo-audio/android/src/main/java/expo/modules/audio')
+const dir = path.resolve(path.resolve(process.cwd(),'scripts'), '../node_modules/expo-audio/android/src/main/java/expo/modules/audio')
+const installed = {
+  AudioPlayer:'7e16b13a34520427f99b153b7dd44ae49f0a7bc004928556ce0ba42df35d6cb0',
+  AudioModule:'1d794775298932600bcb97c7fb7692b9cb6ca489ae04ded2778ebca377d104de',
+}
+const hash = source=>crypto.createHash('sha256').update(source).digest('hex')
 const pinned = {
   AudioPlayer: '636f4ef70dac17d7490ec5e99aa60d71dc7ce6d7b4b913c501001079d6b8f33e',
   AudioModule: '637fe9bed875e47c3348a1f9623c4e049965efec2ebbe77cff6836c94544177a',
@@ -10,7 +15,7 @@ const pinned = {
 for (const [name, digest] of Object.entries(pinned)) {
   const file = path.join(dir, name + '.kt')
   const source = fs.readFileSync(file, 'utf8').replaceAll('\r', '')
-  if (source.includes('setDeckPcmEnabled')) continue
+  if (hash(source) === installed[name]) continue
   if (crypto.createHash('sha256').update(source).digest('hex') !== digest) throw Error('Review expo-audio before applying CD patch: ' + name)
   const patched = name === 'AudioPlayer' ? source
     .replace('class AudioPlayer(', 'class AudioPlayer internal constructor(')
@@ -29,7 +34,7 @@ for (const [name, digest] of Object.entries(pinned)) {
       }
 
       Function("setAudioSamplingEnabled")`)
-  if (!patched.includes('setDeckPcmEnabled')) throw Error('CD hook missing')
+  if (hash(patched) !== installed[name]) throw Error('CD hook missing')
   fs.writeFileSync(file, patched)
 }
-fs.copyFileSync(path.join(__dirname, 'vendor/DeckPcm.kt'), path.join(dir, 'DeckPcm.kt'))
+fs.copyFileSync(path.join(path.resolve(process.cwd(),'scripts'), 'vendor/DeckPcm.kt'), path.join(dir, 'DeckPcm.kt'))

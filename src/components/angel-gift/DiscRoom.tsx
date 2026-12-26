@@ -1851,10 +1851,26 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
   useEffect(() => {
     if (deck.returning || !focused || blocked || disc || touch || !max || reduced) return
     let live = true
+    const interval = shelf.idleInterval ?? 3600
+    let timer: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      clearTimeout(timer)
+      if (live && AppState.currentState === 'active')
+        timer = setTimeout(tick, interval + Math.max(0, until.current - Date.now()))
+    }
     const tick = () => {
+      schedule()
       if (AppState.currentState !== 'active' || Date.now() < until.current) return
       rack.current?.measureInWindow((_x, y, w, h) => {
-        if (!live || !w || y + h <= 0 || y >= height) return
+        if (
+          !live ||
+          AppState.currentState !== 'active' ||
+          Date.now() < until.current ||
+          !w ||
+          y + h <= 0 ||
+          y >= height
+        )
+          return
         const i = Math.round(goal.value)
         if (i >= max) direction.current = -1
         if (i <= 0) direction.current = 1
@@ -1871,10 +1887,12 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
         )
       })
     }
-    const timer = setInterval(tick, shelf.idleInterval ?? 3600)
+    const listener = AppState.addEventListener('change', schedule)
+    schedule()
     return () => {
       live = false
-      clearInterval(timer)
+      listener.remove()
+      clearTimeout(timer)
     }
   }, [
     deck.returning,

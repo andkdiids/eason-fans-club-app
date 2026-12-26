@@ -633,7 +633,7 @@ export function AngelGiftScreen() {
                 />}
               </View>
 
-              <DiscRoom blocked={drawing || switching || !!drawConfirmation || overlayVisible || !animationVisible} key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} preview={preview} reduced={Boolean(reducedMotion)}>
+              <DiscRoom blocked={drawing || switching || !!drawConfirmation || overlayVisible || drawConfirmationOpening} key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} preview={preview} reduced={Boolean(reducedMotion)}>
               {!preview && <>
               <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
