@@ -29,6 +29,7 @@ export type Shelf = {
   light: string
   artwork?: string
   timings: ReturnType<typeof cdTimings>
+  idleInterval?: number
   density: number
 }
 function obj(x: unknown): Record<string, unknown> {
@@ -83,6 +84,7 @@ export function parseShelf(source: Record<string, unknown>): Shelf | undefined {
     theme = obj(shelf.theme)
   if (!Array.isArray(shelf.prizes)) return undefined
   return {
+    idleInterval: typeof theme.idleInterval === "number" ? Math.min(15000,Math.max(2200,theme.idleInterval)) : 3600,
     timings: cdTimings(theme),
     prizes: discs(shelf.prizes, theme).sort((a, b) => a.order - b.order),
     cabinet: discs(source.cdCabinet, theme),

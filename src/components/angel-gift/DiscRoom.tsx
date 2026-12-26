@@ -1,3 +1,4 @@
+import { createDeckGate } from '@/src/lib/angel-transport'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Reanimated, {
   cancelAnimation,
@@ -6,6 +7,7 @@ import Reanimated, {
   useAnimatedRef,
   useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withTiming,
   type SharedValue,
@@ -41,7 +43,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { AudioModule, getRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useFocusEffect } from 'expo-router'
 import Svg, {
   Circle,
@@ -364,6 +366,7 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
   )
 })
 function RackCase({
+  register,
   item,
   slot,
   width,
@@ -376,11 +379,12 @@ function RackCase({
   item: Disc
   slot: number
   width: number
-  progress: SharedValue<number>
+  progress: Pick<SharedValue<number>, 'value'>
   active: boolean
   hidden: boolean
   empty: boolean
-  open: () => void
+  register?: (node: View | null) => void
+  open: (node: Pick<View, 'measureInWindow'>) => void
 }) {
   const pose = useAnimatedStyle(() => {
     const t = rackPose(slot - progress.value, width)
@@ -423,10 +427,12 @@ function RackCase({
         ]}
       />
       <Pressable
+        ref={register}
+        collapsable={false}
         disabled={empty || !active}
         accessibilityRole="button"
         accessibilityLabel={'打开 ' + item.title}
-        onPress={open}
+        onPress={(e) => open(e.currentTarget)}
         style={{ flex: 1, backgroundColor: '#47393980', borderRadius: 6, ...shadow }}
       >
         <View
@@ -689,59 +695,44 @@ function Transport({
   useEffect(() => {
     onPlaying(status.playing)
   }, [status.playing, onPlaying])
-  const requested = useRef(false)
-  useEffect(() => {
+  // Layout cleanup runs before Expo's passive shared-object release.
+  useLayoutEffect(() => {
     let disposed = false
-    let detach: (() => void) | undefined
     let expiry: ReturnType<typeof setTimeout> | undefined
-    let received = false
     onSampling(false)
     bars.set(silence)
-    if (!visible || paused || !status.playing || !player.isAudioSamplingSupported) return
-    // Android's Visualizer reads only this player's output session. No recorder is created.
-    async function attach() {
-      let permission = await getRecordingPermissionsAsync()
-      if (disposed) return
-      if (
-        !permission.granted &&
-        permission.canAskAgain &&
-        !requested.current &&
-        permission.status === 'undetermined'
-      ) {
-        requested.current = true
-        permission = await AudioModule.requestRecordingPermissionsAsync()
+    const output = player as typeof player & { setDeckPcmEnabled?: (active: boolean) => void }
+    if (!visible || paused || !status.playing || !output.setDeckPcmEnabled) return
+    const spectrum = createSpectrum()
+    let received = false
+    const subscription = player.addListener('audioSampleUpdate', (sample) => {
+      const frames = sample.channels[0]?.frames
+      if (disposed || !frames?.length) return
+      if (!received) {
+        received = true
+        onSampling(true)
       }
-      if (disposed || !permission.granted) return
-      const spectrum = createSpectrum()
-      const subscription = player.addListener('audioSampleUpdate', (sample) => {
-        const frames = sample.channels[0]?.frames
-        if (disposed || !frames?.length) return
-        if (!received) {
-          received = true
-          onSampling(true)
-        }
-        bars.set(spectrum(frames))
-        clearTimeout(expiry)
-        expiry = setTimeout(() => {
-          if (!disposed) bars.set(silence)
-        }, 210)
-      })
-      detach = () => {
-        subscription.remove()
-        player.setAudioSamplingEnabled(false)
-      }
-      player.setAudioSamplingEnabled(true)
-    }
-    void attach().catch(() => {
-      if (!disposed) onSampling(false)
+      bars.set(spectrum(frames))
+      clearTimeout(expiry)
+      expiry = setTimeout(() => {
+        if (!disposed) bars.set(silence)
+      }, 210)
     })
+    output.setDeckPcmEnabled(true)
     return () => {
       disposed = true
       clearTimeout(expiry)
-      detach?.()
+      subscription.remove()
+      output.setDeckPcmEnabled?.(false)
       bars.set(silence)
     }
   }, [player, visible, status.playing, paused, bars, onSampling])
+  useLayoutEffect(
+    () => () => {
+      player.pause()
+    },
+    [player],
+  )
   useEffect(() => {
     applyDeckVolume(player, volume)
   }, [player, volume])
@@ -771,7 +762,65 @@ function Transport({
     </View>
   ) : null
 }
-function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
+type Seat = { x: number; y: number; size: number }
+function Returning({ disc, start, end, done }: { disc: Disc; start: Seat; end: Seat; done: () => void }) {
+  const root = useRef<View>(null)
+  const [offset, setOffset] = useState<Point>()
+  const [flight] = useState(() => new Animated.Value(0))
+  useLayoutEffect(() => {
+    root.current?.measureInWindow((x, y) => {
+      if (root.current) setOffset({ x, y })
+    })
+  }, [])
+  useEffect(() => {
+    if (!offset) return
+    const anim = Animated.timing(flight, {
+      toValue: 1,
+      duration: 460,
+      useNativeDriver: true,
+      easing: Easing.inOut(Easing.cubic),
+    })
+    anim.start(({ finished }) => {
+      if (finished) done()
+    })
+    return () => anim.stop()
+  }, [offset, flight, done])
+  const lerp = (a: number, b: number) => flight.interpolate({ inputRange: [0, 1], outputRange: [a, b] })
+  return (
+    <View
+      ref={root}
+      collapsable={false}
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { zIndex: 10, elevation: 10 }]}
+    >
+      {offset && (
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: -start.size / 2 - offset.x,
+            top: -start.size / 2 - offset.y,
+            transform: [
+              { translateX: lerp(start.x, end.x) },
+              {
+                translateY: flight.interpolate({
+                  inputRange: [0, 0.35, 1],
+                  outputRange: [start.y, start.y + (end.y - start.y) * 0.35 - 32, end.y],
+                }),
+              },
+              { scale: lerp(1, end.size / start.size) },
+            ],
+          }}
+        >
+          <Plate disc={disc} size={start.size} />
+        </Animated.View>
+      )}
+    </View>
+  )
+}
+function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: React.RefObject<Map<Disc, View>>) {
+  const seat = useRef<View>(null)
+  const [path, setPath] = useState<{ start: Seat; end: Seat }>()
+
   const [playing, setPlaying] = useState(false)
   const [from, setFrom] = useState<Point>()
   const [ejecting, setEjecting] = useState(false)
@@ -781,7 +830,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
   const diameter = Math.max(compact ? 85 : 122, drawerWidth / (compact ? 2.55 : 2.05)) * 0.86
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  const generation = useRef(0)
+  const [gate] = useState(createDeckGate)
   const [session, setSession] = useState<{ clip: Clip; source: Source; id: number } | null>(null)
   const [volume, setVolume] = useState(7)
   const bars = useSharedValue(silence)
@@ -790,16 +839,21 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
   const [paused, setPaused] = useState(false)
   const [lastDisc, setLastDisc] = useState<Disc>()
   const [message, setMessage] = useState('')
-  const stop = useCallback((failed = false) => {
-    generation.current++
-    clearTimeout(timer.current)
-    setEjecting(false)
-    setPlaying(false)
-    setLoaded(undefined)
-    setSession(null)
-    setPaused(false)
-    setMessage(failed ? '播放失败，请重新放入唱片' : '')
-  }, [])
+  const stop = useCallback(
+    (failed = false) => {
+      gate.reset()
+      clearTimeout(timer.current)
+      timer.current = undefined
+      setPath(undefined)
+      setEjecting(false)
+      setPlaying(false)
+      setLoaded(undefined)
+      setSession(null)
+      setPaused(false)
+      setMessage(failed ? '播放失败，请重新放入唱片' : '')
+    },
+    [gate],
+  )
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') stop()
@@ -810,35 +864,52 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
     }
   }, [stop])
   const eject = useCallback(() => {
+    if (!gate.eject()) return
     if (reduced || !visible) {
       stop()
       return
     }
-    generation.current++
     setEjecting(true)
     setSession(null)
     setPlaying(false)
     setPaused(false)
     setMessage('正在取出唱片')
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => stop(), 345)
-  }, [visible, reduced, stop])
+    const target =
+      loaded && (homes.current.get(loaded) ?? Array.from(homes.current).find(([d]) => discInDeck(d, loaded))?.[1])
+    // A virtualized source may not have a measurable landing point.
+    timer.current = setTimeout(() => stop(), target ? 1100 : 345)
+    if (!target) return
+    const ticket = timer.current
+    seat.current?.measureInWindow((sx, sy, sw, sh) => {
+      target.measureInWindow((x, y, w, h) => {
+        if (timer.current !== ticket || !sw || !w || x + w <= 0 || x >= width || y + h <= 0 || y >= height) return
+        clearTimeout(ticket)
+        timer.current = undefined
+        setPath({
+          start: { x: sx + sw / 2, y: sy + sh / 2, size: sw * 0.94 },
+          end: { x: x + w / 2, y: y + h / 2, size: w * 0.76 },
+        })
+      })
+    })
+  }, [visible, reduced, stop, gate, homes, loaded, width, height])
   const id = session?.id
   const finish = useCallback(
     (failed: boolean) => {
-      if (id === generation.current) {
+      if (gate.current(id)) {
         if (failed) stop(true)
         else eject()
       }
     },
-    [id, stop, eject],
+    [id, stop, eject, gate],
   )
   async function play(disc: Disc, point?: Point) {
+    const request = gate.begin()
+    if (request === undefined) return
     setLastDisc(disc)
     setFrom(point)
-    stop()
     setLoaded(disc)
-    const request = generation.current
+
     setMessage('正在读取试听片段…')
     try {
       if (!env.apiBaseUrl) throw Error()
@@ -848,11 +919,12 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
         { campaignId, prizeId: disc.playbackPrizeId },
         { authenticated: true, headers: { Origin: origin } },
       )
-      if (request !== generation.current || AppState.currentState !== 'active') return
+      if (!gate.current(request) || AppState.currentState !== 'active') return
       const clip = parseClip(response, Date.now()),
         token = apiClient.getAccessToken()
       if (!token) throw new ApiError(401, 'AUTH', '')
       if (!clip) throw new ApiError(410, 'INVALID_CLIP', '')
+      if (!gate.accept(request)) return
       setSession({
         clip,
         id: request,
@@ -863,7 +935,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
       })
       setMessage('')
     } catch (error) {
-      if (generation.current === request) {
+      if (gate.current(request)) {
         stop()
         const status = error instanceof ApiError ? error.status : 0
         setMessage(
@@ -885,11 +957,14 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
   return {
     play,
     loaded,
-    mini: loaded ? (
-      <View style={{ width: 31, height: 31 }}>
-        <Rotor disc={loaded} size={31} playing={playing && !paused} reduced={reduced} ejecting={false} />
-      </View>
-    ) : null,
+    returning: ejecting,
+    flight: path && loaded ? <Returning disc={loaded} {...path} done={stop} /> : null,
+    mini:
+      loaded && !path ? (
+        <View style={{ width: 31, height: 31 }}>
+          <Rotor disc={loaded} size={31} playing={playing && !paused} reduced={reduced} ejecting={false} />
+        </View>
+      ) : null,
     miniTitle: session?.clip.title || loaded?.title,
     miniControl: session ? (
       <Pressable
@@ -952,6 +1027,8 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
           }}
         >
           <View
+            ref={seat}
+            collapsable={false}
             style={{
               width: diameter,
               height: diameter,
@@ -961,7 +1038,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
             }}
           >
             <Well />
-            {loaded && diameter > 0 ? (
+            {loaded && !path && diameter > 0 ? (
               <Rotor
                 key={loaded.id}
                 disc={loaded}
@@ -1115,6 +1192,95 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
     ),
   }
 }
+function Inspection({
+  source,
+  dragging,
+  closing,
+  back,
+  finish,
+  setAnchored,
+  ...props
+}: React.ComponentProps<typeof Case> & {
+  source: { x: number; y: number; w: number }
+  dragging: boolean
+  closing: boolean
+  back: () => void
+  finish: () => void
+  setAnchored: (b: boolean) => void
+}) {
+  const { width, height } = useWindowDimensions()
+  const narrow = width <= 600
+  const size = Math.min(216, width * 0.48, height * 0.4) * (narrow ? 0.78 : 1)
+  const shift = narrow ? Math.min(54, Math.max(38, width * 0.135)) : 0
+  const anchor = useRef<View>(null)
+  const [center, setCenter] = useState<Point>()
+  const [flight] = useState(() => new Animated.Value(0))
+  const [lid] = useState(() => new Animated.Value(0))
+  const [ready, setReady] = useState(false)
+  const { reduced } = props
+  useLayoutEffect(() => {
+    anchor.current?.measureInWindow((x, y, w, h) => {
+      if (anchor.current && w) {
+        setCenter({ x: x + w / 2 + shift, y: y + h / 2 })
+        setAnchored(true)
+      }
+    })
+  }, [width, height, shift, setAnchored])
+  useEffect(() => {
+    if (!center) return
+    const motion = (value: Animated.Value, ms: number) =>
+      Animated.timing(value, { toValue: closing ? 0 : 1, duration: reduced ? 0 : ms, useNativeDriver: true })
+    const anim = Animated.sequence(
+      closing ? [motion(lid, 440), motion(flight, 460)] : [motion(flight, 460), motion(lid, 1140)],
+    )
+    anim.start(({ finished }) => {
+      if (finished) {
+        if (closing) finish()
+        else setReady(true)
+      }
+    })
+    return () => anim.stop()
+  }, [center, closing, finish, flight, lid, reduced])
+  const from = (a: number, b = 0) => flight.interpolate({ inputRange: [0, 1], outputRange: [a, b] })
+  const ratio = source.w / size
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        { zIndex: dragging ? 8 : 4, elevation: dragging ? 8 : 4, justifyContent: 'center' },
+      ]}
+    >
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#150e19df', opacity: flight }]}>
+        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="返回" onPress={back} />
+      </Animated.View>
+      <View ref={anchor} pointerEvents="box-none" collapsable={false}>
+        <Animated.View
+          pointerEvents={ready && !closing ? 'box-none' : 'none'}
+          style={{
+            opacity: center ? 1 : 0,
+            transform: [
+              { translateX: from(source.x - (center?.x ?? 0) - shift * (ratio - 1)) },
+              { translateY: from(source.y - (center?.y ?? 0)) },
+              { perspective: 665 },
+              { rotateX: flight.interpolate({ inputRange: [0, 1], outputRange: ['-10deg', '0deg'] }) },
+              { scale: from(ratio, 1) },
+            ],
+          }}
+        >
+          <Case {...props} controlled={lid} opened={ready} />
+          <Animated.Text
+            pointerEvents="none"
+            numberOfLines={2}
+            style={[styles.label, { opacity: lid, position: 'absolute', left: 12, right: 12, top: '100%' }]}
+          >
+            {[props.disc.album, props.disc.song, props.disc.description].filter(Boolean).join(' · ')}
+          </Animated.Text>
+        </Animated.View>
+      </View>
+    </View>
+  )
+}
+
 function Case({
   disc,
   reduced,
@@ -1122,6 +1288,9 @@ function Case({
   onDrag,
   dismiss,
   play,
+  controlled,
+  opened,
+  empty,
   auto = false,
   timing,
   rarity,
@@ -1132,6 +1301,9 @@ function Case({
   dismiss?: React.MutableRefObject<null | (() => boolean)>
   drop?: React.RefObject<View | null>
   play?: (point?: Point) => void
+  controlled?: Animated.Value
+  opened?: boolean
+  empty?: boolean
   auto?: boolean
   timing?: Shelf['timings']
   rarity?: string
@@ -1142,15 +1314,20 @@ function Case({
   const narrowInspect = !!drop && width <= 600
   const caseScale = narrowInspect ? 0.78 : 1
   const caseShift = narrowInspect ? Math.min(54, Math.max(38, width * 0.135)) : 0
-  const [hinge] = useState(() => new Animated.Value(reduced ? 1 : 0))
+  const [internal] = useState(() => new Animated.Value(reduced ? 1 : 0))
+  const hinge = controlled ?? internal
   const [morph] = useState(() => new Animated.Value(reduced && auto ? 1 : 0))
   const [badge, setBadge] = useState(auto)
   const [offset] = useState(() => new Animated.ValueXY())
-  const [entrance] = useState(() => new Animated.Value(timing && !reduced ? 0 : 1))
+  const [entrance] = useState(() => new Animated.Value(timing && !reduced ? 0.5 : 1))
   const [complete, setComplete] = useState(reduced)
   const morphStarted = useRef(Boolean(reduced && auto))
   const [ready, setReady] = useState(reduced)
   useEffect(() => {
+    if (controlled) {
+      setReady(!!opened)
+      return
+    }
     const open = Animated.timing(hinge, {
       toValue: 1,
       duration: reduced ? 0 : timing ? timing.open + timing.launch : 1140,
@@ -1160,7 +1337,6 @@ function Case({
     const a =
       timing && !reduced
         ? Animated.sequence([
-            Animated.timing(entrance, { toValue: 0.5, duration: timing.flip, useNativeDriver: true }),
             Animated.timing(entrance, { toValue: 1, duration: timing.extract, useNativeDriver: true }),
             Animated.delay(timing.charge + (tier === 'gold' ? timing.goldHold : 0) + 280),
             open,
@@ -1171,7 +1347,7 @@ function Case({
       if (finished) setReady(true)
     })
     return () => a.stop()
-  }, [hinge, reduced, entrance, timing, rarity])
+  }, [controlled, opened, hinge, reduced, entrance, timing, rarity])
   useEffect(() => {
     if (!ready || (!badge && !morphStarted.current)) return
     morphStarted.current = true
@@ -1331,7 +1507,7 @@ function Case({
             transform: [...offset.getTranslateTransform(), { translateY: rise }, { scale }],
           }}
         >
-          <Plate disc={disc} size={size * 0.76} />
+          {!empty && <Plate disc={disc} size={size * 0.76} />}
         </Animated.View>
         <Animated.View
           pointerEvents="none"
@@ -1352,7 +1528,7 @@ function Case({
             ],
           }}
         >
-          {drop && (
+          {
             <View
               style={[
                 styles.cover,
@@ -1375,19 +1551,7 @@ function Case({
                 />
               ))}
             </View>
-          )}
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                opacity: drop
-                  ? hinge.interpolate({ inputRange: [0, 0.48, 0.7, 1], outputRange: [1, 1, 0, 0] })
-                  : 1,
-              },
-            ]}
-          >
-            <Lid disc={disc} />
-          </Animated.View>
+          }
         </Animated.View>
         <Animated.View
           pointerEvents="none"
@@ -1434,6 +1598,10 @@ export function DeckHost({ children, avoid }: { children: ReactNode; avoid: bool
   )
 }
 function FloatingDeck({
+  flight,
+  inspection,
+  drop,
+  dragging,
   browse,
   transport,
   controls,
@@ -1444,6 +1612,10 @@ function FloatingDeck({
   miniTitle,
   miniControl,
 }: {
+  flight: ReactNode
+  inspection: ReactNode
+  drop: React.RefObject<View | null>
+  dragging: boolean
   browse: ReturnType<typeof Gesture.Pan>
   transport: ReactNode
   controls: ReactNode
@@ -1478,14 +1650,25 @@ function FloatingDeck({
   useLayoutEffect(() => {
     publish?.(
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 52 }]}>
-        {expanded && (
+        {flight}
+        {inspection}
+        {expanded && !dragging && (
           <GestureDetector gesture={browse}>
             <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起唱片机" onPress={close} />
           </GestureDetector>
         )}
         <View
           pointerEvents="box-none"
-          style={{ position: 'absolute', right, bottom, width: panelWidth, alignItems: 'flex-end', gap: 8 }}
+          style={{
+            position: 'absolute',
+            zIndex: 6,
+            elevation: 6,
+            right,
+            bottom,
+            width: panelWidth,
+            alignItems: 'flex-end',
+            gap: 8,
+          }}
         >
           <ScrollView
             pointerEvents={expanded ? 'auto' : 'none'}
@@ -1498,7 +1681,11 @@ function FloatingDeck({
             }}
           >
             {transport}
-            {expanded ? controls : null}
+            {expanded ? (
+              <View ref={drop} collapsable={false}>
+                {controls}
+              </View>
+            ) : null}
           </ScrollView>
           {controls ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -1546,6 +1733,10 @@ function FloatingDeck({
     )
   }, [
     publish,
+    flight,
+    inspection,
+    drop,
+    dragging,
     browse,
     expanded,
     transport,
@@ -1573,6 +1764,7 @@ type RoomProps = {
   campaignId: string
   shelf?: Shelf | null
   reduced: boolean
+  blocked?: boolean
   preview: boolean
   children: ReactNode
 }
@@ -1580,19 +1772,41 @@ export function DiscRoom(props: RoomProps) {
   if (!props.shelf) return <>{props.children}</>
   return <Room {...props} shelf={props.shelf} />
 }
-function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { shelf: Shelf }) {
+function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
   const discs = shelf.prizes
   const [cabinetId, setCabinetId] = useState<string>()
   const [dragging, setDragging] = useState(false)
   const dismiss = useRef<null | (() => boolean)>(null)
-  const inset = useSafeAreaInsets()
   const [selected, setSelected] = useState<string>()
   const disc = cabinetId ? shelf.cabinet.find((d) => d.id === cabinetId) : discs.find((d) => d.id === selected)
-  const [inspectDeck, setInspectDeck] = useState(false)
+  const [source, setSource] = useState<{ x: number; y: number; w: number }>()
+  const [closing, setClosing] = useState(false)
+  const [anchored, setAnchored] = useState(false)
+  const direction = useRef(1)
+  const [touch, setTouch] = useState(false)
+  const until = useRef(0)
+  const defer = useCallback(() => {
+    until.current = Date.now() + 3900
+  }, [])
+  const openFrom = (node: Pick<View, 'measureInWindow'>, id: string, cabinet = false) => {
+    cancelAnimation(progress)
+    node.measureInWindow((x, y, w, h) => {
+      if (!w || !h) return
+      setExpanded(false)
+      setSource({ x: x + w / 2, y: y + (cabinet ? 5 + (w - 10) / 2.26 : h / 2), w: cabinet ? w - 10 : w })
+      if (cabinet) setCabinetId(id)
+      else setSelected(id)
+    })
+  }
   const [expanded, setExpanded] = useState(false)
   const collapse = useCallback(() => setExpanded(false), [])
   const toggleDeck = useCallback(() => setExpanded((value) => !value), [])
-  const deck = useDeck(campaignId, expanded && !disc, reduced)
+  const homes = useRef(new Map<Disc, View>())
+  const register = (item: Disc) => (node: View | null) => {
+    if (node) homes.current.set(item, node)
+    else homes.current.delete(item)
+  }
+  const deck = useDeck(campaignId, expanded, reduced, homes)
   const absent = (item: Disc) => discInDeck(item, deck.loaded)
   const drop = useRef<View>(null)
   const { width } = useWindowDimensions()
@@ -1601,6 +1815,8 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
   const position = Math.max(0, Math.min(discs.length - 1, index))
   const current = discs[position]
   const max = Math.max(0, discs.length - 1)
+  const rack = useAnimatedRef<View>()
+  const { height } = useWindowDimensions()
   const progress = useSharedValue(position)
   const goal = useSharedValue(position)
   const origin = useSharedValue(position)
@@ -1621,12 +1837,65 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
     goal.set(dest)
     progress.set(reduced ? dest : withTiming(dest, { duration: 680, easing: Ease.out(Ease.exp) }))
   }
-  const move = (delta: number) => snap(goal.value + delta)
-  const rack = useAnimatedRef<View>()
+  const move = (delta: number) => {
+    defer()
+    snap(goal.value + delta)
+  }
+  const [focused, setFocused] = useState(false)
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true)
+      return () => setFocused(false)
+    }, []),
+  )
+  useEffect(() => {
+    if (deck.returning || !focused || blocked || disc || touch || !max || reduced) return
+    let live = true
+    const tick = () => {
+      if (AppState.currentState !== 'active' || Date.now() < until.current) return
+      rack.current?.measureInWindow((_x, y, w, h) => {
+        if (!live || !w || y + h <= 0 || y >= height) return
+        const i = Math.round(goal.value)
+        if (i >= max) direction.current = -1
+        if (i <= 0) direction.current = 1
+        const dest = i + direction.current
+        goal.set(dest)
+        progress.set(
+          withTiming(dest, {
+            duration: 680,
+            easing: (t: number) => {
+              'worklet'
+              return t === 1 ? 1 : 1 - Math.exp(-7.8 * t * 0.68)
+            },
+          }),
+        )
+      })
+    }
+    const timer = setInterval(tick, shelf.idleInterval ?? 3600)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [
+    deck.returning,
+    focused,
+    blocked,
+    disc,
+    touch,
+    max,
+    reduced,
+    rack,
+    height,
+    goal,
+    progress,
+    shelf.idleInterval,
+  ])
+
   const gestureForRack = () =>
     Gesture.Pan()
       .activeOffsetX([-7, 7])
       .failOffsetY([-8, 8])
+      .enabled(!disc && !blocked)
       .onStart(() => {
         cancelAnimation(progress)
         origin.set(progress.value)
@@ -1658,19 +1927,43 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
   const radius = Math.max(4, Math.floor(shelf.density / 2) + 1)
   const first = Math.max(0, position - radius)
   const w = Math.min(195, width * 0.47)
-  const close = () => {
+  const finish = useCallback(() => {
     setSelected(undefined)
     setCabinetId(undefined)
     setDragging(false)
-    setInspectDeck(false)
-  }
-  const back = () => {
-    if (inspectDeck) setInspectDeck(false)
-    else if (!dismiss.current?.()) close()
-  }
+    setClosing(false)
+    setAnchored(false)
+    setSource(undefined)
+    defer()
+  }, [defer])
+  const back = useCallback(() => {
+    if (expanded) setExpanded(false)
+    else if (!dismiss.current?.()) setClosing(true)
+  }, [expanded])
+  useFocusEffect(
+    useCallback(() => {
+      if (!disc) return
+      const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+        back()
+        return true
+      })
+      return () => listener.remove()
+    }, [disc, back]),
+  )
   return (
     <>
-      <View style={[styles.room, { backgroundColor: shelf.background }]}>
+      <View
+        onTouchStart={() => setTouch(true)}
+        onTouchEnd={() => {
+          setTouch(false)
+          defer()
+        }}
+        onTouchCancel={() => {
+          setTouch(false)
+          defer()
+        }}
+        style={[styles.room, { backgroundColor: shelf.background }]}
+      >
         {shelf.artwork ? (
           <View pointerEvents="none" style={[styles.layer, { opacity: 0.32 }]}>
             <Art uri={shelf.artwork} label="" />
@@ -1730,13 +2023,10 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
                   width={w}
                   progress={progress}
                   active={first + n === position}
-                  hidden={disc?.id === item.id}
+                  hidden={anchored && selected === item.id}
                   empty={absent(item)}
-                  open={() => {
-                    setExpanded(false)
-                    setInspectDeck(false)
-                    setSelected(item.id)
-                  }}
+                  register={register(item)}
+                  open={(node) => openFrom(node, item.id)}
                 />
               ))}
             </View>
@@ -1774,10 +2064,35 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
         </View>
       </View>
       <FloatingDeck
+        flight={deck.flight}
+        drop={drop}
+        dragging={dragging}
+        inspection={
+          disc && source ? (
+            <Inspection
+              empty={absent(disc)}
+              key={disc.id}
+              {...{ source, disc, dragging, drop, dismiss, reduced, closing, back, finish, setAnchored }}
+              onDrag={(active) => {
+                setDragging(active)
+                if (active) setExpanded(true)
+              }}
+              play={
+                disc.type === 'BADGE' && disc.image && !absent(disc)
+                  ? (point) => {
+                      setClosing(true)
+                      setExpanded(true)
+                      void deck.play(disc, point)
+                    }
+                  : undefined
+              }
+            />
+          ) : null
+        }
         browse={browse}
         transport={deck.transport}
-        controls={!disc && (hasMusic || deck.busy) ? deck.controls : null}
-        expanded={expanded && !disc}
+        controls={hasMusic || deck.busy ? deck.controls : null}
+        expanded={expanded}
         close={collapse}
         toggle={toggleDeck}
         mini={deck.mini}
@@ -1796,13 +2111,14 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
                     key={item.id}
                     disabled={absent(item)}
                     accessibilityLabel={'打开 ' + item.title}
-                    onPress={() => {
-                      setExpanded(false)
-                      setCabinetId(item.id)
-                    }}
+                    onPress={(e) => openFrom(e.currentTarget, item.id, true)}
                     style={{ width: '33.333%', padding: 5, borderBottomWidth: 5, borderBottomColor: '#764731' }}
                   >
-                    <View style={{ aspectRatio: 1.13, ...shadow }}>
+                    <View
+                      ref={register(item)}
+                      collapsable={false}
+                      style={{ opacity: anchored && cabinetId === item.id ? 0 : 1, aspectRatio: 1.13, ...shadow }}
+                    >
                       <Lid disc={item} empty={absent(item)} />
                     </View>
                     <Text numberOfLines={1} style={[styles.label, { color: item.color }]}>
@@ -1822,101 +2138,73 @@ function Room({ campaignId, shelf, reduced, children, preview }: RoomProps & { s
       >
         {children}
       </CabinetContext.Provider>
-      {disc ? (
-        <Modal transparent visible animationType="none" onRequestClose={back}>
-          <View
-            style={{
-              flex: 1,
-              backgroundColor: '#150e19df',
-              justifyContent: 'center',
-              paddingTop: inset.top,
-              paddingBottom: inset.bottom,
-            }}
-          >
-            <Pressable accessibilityLabel="返回" style={StyleSheet.absoluteFill} onPress={back} />
-            <View pointerEvents="box-none" style={{ zIndex: dragging ? 8 : 4, elevation: dragging ? 8 : 4 }}>
-              <Case
-                key={disc.id}
-                disc={disc}
-                reduced={reduced}
-                drop={drop}
-                dismiss={dismiss}
-                onDrag={(active) => {
-                  setDragging(active)
-                  if (active) setInspectDeck(true)
-                }}
-                play={
-                  disc.type === 'BADGE' && disc.image
-                    ? (point) => {
-                        close()
-                        setExpanded(true)
-                        void deck.play(disc, point)
-                      }
-                    : undefined
-                }
-              />
-              <Text
-                pointerEvents="none"
-                style={[styles.label, { position: 'absolute', left: 12, right: 12, top: '100%' }]}
-                numberOfLines={2}
-              >
-                {[disc.album, disc.song, disc.description].filter(Boolean).join(' · ')}
-              </Text>
-            </View>
-            {hasMusic || deck.busy ? (
-              <View
-                pointerEvents="box-none"
-                style={{
-                  position: 'absolute',
-                  right: 12 + inset.right,
-                  top: 44 + inset.top,
-                  width: Math.min(270, width - 24),
-                  alignItems: 'flex-end',
-                  gap: 8,
-                  zIndex: 6,
-                  elevation: 6,
-                }}
-              >
-                <View
-                  pointerEvents={inspectDeck ? 'auto' : 'none'}
-                  ref={drop}
-                  collapsable={false}
-                  style={{ marginTop: 44, width: '100%', opacity: inspectDeck ? 1 : 0 }}
-                >
-                  {deck.controls}
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="唱片机"
-                  style={{
-                    position: 'absolute',
-                    right: 0,
-                    top: 0,
-                    width: 40,
-                    height: 40,
-                    borderRadius: 20,
-                    borderWidth: 1,
-                    borderColor: brass,
-                    backgroundColor: '#281a1a',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                  onPress={() => setInspectDeck((v) => !v)}
-                >
-                  <Svg width={18} height={18}>
-                    <Circle cx={9} cy={9} r={7} stroke={brass} />
-                    <Circle cx={9} cy={9} r={2} stroke={brass} />
-                  </Svg>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
-        </Modal>
-      ) : null}
     </>
   )
 }
 
+function DrawRack({ shelf, match, done }: { shelf: Shelf; match?: Disc; done: () => void }) {
+  const { width } = useWindowDimensions()
+  const time = useSharedValue(0)
+  const max = shelf.prizes.length - 1
+  const target = match ? shelf.prizes.indexOf(match) : -1
+  const { flip, extract } = shelf.timings
+  const total = flip + extract
+  const cursor = useDerivedValue(() => {
+    const ms = time.value
+    const seconds = ms / 1000
+    const a = Math.min(1, ms / flip)
+    const u = Math.max(0, Math.min(1, (ms - flip) / extract))
+    const fade = u * u * (3 - 2 * u)
+    const flutter = a * (1 - fade) * Math.sin(seconds * (16 + a * 19))
+    const goal = (target < 0 ? max / 2 : target) * (1 - Math.exp(-17 * seconds) * (1 - fade))
+    return Math.max(0, Math.min(max, goal + flutter * Math.min(1.45, max)))
+  })
+  const [focus, setFocus] = useState(0)
+  useAnimatedReaction(
+    () => Math.round(cursor.value),
+    (n, last) => {
+      if (n !== last) scheduleOnRN(setFocus, n)
+    },
+  )
+  const light = useAnimatedStyle(() => ({ opacity: 0.36 * Math.sin((Math.PI * time.value) / total) }))
+  useEffect(() => {
+    time.set(
+      withTiming(total, { duration: total, easing: Ease.linear }, (finished) => {
+        if (finished) scheduleOnRN(done)
+      }),
+    )
+    return () => cancelAnimation(time)
+  }, [done, time, total])
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.room,
+        { height: 260, alignItems: 'center', justifyContent: 'center', backgroundColor: shelf.background },
+      ]}
+    >
+      <ShelfDepth />
+      <Reanimated.View
+        style={[StyleSheet.absoluteFill, { backgroundColor: match?.color ?? shelf.light }, light]}
+      />
+      {shelf.prizes.map((item, i) =>
+        Math.abs(i - focus) <= 5 ? (
+          <RackCase
+            key={item.id}
+            item={item}
+            slot={i}
+            width={Math.min(195, width * 0.47)}
+            progress={cursor}
+            active={false}
+            hidden={false}
+            empty={false}
+            open={() => {}}
+          />
+        ) : null,
+      )}
+    </View>
+  )
+}
 export function DiscAwards({
   draws,
   shelf,
@@ -1933,6 +2221,9 @@ export function DiscAwards({
   const { width } = useWindowDimensions()
   const awardSize = Math.max(1, (width - 36) * 0.65)
   const current = draws[index]
+  const [landed, setLanded] = useState<string>()
+  const done = useCallback(() => setLanded(current.id), [current.id])
+  const turning = !skip && shelf.prizes.length > 0 && landed !== current.id
   const match = current.badge ? shelf.prizes.find((p) => p.badgeId === current.badge?.id) : undefined
   const disc: Disc = {
     id: current.id,
@@ -1957,30 +2248,36 @@ export function DiscAwards({
         <Text style={styles.label}>
           {current.campaignTitle} / {index + 1} · {draws.length}
         </Text>
-        {current.badge && !skip ? (
-          <Case
-            auto
-            timing={shelf.timings}
-            rarity={current.animationRarity}
-            key={disc.id}
-            disc={disc}
-            reduced={reduced}
-          />
-        ) : current.badge ? (
-          <View style={{ width: awardSize, aspectRatio: 1, alignSelf: 'center' }}>
-            <Medal disc={disc} size={awardSize} active={!reduced} />
-          </View>
-        ) : null}
-        <Text style={styles.title}>{current.prizeName}</Text>
-        <Text style={styles.label}>
-          {current.isNewBadge
-            ? '新勋章已加入收藏'
-            : current.isDuplicate
-              ? '重复勋章 × ' + current.duplicateQuantity
-              : current.rewardAmount != null
-                ? '挂号费 +' + current.rewardAmount
-                : current.resultType}
-        </Text>
+        {turning ? (
+          <DrawRack key={current.id} shelf={shelf} match={match} done={done} />
+        ) : (
+          <>
+            {current.badge && !skip ? (
+              <Case
+                auto
+                timing={shelf.timings}
+                rarity={current.animationRarity}
+                key={disc.id}
+                disc={disc}
+                reduced={reduced}
+              />
+            ) : current.badge ? (
+              <View style={{ width: awardSize, aspectRatio: 1, alignSelf: 'center' }}>
+                <Medal disc={disc} size={awardSize} active={!reduced} />
+              </View>
+            ) : null}
+            <Text style={styles.title}>{current.prizeName}</Text>
+            <Text style={styles.label}>
+              {current.isNewBadge
+                ? '新勋章已加入收藏'
+                : current.isDuplicate
+                  ? '重复勋章 × ' + current.duplicateQuantity
+                  : current.rewardAmount != null
+                    ? '挂号费 +' + current.rewardAmount
+                    : current.resultType}
+            </Text>
+          </>
+        )}
         {draws.length > 1 ? (
           <View style={styles.row}>
             {draws.map((item, i) => (

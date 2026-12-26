@@ -51,7 +51,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "postinstall": "node scripts/apply-screens-fix.cjs",
+    "postinstall": "node scripts/apply-screens-fix.cjs && node scripts/angel-pcm.cjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -60,5 +60,14 @@
     "lint": "eslint .",
     "test": "tsx --test"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-audio"
+        ]
+      }
+    }
+  }
 }
