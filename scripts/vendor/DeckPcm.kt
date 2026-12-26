@@ -25,7 +25,7 @@ internal class DeckPcm : TeeAudioProcessor.AudioBufferSink {
   fun listen(callback: ((List<Float>) -> Unit)?) { consumer = callback }
 
   override fun flush(rate: Int, channels: Int, encoding: Int) {
-    stride = if (encoding == C.ENCODING_PCM_16 && channels > 0) channels * 2 else 0
+    stride = if (encoding == C.ENCODING_PCM_16BIT && channels > 0) channels * 2 else 0
     next = 0L
   }
 
