@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { motionAsset, parseClip, parseShelf } from '../src/lib/angel-cd'
+import { createDiscGesture, discInDeck, motionAsset, parseClip, parseShelf } from '../src/lib/angel-cd'
 
 const preview = {
   clipId: 'a',
@@ -68,4 +68,30 @@ test('authorize only size-limited official display GIF assets', () => {
     assert.equal(motionAsset({ url: bad, displayBytes: 1 }), undefined)
   }
   assert.equal(motionAsset({ url, displayBytes: 7000000 }), undefined)
+})
+
+test('disc requires hold and travel, with no carryover on a new touch', () => {
+  const gesture = createDiscGesture()
+  for (let i = 0; i < 20; i++) {
+    gesture.start(100)
+    assert.equal(gesture.active(), false)
+    assert.equal(gesture.begin(110, 40, 20), false)
+    assert.equal(gesture.begin(360, 2, 0), false)
+    assert.equal(gesture.begin(400, 16, 12), true)
+    assert.equal(gesture.active(), true)
+  }
+})
+test('a loaded badge vacates both cases even with different prize ids and returns after eject', () => {
+  const disc = { id: 'upper', badgeId: 'same', type: 'BADGE', title: 'album' }
+  const shelf = parseShelf({
+    cdShelf: { prizes: [disc] },
+    cdCabinet: [
+      { ...disc, id: 'lower' },
+      { ...disc, id: 'another', badgeId: 'other' },
+    ],
+  })!
+  assert.equal(discInDeck(shelf.cabinet[0], shelf.prizes[0]), true)
+  assert.equal(discInDeck(shelf.prizes[0], shelf.cabinet[0]), true)
+  assert.equal(discInDeck(shelf.cabinet[1], shelf.prizes[0]), false)
+  assert.equal(discInDeck(shelf.cabinet[0]), false)
 })

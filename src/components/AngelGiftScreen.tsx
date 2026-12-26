@@ -1,8 +1,8 @@
-import { DiscAwards, DiscRoom, DeckHost } from '@/src/components/angel-gift/DiscRoom'
+import { DiscAwards, DiscRoom, DeckHost, DiscCabinet } from '@/src/components/angel-gift/DiscRoom'
 import { randomUUID } from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
+import { Image, AppState, ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
@@ -56,6 +56,14 @@ function HistoryRow({ item }: { item: AngelGiftHistoryItem }) {
       {item.rewardAmount ? <Text style={[styles.historyReward, { color: theme.colors.success }]}>+{item.rewardAmount}</Text> : null}
     </View>
   )
+}
+
+function themes(page: AngelGiftPageData | null) {
+  const active = page?.campaignOptions.filter(item => item.status === 'ACTIVE') || []
+  const preview = page?.upcomingCampaign
+  return preview && !active.some(item => item.id === preview.id)
+    ? [...active, { ...preview, status: 'SCHEDULED', remainingDraws: 0 }]
+    : active
 }
 
 export function AngelGiftScreen() {
@@ -194,13 +202,13 @@ export function AngelGiftScreen() {
       }
       if (!screenMounted.current || authUserRef.current !== userId || sequence !== requestSequence.current) return
       if (requestedCampaign && next.campaign?.id !== requestedCampaign) throw new Error('CAMPAIGN_MISMATCH')
-      const visible = visibleAngelGiftCampaigns(next.campaignOptions)
+      const visible = themes(next)
       if (visible.length > 0 && !visible.some((option) => option.id === next.campaign?.id)) {
         next = await angelGiftApi.status(visible[0].id)
         if (!screenMounted.current || authUserRef.current !== userId || sequence !== requestSequence.current) return
-        if (next.campaign?.id !== visible[0].id || !visibleAngelGiftCampaigns(next.campaignOptions).some((option) => option.id === next.campaign?.id)) throw new Error('CAMPAIGN_MISMATCH')
+        if (next.campaign?.id !== visible[0].id || !themes(next).some((option) => option.id === next.campaign?.id)) throw new Error('CAMPAIGN_MISMATCH')
       }
-      const selected = visibleAngelGiftCampaigns(next.campaignOptions).find((option) => option.id === next.campaign?.id)?.id || null
+      const selected = themes(next).find((option) => option.id === next.campaign?.id)?.id || null
       selectedCampaignRef.current = selected
       setSelectedCampaignId(selected)
       setPage(next)
@@ -253,7 +261,7 @@ export function AngelGiftScreen() {
     try {
       const next = await angelGiftApi.status(campaignId)
       if (!screenMounted.current || authUserRef.current !== userId || sequence !== requestSequence.current) return
-      if (next.campaign?.id !== campaignId || !visibleAngelGiftCampaigns(next.campaignOptions).some((option) => option.id === campaignId)) throw new Error('CAMPAIGN_UNAVAILABLE')
+      if (next.campaign?.id !== campaignId || !themes(next).some((option) => option.id === campaignId)) throw new Error('CAMPAIGN_UNAVAILABLE')
       setPage(next)
       setHistory(next.history)
       setHistoryPage(1)
@@ -273,8 +281,29 @@ export function AngelGiftScreen() {
     }
   }, [drawConfirmation, reducedMotion, themeFade])
 
-  const options = useMemo(() => visibleAngelGiftCampaigns(page?.campaignOptions || []), [page])
+  const options = useMemo(() => themes(page), [page])
   const campaign = page?.campaign?.id === selectedCampaignId && options.some((option) => option.id === selectedCampaignId) ? page.campaign : null
+  const preview = campaign?.status === 'SCHEDULED'
+  const upcoming = page?.upcomingCampaign
+  useEffect(() => {
+    if (!upcoming?.startsAt) return
+    const start = Date.parse(upcoming.startsAt)
+    if (!Number.isFinite(start)) return
+    let timer: ReturnType<typeof setTimeout>
+    let attempts = 0
+    const check = () => {
+      clearTimeout(timer)
+      const wait = start - Date.now()
+      if (wait > 0) timer = setTimeout(check, Math.min(wait + 500, 2147483647))
+      else if (AppState.currentState === 'active' && attempts < 3) {
+        if (!drawLock.current && !switchLock.current) { attempts++; void load(true) }
+        timer = setTimeout(check, 30000)
+      }
+    }
+    check()
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') { attempts=0; check() } })
+    return () => { clearTimeout(timer); sub.remove() }
+  }, [upcoming?.id, upcoming?.startsAt, load])
   const selectedOption = options.find((option) => option.id === campaign?.id)
   const remainingDraws = selectedOption?.remainingDraws ?? null
   const canDraw = Boolean(
@@ -556,7 +585,7 @@ export function AngelGiftScreen() {
 
         <DeckHost avoid={avoidDraw}>
         <FlatList
-          data={campaign?.collection.visibleBadges || []}
+          data={campaign?.cdShelf || preview ? [] : campaign?.collection.visibleBadges || []}
           keyExtractor={(badge) => badge.id}
           numColumns={2}
           columnWrapperStyle={{ justifyContent: 'space-between', marginBottom: 12 }}
@@ -573,7 +602,7 @@ export function AngelGiftScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} enabled={!drawing && !switching && !batchDraws && !isAngelGiftDrawLocked(revealPhase)} onRefresh={() => { if (!drawLock.current && !switchLock.current) void load(true) }} tintColor={theme.colors.accent} />}
           ListHeaderComponent={<View>
           {options.length ? <View style={styles.themeTabs}>
-            {options.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: selectedCampaignId === option.id, disabled: drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase) }} disabled={drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase)} onPress={() => void selectCampaign(option.id)} style={[styles.themeButton, { flex:1, borderWidth:1,borderRadius:10,borderColor:selectedCampaignId===option.id?"#ae7843":theme.colors.border,backgroundColor:selectedCampaignId===option.id?"#341d1d":theme.colors.surface }]}><Text style={{fontSize:11,color:selectedCampaignId===option.id?"#ffd78a":theme.colors.textMuted}}>{option.status==="ACTIVE"?"进行中":option.status}</Text>
+            {options.map((option) => <Pressable key={option.id} accessibilityRole="button" accessibilityState={{ selected: selectedCampaignId === option.id, disabled: drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase) }} disabled={drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase)} onPress={() => void selectCampaign(option.id)} style={[styles.themeButton, { flex:1, borderWidth:1,borderRadius:10,borderColor:selectedCampaignId===option.id?"#ae7843":theme.colors.border,backgroundColor:selectedCampaignId===option.id?"#341d1d":theme.colors.surface }]}><Text style={{fontSize:11,color:selectedCampaignId===option.id?"#ffd78a":theme.colors.textMuted}}>{option.status==="ACTIVE"?"进行中":"即将开始"}</Text>
               <Text numberOfLines={2} style={[styles.themeTitle, { color: selectedCampaignId === option.id ? "#fff3d8" : theme.colors.textMuted, fontWeight: selectedCampaignId === option.id ? '700' : '500' }]}>{option.title}</Text>
               {selectedCampaignId === option.id ? <View style={[styles.themeUnderline, { backgroundColor: theme.colors.accent }]} /> : null}
             </Pressable>)}
@@ -589,8 +618,12 @@ export function AngelGiftScreen() {
           {loadError && page ? <InlineNotice message={loadError.message} tone="danger" /> : null}
           {campaign && page && !switching ? (
             <Animated.View style={themeTransitionStyle} onLayout={e => checkDock({ campaignTop: e.nativeEvent.layout.y })}>
+              {preview && upcoming && <View>
+                {upcoming.visualUrl ? <Image source={{uri:upcoming.visualUrl}} resizeMode="contain" style={{width:'100%',height:120}}/> : null}
+                <Text style={{color:theme.colors.text}}>{upcoming.title} · {upcoming.startsAt && Number.isFinite(Date.parse(upcoming.startsAt)) ? new Date(Date.parse(upcoming.startsAt)+28800000).toISOString().slice(0,16).replace('T',' ')+' 北京时间开始' : '待开启'}</Text>
+              </View>}
               <View onLayout={(event) => { poolBounds.current = event.nativeEvent.layout }}>
-                {campaign.cdShelf ? <DiscRoom key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} reduced={Boolean(reducedMotion)} /> : <GalaxyPool
+                {!campaign.cdShelf && !preview && <GalaxyPool
                   reduced={Boolean(reducedMotion)}
                   active={motion.active && poolVisible && !revealing}
                   quality={motion.quality}
@@ -600,6 +633,8 @@ export function AngelGiftScreen() {
                 />}
               </View>
 
+              <DiscRoom key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} preview={preview} reduced={Boolean(reducedMotion)}>
+              {!preview && <>
               <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
                 <Stat label="累计抽取" value={page.user ? String(page.user.totalCount) : '—'} />
@@ -644,6 +679,7 @@ export function AngelGiftScreen() {
               <View style={styles.collectionSection}>
                 {campaign.cdShelf ? <SectionHeading>本期药柜</SectionHeading> : <SectionHeading>勋章柜</SectionHeading>}
                 <Text style={[styles.body, { color: theme.colors.textMuted }]}>已拥有 {campaign.collection.visibleOwnedCount} / {campaign.collection.visibleTotalCount}</Text>
+                <DiscCabinet />
                 <Pressable accessibilityRole="button" accessibilityLabel="打开余药架" onPress={() => router.push({ pathname: '/angel-gift/pharmacy', params: { campaignId: campaign.id } })} style={[styles.pharmacyEntry, { borderBottomColor: theme.colors.border }]}>
                   <Text style={[styles.pharmacyTitle, { color: theme.colors.text }]}>余药架</Text>
                   <Text style={[styles.pharmacyCount, { color: theme.colors.textMuted }]}>{page.duplicate ? `${page.duplicate.total} 枚 · 可回收 ${page.duplicate.recyclableCount}` : '数量暂不可用'}</Text>
@@ -659,6 +695,8 @@ export function AngelGiftScreen() {
                   ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>暂无可展示的收藏项目。</Text> : null}
               </View>
 
+              </>}
+              </DiscRoom>
             </Animated.View>
           ) : null}
           {!loadError && page && !campaign && !switching ? (
@@ -668,7 +706,7 @@ export function AngelGiftScreen() {
             </View>
           ) : null}
           </View>}
-          ListFooterComponent={campaign && !switching ? <View style={styles.historySection}>
+          ListFooterComponent={campaign && !preview && !switching ? <View style={styles.historySection}>
             <SectionHeading>最近记录</SectionHeading>
             {history.length ? history.map((item) => <HistoryRow key={item.id} item={item} />) : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>暂无记录。</Text>}
             {historyError ? <InlineNotice message={historyError} tone="danger" /> : null}
