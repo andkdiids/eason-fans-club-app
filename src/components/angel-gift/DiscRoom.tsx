@@ -848,11 +848,13 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
       setEjecting(false)
       setPlaying(false)
       setLoaded(undefined)
+      setSampling(false)
+      bars.set(silence)
       setSession(null)
       setPaused(false)
       setMessage(failed ? '播放失败，请重新放入唱片' : '')
     },
-    [gate],
+    [gate, bars],
   )
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -870,6 +872,8 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
       return
     }
     setEjecting(true)
+    setSampling(false)
+    bars.set(silence)
     setSession(null)
     setPlaying(false)
     setPaused(false)
@@ -892,7 +896,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
         })
       })
     })
-  }, [visible, reduced, stop, gate, homes, loaded, width, height])
+  }, [visible, reduced, stop, gate, homes, loaded, width, height, bars])
   const id = session?.id
   const finish = useCallback(
     (failed: boolean) => {
