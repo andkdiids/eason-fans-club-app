@@ -2246,7 +2246,13 @@ export function DiscAwards({
   const [landed, setLanded] = useState<string>()
   const done = useCallback(() => setLanded(current.id), [current.id])
   const turning = !skip && shelf.prizes.length > 0 && landed !== current.id
-  const match = current.badge ? shelf.prizes.find((p) => p.badgeId === current.badge?.id) : undefined
+  const match =
+    (current.playbackPrizeId
+      ? shelf.prizes.find((p) => p.id === current.playbackPrizeId || p.playbackPrizeId === current.playbackPrizeId)
+      : undefined) ??
+    (current.badge
+      ? shelf.prizes.find((p) => p.badgeId === current.badge?.id)
+      : shelf.prizes.find((p) => p.type === current.prizeType && p.title === current.prizeName))
   const disc: Disc = {
     id: current.id,
     title: current.prizeName,
