@@ -2164,11 +2164,11 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
   )
 }
 
-function DrawRack({ shelf, match, done }: { shelf: Shelf; match?: Disc; done: () => void }) {
+function DrawRack({ shelf, match, done }: { shelf: Shelf; match: Disc; done: () => void }) {
   const { width } = useWindowDimensions()
   const time = useSharedValue(0)
   const max = shelf.prizes.length - 1
-  const target = match ? shelf.prizes.indexOf(match) : -1
+  const target = shelf.prizes.indexOf(match)
   const { flip, extract } = shelf.timings
   const total = flip + extract
   const cursor = useDerivedValue(() => {
@@ -2178,7 +2178,7 @@ function DrawRack({ shelf, match, done }: { shelf: Shelf; match?: Disc; done: ()
     const u = Math.max(0, Math.min(1, (ms - flip) / extract))
     const fade = u * u * (3 - 2 * u)
     const flutter = a * (1 - fade) * Math.sin(seconds * (16 + a * 19))
-    const goal = (target < 0 ? max / 2 : target) * (1 - Math.exp(-17 * seconds) * (1 - fade))
+    const goal = target * (1 - Math.exp(-17 * seconds) * (1 - fade))
     return Math.max(0, Math.min(max, goal + flutter * Math.min(1.45, max)))
   })
   const [focus, setFocus] = useState(0)
@@ -2277,7 +2277,12 @@ export function DiscAwards({
           {current.campaignTitle} / {index + 1} · {draws.length}
         </Text>
         {turning ? (
-          <DrawRack key={current.id} shelf={shelf} match={match} done={done} />
+          <DrawRack
+            key={current.id}
+            shelf={match ? shelf : { ...shelf, prizes: [...shelf.prizes, disc] }}
+            match={match ?? disc}
+            done={done}
+          />
         ) : (
           <>
             {current.badge && !skip ? (
