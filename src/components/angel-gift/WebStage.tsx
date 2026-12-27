@@ -7,7 +7,9 @@ import { apiClient } from '@/src/api/client'
 import { motionAsset, type Disc, type Shelf } from '@/src/lib/angel-cd'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 
-const documentSource = { html: stageHTML, baseUrl: 'https://angel-render.invalid/' }
+import { stageOrigin, trustedStageMessage } from '@/src/lib/angel-stage-origin'
+
+const documentSource = { html: stageHTML, baseUrl: stageOrigin + '/' }
 type Frame = Pick<View, 'measureInWindow'>
 type Props = {
   shelf: Shelf
@@ -145,7 +147,7 @@ export function WebStage({
         onError={() => setFailed(true)}
         onRenderProcessGone={() => setFailed(true)}
         onMessage={({ nativeEvent: { data, url } }) => {
-          if ((url !== documentSource.baseUrl && url !== 'about:blank') || data.length > 1024) return
+          if (!trustedStageMessage(url) || data.length > 1024) return
           let event
           try {
             event = JSON.parse(data)

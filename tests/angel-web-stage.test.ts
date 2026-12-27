@@ -1,3 +1,4 @@
+import { stageOrigin, trustedStageMessage } from '../src/lib/angel-stage-origin'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -47,4 +48,10 @@ test('theme and per-disc rarity survive the mobile API mapping without adding pr
     shelf?.prizes.map((p) => [p.id, p.rarity]),
     [['p', 'purple']],
   )
+})
+
+test('accept Android WebMessageListener origin and exact local document only', () => {
+  for (const url of [stageOrigin, stageOrigin + '/']) assert.ok(trustedStageMessage(url))
+  for (const url of ['about:blank', 'null', stageOrigin + '.example', stageOrigin + '/fake', 'http://angel-render.invalid'])
+    assert.equal(trustedStageMessage(url), false)
 })
