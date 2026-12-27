@@ -60,3 +60,12 @@ test('shelf lengths resolve against the phone viewport, not inset WebView width'
   assert.ok(stageHTML.includes('calc(45.5 * var(--phone-vw, 1vw))'))
   assert.ok(bridge.includes('width / 100'))
 })
+
+test('reviewed foil stencils are byte-identical local PNGs, never relative network requests', () => {
+  for (const name of ['shun', 'aspirin', 'best-friend', 'credit-card']) {
+    const data = readFileSync('renderer/angel/badge-foil/' + name + '-mask.png')
+    assert.ok(stageHTML.includes('data:image/png;base64,' + data.toString('base64')))
+  }
+  assert.ok(!stageHTML.includes('/badge-foil/'))
+  assert.ok(stageHTML.includes('transparent 0 39%,#000 42%,#000 96%,transparent'))
+})

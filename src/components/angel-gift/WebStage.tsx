@@ -110,7 +110,7 @@ export function WebStage({
         .then((r) => {
           const uri = motionAsset(r)
           if (live && uri)
-            web.current?.injectJavaScript('window.motion(' + JSON.stringify(id) + ',' + JSON.stringify(uri) + ');true;')
+            web.current?.injectJavaScript('window.motion(' + JSON.stringify(id) + ',' + JSON.stringify(uri) + ',' + JSON.stringify(session) + ');true;')
         })
         .catch(() => {
           /* Keep the server poster when the motion asset is unavailable. */
@@ -119,7 +119,7 @@ export function WebStage({
     return () => {
       live = false
     }
-  }, [draws, ready])
+  }, [draws, ready, session])
   useEffect(() => {
     if (failed && draws) complete()
   }, [failed, draws, complete])
@@ -156,11 +156,12 @@ export function WebStage({
           } catch {
             return
           }
-          if (event?.type === 'complete' && session && event.session === session) {
+          if (!event || typeof event !== 'object' || Array.isArray(event)) return
+          if (event.type === 'complete' && session && event.session === session) {
             complete()
             return
           }
-          if (event?.type !== 'inspect' && event?.type !== 'home') return
+          if (event.type !== 'inspect' && event?.type !== 'home') return
           const disc = shelf.prizes.find((d) => d.id === event.id)
           if (!disc) return
           const rect = event.rect

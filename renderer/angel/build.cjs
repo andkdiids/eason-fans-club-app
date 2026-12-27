@@ -11,7 +11,11 @@ if (!part(533, 533).includes('function AngelGiftCdStage') || !part(430, 430).inc
 const source = [
   part(4, 4),
   read('angel-gift-cd.ts.source'),
-  read('badge-museum-foil-registry.ts.source'),
+  // The local document has no public/ route. Resolve reviewed stencils at build time.
+  read('badge-museum-foil-registry.ts.source').replace(/'\/badge-foil\/([a-z-]+\.png)'/g, (_, name) => {
+    const png = fs.readFileSync(path.join(path.resolve('renderer/angel'), 'badge-foil', name))
+    return JSON.stringify('data:image/png;base64,' + png.toString('base64'))
+  }),
   part(12, 91),
   part(255, 315),
   part(355, 380),
@@ -31,7 +35,7 @@ const js = require('esbuild').buildSync({
   legalComments: 'inline',
 }).outputFiles[0].text
 const html =
-  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.ecfc.fans https://ecfc.fans; base-uri 'none'; form-action 'none'\"><style>*{box-sizing:border-box}body{margin:0;overflow:hidden}button{font:inherit;padding:0;color:inherit}" +
+  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.ecfc.fans https://ecfc.fans data:; base-uri 'none'; form-action 'none'\"><style>*{box-sizing:border-box}body{margin:0;overflow:hidden}button{font:inherit;padding:0;color:inherit}" +
   // A local WebView is narrower than the phone. Web vw lengths refer to the full viewport.
   css.replace(/(\d+(?:\.\d+)?)vw\b/g, 'calc($1 * var(--phone-vw, 1vw))') +
   '.stage{height:100vh!important}</style><div id="root"></div><script>' +

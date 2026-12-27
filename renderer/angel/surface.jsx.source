@@ -40,5 +40,10 @@ function Surface({state}){
    onDetails={({prize,origin})=>send({type:'inspect',id:prize.id,rect:origin})}
    onComplete={()=>send({type:'complete',session})}/>
 }
-window.present=state=>root.render(<Surface state={state}/>)
-window.motion=(id,url)=>{motionAssets.set(id,url);window.dispatchEvent(new Event('motion:'+id))}
+let currentSession
+window.present=state=>{
+  if(currentSession!==state.session) motionAssets.clear()
+  currentSession=state.session
+  root.render(<Surface state={state}/>)
+}
+window.motion=(id,url,session)=>{if(!session||session!==currentSession)return;motionAssets.set(id,url);window.dispatchEvent(new Event('motion:'+id))}
