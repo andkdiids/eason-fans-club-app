@@ -96,8 +96,10 @@ export function WebStage({
     return () => sub.remove()
   }, [])
   useEffect(() => {
-    if (ready) web.current?.injectJavaScript('window.present(' + payload + ');true;')
-  }, [payload, ready])
+    if (ready) web.current?.injectJavaScript(
+      `document.documentElement.style.setProperty('--phone-vw','${width / 100}px');window.present(${payload});true;`,
+    )
+  }, [payload, ready, width])
   useEffect(() => {
     if (!ready || !draws) return
     let live = true

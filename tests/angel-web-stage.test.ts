@@ -55,3 +55,8 @@ test('accept Android WebMessageListener origin and exact local document only', (
   for (const url of ['about:blank', 'null', stageOrigin + '.example', stageOrigin + '/fake', 'http://angel-render.invalid'])
     assert.equal(trustedStageMessage(url), false)
 })
+
+test('shelf lengths resolve against the phone viewport, not inset WebView width', () => {
+  assert.ok(stageHTML.includes('calc(45.5 * var(--phone-vw, 1vw))'))
+  assert.ok(bridge.includes('width / 100'))
+})
