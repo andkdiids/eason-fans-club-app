@@ -42,3 +42,7 @@
 ## 1.0.0-beta.41 / code54 — Shun letter hotfix candidate (not yet published)
 
 Reserved after checking production beta.40/code53. Fixes a reproduced non-worklet helper call in the shared letter animation and preserves drafts when reopening a settled result. Publication/signature/final merged HEAD remain pending; no distribution or Version API change has occurred.
+
+## 2026-12-26 · Android beta.46 / code59 联合候选
+
+PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增前的 CI 51927063063 通过。等待新提交检查、合并后构建、正式签名及升级验证。尚未切换公开版本。运营曲目声纹、真机帧率及最终视觉待负责人验收。

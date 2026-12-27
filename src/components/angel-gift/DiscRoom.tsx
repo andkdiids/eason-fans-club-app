@@ -1,9 +1,26 @@
+import { createDeckGate } from '@/src/lib/angel-transport'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Reanimated, {
+  cancelAnimation,
+  Easing as Ease,
+  measure,
+  useAnimatedRef,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
+import { rackPose, rackTarget, createSpectrum, waveCount } from '@/src/lib/angel-rack'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   createContext,
   useContext,
   useLayoutEffect,
+  useImperativeHandle,
   type ReactNode,
   memo,
   useCallback,
@@ -26,11 +43,21 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { getRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
+import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
 import { useFocusEffect } from 'expo-router'
-import Svg, { Circle, RadialGradient, Path, Defs, LinearGradient, Rect, Stop, Text as SvgText } from 'react-native-svg'
+import Svg, {
+  Circle,
+  RadialGradient,
+  Path,
+  Defs,
+  LinearGradient,
+  Rect,
+  Stop,
+  Text as SvgText,
+} from 'react-native-svg'
 import { BadgeFoilOverlay } from './BadgeMaterial'
-import { apiClient } from '@/src/api/client'
+import { createDiscGesture, discInDeck } from '@/src/lib/angel-cd'
+import { ApiError, apiClient } from '@/src/api/client'
 import { env } from '@/src/config/env'
 import { motionAsset, parseClip, type Disc, type Shelf } from '@/src/lib/angel-cd'
 
@@ -131,7 +158,9 @@ function Key({ text, press, disabled = false }: { text: string; press: () => voi
 const Art = memo(function Art({ uri, label }: { uri?: string; label: string }) {
   const [failed, setFailed] = useState<string>()
   const src = uri?.startsWith('/') && !uri.startsWith('//') ? env.apiBaseUrl + uri : uri
-  return src && /^https:\/\//.test(src) && failed !== src ? (
+  return src &&
+    (/^https:\/\//.test(src) || (__DEV__ && /^http:\/\/(127\.0\.0\.1|localhost):8081\//.test(src))) &&
+    failed !== src ? (
     <Image
       source={{ uri: src }}
       resizeMode="contain"
@@ -158,7 +187,7 @@ const Glaze = memo(function Glaze({ foil = false }: { foil?: boolean }) {
               key={i}
               offset={i / 5}
               stopColor={c}
-              stopOpacity={(foil ? [0.26, 0.03, 0.26, 0.04, 0.18, 0.30] : [0.27, 0.01, 0.10, 0.02, 0.04, 0.14])[i]}
+              stopOpacity={(foil ? [0.26, 0.03, 0.26, 0.04, 0.18, 0.3] : [0.27, 0.01, 0.1, 0.02, 0.04, 0.14])[i]}
             />
           ))}
         </LinearGradient>
@@ -193,23 +222,33 @@ const Medal = memo(function Medal({ disc, active, size }: { disc: Disc; active: 
       present = false
     }
   }, [id])
-  const artwork = id && motion?.id === id ? (
-    <Image
-      accessibilityLabel={disc.title}
-      resizeMode="contain"
-      style={StyleSheet.absoluteFill}
-      source={{ uri: motion.uri }}
-      onError={() => setMotion(undefined)}
-    />
-  ) : (
-    <Art uri={disc.image} label={disc.title} />
+  const artwork =
+    id && motion?.id === id ? (
+      <Image
+        accessibilityLabel={disc.title}
+        resizeMode="contain"
+        style={StyleSheet.absoluteFill}
+        source={{ uri: motion.uri }}
+        onError={() => setMotion(undefined)}
+      />
+    ) : (
+      <Art uri={disc.image} label={disc.title} />
+    )
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      {artwork}
+      {active && disc.owned !== false && disc.image ? (
+        <BadgeFoilOverlay
+          id={disc.badgeId || disc.id}
+          imageUrl={
+            disc.image.startsWith('/') && !disc.image.startsWith('//') ? env.apiBaseUrl + disc.image : disc.image
+          }
+          rarity={disc.hidden ? 'LIMITED' : 'COMMON'}
+          size={size}
+        />
+      ) : null}
+    </View>
   )
-  return <View style={StyleSheet.absoluteFill}>
-    {artwork}
-    {active && disc.owned !== false && disc.image ? <BadgeFoilOverlay id={disc.badgeId || disc.id}
-      imageUrl={disc.image.startsWith('/') && !disc.image.startsWith('//') ? env.apiBaseUrl + disc.image : disc.image}
-      rarity={disc.hidden ? 'LIMITED' : 'COMMON'} size={size} /> : null}
-  </View>
 })
 const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) {
   return (
@@ -235,15 +274,31 @@ const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) 
   )
 })
 const SpinePrint = memo(function SpinePrint({ disc }: { disc: Disc }) {
-  const title = Array.from(disc.spine || disc.album || disc.title).slice(0, 24).join('')
-  return <Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 16 144" preserveAspectRatio="none">
-    <Defs><LinearGradient id="spineMetal"><Stop offset="0" stopColor="#10090d"/><Stop offset="0.48" stopColor="#48332d"/><Stop offset="1" stopColor="#0b090c"/></LinearGradient></Defs>
-    <Rect width="16" height="144" fill="url(#spineMetal)" />
-    <Path d="M1 0V144 M15 0V144" stroke="#e1c4a06b" strokeWidth="0.8" />
-    {['E','C','F','C'].map((letter, i) => <SvgText key={i} x="8" y={12 + i * 9} fill="#fae2bb" textAnchor="middle" fontSize="7" fontWeight="700">{letter}</SvgText>)}
-    <Path d="M3 45H13 M3 133H13" stroke="#ecd4b27a" strokeWidth="0.7" />
-    <SvgText x="8" y="51" fill="#e8d2b4" fontSize="7" transform="rotate(90 8 51)">{title}</SvgText>
-  </Svg>
+  const title = Array.from(disc.spine || disc.album || disc.title)
+    .slice(0, 24)
+    .join('')
+  return (
+    <Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 16 144" preserveAspectRatio="none">
+      <Defs>
+        <LinearGradient id="spineMetal">
+          <Stop offset="0" stopColor="#10090d" />
+          <Stop offset="0.48" stopColor="#48332d" />
+          <Stop offset="1" stopColor="#0b090c" />
+        </LinearGradient>
+      </Defs>
+      <Rect width="16" height="144" fill="url(#spineMetal)" />
+      <Path d="M1 0V144 M15 0V144" stroke="#e1c4a06b" strokeWidth="0.8" />
+      {['E', 'C', 'F', 'C'].map((letter, i) => (
+        <SvgText key={i} x="8" y={12 + i * 9} fill="#fae2bb" textAnchor="middle" fontSize="7" fontWeight="700">
+          {letter}
+        </SvgText>
+      ))}
+      <Path d="M3 45H13 M3 133H13" stroke="#ecd4b27a" strokeWidth="0.7" />
+      <SvgText x="8" y="51" fill="#e8d2b4" fontSize="7" transform="rotate(90 8 51)">
+        {title}
+      </SvgText>
+    </Svg>
+  )
 })
 const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boolean }) {
   return (
@@ -261,7 +316,7 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
               height: '88%',
               aspectRatio: 1,
               overflow: 'hidden',
-              borderRadius: 3,
+              borderRadius: 999,
               backgroundColor: '#32242c',
               borderWidth: 1,
               borderColor: '#dac3a65c',
@@ -277,10 +332,32 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
           </View>
         )}
       </View>
-      <View pointerEvents="none" style={{ position: 'absolute', left: '12%', right: '4%', top: '5%', bottom: '5%', borderWidth: 1, borderColor: '#eee3b837' }} />
+      <View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          left: '12%',
+          right: '4%',
+          top: '5%',
+          bottom: '5%',
+          borderWidth: 1,
+          borderColor: '#eee3b837',
+        }}
+      />
       <Glaze />
-      <View style={{ position: 'absolute', left: 0, width: '10%', top: 0, bottom: 0 }}><SpinePrint disc={disc} /></View>
-      <View style={{ position: 'absolute', bottom: 2, left: '11%', right: 2, backgroundColor: '#160d118c', padding: 2 }}>
+      <View style={{ position: 'absolute', left: 0, width: '10%', top: 0, bottom: 0 }}>
+        <SpinePrint disc={disc} />
+      </View>
+      <View
+        style={{
+          position: 'absolute',
+          bottom: 2,
+          left: '11%',
+          right: 2,
+          backgroundColor: '#160d118c',
+          padding: 2,
+        }}
+      >
         <Text style={styles.label} numberOfLines={1}>
           {disc.album || disc.title}
         </Text>
@@ -288,6 +365,95 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
     </View>
   )
 })
+function RackCase({
+  register,
+  item,
+  slot,
+  width,
+  progress,
+  active,
+  hidden,
+  empty,
+  open,
+}: {
+  item: Disc
+  slot: number
+  width: number
+  progress: Pick<SharedValue<number>, 'value'>
+  active: boolean
+  hidden: boolean
+  empty: boolean
+  register?: (node: View | null) => void
+  open: (node: Pick<View, 'measureInWindow'>) => void
+}) {
+  const pose = useAnimatedStyle(() => {
+    const t = rackPose(slot - progress.value, width)
+    return {
+      zIndex: t.layer,
+      opacity: t.opacity,
+      transform: [
+        { perspective: t.perspective },
+        { translateX: t.x },
+        { translateY: t.y },
+        { scale: t.scale },
+        { rotateX: t.pitch + 'deg' },
+        { rotateY: t.yaw + 'deg' },
+        { rotateZ: t.roll + 'deg' },
+      ],
+    }
+  })
+  const contact = useAnimatedStyle(() => {
+    const t = rackPose(slot - progress.value, width)
+    return { transform: [{ translateX: t.shadowShift }, { scaleX: t.shadowWidth }] }
+  })
+  return (
+    <Reanimated.View
+      pointerEvents={active ? 'auto' : 'none'}
+      style={[{ position: 'absolute', width, height: width / 1.13, display: hidden ? 'none' : 'flex' }, pose]}
+    >
+      <Reanimated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            height: 7,
+            bottom: -5,
+            left: 2,
+            right: 2,
+            backgroundColor: '#12070977',
+            borderRadius: 6,
+          },
+          contact,
+        ]}
+      />
+      <Pressable
+        ref={register}
+        collapsable={false}
+        disabled={empty || !active}
+        accessibilityRole="button"
+        accessibilityLabel={'打开 ' + item.title}
+        onPress={(e) => open(e.currentTarget)}
+        style={{ flex: 1, backgroundColor: '#47393980', borderRadius: 6, ...shadow }}
+      >
+        <View
+          style={{
+            position: 'absolute',
+            top: 3,
+            bottom: -3,
+            left: -5,
+            right: 3,
+            borderRadius: 4,
+            borderWidth: 2,
+            borderColor: '#856959',
+            backgroundColor: '#231a1c99',
+          }}
+        />
+        <Lid disc={item} empty={empty} />
+      </Pressable>
+    </Reanimated.View>
+  )
+}
+
 type Clip = NonNullable<ReturnType<typeof parseClip>>
 type Source = { uri: string; headers: Record<string, string> }
 const Well = memo(function Well() {
@@ -347,17 +513,44 @@ const Wood = memo(function Wood() {
   )
 })
 const ShelfDepth = memo(function ShelfDepth() {
-  return <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 330 255" preserveAspectRatio="none">
-    <Defs>
-      <LinearGradient id="cabinetBack" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor="#100b11"/><Stop offset="0.48" stopColor="#432a27"/><Stop offset="1" stopColor="#100a0d"/></LinearGradient>
-      <RadialGradient id="cabinetLight" cx="52%" cy="0%" rx="50%" ry="75%"><Stop offset="0" stopColor="#e4a36c" stopOpacity="0.30"/><Stop offset="1" stopColor="#160b11" stopOpacity="0"/></RadialGradient>
-    </Defs>
-    <Path d="M5 5 L325 5 L297 165 L33 165 Z" fill="#1e1216" stroke="#92623b5c" />
-    <Path d="M30 36 L300 36 L297 156 L33 156 Z" fill="url(#cabinetBack)" stroke="#e5aa7c44" />
-    {Array.from({length: 18}, (_, i) => <Path key={i} d={'M32 '+(40+i*6)+' H298'} stroke={i%2?'#130b0c99':'#d99a6312'} strokeWidth="1"/>)}
-    <Path d="M5 5 L30 36 L33 156 L5 195 Z M325 5 L300 36 L297 156 L325 195 Z" fill="#3e2428" stroke="#ba8a5b44" />
-    <Path d="M30 36 H300 L297 156 H33 Z" fill="url(#cabinetLight)" />
-  </Svg>
+  return (
+    <Svg
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      width="100%"
+      height="100%"
+      viewBox="0 0 330 255"
+      preserveAspectRatio="none"
+    >
+      <Defs>
+        <LinearGradient id="cabinetBack" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#100b11" />
+          <Stop offset="0.48" stopColor="#432a27" />
+          <Stop offset="1" stopColor="#100a0d" />
+        </LinearGradient>
+        <RadialGradient id="cabinetLight" cx="52%" cy="0%" rx="50%" ry="75%">
+          <Stop offset="0" stopColor="#e4a36c" stopOpacity="0.30" />
+          <Stop offset="1" stopColor="#160b11" stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+      <Path d="M5 5 L325 5 L297 165 L33 165 Z" fill="#1e1216" stroke="#92623b5c" />
+      <Path d="M30 36 L300 36 L297 156 L33 156 Z" fill="url(#cabinetBack)" stroke="#e5aa7c44" />
+      {Array.from({ length: 18 }, (_, i) => (
+        <Path
+          key={i}
+          d={'M32 ' + (40 + i * 6) + ' H298'}
+          stroke={i % 2 ? '#130b0c99' : '#d99a6312'}
+          strokeWidth="1"
+        />
+      ))}
+      <Path
+        d="M5 5 L30 36 L33 156 L5 195 Z M325 5 L300 36 L297 156 L325 195 Z"
+        fill="#3e2428"
+        stroke="#ba8a5b44"
+      />
+      <Path d="M30 36 H300 L297 156 H33 Z" fill="url(#cabinetLight)" />
+    </Svg>
+  )
 })
 type Point = { x: number; y: number }
 function Rotor({
@@ -457,9 +650,25 @@ function Rotor({
     </View>
   )
 }
+function volumeAt(y: number) {
+  return Math.min(10, Math.max(0, Math.round(10 - y / 6)))
+}
 function applyDeckVolume(player: ReturnType<typeof useAudioPlayer>, level: number) {
   player.volume = level / 10
 }
+const silence = Array<number>(waveCount).fill(0)
+function WaveBar({ levels, slot }: { levels: SharedValue<number[]>; slot: number }) {
+  const style = useAnimatedStyle(() => {
+    const v = levels.value[slot] || 0
+    return { transform: [{ scaleY: withTiming(v, { duration: v === 0 ? 190 : 82 }) }] }
+  })
+  return (
+    <Reanimated.View
+      style={[{ width: 1.5, height: '100%', borderRadius: 1, backgroundColor: '#e8b276' }, style]}
+    />
+  )
+}
+
 function Transport({
   onPlaying,
   clip,
@@ -475,7 +684,7 @@ function Transport({
   clip: Clip
   source: Source
   visible: boolean
-  bars: Animated.Value[]
+  bars: SharedValue<number[]>
   onSampling: (enabled: boolean) => void
   volume: number
   paused: boolean
@@ -486,43 +695,44 @@ function Transport({
   useEffect(() => {
     onPlaying(status.playing)
   }, [status.playing, onPlaying])
-  useEffect(() => {
+  // Layout cleanup runs before Expo's passive shared-object release.
+  useLayoutEffect(() => {
     let disposed = false
-    let detach: (() => void) | undefined
+    let expiry: ReturnType<typeof setTimeout> | undefined
     onSampling(false)
-    if (!visible || !status.playing || !player.isAudioSamplingSupported) return
-    void getRecordingPermissionsAsync()
-      .then(({ granted }) => {
-        if (disposed || !granted) return
-        let last = 0
-        const subscription = player.addListener('audioSampleUpdate', (sample) => {
-          const frames = sample.channels[0]?.frames
-          const now = Date.now()
-          if (disposed || !frames?.length || now - last < 66) return
-          last = now
-          bars.forEach((bar, i) => {
-            const start = Math.floor((i * frames.length) / bars.length)
-            const end = Math.floor(((i + 1) * frames.length) / bars.length)
-            let peak = 0
-            for (let j = start; j < end; j++) peak = Math.max(peak, Math.abs(frames[j]))
-            bar.setValue(Math.max(0.04, Math.min(1, peak)))
-          })
-        })
-        detach = () => {
-          subscription.remove()
-          player.setAudioSamplingEnabled(false)
-        }
-        player.setAudioSamplingEnabled(true)
+    bars.set(silence)
+    const output = player as typeof player & { setDeckPcmEnabled?: (active: boolean) => void }
+    if (!visible || paused || !status.playing || !output.setDeckPcmEnabled) return
+    const spectrum = createSpectrum()
+    let received = false
+    const subscription = player.addListener('audioSampleUpdate', (sample) => {
+      const frames = sample.channels[0]?.frames
+      if (disposed || !frames?.length) return
+      if (!received) {
+        received = true
         onSampling(true)
-      })
-      .catch(() => {
-        if (!disposed) onSampling(false)
-      })
+      }
+      bars.set(spectrum(frames))
+      clearTimeout(expiry)
+      expiry = setTimeout(() => {
+        if (!disposed) bars.set(silence)
+      }, 210)
+    })
+    output.setDeckPcmEnabled(true)
     return () => {
       disposed = true
-      detach?.()
+      clearTimeout(expiry)
+      subscription.remove()
+      output.setDeckPcmEnabled?.(false)
+      bars.set(silence)
     }
-  }, [player, visible, status.playing, bars, onSampling])
+  }, [player, visible, status.playing, paused, bars, onSampling])
+  useLayoutEffect(
+    () => () => {
+      player.pause()
+    },
+    [player],
+  )
   useEffect(() => {
     applyDeckVolume(player, volume)
   }, [player, volume])
@@ -549,11 +759,68 @@ function Transport({
       <Text style={styles.label}>
         {Math.floor(status.currentTime)} / {Math.ceil(clip.durationMs / 1000)} s
       </Text>
-
     </View>
   ) : null
 }
-function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
+type Seat = { x: number; y: number; size: number }
+function Returning({ disc, start, end, done }: { disc: Disc; start: Seat; end: Seat; done: () => void }) {
+  const root = useRef<View>(null)
+  const [offset, setOffset] = useState<Point>()
+  const [flight] = useState(() => new Animated.Value(0))
+  useLayoutEffect(() => {
+    root.current?.measureInWindow((x, y) => {
+      if (root.current) setOffset({ x, y })
+    })
+  }, [])
+  useEffect(() => {
+    if (!offset) return
+    const anim = Animated.timing(flight, {
+      toValue: 1,
+      duration: 460,
+      useNativeDriver: true,
+      easing: Easing.inOut(Easing.cubic),
+    })
+    anim.start(({ finished }) => {
+      if (finished) done()
+    })
+    return () => anim.stop()
+  }, [offset, flight, done])
+  const lerp = (a: number, b: number) => flight.interpolate({ inputRange: [0, 1], outputRange: [a, b] })
+  return (
+    <View
+      ref={root}
+      collapsable={false}
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { zIndex: 10, elevation: 10 }]}
+    >
+      {offset && (
+        <Animated.View
+          style={{
+            position: 'absolute',
+            left: -start.size / 2 - offset.x,
+            top: -start.size / 2 - offset.y,
+            transform: [
+              { translateX: lerp(start.x, end.x) },
+              {
+                translateY: flight.interpolate({
+                  inputRange: [0, 0.35, 1],
+                  outputRange: [start.y, start.y + (end.y - start.y) * 0.35 - 32, end.y],
+                }),
+              },
+              { scale: lerp(1, end.size / start.size) },
+            ],
+          }}
+        >
+          <Plate disc={disc} size={start.size} />
+        </Animated.View>
+      )}
+    </View>
+  )
+}
+function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: React.RefObject<Map<Disc, View>>) {
+  const seat = useRef<View>(null)
+  const [path, setPath] = useState<{ start: Seat; end: Seat }>()
+
   const [playing, setPlaying] = useState(false)
   const [from, setFrom] = useState<Point>()
   const [ejecting, setEjecting] = useState(false)
@@ -563,101 +830,145 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
   const diameter = Math.max(compact ? 85 : 122, drawerWidth / (compact ? 2.55 : 2.05)) * 0.86
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
-  const generation = useRef(0)
+  const [gate] = useState(createDeckGate)
   const [session, setSession] = useState<{ clip: Clip; source: Source; id: number } | null>(null)
   const [volume, setVolume] = useState(7)
-  const [bars] = useState(() => Array.from({ length: 20 }, () => new Animated.Value(0.04)))
+  const bars = useSharedValue(silence)
   const [sampling, setSampling] = useState(false)
   const [loaded, setLoaded] = useState<Disc>()
   const [paused, setPaused] = useState(false)
+  const [lastDisc, setLastDisc] = useState<Disc>()
   const [message, setMessage] = useState('')
-  const stop = useCallback((failed = false) => {
-    generation.current++
-    clearTimeout(timer.current)
-    setEjecting(false)
-    setPlaying(false)
-    setLoaded(undefined)
-    setSession(null)
-    setPaused(false)
-    setMessage(failed ? '播放失败，请重新放入唱片' : '')
-  }, [])
-  useFocusEffect(
-    useCallback(() => {
-      const sub = AppState.addEventListener('change', (state) => {
-        if (state !== 'active') stop()
-      })
-      return () => {
-        sub.remove()
-        stop()
-      }
-    }, [stop]),
+  const stop = useCallback(
+    (failed = false) => {
+      gate.reset()
+      clearTimeout(timer.current)
+      timer.current = undefined
+      setPath(undefined)
+      setEjecting(false)
+      setPlaying(false)
+      setLoaded(undefined)
+      setSampling(false)
+      bars.set(silence)
+      setSession(null)
+      setPaused(false)
+      setMessage(failed ? '播放失败，请重新放入唱片' : '')
+    },
+    [gate, bars],
   )
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') stop()
+    })
+    return () => {
+      sub.remove()
+      stop()
+    }
+  }, [stop])
   const eject = useCallback(() => {
+    if (!gate.eject()) return
     if (reduced || !visible) {
       stop()
       return
     }
-    generation.current++
     setEjecting(true)
+    setSampling(false)
+    bars.set(silence)
     setSession(null)
     setPlaying(false)
     setPaused(false)
     setMessage('正在取出唱片')
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => stop(), 345)
-  }, [visible, reduced, stop])
+    const target =
+      loaded && (homes.current.get(loaded) ?? Array.from(homes.current).find(([d]) => discInDeck(d, loaded))?.[1])
+    // A virtualized source may not have a measurable landing point.
+    timer.current = setTimeout(() => stop(), target ? 1100 : 345)
+    if (!target) return
+    const ticket = timer.current
+    seat.current?.measureInWindow((sx, sy, sw, sh) => {
+      target.measureInWindow((x, y, w, h) => {
+        if (timer.current !== ticket || !sw || !w || x + w <= 0 || x >= width || y + h <= 0 || y >= height) return
+        clearTimeout(ticket)
+        timer.current = undefined
+        setPath({
+          start: { x: sx + sw / 2, y: sy + sh / 2, size: sw * 0.94 },
+          end: { x: x + w / 2, y: y + h / 2, size: w * 0.76 },
+        })
+      })
+    })
+  }, [visible, reduced, stop, gate, homes, loaded, width, height, bars])
   const id = session?.id
   const finish = useCallback(
     (failed: boolean) => {
-      if (id === generation.current) {
+      if (gate.current(id)) {
         if (failed) stop(true)
         else eject()
       }
     },
-    [id, stop, eject],
+    [id, stop, eject, gate],
   )
   async function play(disc: Disc, point?: Point) {
+    const request = gate.begin()
+    if (request === undefined) return
+    setLastDisc(disc)
     setFrom(point)
-    stop()
     setLoaded(disc)
-    const request = generation.current
+
     setMessage('正在读取试听片段…')
     try {
-      if (!disc.audioAvailable || !env.apiBaseUrl) throw Error()
+      if (!env.apiBaseUrl) throw Error()
       const origin = new URL(env.apiBaseUrl).origin
       const response = await apiClient.post<unknown>(
         '/api/angel-gift/cd-preview',
         { campaignId, prizeId: disc.playbackPrizeId },
         { authenticated: true, headers: { Origin: origin } },
       )
-      if (request !== generation.current || AppState.currentState !== 'active') return
+      if (!gate.current(request) || AppState.currentState !== 'active') return
       const clip = parseClip(response, Date.now()),
         token = apiClient.getAccessToken()
-      if (!clip || !token) throw Error()
+      if (!token) throw new ApiError(401, 'AUTH', '')
+      if (!clip) throw new ApiError(410, 'INVALID_CLIP', '')
+      if (!gate.accept(request)) return
       setSession({
         clip,
         id: request,
         source: {
           uri: origin + clip.streamPath,
-          headers: { ...apiClient.getProtectedMediaHeaders(), Authorization: 'Bearer ' + token },
+          headers: { ...apiClient.getProtectedMediaHeaders(), Origin: origin, Authorization: 'Bearer ' + token },
         },
       })
       setMessage('')
-    } catch {
-      if (generation.current === request) {
+    } catch (error) {
+      if (gate.current(request)) {
         stop()
-        setMessage('试听暂不可用，请稍后再试')
+        const status = error instanceof ApiError ? error.status : 0
+        setMessage(
+          status === 401
+            ? '请登录后重试'
+            : status === 403
+              ? '试听授权被拒绝'
+              : status === 404
+                ? '暂无可用的授权片段'
+                : status === 410
+                  ? '试听授权无效或过期'
+                  : status
+                    ? '试听请求失败 (' + status + ')'
+                    : '无法连接试听服务',
+        )
       }
     }
   }
   return {
     play,
     loaded,
-    mini: loaded ? (
-      <View style={{ width: 31, height: 31 }}>
-        <Rotor disc={loaded} size={31} playing={playing && !paused} reduced={reduced} ejecting={false} />
-      </View>
-    ) : null,
+    returning: ejecting,
+    flight: path && loaded ? <Returning disc={loaded} {...path} done={stop} /> : null,
+    mini:
+      loaded && !path ? (
+        <View style={{ width: 31, height: 31 }}>
+          <Rotor disc={loaded} size={31} playing={playing && !paused} reduced={reduced} ejecting={false} />
+        </View>
+      ) : null,
     miniTitle: session?.clip.title || loaded?.title,
     miniControl: session ? (
       <Pressable
@@ -720,6 +1031,8 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
           }}
         >
           <View
+            ref={seat}
+            collapsable={false}
             style={{
               width: diameter,
               height: diameter,
@@ -729,7 +1042,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
             }}
           >
             <Well />
-            {loaded && diameter > 0 ? (
+            {loaded && !path && diameter > 0 ? (
               <Rotor
                 key={loaded.id}
                 disc={loaded}
@@ -741,42 +1054,80 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
               />
             ) : null}
           </View>
-          <View pointerEvents="none" accessibilityLabel={sampling && playing && !paused ? '实时声纹' : '声纹未活动'}
-            style={{ position: 'absolute', right: 39, width: 48, height: '76%', borderWidth: 1, borderColor: '#9c796756', borderRadius: 3,
-              backgroundColor: '#100f14', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 0.7 }}>
-            {bars.map((bar, i) => <Animated.View key={i} style={{ width: 1.5, height: '76%', borderRadius: 1,
-              backgroundColor: sampling && playing && !paused ? '#e8b276' : '#8b725536',
-              transform: [{ scaleY: sampling && playing && !paused ? bar : 0.08 }] }} />)}
-          </View>
-          <View style={{ position: 'absolute', right: 6, width: 30, alignItems: 'center', gap: 3 }}>
-            <Pressable
-              accessibilityRole="adjustable"
-              accessibilityLabel="试听音量"
-              accessibilityValue={{ min: 0, max: 100, now: volume * 10 }}
-              accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-              onAccessibilityAction={(e) =>
-                setVolume((v) =>
-                  Math.min(10, Math.max(0, v + (e.nativeEvent.actionName === 'increment' ? 1 : -1))),
-                )
-              }
-              hitSlop={6}
-              onPress={(e) => setVolume(Math.max(0, Math.min(10, Math.round(10 - e.nativeEvent.locationY / 6))))}
+          <View
+            style={{
+              position: 'absolute',
+              right: 6,
+              flexDirection: 'row',
+              gap: 8,
+              alignItems: 'stretch',
+              height: 60,
+            }}
+          >
+            <View
+              pointerEvents="none"
+              accessibilityLabel={sampling && playing && !paused ? '实时声纹' : '声纹未活动'}
               style={{
-                height: 60,
-                width: 20,
-                backgroundColor: '#101012',
-                justifyContent: 'flex-end',
-                borderColor: '#ad8c76',
+                width: 48,
                 borderWidth: 1,
+                borderColor: '#9c796756',
                 borderRadius: 3,
+                backgroundColor: '#100f14',
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 0.7,
               }}
             >
+              {visible && silence.map((_, slot) => <WaveBar key={slot} slot={slot} levels={bars} />)}
+            </View>
+            <View style={{ width: 24, alignItems: 'center' }}>
               <View
-                pointerEvents="none"
-                style={{ marginHorizontal: 5, height: volume * 5.8, backgroundColor: '#c6a470' }}
-              />
-            </Pressable>
-            <Text style={{ fontSize: 9, color: '#f2d9af' }}>{volume * 10}%</Text>
+                accessible
+                onStartShouldSetResponder={() => true}
+                onMoveShouldSetResponder={() => true}
+                onResponderTerminationRequest={() => false}
+                onResponderGrant={(e) => setVolume(volumeAt(e.nativeEvent.locationY))}
+                onResponderMove={(e) => setVolume(volumeAt(e.nativeEvent.locationY))}
+                accessibilityRole="adjustable"
+                accessibilityLabel="试听音量"
+                accessibilityValue={{ min: 0, max: 100, now: volume * 10 }}
+                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                onAccessibilityAction={(e) =>
+                  setVolume((v) =>
+                    Math.min(10, Math.max(0, v + (e.nativeEvent.actionName === 'increment' ? 1 : -1))),
+                  )
+                }
+                hitSlop={4}
+                style={{
+                  height: 60,
+                  width: 20,
+                  backgroundColor: '#101012',
+                  justifyContent: 'flex-end',
+                  borderColor: '#ad8c76',
+                  borderWidth: 1,
+                  borderRadius: 3,
+                }}
+              >
+                <View
+                  pointerEvents="none"
+                  style={{ marginHorizontal: 5, height: volume * 5.8, backgroundColor: '#c6a470' }}
+                />
+              </View>
+              <Text
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  paddingTop: 2,
+                  width: 32,
+                  textAlign: 'center',
+                  fontSize: 9,
+                  color: '#f2d9af',
+                }}
+              >
+                {volume * 10}%
+              </Text>
+            </View>
           </View>
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: 0.5 }]}>
             <Glaze />
@@ -798,6 +1149,14 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
           >
             {session ? session.clip.artist + ' · ' + session.clip.title : message || '将唱片拖到这里试听'}
           </Text>
+          {!loaded && message && lastDisc ? (
+            <Key
+              text="重试"
+              press={() => {
+                if (lastDisc) void play(lastDisc)
+              }}
+            />
+          ) : null}
           {[false, true].map((isEject) => (
             <Pressable
               key={String(isEject)}
@@ -837,21 +1196,118 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean) {
     ),
   }
 }
+function Inspection({
+  source,
+  dragging,
+  closing,
+  back,
+  finish,
+  setAnchored,
+  ...props
+}: React.ComponentProps<typeof Case> & {
+  source: { x: number; y: number; w: number }
+  dragging: boolean
+  closing: boolean
+  back: () => void
+  finish: () => void
+  setAnchored: (b: boolean) => void
+}) {
+  const { width, height } = useWindowDimensions()
+  const narrow = width <= 600
+  const size = Math.min(216, width * 0.48, height * 0.4) * (narrow ? 0.78 : 1)
+  const shift = narrow ? Math.min(54, Math.max(38, width * 0.135)) : 0
+  const anchor = useRef<View>(null)
+  const [center, setCenter] = useState<Point>()
+  const [flight] = useState(() => new Animated.Value(0))
+  const [lid] = useState(() => new Animated.Value(0))
+  const [ready, setReady] = useState(false)
+  const { reduced } = props
+  useLayoutEffect(() => {
+    anchor.current?.measureInWindow((x, y, w, h) => {
+      if (anchor.current && w) {
+        setCenter({ x: x + w / 2 + shift, y: y + h / 2 })
+        setAnchored(true)
+      }
+    })
+  }, [width, height, shift, setAnchored])
+  useEffect(() => {
+    if (!center) return
+    const motion = (value: Animated.Value, ms: number) =>
+      Animated.timing(value, { toValue: closing ? 0 : 1, duration: reduced ? 0 : ms, useNativeDriver: true })
+    const anim = Animated.sequence(
+      closing ? [motion(lid, 440), motion(flight, 460)] : [motion(flight, 460), motion(lid, 1140)],
+    )
+    anim.start(({ finished }) => {
+      if (finished) {
+        if (closing) finish()
+        else setReady(true)
+      }
+    })
+    return () => anim.stop()
+  }, [center, closing, finish, flight, lid, reduced])
+  const from = (a: number, b = 0) => flight.interpolate({ inputRange: [0, 1], outputRange: [a, b] })
+  const ratio = source.w / size
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        { zIndex: dragging ? 8 : 4, elevation: dragging ? 8 : 4, justifyContent: 'center' },
+      ]}
+    >
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#150e19df', opacity: flight }]}>
+        <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="返回" onPress={back} />
+      </Animated.View>
+      <View ref={anchor} pointerEvents="box-none" collapsable={false}>
+        <Animated.View
+          pointerEvents={ready && !closing ? 'box-none' : 'none'}
+          style={{
+            opacity: center ? 1 : 0,
+            transform: [
+              { translateX: from(source.x - (center?.x ?? 0) - shift * (ratio - 1)) },
+              { translateY: from(source.y - (center?.y ?? 0)) },
+              { perspective: 665 },
+              { rotateX: flight.interpolate({ inputRange: [0, 1], outputRange: ['-10deg', '0deg'] }) },
+              { scale: from(ratio, 1) },
+            ],
+          }}
+        >
+          <Case {...props} controlled={lid} opened={ready} />
+          <Animated.Text
+            pointerEvents="none"
+            numberOfLines={2}
+            style={[styles.label, { opacity: lid, position: 'absolute', left: 12, right: 12, top: '100%' }]}
+          >
+            {[props.disc.album, props.disc.song, props.disc.description].filter(Boolean).join(' · ')}
+          </Animated.Text>
+        </Animated.View>
+      </View>
+    </View>
+  )
+}
+
 function Case({
   disc,
   reduced,
   drop,
   onDrag,
+  dismiss,
   play,
+  controlled,
+  opened,
+  empty,
   auto = false,
   timing,
   rarity,
 }: {
   disc: Disc
   reduced: boolean
-  onDrag?: () => void
+  onDrag?: (active: boolean) => void
+  dismiss?: React.MutableRefObject<null | (() => boolean)>
   drop?: React.RefObject<View | null>
   play?: (point?: Point) => void
+  controlled?: Animated.Value
+  opened?: boolean
+  empty?: boolean
   auto?: boolean
   timing?: Shelf['timings']
   rarity?: string
@@ -862,15 +1318,20 @@ function Case({
   const narrowInspect = !!drop && width <= 600
   const caseScale = narrowInspect ? 0.78 : 1
   const caseShift = narrowInspect ? Math.min(54, Math.max(38, width * 0.135)) : 0
-  const [hinge] = useState(() => new Animated.Value(reduced ? 1 : 0))
+  const [internal] = useState(() => new Animated.Value(reduced ? 1 : 0))
+  const hinge = controlled ?? internal
   const [morph] = useState(() => new Animated.Value(reduced && auto ? 1 : 0))
   const [badge, setBadge] = useState(auto)
   const [offset] = useState(() => new Animated.ValueXY())
-  const [entrance] = useState(() => new Animated.Value(timing && !reduced ? 0 : 1))
+  const [entrance] = useState(() => new Animated.Value(timing && !reduced ? 0.5 : 1))
   const [complete, setComplete] = useState(reduced)
   const morphStarted = useRef(Boolean(reduced && auto))
   const [ready, setReady] = useState(reduced)
   useEffect(() => {
+    if (controlled) {
+      setReady(!!opened)
+      return
+    }
     const open = Animated.timing(hinge, {
       toValue: 1,
       duration: reduced ? 0 : timing ? timing.open + timing.launch : 1140,
@@ -880,7 +1341,6 @@ function Case({
     const a =
       timing && !reduced
         ? Animated.sequence([
-            Animated.timing(entrance, { toValue: 0.5, duration: timing.flip, useNativeDriver: true }),
             Animated.timing(entrance, { toValue: 1, duration: timing.extract, useNativeDriver: true }),
             Animated.delay(timing.charge + (tier === 'gold' ? timing.goldHold : 0) + 280),
             open,
@@ -891,7 +1351,7 @@ function Case({
       if (finished) setReady(true)
     })
     return () => a.stop()
-  }, [hinge, reduced, entrance, timing, rarity])
+  }, [controlled, opened, hinge, reduced, entrance, timing, rarity])
   useEffect(() => {
     if (!ready || (!badge && !morphStarted.current)) return
     morphStarted.current = true
@@ -905,23 +1365,48 @@ function Case({
     })
     return () => a.stop()
   }, [badge, ready, morph, reduced])
-  const drag = PanResponder.create({
+  const [gesture] = useState(createDiscGesture)
+  useImperativeHandle(
+    dismiss,
+    () => () => {
+      if (!badge) return false
+      setComplete(false)
+      setBadge(false)
+      return true
+    },
+    [badge],
+  )
+  const handlers: Parameters<typeof PanResponder.create>[0] = {
+    onPanResponderGrant: (e) => {
+      gesture.start(e.nativeEvent.timestamp)
+    },
+    onPanResponderTerminationRequest: () => false,
     onStartShouldSetPanResponder: () => ready && (!!play || disc.type === 'BADGE'),
     onMoveShouldSetPanResponder: (_, g) => !!play && ready && !badge && Math.hypot(g.dx, g.dy) > 5,
-    onPanResponderMove: (_, g) => {
+    onPanResponderMove: (e, g) => {
       if (play && !badge) {
-        if (Math.hypot(g.dx, g.dy) > 6) onDrag?.()
+        if (!gesture.active()) {
+          if (!gesture.begin(e.nativeEvent.timestamp, g.dx, g.dy)) return
+          onDrag?.(true)
+        }
         offset.setValue({ x: g.dx / caseScale, y: g.dy / caseScale })
       }
     },
-    onPanResponderTerminate: () => offset.setValue({ x: 0, y: 0 }),
+    onPanResponderTerminate: () => {
+      onDrag?.(false)
+      offset.setValue({ x: 0, y: 0 })
+    },
     onPanResponderRelease: (_, g) => {
-      if (Math.hypot(g.dx, g.dy) < 6) {
+      onDrag?.(false)
+      if (!gesture.active() && Math.hypot(g.dx, g.dy) < 6) {
         offset.setValue({ x: 0, y: 0 })
-        if (disc.type === 'BADGE') setBadge((v) => !v)
+        if (disc.type === 'BADGE') {
+          setComplete(false)
+          setBadge((v) => !v)
+        }
         return
       }
-      if (badge || !play) return
+      if (!gesture.active() || badge || !play) return
       const { moveX, moveY } = g
       offset.setValue({ x: 0, y: 0 })
       drop?.current?.measureInWindow((x, y, w, h) => {
@@ -929,8 +1414,8 @@ function Case({
           play?.({ x: moveX, y: moveY })
       })
     },
-  })
-  const lift = hinge.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0, 0, -12] })
+  }
+  const drag = PanResponder.create(handlers)
   const rise = morph.interpolate({ inputRange: [0, 1], outputRange: [0, -18] })
   const scale = morph.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 1.22, 1.2 / 0.76] })
   const fade = morph.interpolate({ inputRange: [0, 0.38, 0.82, 1], outputRange: [1, 1, 0, 0] })
@@ -952,14 +1437,21 @@ function Case({
           alignItems: 'center',
           zIndex: 5,
         }}
+        pointerEvents="box-none"
       >
         <Animated.View
+          pointerEvents="none"
           style={{
             opacity: fade,
-            transform: [{ scale: hinge.interpolate({ inputRange: [0, 1], outputRange: [0.64, 1] }) }],
+            transform: [{ scale: drop ? 1 : hinge.interpolate({ inputRange: [0, 1], outputRange: [0.64, 1] }) }],
           }}
         >
-          <View style={[styles.tray, { width: size, height: size / 1.13, borderBottomWidth: 4, borderBottomColor: '#0b080d' }]}>
+          <View
+            style={[
+              styles.tray,
+              { width: size, height: size / 1.13, borderBottomWidth: 4, borderBottomColor: '#0b080d' },
+            ]}
+          >
             <View
               style={{
                 width: size * 0.81,
@@ -969,7 +1461,9 @@ function Case({
                 borderWidth: 4,
                 backgroundColor: '#0e0a0b',
               }}
-            ><Well /></View>
+            >
+              <Well />
+            </View>
             {[0, 1, 2, 3].map((i) => (
               <View
                 key={i}
@@ -1014,10 +1508,10 @@ function Case({
           style={{
             position: 'absolute',
             opacity: fade,
-            transform: [...offset.getTranslateTransform(), { translateY: lift }, { translateY: rise }, { scale }],
+            transform: [...offset.getTranslateTransform(), { translateY: rise }, { scale }],
           }}
         >
-          <Plate disc={disc} size={size * 0.76} />
+          {!empty && <Plate disc={disc} size={size * 0.76} />}
         </Animated.View>
         <Animated.View
           pointerEvents="none"
@@ -1026,20 +1520,25 @@ function Case({
             width: size,
             height: size / 1.13,
             transformOrigin: 'left center',
-            opacity: drop ? 1 : hinge.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] }),
+            opacity: drop ? fade : hinge.interpolate({ inputRange: [0, 0.72, 1], outputRange: [1, 1, 0] }),
             transform: [
               { perspective: 850 },
               {
                 rotateY: hinge.interpolate({
                   inputRange: [0, 1],
-                  outputRange: ['0deg', drop ? '-137deg' : '-146deg'],
+                  outputRange: ['0deg', drop ? '-162deg' : '-146deg'],
                 }),
               },
             ],
           }}
         >
-          {drop && (
-            <View style={[styles.cover, { backgroundColor: '#fff8e609', borderColor: '#f4dcc099', borderBottomWidth: 3 }]}>
+          {
+            <View
+              style={[
+                styles.cover,
+                { backgroundColor: '#fff8e609', borderColor: '#f4dcc099', borderBottomWidth: 3 },
+              ]}
+            >
               <Glaze />
               {[0.08, 0.87].map((top) => (
                 <View
@@ -1056,19 +1555,7 @@ function Case({
                 />
               ))}
             </View>
-          )}
-          <Animated.View
-            style={[
-              StyleSheet.absoluteFill,
-              {
-                opacity: drop
-                  ? hinge.interpolate({ inputRange: [0, 0.48, 0.7, 1], outputRange: [1, 1, 0, 0] })
-                  : 1,
-              },
-            ]}
-          >
-            <Lid disc={disc} />
-          </Animated.View>
+          }
         </Animated.View>
         <Animated.View
           pointerEvents="none"
@@ -1081,7 +1568,6 @@ function Case({
             height: size,
             opacity: morph.interpolate({ inputRange: [0, 0.25, 0.85, 1], outputRange: [0, 0.9, 0, 0] }),
             transform: [
-              { translateY: lift },
               { translateY: rise },
               { scale: morph.interpolate({ inputRange: [0, 1], outputRange: [0.76, 1.42] }) },
             ],
@@ -1094,29 +1580,12 @@ function Case({
             width: size * 1.2,
             height: size * 1.2,
             opacity: morph.interpolate({ inputRange: [0, 0.35, 0.85, 1], outputRange: [0, 0, 1, 1] }),
-            transform: [
-              { translateY: lift },
-              { translateY: rise },
-              { scale: Animated.multiply(scale, 0.76 / 1.2) },
-            ],
+            transform: [{ translateY: rise }, { scale: Animated.multiply(scale, 0.76 / 1.2) }],
           }}
         >
           <Medal disc={disc} size={size * 1.2} active={badge && complete && !reduced} />
         </Animated.View>
       </Animated.View>
-      <View style={styles.row}>
-        {disc.type === 'BADGE' ? (
-          <Key
-            text={badge ? '恢复圆形唱片' : '查看完整勋章'}
-            disabled={!ready}
-            press={() => {
-              setComplete(false)
-              setBadge(!badge)
-            }}
-          />
-        ) : null}
-        {play ? <Key text="放入 CD 机" press={() => play()} disabled={!ready} /> : null}
-      </View>
     </>
   )
 }
@@ -1133,6 +1602,11 @@ export function DeckHost({ children, avoid }: { children: ReactNode; avoid: bool
   )
 }
 function FloatingDeck({
+  flight,
+  inspection,
+  drop,
+  dragging,
+  browse,
   transport,
   controls,
   expanded,
@@ -1142,6 +1616,11 @@ function FloatingDeck({
   miniTitle,
   miniControl,
 }: {
+  flight: ReactNode
+  inspection: ReactNode
+  drop: React.RefObject<View | null>
+  dragging: boolean
+  browse: ReturnType<typeof Gesture.Pan>
   transport: ReactNode
   controls: ReactNode
   expanded: boolean
@@ -1175,10 +1654,25 @@ function FloatingDeck({
   useLayoutEffect(() => {
     publish?.(
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 52 }]}>
-        {expanded && <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起唱片机" onPress={close} />}
+        {flight}
+        {inspection}
+        {expanded && !dragging && (
+          <GestureDetector gesture={browse}>
+            <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起唱片机" onPress={close} />
+          </GestureDetector>
+        )}
         <View
           pointerEvents="box-none"
-          style={{ position: 'absolute', right, bottom, width: panelWidth, alignItems: 'flex-end', gap: 8 }}
+          style={{
+            position: 'absolute',
+            zIndex: 6,
+            elevation: 6,
+            right,
+            bottom,
+            width: panelWidth,
+            alignItems: 'flex-end',
+            gap: 8,
+          }}
         >
           <ScrollView
             pointerEvents={expanded ? 'auto' : 'none'}
@@ -1191,7 +1685,11 @@ function FloatingDeck({
             }}
           >
             {transport}
-            {expanded ? controls : null}
+            {expanded ? (
+              <View ref={drop} collapsable={false}>
+                {controls}
+              </View>
+            ) : null}
           </ScrollView>
           {controls ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -1239,6 +1737,11 @@ function FloatingDeck({
     )
   }, [
     publish,
+    flight,
+    inspection,
+    drop,
+    dragging,
+    browse,
     expanded,
     transport,
     controls,
@@ -1257,249 +1760,473 @@ function FloatingDeck({
   return null
 }
 
-export function DiscRoom({ campaignId, shelf, reduced }: { campaignId: string; shelf: Shelf; reduced: boolean }) {
-  const [cabinet, setCabinet] = useState(false)
-  const discs = cabinet ? shelf.cabinet : shelf.prizes
+const CabinetContext = createContext<ReactNode>(null)
+export function DiscCabinet() {
+  return useContext(CabinetContext)
+}
+type RoomProps = {
+  campaignId: string
+  shelf?: Shelf | null
+  reduced: boolean
+  blocked?: boolean
+  preview: boolean
+  children: ReactNode
+}
+export function DiscRoom(props: RoomProps) {
+  if (!props.shelf) return <>{props.children}</>
+  return <Room {...props} shelf={props.shelf} />
+}
+function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
+  const discs = shelf.prizes
+  const [cabinetId, setCabinetId] = useState<string>()
+  const [dragging, setDragging] = useState(false)
+  const dismiss = useRef<null | (() => boolean)>(null)
   const [selected, setSelected] = useState<string>()
-  const disc = discs.find((d) => d.id === selected)
-  const [inspectDeck, setInspectDeck] = useState(false)
+  const disc = cabinetId ? shelf.cabinet.find((d) => d.id === cabinetId) : discs.find((d) => d.id === selected)
+  const [source, setSource] = useState<{ x: number; y: number; w: number }>()
+  const [closing, setClosing] = useState(false)
+  const [anchored, setAnchored] = useState(false)
+  const direction = useRef(1)
+  const [touch, setTouch] = useState(false)
+  const until = useRef(0)
+  const defer = useCallback(() => {
+    until.current = Date.now() + 3900
+  }, [])
+  const openFrom = (node: Pick<View, 'measureInWindow'>, id: string, cabinet = false) => {
+    cancelAnimation(progress)
+    node.measureInWindow((x, y, w, h) => {
+      if (!w || !h) return
+      setExpanded(false)
+      setSource({ x: x + w / 2, y: y + (cabinet ? 5 + (w - 10) / 2.26 : h / 2), w: cabinet ? w - 10 : w })
+      if (cabinet) setCabinetId(id)
+      else setSelected(id)
+    })
+  }
   const [expanded, setExpanded] = useState(false)
   const collapse = useCallback(() => setExpanded(false), [])
   const toggleDeck = useCallback(() => setExpanded((value) => !value), [])
-  const deck = useDeck(campaignId, expanded && !disc, reduced)
-  const absent = (item: Disc) =>
-    !!deck.loaded &&
-    (item.playbackPrizeId === deck.loaded.playbackPrizeId ||
-      (!!item.badgeId && item.badgeId === deck.loaded.badgeId))
+  const homes = useRef(new Map<Disc, View>())
+  const register = (item: Disc) => (node: View | null) => {
+    if (node) homes.current.set(item, node)
+    else homes.current.delete(item)
+  }
+  const deck = useDeck(campaignId, expanded, reduced, homes)
+  const absent = (item: Disc) => discInDeck(item, deck.loaded)
   const drop = useRef<View>(null)
   const { width } = useWindowDimensions()
   const [index, setIndex] = useState(0)
-  const hasMusic = discs.some((item) => item.audioAvailable)
+  const hasMusic = [...discs, ...shelf.cabinet].some((item) => item.type === 'BADGE' && !!item.image)
   const position = Math.max(0, Math.min(discs.length - 1, index))
   const current = discs[position]
-  const move = (delta: number) => setIndex(Math.max(0, Math.min(discs.length - 1, position + delta)))
-  const swipe = PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
-    onPanResponderRelease: (_, g) => {
-      if (Math.abs(g.dx) > 24) move(g.dx < 0 ? 1 : -1)
+  const max = Math.max(0, discs.length - 1)
+  const rack = useAnimatedRef<View>()
+  const { height } = useWindowDimensions()
+  const progress = useSharedValue(position)
+  const goal = useSharedValue(position)
+  const origin = useSharedValue(position)
+  const track = useSharedValue(width)
+  useEffect(() => {
+    progress.set(Math.min(progress.value, max))
+    goal.set(Math.min(goal.value, max))
+  }, [max, goal, progress])
+  useAnimatedReaction(
+    () => Math.round(progress.value),
+    (next, prev) => {
+      if (next !== prev) scheduleOnRN(setIndex, next)
     },
+  )
+  const snap = (target: number) => {
+    'worklet'
+    const dest = Math.min(max, Math.max(0, target))
+    goal.set(dest)
+    progress.set(reduced ? dest : withTiming(dest, { duration: 680, easing: Ease.out(Ease.exp) }))
+  }
+  const move = (delta: number) => {
+    defer()
+    snap(goal.value + delta)
+  }
+  const [focused, setFocused] = useState(false)
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true)
+      return () => setFocused(false)
+    }, []),
+  )
+  useEffect(() => {
+    if (deck.returning || !focused || blocked || disc || touch || !max || reduced) return
+    let live = true
+    const interval = shelf.idleInterval ?? 3600
+    let timer: ReturnType<typeof setTimeout>
+    const schedule = () => {
+      clearTimeout(timer)
+      if (live && AppState.currentState === 'active')
+        timer = setTimeout(tick, interval + Math.max(0, until.current - Date.now()))
+    }
+    const tick = () => {
+      schedule()
+      if (AppState.currentState !== 'active' || Date.now() < until.current) return
+      rack.current?.measureInWindow((_x, y, w, h) => {
+        if (
+          !live ||
+          AppState.currentState !== 'active' ||
+          Date.now() < until.current ||
+          !w ||
+          y + h <= 0 ||
+          y >= height
+        )
+          return
+        const i = Math.round(goal.value)
+        if (i >= max) direction.current = -1
+        if (i <= 0) direction.current = 1
+        const dest = i + direction.current
+        goal.set(dest)
+        progress.set(
+          withTiming(dest, {
+            duration: 680,
+            easing: (t: number) => {
+              'worklet'
+              return t === 1 ? 1 : 1 - Math.exp(-7.8 * t * 0.68)
+            },
+          }),
+        )
+      })
+    }
+    const listener = AppState.addEventListener('change', schedule)
+    schedule()
+    return () => {
+      live = false
+      listener.remove()
+      clearTimeout(timer)
+    }
+  }, [
+    deck.returning,
+    focused,
+    blocked,
+    disc,
+    touch,
+    max,
+    reduced,
+    rack,
+    height,
+    goal,
+    progress,
+    shelf.idleInterval,
+  ])
+
+  const gestureForRack = () =>
+    Gesture.Pan()
+      .activeOffsetX([-7, 7])
+      .failOffsetY([-8, 8])
+      .enabled(!disc && !blocked)
+      .onStart(() => {
+        cancelAnimation(progress)
+        origin.set(progress.value)
+      })
+      .onUpdate((e) => {
+        progress.set(Math.min(max, Math.max(0, origin.value - e.translationX / Math.max(1, track.value * 0.22))))
+      })
+      .onEnd((e, success) => {
+        snap(rackTarget(progress.value, success ? e.velocityX : 0, max))
+      })
+  const swipe = gestureForRack()
+  // Gesture Handler registers this worklet now and measures the track only on native touch-down.
+  // eslint-disable-next-line react-hooks/refs -- measure runs on the UI thread after layout.
+  const browse = gestureForRack().onTouchesDown((event, manager) => {
+    'worklet'
+    const frame = measure(rack)
+    const touch = event.allTouches[0]
+    if (
+      !frame ||
+      !touch ||
+      touch.absoluteX < frame.pageX ||
+      touch.absoluteX > frame.pageX + frame.width ||
+      touch.absoluteY < frame.pageY ||
+      touch.absoluteY > frame.pageY + frame.height
+    )
+      manager.fail()
   })
+
+  const radius = Math.max(4, Math.floor(shelf.density / 2) + 1)
+  const first = Math.max(0, position - radius)
   const w = Math.min(195, width * 0.47)
-  const close = () => setSelected(undefined)
+  const finish = useCallback(() => {
+    setSelected(undefined)
+    setCabinetId(undefined)
+    setDragging(false)
+    setClosing(false)
+    setAnchored(false)
+    setSource(undefined)
+    defer()
+  }, [defer])
+  const back = useCallback(() => {
+    if (expanded) setExpanded(false)
+    else if (!dismiss.current?.()) setClosing(true)
+  }, [expanded])
+  useFocusEffect(
+    useCallback(() => {
+      if (!disc) return
+      const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+        back()
+        return true
+      })
+      return () => listener.remove()
+    }, [disc, back]),
+  )
   return (
-    <View style={[styles.room, { backgroundColor: shelf.background }]}>
-      {shelf.artwork ? (
-        <View pointerEvents="none" style={[styles.layer, { opacity: 0.32 }]}>
-          <Art uri={shelf.artwork} label="" />
-        </View>
-      ) : null}
+    <>
       <View
-        style={{
-          height: Math.max(251, Math.min(278, width * 0.72)),
-          overflow: 'hidden',
-          borderRadius: 9,
-          backgroundColor: '#180f15',
-          borderWidth: 1,
-          borderColor: '#604331',
+        onTouchStart={() => setTouch(true)}
+        onTouchEnd={() => {
+          setTouch(false)
+          defer()
         }}
+        onTouchCancel={() => {
+          setTouch(false)
+          defer()
+        }}
+        style={[styles.room, { backgroundColor: shelf.background }]}
       >
-        <ShelfDepth />
-        <Text style={[styles.label, { fontSize: 10, color: shelf.accent, marginTop: 6 }]}>{shelf.label}</Text>
+        {shelf.artwork ? (
+          <View pointerEvents="none" style={[styles.layer, { opacity: 0.32 }]}>
+            <Art uri={shelf.artwork} label="" />
+          </View>
+        ) : null}
         <View
           style={{
-            position: 'absolute',
-            bottom: 48,
-            left: 0,
-            right: 0,
-            height: '35%',
-            backgroundColor: '#633d28',
-            transform: [{ perspective: 360 }, { rotateX: '54deg' }],
+            height: Math.max(251, Math.min(278, width * 0.72)),
+            overflow: 'hidden',
+            borderRadius: 9,
+            backgroundColor: '#180f15',
+            borderWidth: 1,
+            borderColor: '#604331',
           }}
         >
-          <Wood />
-          {Array.from({ length: 12 }, (_, i) => (
-            <View
-              key={i}
-              style={{
-                height: 8,
-                borderTopWidth: 1,
-                borderColor: '#38261f',
-                backgroundColor: i % 2 ? '#81563a66' : '#59382255',
-              }}
-            />
-          ))}
-        </View>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} {...swipe.panHandlers}>
-          {!discs.length ? <Text style={styles.label}>暂无唱片</Text> : null}
-          {[3, 2, 1, 0].map((i) => {
-            const item = discs[position + i]
-            if (!item) return null
-            return (
-              <Pressable
-                key={item.id}
-                disabled={i !== 0 || absent(item)}
-                accessibilityRole="button"
-                accessibilityLabel={'打开 ' + item.title}
-                onPress={() => {
-                  setExpanded(false)
-                  setInspectDeck(false)
-                  setSelected(item.id)
-                }}
+          <ShelfDepth />
+          <Text style={[styles.label, { fontSize: 10, color: shelf.accent, marginTop: 6 }]}>{shelf.label}</Text>
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 48,
+              left: 0,
+              right: 0,
+              height: '35%',
+              backgroundColor: '#633d28',
+              transform: [{ perspective: 360 }, { rotateX: '54deg' }],
+            }}
+          >
+            <Wood />
+            {Array.from({ length: 12 }, (_, i) => (
+              <View
+                key={i}
                 style={{
-                  position: 'absolute',
-                  width: w,
-                  height: w / 1.13,
-                  backgroundColor: '#47393980',
-                  borderRadius: 6,
-                  ...shadow,
-                  opacity: disc?.id === item.id ? 0 : 1 - i * 0.13,
-                  transform: [
-                    { perspective: 640 },
-                    { translateX: i * w * 0.215 },
-                    { translateY: -i * 4 },
-                    { scale: 1 - i * 0.025 },
-                    { rotateY: -3 - i * 19 + 'deg' },
-                  ],
+                  height: 8,
+                  borderTopWidth: 1,
+                  borderColor: '#38261f',
+                  backgroundColor: i % 2 ? '#81563a66' : '#59382255',
                 }}
-              >
-                <View
-                  style={{
-                    position: 'absolute',
-                    top: 3,
-                    bottom: -3,
-                    left: -5,
-                    right: 3,
-                    borderRadius: 4,
-                    borderWidth: 2,
-                    borderColor: '#856959',
-                    backgroundColor: '#231a1c99',
-                  }}
-                />
-                <Lid disc={item} empty={absent(item)} />
-              </Pressable>
-            )
-          })}
-        </View>
-        <View
-          style={{
-            height: 9,
-            backgroundColor: '#6d422b',
-            borderTopColor: shelf.light,
-            borderTopWidth: 1,
-            borderBottomWidth: 3,
-            borderBottomColor: '#341d13',
-            ...shadow,
-          }}
-        />
-        <View style={[styles.row, { height: 51 }]}>
-          <Key text="‹" disabled={position === 0} press={() => move(-1)} />
-          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={styles.label}>
-              {current?.title}
-            </Text>
-            <Text style={{ textAlign: 'center', color: shelf.accent, fontSize: 10 }}>
-              {current
-                ? position +
-                  1 +
-                  ' / ' +
-                  discs.length +
-                  '  ·  ' +
-                  (current.owned === undefined ? '点击开盒' : current.owned ? '已拥有' : '未拥有')
-                : ''}
-            </Text>
+              />
+            ))}
           </View>
-          <Key text="›" disabled={position + 1 >= discs.length} press={() => move(1)} />
+          <GestureDetector gesture={swipe}>
+            <View
+              ref={rack}
+              collapsable={false}
+              onLayout={(e) => {
+                track.set(e.nativeEvent.layout.width)
+              }}
+              style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+            >
+              {!discs.length ? <Text style={styles.label}>暂无唱片</Text> : null}
+              {discs.slice(first, position + radius + 1).map((item, n) => (
+                <RackCase
+                  key={item.id}
+                  item={item}
+                  slot={first + n}
+                  width={w}
+                  progress={progress}
+                  active={first + n === position}
+                  hidden={anchored && selected === item.id}
+                  empty={absent(item)}
+                  register={register(item)}
+                  open={(node) => openFrom(node, item.id)}
+                />
+              ))}
+            </View>
+          </GestureDetector>
+          <View
+            style={{
+              height: 9,
+              backgroundColor: '#6d422b',
+              borderTopColor: shelf.light,
+              borderTopWidth: 1,
+              borderBottomWidth: 3,
+              borderBottomColor: '#341d13',
+              ...shadow,
+            }}
+          />
+          <View style={[styles.row, { height: 51 }]}>
+            <Key text="‹" disabled={position === 0} press={() => move(-1)} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={styles.label}>
+                {current?.title}
+              </Text>
+              <Text style={{ textAlign: 'center', color: shelf.accent, fontSize: 10 }}>
+                {current
+                  ? position +
+                    1 +
+                    ' / ' +
+                    discs.length +
+                    '  ·  ' +
+                    (current.owned === undefined ? '点击开盒' : current.owned ? '已拥有' : '未拥有')
+                  : ''}
+              </Text>
+            </View>
+            <Key text="›" disabled={position + 1 >= discs.length} press={() => move(1)} />
+          </View>
         </View>
       </View>
       <FloatingDeck
-        transport={deck.transport}
-        controls={!disc && (hasMusic || deck.busy) ? deck.controls : null}
-        expanded={expanded && !disc}
-        close={collapse}
-        toggle={toggleDeck}
-        mini={deck.mini}
-        miniControl={deck.miniControl}
-        miniTitle={deck.miniTitle}
-      />
-      <View style={styles.row}>
-        <Key
-          text={cabinet ? '本期唱片池' : '收藏柜'}
-          press={() => {
-            setIndex(0)
-            setCabinet(!cabinet)
-          }}
-        />
-      </View>
-      {disc ? (
-        <Modal
-          transparent
-          visible
-          animationType="none"
-          onRequestClose={inspectDeck ? () => setInspectDeck(false) : close}
-        >
-          <ScrollView
-            style={{ backgroundColor: '#150e19b0' }}
-            contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 22, gap: 12 }}
-          >
-            <Text style={styles.title}>{disc.title}</Text>
-            <Text style={[styles.label, { color: disc.color }]}>
-              {[
-                disc.album,
-                disc.song,
-                disc.owned === undefined ? '' : disc.owned ? '已拥有' : '未拥有',
-                disc.probability != null ? disc.probability + '%' : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-            <Case
+        flight={deck.flight}
+        drop={drop}
+        dragging={dragging}
+        inspection={
+          disc && source ? (
+            <Inspection
+              empty={absent(disc)}
               key={disc.id}
-              disc={disc}
-              reduced={reduced}
-              drop={drop}
-              onDrag={inspectDeck ? undefined : () => setInspectDeck(true)}
+              {...{ source, disc, dragging, drop, dismiss, reduced, closing, back, finish, setAnchored }}
+              onDrag={(active) => {
+                setDragging(active)
+                if (active) setExpanded(true)
+              }}
               play={
-                disc.audioAvailable
+                disc.type === 'BADGE' && disc.image && !absent(disc)
                   ? (point) => {
-                      close()
+                      setClosing(true)
                       setExpanded(true)
                       void deck.play(disc, point)
                     }
                   : undefined
               }
             />
-            {disc.description ? <Text style={styles.label}>{disc.description}</Text> : null}
-            <Key text="收起唱片" press={close} />
-          </ScrollView>
-          {hasMusic || deck.busy ? (
-            <View
-              pointerEvents="box-none"
-              style={{
-                position: 'absolute',
-                right: 12,
-                bottom: 12,
-                width: Math.min(270, width - 24),
-                alignItems: 'flex-end',
-                gap: 8,
-              }}
-            >
-              <View
-                pointerEvents={inspectDeck ? 'auto' : 'none'}
-                ref={drop}
-                collapsable={false}
-                style={{ width: '100%', opacity: inspectDeck ? 1 : 0 }}
-              >
-                {deck.controls}
+          ) : null
+        }
+        browse={browse}
+        transport={deck.transport}
+        controls={hasMusic || deck.busy ? deck.controls : null}
+        expanded={expanded}
+        close={collapse}
+        toggle={toggleDeck}
+        mini={deck.mini}
+        miniControl={deck.miniControl}
+        miniTitle={deck.miniTitle}
+      />
+
+      <CabinetContext.Provider
+        value={
+          !preview && shelf.cabinet.length ? (
+            <View style={{ backgroundColor: '#36211b', padding: 8, borderRadius: 9, overflow: 'hidden' }}>
+              <Wood />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                {shelf.cabinet.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    disabled={absent(item)}
+                    accessibilityLabel={'打开 ' + item.title}
+                    onPress={(e) => openFrom(e.currentTarget, item.id, true)}
+                    style={{ width: '33.333%', padding: 5, borderBottomWidth: 5, borderBottomColor: '#764731' }}
+                  >
+                    <View
+                      ref={register(item)}
+                      collapsable={false}
+                      style={{ opacity: anchored && cabinetId === item.id ? 0 : 1, aspectRatio: 1.13, ...shadow }}
+                    >
+                      <Lid disc={item} empty={absent(item)} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.label, { color: item.color }]}>
+                      {item.title}
+                    </Text>
+                    <Text style={{ textAlign: 'center', fontSize: 10, color: brass }}>
+                      {[item.hidden ? '隐藏款' : item.tier, item.owned ? '已拥有' : '未拥有', item.serial]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  </Pressable>
+                ))}
               </View>
-              <Key text={inspectDeck ? '收起 CD 机' : 'CD'} press={() => setInspectDeck((v) => !v)} />
             </View>
-          ) : null}
-        </Modal>
-      ) : null}
-    </View>
+          ) : null
+        }
+      >
+        {children}
+      </CabinetContext.Provider>
+    </>
   )
 }
 
+function DrawRack({ shelf, match, done }: { shelf: Shelf; match: Disc; done: () => void }) {
+  const { width } = useWindowDimensions()
+  const time = useSharedValue(0)
+  const max = shelf.prizes.length - 1
+  const target = shelf.prizes.indexOf(match)
+  const { flip, extract } = shelf.timings
+  const total = flip + extract
+  const cursor = useDerivedValue(() => {
+    const ms = time.value
+    const seconds = ms / 1000
+    const a = Math.min(1, ms / flip)
+    const u = Math.max(0, Math.min(1, (ms - flip) / extract))
+    const fade = u * u * (3 - 2 * u)
+    const flutter = a * (1 - fade) * Math.sin(seconds * (16 + a * 19))
+    const goal = target * (1 - Math.exp(-17 * seconds) * (1 - fade))
+    return Math.max(0, Math.min(max, goal + flutter * Math.min(1.45, max)))
+  })
+  const [focus, setFocus] = useState(0)
+  useAnimatedReaction(
+    () => Math.round(cursor.value),
+    (n, last) => {
+      if (n !== last) scheduleOnRN(setFocus, n)
+    },
+  )
+  const light = useAnimatedStyle(() => ({ opacity: 0.36 * Math.sin((Math.PI * time.value) / total) }))
+  useEffect(() => {
+    time.set(
+      withTiming(total, { duration: total, easing: Ease.linear }, (finished) => {
+        if (finished) scheduleOnRN(done)
+      }),
+    )
+    return () => cancelAnimation(time)
+  }, [done, time, total])
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.room,
+        { height: 260, alignItems: 'center', justifyContent: 'center', backgroundColor: shelf.background },
+      ]}
+    >
+      <ShelfDepth />
+      <Reanimated.View
+        style={[StyleSheet.absoluteFill, { backgroundColor: match?.color ?? shelf.light }, light]}
+      />
+      {shelf.prizes.map((item, i) =>
+        Math.abs(i - focus) <= 5 ? (
+          <RackCase
+            key={item.id}
+            item={item}
+            slot={i}
+            width={Math.min(195, width * 0.47)}
+            progress={cursor}
+            active={false}
+            hidden={false}
+            empty={false}
+            open={() => {}}
+          />
+        ) : null,
+      )}
+    </View>
+  )
+}
 export function DiscAwards({
   draws,
   shelf,
@@ -1516,7 +2243,16 @@ export function DiscAwards({
   const { width } = useWindowDimensions()
   const awardSize = Math.max(1, (width - 36) * 0.65)
   const current = draws[index]
-  const match = current.badge ? shelf.prizes.find((p) => p.badgeId === current.badge?.id) : undefined
+  const [landed, setLanded] = useState<string>()
+  const done = useCallback(() => setLanded(current.id), [current.id])
+  const turning = !skip && shelf.prizes.length > 0 && landed !== current.id
+  const match =
+    (current.playbackPrizeId
+      ? shelf.prizes.find((p) => p.id === current.playbackPrizeId || p.playbackPrizeId === current.playbackPrizeId)
+      : undefined) ??
+    (current.badge
+      ? shelf.prizes.find((p) => p.badgeId === current.badge?.id)
+      : shelf.prizes.find((p) => p.type === current.prizeType && p.title === current.prizeName))
   const disc: Disc = {
     id: current.id,
     title: current.prizeName,
@@ -1540,30 +2276,41 @@ export function DiscAwards({
         <Text style={styles.label}>
           {current.campaignTitle} / {index + 1} · {draws.length}
         </Text>
-        {current.badge && !skip ? (
-          <Case
-            auto
-            timing={shelf.timings}
-            rarity={current.animationRarity}
-            key={disc.id}
-            disc={disc}
-            reduced={reduced}
+        {turning ? (
+          <DrawRack
+            key={current.id}
+            shelf={match ? shelf : { ...shelf, prizes: [...shelf.prizes, disc] }}
+            match={match ?? disc}
+            done={done}
           />
-        ) : current.badge ? (
-          <View style={{ width: awardSize, aspectRatio: 1, alignSelf: 'center' }}>
-            <Medal disc={disc} size={awardSize} active={!reduced} />
-          </View>
-        ) : null}
-        <Text style={styles.title}>{current.prizeName}</Text>
-        <Text style={styles.label}>
-          {current.isNewBadge
-            ? '新勋章已加入收藏'
-            : current.isDuplicate
-              ? '重复勋章 × ' + current.duplicateQuantity
-              : current.rewardAmount != null
-                ? '挂号费 +' + current.rewardAmount
-                : current.resultType}
-        </Text>
+        ) : (
+          <>
+            {current.badge && !skip ? (
+              <Case
+                auto
+                timing={shelf.timings}
+                rarity={current.animationRarity}
+                key={disc.id}
+                disc={disc}
+                reduced={reduced}
+              />
+            ) : current.badge ? (
+              <View style={{ width: awardSize, aspectRatio: 1, alignSelf: 'center' }}>
+                <Medal disc={disc} size={awardSize} active={!reduced} />
+              </View>
+            ) : null}
+            <Text style={styles.title}>{current.prizeName}</Text>
+            <Text style={styles.label}>
+              {current.isNewBadge
+                ? '新勋章已加入收藏'
+                : current.isDuplicate
+                  ? '重复勋章 × ' + current.duplicateQuantity
+                  : current.rewardAmount != null
+                    ? '挂号费 +' + current.rewardAmount
+                    : current.resultType}
+            </Text>
+          </>
+        )}
         {draws.length > 1 ? (
           <View style={styles.row}>
             {draws.map((item, i) => (

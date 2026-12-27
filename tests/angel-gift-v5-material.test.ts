@@ -19,9 +19,12 @@ test('CD material final polish keeps native animation source and adds an alpha-o
 
 test('CD waveform reflects actual sampled audio and stays to the left of the existing volume control', () => {
   assert.match(room, /player\.addListener\('audioSampleUpdate'/)
-  assert.match(room, /Math\.abs\(frames\[j\]\)/)
-  assert.match(room, /right: 39, width: 48/)
-  assert.match(room, /sampling && playing && !paused \? bar : 0\.08/)
+  assert.match(room, /bars\.set\(spectrum\(frames\)\)/)
+  assert.match(room, /visible && silence\.map/)
+  assert.match(room, /scaleY: withTiming\(v/)
+  assert.match(room, /accessibilityLabel=\{sampling && playing && !paused/)
+  assert.ok(room.indexOf('<WaveBar key=') < room.indexOf('accessibilityLabel="试听音量"'))
+  assert.match(room, /onResponderMove=\{\(e\) => setVolume/)
   assert.match(room, /accessibilityLabel="试听音量"/)
   assert.match(room, /<Transport[\s\S]*?bars=\{bars\}[\s\S]*?onSampling=\{setSampling\}/)
 })

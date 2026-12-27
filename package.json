@@ -1,7 +1,7 @@
 {
   "name": "eason-fans-club-app",
   "main": "expo-router/entry",
-  "version": "1.0.0-beta.45",
+  "version": "1.0.0-beta.47",
   "dependencies": {
     "@shopify/react-native-skia": "2.6.2",
     "expo": "~57.0.31",
@@ -51,7 +51,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "postinstall": "node scripts/apply-screens-fix.cjs",
+    "postinstall": "node scripts/apply-screens-fix.cjs && node scripts/angel-pcm.cjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -60,5 +60,14 @@
     "lint": "eslint .",
     "test": "tsx --test"
   },
-  "private": true
+  "private": true,
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-audio"
+        ]
+      }
+    }
+  }
 }
