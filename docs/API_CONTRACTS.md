@@ -135,3 +135,6 @@ Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可
 ## 2026-12-28 · 天使的礼物執藥風雲榜 Android 适配
 
 Authenticated read-only routes, shared with Web/PWA: GET /api/angel-gift/ranking?scope=summary|period|history|archive. The summary contains real period/lifetime counts, period/history boards already contain server ranks (including ties), locked/unlocked scores and viewer rank, and archive is bound to the current authenticated account, never a supplied user ID. Hidden progress total may be null; do not infer hidden target names, count or song. The app retains only explicit contract fields, rejects malformed or negative counts and uses sessionGeneration to discard obsolete account responses. RANKING_DISABLED or unavailable summary hides new home entries until the service is actually available. GET /api/avatar-frames/equipped?uids=... returns only existing public display geometry and original image, queried once per board page (bounded 100). No balance, draw, reward or CD playback mutation is introduced.
+
+### 天使的禮物歷史榜單 V2（2026-12-28）
+現有已認證 `/api/angel-gift/ranking` 查詢新增兼容可選字段：`validDraws`（已結算有效黑面次數總和）、`historicalActualPeriods`、`historicalActual`、`reference`、`referenceUnsettled`、`my.referenceRank`、`my.rankReason`；未知 `complete` 與 `bestRank` 可以為 null。正式積分與參考排名分開，不將參考者當作正式已集齊或積分上榜，不在客戶端重算排名或歷史積分。

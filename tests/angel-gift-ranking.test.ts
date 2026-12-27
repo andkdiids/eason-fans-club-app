@@ -28,3 +28,9 @@ test('public worn frames are bounded and retain original source and placement',a
  assert.equal(frames['727'].imageUrl,'/frame.gif');assert.equal(frames['727'].avatarOffsetX,-10)
  assert.equal(requests[0].path,'/api/avatar-frames/equipped?uids=727')
 })
+
+test('V2 reference board keeps real attempts, unknown completion and no formal points',async()=>{
+ const payload={ok:true,data:{kind:'FORTUNE',page:1,pageSize:100,total:1,reference:true,referenceUnsettled:false,rows:[{user:{uid:727,nickname:'QA',avatarUrl:null},rank:1,score:118,complete:null,points:0,bestRank:null,validDraws:118,historicalActual:true,historicalActualPeriods:1}],my:{rank:null,referenceRank:1,rankReason:'HISTORICAL_INCOMPLETE',points:0,validDraws:118,historicalActualPeriods:1,bestRank:null},stats:{periodDraws:118,periodParticipants:1,periodComplete:0,lifetimeDraws:118,lifetimeParticipants:1}}}
+ const result=await createAngelGiftRankingApi(fake(payload,[])).board('history','FORTUNE',1)
+ assert.deepEqual([result.reference,result.rows[0].complete,result.rows[0].validDraws,result.rows[0].points,result.my?.referenceRank,result.my?.rank],[true,null,118,0,1,null])
+})
