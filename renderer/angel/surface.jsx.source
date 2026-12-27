@@ -1,0 +1,44 @@
+import {createRoot} from 'react-dom/client'
+const css=new Proxy({}, {get:(_,key)=>key})
+const audio={}
+const send=event=>window.ReactNativeWebView?.postMessage(JSON.stringify(event))
+const toImageVariantUrl=source=>source
+function Image({fill,unoptimized,src,...rest}){
+  return <img {...rest} style={fill?{position:'absolute',inset:0,width:'100%',height:'100%',...rest.style}:rest.style} src={src?.startsWith('/')?'https://ecfc.fans'+src:src}/>
+}
+const motionAssets=new Map()
+function useBadgeMuseumMotion(id){
+  const [motion,set]=useState()
+  useEffect(()=>{
+    if(!id)return
+    const update=()=>set(motionAssets.has(id)?{id,url:motionAssets.get(id),ready:false}:undefined)
+    update()
+    window.addEventListener('motion:'+id,update)
+    return ()=>window.removeEventListener('motion:'+id,update)
+  },[id])
+  return {motion:id&&id===motion?.id?motion:null,loaded:()=>set(m=>m&&{...m,ready:true}),failed:()=>set(undefined)}
+}
+const root=createRoot(document.getElementById('root'))
+function Surface({state}){
+ const {theme,prizes,draw,borrowedId,session,...props}=state
+ const visual=useMemo(()=>readCdVisual({theme}).theme,[JSON.stringify(theme)])
+ const ordered=useMemo(()=>prizes,[JSON.stringify(prizes)])
+ const results=useMemo(()=>draw,[JSON.stringify(draw)])
+ useEffect(()=>{
+   if(!state.empty)return
+   const update=()=>{
+     const active=Array.from(document.querySelectorAll('[data-cd-index]')).find(n=>sortCdPrizes(ordered)[+n.dataset.cdIndex]?.id===state.empty)
+     const rect=active?.getBoundingClientRect()
+     send({type:'home',id:state.empty,rect:rect?.toJSON()})
+   }
+   update()
+   const observer=new MutationObserver(update)
+   observer.observe(document.getElementById('root'),{subtree:true,attributes:true,attributeFilter:['data-active']})
+   return ()=>observer.disconnect()
+ },[state.empty,ordered])
+ return <AngelGiftCdStage {...props} theme={visual} prizes={ordered} draw={results} audio={audio} sound={false} borrowedId={borrowedId}
+   onDetails={({prize,origin})=>send({type:'inspect',id:prize.id,rect:origin})}
+   onComplete={()=>send({type:'complete',session})}/>
+}
+window.present=state=>root.render(<Surface state={state}/>)
+window.motion=(id,url)=>{motionAssets.set(id,url);window.dispatchEvent(new Event('motion:'+id))}

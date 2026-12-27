@@ -10,6 +10,7 @@ export type AngelGiftVisibleBadge = {
 }
 
 export type AngelGiftDraw = {
+  isHiddenBadge?:boolean
   animationRarity?: string
   playbackPrizeId?: string
   id: string

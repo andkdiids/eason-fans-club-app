@@ -1,0 +1,50 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stageHTML } from '../renderer/angel/stage.generated'
+import { parseShelf } from '../src/lib/angel-cd'
+
+const room = readFileSync('src/components/angel-gift/DiscRoom.tsx', 'utf8')
+const bridge = readFileSync('src/components/angel-gift/WebStage.tsx', 'utf8')
+test('one in-place stage and no second draw rack in the receipt modal', () => {
+  assert.equal(room.match(/<WebStage\b/g)?.length, 1)
+  assert.doesNotMatch(room, /DrawRack/)
+  assert.match(room, /draws=\{draws\}/)
+  assert.match(room, /discInDeck\(item, deck.loaded\)/)
+})
+test('the bundled document is offline code with a media-only CSP, no draw or playback API', () => {
+  assert.ok(stageHTML.includes("default-src 'none'"))
+  assert.ok(stageHTML.includes('img-src https://media.ecfc.fans https://ecfc.fans'))
+  assert.doesNotMatch(stageHTML, /<script[^>]*\bsrc=|\/api\/angel-gift|\/api\/auth|RECORD_AUDIO/i)
+  assert.doesNotMatch(bridge, /getAccessToken|\.post\(|requestPermissions|angelGiftApi/)
+  assert.match(bridge, /event.session\s*===\s*session/)
+})
+test('all original reveal phases and the dual bleed/print CSS ship in the renderer', () => {
+  for (const phase of [
+    'ACCELERATING',
+    'SELECTING',
+    'EXTRACTING',
+    'CHARGING',
+    'RARITY_REVEAL',
+    'OPENING',
+    'DISC_SPINNING',
+    'GALAXY_FORMING',
+    'REWARD_EJECTING',
+    'RESULT',
+  ]) {
+    assert.ok(stageHTML.includes(phase), phase)
+  }
+  assert.ok(stageHTML.includes('.printBleed {transform:scale(1.72);filter:blur(8px);opacity:.72;}'))
+  assert.ok(stageHTML.includes('.printedBadge {transform:scale(1.28);opacity:.84;}'))
+})
+test('theme and per-disc rarity survive the mobile API mapping without adding prizes', () => {
+  const theme = { goldHoldMs: 710, spin: 1.3, tiers: { purple: { intensity: 0.87 } } }
+  const shelf = parseShelf({
+    cdShelf: { theme, prizes: [{ id: 'p', title: 'CD', type: 'BADGE', sleeve: { rarity: 'purple' } }] },
+  })
+  assert.deepEqual(shelf?.theme, theme)
+  assert.deepEqual(
+    shelf?.prizes.map((p) => [p.id, p.rarity]),
+    [['p', 'purple']],
+  )
+})
