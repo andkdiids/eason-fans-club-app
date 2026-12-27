@@ -22,6 +22,7 @@ import { GalaxyPool } from '@/src/components/angel-gift/GalaxyPool'
 import { AngelGiftReveal } from '@/src/components/angel-gift/AngelGiftReveal'
 import { AngelGiftBatchReveal } from '@/src/components/angel-gift/AngelGiftBatchReveal'
 import { useAngelGiftMotion } from '@/src/components/angel-gift/useAngelGiftMotion'
+import { RankingEntries } from '@/src/components/angel-gift/RankingEntries'
 
 
 
@@ -634,6 +635,7 @@ export function AngelGiftScreen() {
               </View>
 
               <DiscRoom blocked={drawing || switching || !!drawConfirmation || overlayVisible || drawConfirmationOpening} key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} preview={preview} reduced={Boolean(reducedMotion)}>
+              {preview?<RankingEntries campaignId={campaign.id} blocked={switching}/>:null}
               {!preview && <>
               <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
@@ -676,6 +678,7 @@ export function AngelGiftScreen() {
                 </View>
               ) : null}
 
+              <RankingEntries campaignId={campaign.id} currentDraws={page.user?.totalCount} blocked={drawing || switching || isAngelGiftDrawLocked(revealPhase)}/>
               <View style={styles.collectionSection}>
                 {campaign.cdShelf ? <SectionHeading>本期药柜</SectionHeading> : <SectionHeading>勋章柜</SectionHeading>}
                 <Text style={[styles.body, { color: theme.colors.textMuted }]}>已拥有 {campaign.collection.visibleOwnedCount} / {campaign.collection.visibleTotalCount}</Text>

@@ -130,3 +130,8 @@ Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可
 
 ### 天使的礼物 CD 展示与抽奖收据
 仅在返回 cdShelf 时启用收藏室。POST /api/angel-gift/draw-result 使用原 campaignId、drawCount、idempotencyKey，核对完整收据。仅明确 DRAW_RESULT_PENDING 时允许原键重试。POST /api/angel-gift/cd-preview 按 campaignId、prizeId 请求授权试听，限制同源、版本及有效期。见 ANGEL_CD.md。
+
+
+## 2026-12-28 · 天使的礼物執藥風雲榜 Android 适配
+
+Authenticated read-only routes, shared with Web/PWA: GET /api/angel-gift/ranking?scope=summary|period|history|archive. The summary contains real period/lifetime counts, period/history boards already contain server ranks (including ties), locked/unlocked scores and viewer rank, and archive is bound to the current authenticated account, never a supplied user ID. Hidden progress total may be null; do not infer hidden target names, count or song. The app retains only explicit contract fields, rejects malformed or negative counts and uses sessionGeneration to discard obsolete account responses. RANKING_DISABLED or unavailable summary hides new home entries until the service is actually available. GET /api/avatar-frames/equipped?uids=... returns only existing public display geometry and original image, queried once per board page (bounded 100). No balance, draw, reward or CD playback mutation is introduced.
