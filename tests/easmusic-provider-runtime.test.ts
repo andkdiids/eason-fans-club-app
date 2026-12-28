@@ -5,6 +5,7 @@ import path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import test from 'node:test'
 import ts from 'typescript'
+import {createVoiceAudioCoordinator} from '../src/lib/voice-audio-coordinator'
 
 // Actual provider/hooks with a native boundary double. This is not a device/service test.
 function harness() {
@@ -31,6 +32,7 @@ function harness() {
     if (waitForMetadata) return new Promise(resolve => { resolveRequest = resolve })
     const id = url.split('/')[4]; return { ok: true, url: `/api/music/songs/${id}/playback/audio`, isFullPlayback: true }
   } }
+  const coordinator=createVoiceAudioCoordinator()
   const cache = new Map<string, any>()
   const load = (filename: string): any => {
     if (cache.has(filename)) return cache.get(filename)
@@ -44,6 +46,7 @@ function harness() {
       if (id === '@/src/api/client') return { apiClient, getUserFacingErrorMessage: (e: Error) => e.message }
       if (id === '@/src/config/env') return { env: { apiBaseUrl: 'https://ecfc.fans' } }
       if (id === '@/src/auth/AuthProvider') return { useAuth: () => auth }
+      if (id === '@/src/lib/voice-audio-coordinator') return {voiceAudioCoordinator:coordinator}
       if (id === '@/src/theme') return { useAppTheme: () => ({ colors: {} }) }
       if (id === '@/src/components/RemoteImage') return { RemoteImage: 'RemoteImage' }
       if (id === 'expo-router') return { useRouter: () => ({ push() {} }) }
@@ -59,7 +62,7 @@ function harness() {
   const Probe = () => { player = module.useEasMusicPlayer(); return null }
   const element = () => React.createElement(module.EasMusicPlayerProvider, null, React.createElement(Probe))
   return {
-    renderer, native, commands, queues, owners,
+    renderer, native, commands, queues, owners, coordinator,
     get player() { return player },
     mount: async () => { await renderer.act(async () => { tree = renderer.create(element()); await Promise.resolve() }) },
     unmount: async () => { await renderer.act(async () => tree.unmount()) },
@@ -118,5 +121,24 @@ test('switching from a pending online song to local music fences the stale onlin
   await h.renderer.act(async () => { await h.player.playLocal({ ...song, id: 'local-only', source: 'LOCAL', uri: 'content://chosen/local', duration: 42, importedAt: 1 }) })
   await h.renderer.act(async () => { h.metadataReady(); await request })
   assert.equal(h.queues.length, 1); assert.equal(h.queues[0][0].source, 'LOCAL'); assert.equal(h.player.current.id, 'local-only')
+  await h.unmount()
+})
+
+
+test('real Android provider and voice coordinator pause and resume only the same music session', async () => {
+  const h=harness();await h.mount()
+  await h.renderer.act(async()=>{await h.player.play(song)})
+  const before=h.commands.length
+  let lease=0
+  await h.renderer.act(async()=>{lease=await h.coordinator.claim(()=>{})})
+  assert.equal(h.commands.at(-1).name,'pause')
+  await h.renderer.act(async()=>{await h.coordinator.release(lease)})
+  assert.equal(h.commands.at(-1).name,'resume')
+  assert.equal(h.commands.length,before+2)
+  await h.renderer.act(async()=>{lease=await h.coordinator.claim(()=>{})})
+  await h.switchOwner('owner-b')
+  const afterSwitch=h.commands.length
+  await h.renderer.act(async()=>{await h.coordinator.release(lease)})
+  assert.equal(h.commands.length,afterSwitch,'old voice preview cannot resume the previous account')
   await h.unmount()
 })
