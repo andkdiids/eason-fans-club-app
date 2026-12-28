@@ -78,6 +78,8 @@ export function AngelGiftScreen() {
     : { background: '#FBF8F0', pressed: '#F1E8D5', disabled: '#F0EEE8', border: '#D9C99E', title: '#4A4438', cost: '#777164', primary: '#E8D9B2', primaryText: '#393326' }
   const [page, setPage] = useState<AngelGiftPageData | null>(null)
   const [drawResult, setDrawResult] = useState<AngelGiftDraw | null>(null)
+  const stageList=useRef<FlatList<AngelGiftVisibleBadge>>(null)
+  const [finishedStage,setFinishedStage]=useState<string>()
   const [batchDraws, setBatchDraws] = useState<AngelGiftDraw[] | null>(null)
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null)
   const [switching, setSwitching] = useState(false)
@@ -235,6 +237,8 @@ export function AngelGiftScreen() {
     phaseRef.current = 'IDLE'
     setRevealPhase('IDLE')
     setDrawing(false)
+    refreshAfterReveal.current = false
+    setFinishedStage(undefined)
     setBatchDraws(null)
     setDrawResult(null)
     setSwitching(false)
@@ -373,6 +377,7 @@ export function AngelGiftScreen() {
     drawResultRef.current = null
     skipRequested.current = false
     readiness.current = { result: false, image: false, charge: false }
+    if (campaign.cdShelf) stageList.current?.scrollToOffset({offset:Math.max(0,dock.current.campaignTop-8),animated:true})
     if (count === 1 && !campaign.cdShelf) dispatchReveal('START')
     setDrawing(true)
     setActionError(null)
@@ -407,9 +412,10 @@ export function AngelGiftScreen() {
         refreshAfterReveal.current = true
       }
       if (count !== 1 || campaign.cdShelf) {
+        setFinishedStage(undefined)
         setBatchDraws(result.draws)
         setDrawing(false)
-        if (refreshAfterReveal.current) { refreshAfterReveal.current = false; void load(true) }
+        if (!campaign.cdShelf && refreshAfterReveal.current) { refreshAfterReveal.current = false; void load(true) }
         return
       }
       drawResultRef.current = result.draw
@@ -584,8 +590,11 @@ export function AngelGiftScreen() {
           </Pressable>
         </View>
 
-        <DeckHost avoid={avoidDraw}>
+        <DeckHost hidden={!!campaign?.cdShelf && (drawing||!!batchDraws)} avoid={avoidDraw}>
         <FlatList
+          ref={stageList}
+          scrollEnabled={!campaign?.cdShelf||(!drawing&&!batchDraws)}
+          removeClippedSubviews={!campaign?.cdShelf}
           data={campaign?.cdShelf || preview ? [] : campaign?.collection.visibleBadges || []}
           keyExtractor={(badge) => badge.id}
           numColumns={2}
@@ -634,8 +643,8 @@ export function AngelGiftScreen() {
                 />}
               </View>
 
-              <DiscRoom blocked={drawing || switching || !!drawConfirmation || overlayVisible || drawConfirmationOpening} key={authUser?.id + campaign.id} campaignId={campaign.id} shelf={campaign.cdShelf} preview={preview} reduced={Boolean(reducedMotion)}>
-              {preview?<RankingEntries campaignId={campaign.id} blocked={switching}/>:null}
+              <DiscRoom shelf={campaign.cdShelf} title={campaign.title} waiting={drawing} draws={batchDraws && finishedStage!==batchDraws[0]?.id?batchDraws:null} complete={()=>setFinishedStage(batchDraws?.[0]?.id)} blocked={drawing || switching || !!drawConfirmation || overlayVisible || drawConfirmationOpening} key={authUser?.id + campaign.id} campaignId={campaign.id} preview={preview} reduced={Boolean(reducedMotion)}>
+              {preview ? <RankingEntries campaignId={campaign.id} blocked={switching}/> : null}
               {!preview && <>
               <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} testID="angel-gift-balanced-stats">
                 <Stat label="挂号费" value={page.user ? String(page.user.balance) : '—'} />
@@ -678,7 +687,7 @@ export function AngelGiftScreen() {
                 </View>
               ) : null}
 
-              <RankingEntries campaignId={campaign.id} currentDraws={page.user?.totalCount} blocked={drawing || switching || isAngelGiftDrawLocked(revealPhase)}/>
+              <RankingEntries campaignId={campaign.id} currentDraws={page.user?.totalCount} blocked={drawing || switching || Boolean(batchDraws) || drawConfirmationOpening || Boolean(drawConfirmation) || isAngelGiftDrawLocked(revealPhase)}/>
               <View style={styles.collectionSection}>
                 {campaign.cdShelf ? <SectionHeading>本期药柜</SectionHeading> : <SectionHeading>勋章柜</SectionHeading>}
                 <Text style={[styles.body, { color: theme.colors.textMuted }]}>已拥有 {campaign.collection.visibleOwnedCount} / {campaign.collection.visibleTotalCount}</Text>
@@ -733,7 +742,7 @@ export function AngelGiftScreen() {
           onDrawAgain={drawAgain}
           onViewCollection={() => { dismissReveal(); if (campaign) router.push({ pathname: '/angel-gift/pharmacy', params: { campaignId: campaign.id } }) }}
         /> : null}
-        {batchDraws && campaign?.cdShelf ? <DiscAwards draws={batchDraws} shelf={campaign.cdShelf} reduced={Boolean(reducedMotion)} close={() => { setBatchDraws(null); drawLock.current = false }} /> : batchDraws ? <AngelGiftBatchReveal draws={batchDraws} reduced={Boolean(reducedMotion)} onClose={() => { setBatchDraws(null); drawLock.current = false }} /> : null}
+        {batchDraws && campaign?.cdShelf ? finishedStage!==batchDraws[0]?.id ? null : <DiscAwards draws={batchDraws} shelf={campaign.cdShelf} reduced={Boolean(reducedMotion)} close={() => { setBatchDraws(null); drawLock.current = false; if (refreshAfterReveal.current) { refreshAfterReveal.current = false; void load(true) } }} /> : batchDraws ? <AngelGiftBatchReveal draws={batchDraws} reduced={Boolean(reducedMotion)} onClose={() => { setBatchDraws(null); drawLock.current = false }} /> : null}
         {selectedBadge?.isOwned ? <OwnedBadgeViewer badge={selectedBadge} reduced={Boolean(reducedMotion)} enabled={motion.sensorActive} clock={motion.clock} onClose={() => setSelectedBadge(null)} /> : null}
         {drawConfirmation ? <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={cancelRequestedDraw}>
           <View style={[styles.confirmationScrim, { backgroundColor: theme.colors.modalScrim, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
