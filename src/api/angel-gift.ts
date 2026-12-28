@@ -193,6 +193,7 @@ function parseDraw(value: unknown): AngelGiftDraw {
     campaignTitle: stringValue(value.campaignTitle),
     drawCost: numberValue(value.drawCost),
     ...(typeof value.playbackPrizeId === 'string' ? { playbackPrizeId: value.playbackPrizeId } : {}),
+    ...(value.isHiddenBadge === true ? {isHiddenBadge:true}:{}),
     ...(typeof value.animationRarity === 'string' ? { animationRarity: value.animationRarity } : {}),
     prizeType: stringValue(value.prizeType),
     prizeName: stringValue(value.prizeName),

@@ -1,4 +1,5 @@
 export type Disc = {
+  rarity?:string
   id: string
   title: string
   type: string
@@ -21,6 +22,7 @@ export type Disc = {
   playbackPrizeId: string
 }
 export type Shelf = {
+  theme?:Record<string,unknown>
   prizes: Disc[]
   cabinet: Disc[]
   background: string
@@ -59,6 +61,7 @@ function discs(rows: unknown, theme: Record<string, unknown>): Disc[] {
         title,
         type,
         color,
+        rarity:tier,
         tier: ({ white: '白', blue: '蓝', purple: '紫', gold: '金' } as Record<string, string>)[tier],
         serial: typeof p.serialNumber === 'number' ? '#' + p.serialNumber : undefined,
         hidden: p.isHiddenBadge === true,
@@ -84,6 +87,7 @@ export function parseShelf(source: Record<string, unknown>): Shelf | undefined {
     theme = obj(shelf.theme)
   if (!Array.isArray(shelf.prizes)) return undefined
   return {
+    theme,
     idleInterval: typeof theme.idleInterval === "number" ? Math.min(15000,Math.max(2200,theme.idleInterval)) : 3600,
     timings: cdTimings(theme),
     prizes: discs(shelf.prizes, theme).sort((a, b) => a.order - b.order),

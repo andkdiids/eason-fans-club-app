@@ -8,3 +8,5 @@ This branch extends the existing native voice comment implementation, not the se
 - The audio preview reuses the existing shared native audio coordinator. Changing effects cancels stale processing; only the latest result can be selected. Cancel/logout/submit removes local drafts.
 - UI defaults to a collapsed compact panel. Existing normal voice remains available if the module or effect policy is unavailable.
 - Required release gates: native TypeScript/lint; real Gradle module compilation; native DSP unit tests; APK build/signature/package/version/SHA-256 and installation/startup smoke; physical-device recordings, acoustic comparison of Mandarin and Cantonese, low-performance timing, and unified audio lifecycle. Do not mark missing device or subjective acceptance as PASS.
+
+2026-12-29：合入已接续正式 V9 的原生语音 HEAD 33d1ab3034ca4edd00152238e906a22de24ee5f7，无冲突、无音效速度及规则变更。定向17项语音、变声、实际EasMusic provider与CD音频租约回归和相关ESLint通过。待#64先通过完整CI并合入，#63再按真实master兼容与正式CI；未发布或伪称设备验收。
