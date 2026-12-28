@@ -40,3 +40,9 @@ test('V2 reference board keeps real attempts, unknown completion and no formal p
  const result=await createAngelGiftRankingApi(fake(payload,[])).board('period','FORTUNE',1)
  assert.deepEqual(result.my?.user,{uid:727,nickname:'Mine',avatarUrl:null});assert.equal(result.my?.referenceRank,42);assert.equal(result.rows.length,0)
  })
+
+ test('V3.1 ownership progress and public completion count remain explicit',async()=>{
+  const payload={ok:true,data:{kind:'FORTUNE',page:1,pageSize:100,total:1,rows:[{user:{uid:727,nickname:'QA',avatarUrl:null},rank:1,score:8,complete:null,progress:{collected:3,total:3,basis:'OWNERSHIP',ownedComplete:true}}],my:{rank:1,actualDraws:8,progress:{collected:3,total:3,basis:'OWNERSHIP',ownedComplete:true}},stats:{periodDraws:8,periodParticipants:1,periodComplete:0,periodOwnedComplete:1,lifetimeDraws:8,lifetimeParticipants:1}}}
+  const result=await createAngelGiftRankingApi(fake(payload,[])).board('period','FORTUNE',1)
+  assert.deepEqual(result.my?.progress,{collected:3,total:3,basis:'OWNERSHIP',ownedComplete:true});assert.equal(result.stats.periodOwnedComplete,1);assert.equal(result.rows[0].complete,null)
+ })
