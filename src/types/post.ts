@@ -84,6 +84,7 @@ export type PostSummary = {
 }
 
 export type PostReply = {
+  voice?: import('@/src/api/voice-comments').VoiceMetadata | null
   id: string
   content: string
   createdAt: string

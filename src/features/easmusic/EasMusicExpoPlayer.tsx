@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
+import {voiceAudioCoordinator} from '@/src/lib/voice-audio-coordinator'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio'
@@ -32,7 +33,7 @@ const PlayerContext = createContext<MusicPlayerState | null>(null)
 export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   const player = useAudioPlayer(null, { updateInterval: 250 })
   const status = useAudioPlayerStatus(player)
-  const { status: authStatus } = useAuth()
+  const { status: authStatus, user, sessionGeneration } = useAuth()
   const [current, setCurrent] = useState<EasMusicSong | null>(null)
   const [queue, setQueue] = useState<EasMusicSong[]>([])
   const [index, setIndex] = useState(0)
@@ -40,6 +41,7 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   const requestId = useRef(0)
 
   const play = useCallback(async (song: EasMusicSong, nextQueue?: EasMusicSong[]) => {
+    await voiceAudioCoordinator.userMusicAction()
     const items = nextQueue?.length ? nextQueue : [song]
     const nextIndex = Math.max(0, items.findIndex((item) => item.id === song.id))
     const currentRequest = ++requestId.current
@@ -66,6 +68,7 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
         return
       }
       await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false })
+      if (currentRequest !== requestId.current) return
       if (!replaceAudioSource(player, source)) {
         setError('暂时无法播放这首歌曲，请稍后重试。')
         return
@@ -84,14 +87,23 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
     await play(queue[nextIndex], queue)
   }, [index, play, queue])
 
+  const voiceMusicIdentity=(user?.id??'')+':'+sessionGeneration
+  const musicState=useRef({id:current?.id,playing:status.playing,buffering:status.isBuffering,identity:voiceMusicIdentity})
+  useLayoutEffect(()=>{musicState.current={id:current?.id,playing:status.playing,buffering:status.isBuffering,identity:voiceMusicIdentity}},[current?.id,status.playing,status.isBuffering,voiceMusicIdentity])
+  useEffect(()=>voiceAudioCoordinator.registerMusic({suspend:async()=>{
+    const before=musicState.current
+    requestId.current+=1
+    if((!before.playing&&!before.buffering)||!before.id)return null
+    pauseAudio(player)
+    return ()=>{if(AppState.currentState==='active'&&musicState.current.identity===before.identity&&musicState.current.id===before.id&&!musicState.current.playing)player.play()}
+  }}),[player])
   const toggle = useCallback(() => {
-    if (status.playing) pauseAudio(player)
-    else if (current) player.play()
+    void voiceAudioCoordinator.userMusicAction().then(()=>{if(status.playing)pauseAudio(player);else if(current)player.play()})
   }, [current, player, status.playing])
 
   const stop = useCallback(() => {
+    void voiceAudioCoordinator.userMusicAction().then(()=>pauseAudio(player))
     requestId.current += 1
-    pauseAudio(player)
     setCurrent(null)
     setQueue([])
     setIndex(0)

@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState , useLayoutEffect} from 'react'
+import { File } from 'expo-file-system'
+import {VoiceCommentRecorder,discardVoiceDraft,type VoiceDraft} from '@/src/components/VoiceCommentRecorder'
+import {VoiceCommentPlayer,VoicePlaybackProvider} from '@/src/components/VoiceCommentPlayer'
+import {voiceCommentApi,type VoicePermission} from '@/src/api/voice-comments'
 import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
@@ -74,6 +78,7 @@ function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManage
         {reply.isPinned ? <Text style={[styles.pinned, { color: theme.colors.accent }]}>置顶</Text> : null}
       </View>
       <CommentContent content={reply.content} stickerUrl={reply.stickerUrl} />
+      {reply.voice?<VoiceCommentPlayer voice={reply.voice} canReport={reply.author.id!==currentUserId}/>:null}
       <View style={styles.commentActions}>
         <Pressable onPress={() => onLike(reply)} style={styles.commentLike} accessibilityRole="button" accessibilityState={{ selected: Boolean(reply.liked) }}>
           <SymbolView name={{ ios: reply.liked ? 'heart.fill' : 'heart', android: reply.liked ? 'favorite' : 'favorite_border', web: reply.liked ? 'favorite' : 'favorite_border' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={reply.liked ? theme.colors.accent : theme.colors.textMuted} size={14} />
@@ -106,7 +111,7 @@ export default function PostDetailScreen() {
   const insets = useSafeAreaInsets()
   const router = useRouter()
   const { postId, authorUid: authorUidParam } = useLocalSearchParams<{ postId: string; authorUid?: string | string[] }>()
-  const { status, authReady, user } = useAuth()
+  const { status, authReady, user, sessionGeneration } = useAuth()
   const [post, setPost] = useState<PostDetail | null>(null)
   const [replies, setReplies] = useState<PostReply[]>([])
   const [pinned, setPinned] = useState<PostReply | null>(null)
@@ -128,6 +133,17 @@ export default function PostDetailScreen() {
   const [collectionActionsVisible, setCollectionActionsVisible] = useState(false)
   const [content, setContent] = useState(() => postId ? getReplyDraft(postId) : '')
   const [composerExpanded, setComposerExpanded] = useState(false)
+  const [voicePermission,setVoicePermission]=useState<VoicePermission|null>(null),[voiceOpen,setVoiceOpen]=useState(false),[voiceDraft,setVoiceDraft]=useState<VoiceDraft|null>(null)
+  const [voiceRecordingBusy,setVoiceRecordingBusy]=useState(false)
+  const voiceOwner=(user?.id??'')+':'+sessionGeneration+':'+postId
+  const voiceOwnerRef=useRef(voiceOwner),voiceDraftRef=useRef<VoiceDraft|null>(null),voiceSendLock=useRef(false)
+  useLayoutEffect(()=>{voiceOwnerRef.current=voiceOwner},[voiceOwner])
+  const updateVoiceDraft=useCallback((next:VoiceDraft|null)=>{voiceDraftRef.current=next;setVoiceDraft(next)},[])
+  useEffect(()=>{
+    let active=true;setVoicePermission(null);setVoiceOpen(false);discardVoiceDraft(voiceDraftRef.current);updateVoiceDraft(null)
+    if(status==='authenticated')void voiceCommentApi.permission().then(p=>{if(active)setVoicePermission(p?.enabled?p:null)}).catch(()=>{})
+    return()=>{active=false;discardVoiceDraft(voiceDraftRef.current);voiceDraftRef.current=null}
+  },[voiceOwner,status,updateVoiceDraft])
   const [replyingTo, setReplyingTo] = useState<PostReply | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
@@ -240,11 +256,19 @@ export default function PostDetailScreen() {
 
   const submitReply = async () => {
     const text = content.trim()
-    if (text.length < 2 || sending || !post) return
+    const draft=voiceDraftRef.current
+    if ((!draft&&text.length<2)||sending||voiceRecordingBusy||voiceSendLock.current||!post) return
+    const identity=voiceOwnerRef.current
+    if(draft&&(draft.ownerKey!==identity||!voicePermission?.seconds)){setErrorMessage('語音權限已變更，請重新確認');return}
+    voiceSendLock.current=true
     setSending(true)
     try {
       const parentId = replyingTo ? replyingTo.parentId || replyingTo.id : undefined
-      await repliesApi.create(post.id, text, parentId)
+      let voiceResourceId:string|undefined
+      if(draft){const file=new File(draft.uri);if(!file.exists||file.size<=0)throw Error('錄音草稿已失效');const uploaded=await voiceCommentApi.upload(post.id,draft.requestKey,await file.arrayBuffer());if(voiceOwnerRef.current!==identity)return;voiceResourceId=uploaded.resourceId}
+      await repliesApi.create(post.id, text, parentId,voiceResourceId)
+      if(voiceOwnerRef.current!==identity)return
+      discardVoiceDraft(draft);updateVoiceDraft(null);setVoiceOpen(false)
       setContent('')
       setComposerExpanded(false)
       Keyboard.dismiss()
@@ -256,7 +280,7 @@ export default function PostDetailScreen() {
     } catch (error) {
       setErrorMessage(postRequestErrorMessage(error, '回复失败，请稍后重试'))
     } finally {
-      setSending(false)
+      voiceSendLock.current=false;setSending(false)
     }
   }
 
@@ -439,7 +463,7 @@ export default function PostDetailScreen() {
   )
 
   return (
-    <Screen edges={['top']}>
+    <VoicePlaybackProvider><Screen edges={['top']}>
       <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topActions}>{post && isShareablePublishedPost(post.moderationStatus) ? <GlobalShareButton target={{ kind: 'post', postId: post.id, title: post.title, summary: post.contentPreview || post.content, authorName: post.author.displayName || post.author.nickname, authorAvatarUrl: authorAvatar(post), publishedAt: post.publishedAt || post.createdAt, imageUrl: firstPostImageCandidates(post.media)[0] || null, imageFallbackUrl: firstPostImageCandidates(post.media)[1] || null }} accessibilityLabel="分享帖子" /> : null}{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : null}</View></View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
         <FlatList
@@ -459,11 +483,13 @@ export default function PostDetailScreen() {
         />
         <View style={[styles.composer, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
           {replyingTo ? <View style={styles.replyingRow}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {replyingTo.author.nickname}</Text><Pressable onPress={() => setReplyingTo(null)}><Text style={{ color: theme.colors.accent }}>取消</Text></Pressable></View> : null}
+          {voiceOpen&&voicePermission?<VoiceCommentRecorder key={voiceOwner} permission={voicePermission} ownerKey={voiceOwner} draft={voiceDraft} onDraft={updateVoiceDraft} onClose={()=>setVoiceOpen(false)} onBusyChange={setVoiceRecordingBusy} disabled={sending}/>:null}
+          {voiceDraft&&!voiceOpen?<View style={styles.replyingRow}><Text style={[styles.meta,{color:theme.colors.textMuted}]}>語音草稿 · {(voiceDraft.durationMs/1000).toFixed(1)}秒</Text><Pressable onPress={()=>{discardVoiceDraft(voiceDraft);updateVoiceDraft(null)}}><Text style={{color:theme.colors.danger}}>移除</Text></Pressable></View>:null}
           <View style={styles.actionBar} testID="post-detail-bottom-action-bar">
             <View style={[styles.replyTriggerArea, { backgroundColor: theme.colors.surfaceMuted }]}>
               {composerExpanded ? <>
                 <TextInput autoFocus accessibilityLabel="评论内容" editable={!sending} multiline maxLength={5000} onChangeText={(value) => { setContent(value); if (postId) setReplyDraft(postId, value) }} placeholder="说点什么..." placeholderTextColor={theme.colors.textMuted} style={[styles.replyInput, { color: theme.colors.text }]} value={content} />
-                {content.trim().length >= 2 ? <Pressable accessibilityRole="button" disabled={sending} onPress={() => void submitReply()} style={styles.inlineSend}>
+                {voicePermission?.enabled?<Pressable accessibilityRole="button" accessibilityLabel="語音評論" disabled={sending||voiceRecordingBusy} onPress={()=>{Keyboard.dismiss();setVoiceOpen(v=>!v)}} style={styles.inlineSend}><Text style={{color:theme.colors.accent,fontSize:12}}>{voicePermission.seconds? "🎙":"語音🔒"}</Text></Pressable>:null}{content.trim().length >= 2||voiceDraft ? <Pressable accessibilityRole="button" disabled={sending||voiceRecordingBusy} onPress={() => void submitReply()} style={styles.inlineSend}>
                   <Text style={{ color: sending ? theme.colors.textMuted : theme.colors.accent, fontSize: 12, fontWeight: '600' }}>{sending ? '…' : '发送'}</Text>
                 </Pressable> : null}
               </> : <Pressable accessibilityRole="button" onPress={() => setComposerExpanded(true)} style={styles.replyTrigger} testID="post-detail-reply-trigger">
@@ -520,7 +546,7 @@ export default function PostDetailScreen() {
         </Pressable>
       </Modal>
       <PostCollectionActions visible={collectionActionsVisible} postId={post.id} onClose={() => setCollectionActionsVisible(false)} />
-    </Screen>
+    </Screen></VoicePlaybackProvider>
   )
 }
 
