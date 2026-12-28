@@ -60,5 +60,5 @@ test('Active Syndrome is a real tab route instead of a global floating overlay',
   assert.doesNotMatch(root, /ActiveSyndromeOverlay|growthApi/)
   assert.match(tabs, /<Tabs\.Screen name="active-syndrome"/)
   assert.match(route, /ActiveSyndromeScreen as default/)
-  assert.match(root, /<BetaAccessProvider>[\s\S]*<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} homeHeroCacheReady=\{homeHeroCacheReady\} \/>[\s\S]*<\/BetaAccessProvider>/)
+  assert.match(root, /<BetaAccessProvider>[\s\S]*<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} homeHeroCacheReady=\{homeHeroCacheReady\} popupReady=\{launchHidden\} \/>[\s\S]*<\/BetaAccessProvider>/)
 })
