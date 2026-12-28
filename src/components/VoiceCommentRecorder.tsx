@@ -64,9 +64,9 @@ export function VoiceCommentRecorder({permission,ownerKey,draft,onDraft,onClose,
  const chooseEffect=useCallback(async(effect:AvailableEffect)=>{
   const current=draftRef.current;if(!current||current.ownerKey!==ownerKey||disabled||recordingRef.current||busyRef.current)return
   if(!effect.unlocked){setError('解鎖'+effect.unlockSeconds+'秒語音權限後即可使用。');return}
-  cancelRender();setError('');setProcessing(effect.id!=='original');const epoch=renderEpoch.current,identity=ownerKey,source=current.original??{uri:current.uri,durationMs:current.durationMs,peaks:current.peaks}
-  await finish(false);if(!active.current||epoch!==renderEpoch.current||owner.current!==identity)return
-  if(effect.id==='original'){if(current.uri!==source.uri)unlinkVoice(current.uri);const next={...source,ownerKey,requestKey:Crypto.randomUUID()};draftRef.current=next;onDraft(next);return}
+  cancelRender();setError('');setProcessing(true);const epoch=renderEpoch.current,identity=ownerKey,source=current.original??{uri:current.uri,durationMs:current.durationMs,peaks:current.peaks}
+  try{await finish(false)}catch{if(active.current&&epoch===renderEpoch.current){setProcessing(false);setError('未能停止上一段音頻，請重試。')}return}if(!active.current||epoch!==renderEpoch.current||owner.current!==identity)return
+  if(effect.id==='original'){if(current.uri!==source.uri)unlinkVoice(current.uri);const next={...source,ownerKey,requestKey:Crypto.randomUUID()};draftRef.current=next;onDraft(next);setProcessing(false);return}
   if(!chameleon){setProcessing(false);setError('此裝置暫不支援變聲，仍可使用原聲。');return}
   const requestId=Crypto.randomUUID(),started=Date.now();renderJob.current=requestId;setProcessing(true)
   let result:Rendered|undefined
