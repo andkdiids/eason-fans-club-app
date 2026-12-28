@@ -1,3 +1,4 @@
+import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
@@ -71,6 +72,7 @@ export default function HomeScreen() {
   const [points, setPoints] = useState<PointsToday | null>(null)
   const [checkinPending, setCheckinPending] = useState(false)
   const [prescriptionPending, setPrescriptionPending] = useState(false)
+  useNativePopupBlocker(checkinPending||prescriptionPending)
   const [checkinError, setCheckinError] = useState<string | null>(null)
   const [prescriptionError, setPrescriptionError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
