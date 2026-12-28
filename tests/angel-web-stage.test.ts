@@ -72,3 +72,21 @@ test('reviewed foil stencils are byte-identical local PNGs, never relative netwo
   assert.ok(!stageHTML.includes('/badge-foil/'))
   assert.ok(stageHTML.includes('transparent 0 39%,#000 42%,#000 96%,transparent'))
 })
+
+test('draw optics is a flat precomposited RGBA ring outside the mystery 3D scene', () => {
+  const texture=readFileSync('renderer/angel/draw-disc-optics.webp')
+  assert.ok(stageHTML.includes('data:image/webp;base64,'+texture.toString('base64')))
+  const plane=stageHTML.match(/\.drawDiscPlane\s*\{[^}]+\}/)?.[0]??''
+  const surface=stageHTML.match(/\.drawDiscSurface\s*\{[^}]+\}/)?.[0]??''
+  assert.match(plane,/translateY/)
+  assert.match(surface,/rotate\(/)
+  assert.doesNotMatch(plane+surface,/translateZ|translate3d|rotateX|mask-image|mask:|preserve-3d/)
+  assert.match(readFileSync('renderer/angel/build.cjs','utf8'),/<Mystery theme=\{theme\} title=\{title\} \/><div className=\{css.drawDiscPlane\}>/)
+})
+
+test('native WebView never resizes or changes its document coordinate origin during draw',()=>{
+  assert.match(host,/const inner=geometry&&outer\?\{x:-outer.x,y:-outer.y,width:geometry.root.width,height:geometry.root.height\}/)
+  assert.match(host,/left:displayRack.x,top:displayRack.y/)
+  assert.match(host,/intersection\(intersection\(rack,geometry.list\),geometry.root\)/)
+  assert.equal(host.match(/<WebStageRenderer\b/g)?.length,1)
+})

@@ -12,7 +12,7 @@ angelGiftApi.status=async id=>status(id) as never
 angelGiftApi.draw=async ({campaignId,drawCount})=>{
  if(campaignId!=='qa-c0')throw Error('Fixture campaign mismatch')
  const start=actual
- const draws=Array.from({length:drawCount||1},(_,i)=>{const p=prizes[(start+i)%5];return {id:'qa-draw-'+(++actual),drawAt:new Date().toISOString(),drawCost:7,balanceAfter:20000-actual*7,isDuplicate:false,prizeName:p.title,prizeType:'BADGE',animationRarity:p.rarity,isHiddenBadge:false,isNewBadge:true,campaignId,campaignTitle:'Isolated QA',badge:{id:p.badgeId,imageUrl:p.image,name:p.title}}})
+ const draws=Array.from({length:drawCount||1},(_,i)=>{const p=prizes[(start+i)%5];return {id:'qa-draw-'+(++actual),drawAt:new Date().toISOString(),drawCost:7,balanceAfter:20000-actual*7,isDuplicate:false,prizeName:p.title,prizeType:'BADGE',animationRarity:p.rarity,isHiddenBadge:p.id==='p4',isNewBadge:true,campaignId,campaignTitle:'Isolated QA',badge:{id:p.badgeId,imageUrl:p.image,name:p.title}}})
  return {draws,draw:draws[0],page:status(campaignId)} as never
 }
 angelGiftApi.committed=async()=>null

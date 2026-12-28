@@ -10,7 +10,10 @@ const SlotContext=createContext<Slot|null>(null)
 export type WebStageHostHandle={refresh:()=>void}
 const sameRect=(a:Rect,b:Rect)=>Math.abs(a.x-b.x)<.5&&Math.abs(a.y-b.y)<.5&&Math.abs(a.width-b.width)<.5&&Math.abs(a.height-b.height)<.5
 const relative=(r:Rect,root:Rect):Rect=>({x:r.x-root.x,y:r.y-root.y,width:r.width,height:r.height})
-const intersects=(a:Rect,b:Rect)=>a.x+a.width>b.x&&a.x<b.x+b.width&&a.y+a.height>b.y&&a.y<b.y+b.height
+const intersection=(a:Rect,b:Rect):Rect=>{
+ const x=Math.max(a.x,b.x),y=Math.max(a.y,b.y)
+ return {x,y,width:Math.max(0,Math.min(a.x+a.width,b.x+b.width)-x),height:Math.max(0,Math.min(a.y+a.height,b.y+b.height)-y)}
+}
 const valid=(r:Rect)=>[r.x,r.y,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0
 const rackHeight=(width:number)=>Math.max(251,Math.min(278,width*.72))
 
@@ -56,15 +59,21 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  // Keep the rack centered at its measured location. While a draw scrolls the
  // list into position, clamp only an offscreen anchor, not the rack dimensions.
  const rack=geometry?.rack
- const visible=!!geometry&&!!rack&&intersects(rack,geometry.list)
+ const clip=geometry&&rack?intersection(intersection(rack,geometry.list),geometry.root):null
+ const visible=!!clip&&valid(clip)
  const fullRack=geometry&&rack?{...rack,x:Math.max(0,Math.min(geometry.root.width-rack.width,rack.x)),y:Math.max(geometry.list.y,Math.min(geometry.root.height-rack.height,rack.y))}:null
- const outer=full?geometry?.root:geometry?.list
- const inner=geometry&&rack?(full?geometry.root:{x:rack.x-geometry.list.x,y:rack.y-geometry.list.y,width:rack.width,height:rack.height}):null
- const viewport=full&&fullRack&&geometry?{left:fullRack.x,top:fullRack.y,width:fullRack.width,height:fullRack.height,viewWidth:geometry.root.width,viewHeight:geometry.root.height,phoneWidth:geometry.root.width}:rack?{left:0,top:0,width:rack.width,height:rack.height,viewWidth:rack.width,viewHeight:rack.height,phoneWidth:geometry?.root.width??rack.width}:null
+ // The native WebView ALWAYS has root dimensions and root coordinates. Only
+ // the outer hit/paint aperture changes size. Expanding the aperture can no
+ // longer paint the previous rack-local HTML at the root's upper left while
+ // waiting for the asynchronous WebView message to update its viewport.
+ const outer=geometry?(full?geometry.root:visible?clip:{x:0,y:0,width:1,height:1}):null
+ const inner=geometry&&outer?{x:-outer.x,y:-outer.y,width:geometry.root.width,height:geometry.root.height}:null
+ const displayRack=full?fullRack:rack
+ const viewport=geometry&&displayRack?{left:displayRack.x,top:displayRack.y,width:displayRack.width,height:displayRack.height,viewWidth:geometry.root.width,viewHeight:geometry.root.height,phoneWidth:geometry.root.width}:null
  return <View ref={root} collapsable={false} style={[{flex:1},style]} onLayout={refresh}>
   <SlotContext.Provider value={slot}>{children}</SlotContext.Provider>
-  {entry&&outer&&inner&&viewport?<View pointerEvents={full?'auto':'box-none'} style={[styles.layer,{left:outer.x,top:outer.y,width:outer.width,height:outer.height},!full&&!visible&&{opacity:0}]}>
-   <View pointerEvents={full||visible?'auto':'none'} collapsable={false} style={{position:'absolute',left:inner.x,top:inner.y,width:inner.width,height:inner.height,overflow:'hidden',borderRadius:full?0:9}}>
+  {entry&&outer&&inner&&viewport?<View pointerEvents={full?'auto':'box-none'} style={[styles.layer,{left:outer.x,top:outer.y,width:outer.width,height:outer.height},!full&&!visible&&{opacity:0},!full&&{borderRadius:9}]}>
+   <View pointerEvents={full||visible?'auto':'none'} collapsable={false} style={{position:'absolute',left:inner.x,top:inner.y,width:inner.width,height:inner.height,overflow:'hidden'}}>
     <WebStageRenderer key={entry.props.scopeKey} {...entry.props} viewport={viewport} full={full} rackVisible={visible||full}/>
    </View>
   </View>:null}
