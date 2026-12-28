@@ -73,15 +73,21 @@ test('reviewed foil stencils are byte-identical local PNGs, never relative netwo
   assert.ok(stageHTML.includes('transparent 0 39%,#000 42%,#000 96%,transparent'))
 })
 
-test('draw optics is a flat precomposited RGBA ring outside the mystery 3D scene', () => {
+test('draw optics uses one full-viewport canvas outside the clipped rack and 3D jewel', () => {
   const texture=readFileSync('renderer/angel/draw-disc-optics.webp')
   assert.ok(stageHTML.includes('data:image/webp;base64,'+texture.toString('base64')))
   const plane=stageHTML.match(/\.drawDiscPlane\s*\{[^}]+\}/)?.[0]??''
-  const surface=stageHTML.match(/\.drawDiscSurface\s*\{[^}]+\}/)?.[0]??''
-  assert.match(plane,/translateY/)
-  assert.match(surface,/rotate\(/)
-  assert.doesNotMatch(plane+surface,/translateZ|translate3d|rotateX|mask-image|mask:|preserve-3d/)
-  assert.match(readFileSync('renderer/angel/build.cjs','utf8'),/<Mystery theme=\{theme\} title=\{title\} \/><div className=\{css.drawDiscPlane\}>/)
+  assert.match(plane,/inset:0;width:100%;height:100%/)
+  assert.doesNotMatch(plane,/transform|mask|contain/)
+  const painter=readFileSync('renderer/angel/draw-optics.ts.source','utf8')
+  assert.match(painter,/ctx\.rotate\(spin/)
+  assert.match(painter,/ctx\.drawImage\(drawOpticalTexture/)
+  assert.match(painter,/ctx\.clearRect\(0,0,width,height\)/)
+  const builder=readFileSync('renderer/angel/build.cjs','utf8')
+  assert.match(builder,/<canvas className=\{css.drawDiscPlane\} ref=\{drawOpticsCanvas\}/)
+  assert.match(builder,/<div className=\{css.rackPaint\}><div className=\{css.chamber\}/)
+  assert.match(stageHTML,/\.stage \{position:absolute;margin:0;inset:0;width:100%;height:100%;[^}]*contain:none;/)
+  assert.match(stageHTML,/\.rackPaint \{[^}]*overflow:hidden;/)
 })
 
 test('native WebView never resizes or changes its document coordinate origin during draw',()=>{

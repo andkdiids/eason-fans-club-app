@@ -23,10 +23,14 @@ const source = [
     '{!emptyDisc&&browsing?<div className={css.disc} data-printed><CdDiscInk prize={browsing.prize} cabinet={browsing.cabinet} backingOnly={showDiscTexture} printSource={browsing.printSource} showFoil={showDiscFoil}/><DiscHub/><span className={css.discEtching}/></div>:null}{inspection}</div>'
   ),
   read('receipt.tsx.source'),
+  read('draw-optics.ts.source').replace('__DRAW_DISC_OPTICS__', 'data:image/webp;base64,' + fs.readFileSync(path.resolve('renderer/angel/draw-disc-optics.webp')).toString('base64')),
 
   part(430)
     .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ empty, title')
-    .replace('<Mystery theme={theme} title={title} /></div>', '<Mystery theme={theme} title={title} /><div className={css.drawDiscPlane}><div className={css.drawDiscSurface}/></div></div>')
+    .replace('const canvas = useRef<HTMLCanvasElement>(null)', 'const canvas = useRef<HTMLCanvasElement>(null); const drawOpticsCanvas = useRef<HTMLCanvasElement>(null)')
+    .replace('<div className={css.chamber} ref={camera}>', '<div className={css.rackPaint}><div className={css.chamber} ref={camera}>')
+    .replace('<div className={css.lens} ref={lens} />', '</div><div className={css.lens} ref={lens} /><canvas className={css.drawDiscPlane} ref={drawOpticsCanvas} aria-hidden="true" />')
+    .replace("a?.setProperty('--award', String(shown))", "paintDrawOptics(drawOpticsCanvas.current, jewel.current, active, hinge, lift, Math.max(0, seconds - timing.open) * 228 * theme.spin, 1 - shown * .80); a?.setProperty('--award', String(shown))")
     .replace('detailStill={i === index', 'emptyDisc={empty===prize.id} detailStill={i === index')
     .replace('element.clientWidth * dpr','surface.clientWidth * dpr')
     .replace('element.clientHeight * dpr','surface.clientHeight * dpr')
@@ -47,7 +51,7 @@ const html =
   "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://media.ecfc.fans https://ecfc.fans data:; base-uri 'none'; form-action 'none'\"><style>*{box-sizing:border-box}body{margin:0;overflow:hidden}button{font:inherit;padding:0;color:inherit}" +
   // A local WebView is narrower than the phone. Web vw lengths refer to the full viewport.
   read('receipt.css.source') + css.replace(/(\d+(?:\.\d+)?)vw\b/g, 'calc($1 * var(--phone-vw, 1vw))') +
-  read('viewport.css.source').replace('__DRAW_DISC_OPTICS__', 'data:image/webp;base64,' + fs.readFileSync(path.resolve('renderer/angel/draw-disc-optics.webp')).toString('base64')) + '</style><div id="root"></div><script>' +
+  read('viewport.css.source') + '</style><div id="root"></div><script>' +
   js.replace(/<\/script/gi, '<\\/script') +
   '</script>'
 fs.writeFileSync(
