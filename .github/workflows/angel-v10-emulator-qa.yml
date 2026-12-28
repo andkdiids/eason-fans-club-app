@@ -36,65 +36,53 @@ jobs:
           aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
           "$aapt" dump badging "$apk" | grep "^package: name='fans.ecfc.app.anywhereqa'" | tee "$RUNNER_TEMP/v10-evidence/qa-package.txt"
           sha256sum "$apk" | tee "$RUNNER_TEMP/v10-evidence/qa-apk-sha.txt"
-      - name: Start real Android 34 emulator
-        run: |
-          set -euo pipefail
-          test -c /dev/kvm
-          sudo chmod 666 /dev/kvm
-          sdkman="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
-          [[ -x "$sdkman" ]] || { echo SDKMANAGER_NOT_FOUND; exit 1; }
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$(dirname "$sdkman"):$PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          if [[ ! -x "$ANDROID_HOME/emulator/emulator" || ! -f "$ANDROID_HOME/system-images/android-34/google_apis/x86_64/system.img" ]]; then
-            "$sdkman" --install "emulator" "system-images;android-34;google_apis;x86_64"
-          fi
-          echo no | "$(dirname "$sdkman")/avdmanager" create avd --force --name ecfc-v10-qa --package "system-images;android-34;google_apis;x86_64" --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -avd ecfc-v10-qa -port 5580 -no-window -gpu swiftshader_indirect -skin 360x800 -dpi-device 160 -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > "$RUNNER_TEMP/v10-evidence/emulator.log" 2>&1 &
-          timeout 180 adb -s emulator-5580 wait-for-device
-          timeout 180 bash -c 'until [[ "$(adb -s emulator-5580 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
-          adb -s emulator-5580 shell settings put global window_animation_scale 1
-          adb -s emulator-5580 shell settings put global transition_animation_scale 1
-          adb -s emulator-5580 shell settings put global animator_duration_scale 1
-          timeout 60 adb -s emulator-5580 install -r android/app/build/outputs/apk/release/app-release.apk
-          timeout 12 adb -s emulator-5580 shell wm size | tee "$RUNNER_TEMP/v10-evidence/display-size.txt"
-          timeout 12 adb -s emulator-5580 shell wm density | tee "$RUNNER_TEMP/v10-evidence/display-density.txt"
-          timeout 360 adb -s emulator-5580 logcat -v threadtime > "$RUNNER_TEMP/v10-evidence/early-logcat.txt" 2>&1 &
-      - name: Capture boot and initial WebView health without changing runtime screen size
-        timeout-minutes: 3
+      - name: Run one bounded isolated Android session with early host and WebView diagnostics
+        timeout-minutes: 24
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/v10-evidence"
           serial=emulator-5580
-          timeout 10 adb -s "$serial" shell input keyevent 82
-          timeout 10 adb -s "$serial" exec-out screencap -p > "$d/before-launch.png"
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdkman="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
+          [[ -x "$sdkman" ]]
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$(dirname "$sdkman"):$PATH"
+          img='system-images;android-34;default;x86_64'
+          if [[ ! -f "$ANDROID_HOME/system-images/android-34/default/x86_64/system.img" ]]; then
+            "$sdkman" --install "$img"
+          fi
+          echo no | "$(dirname "$sdkman")/avdmanager" create avd --force --name ecfc-v10-qa --package "$img" --device pixel_2
+          cfg="$HOME/.android/avd/ecfc-v10-qa.avd/config.ini"
+          sed -i -E '/^hw\.lcd\.(width|height|density)=/d' "$cfg"
+          printf '\nhw.lcd.width=360\nhw.lcd.height=800\nhw.lcd.density=160\n' >> "$cfg"
+          "$ANDROID_HOME/emulator/emulator" -help-gpu > "$d/gpu-options.txt" 2>&1 || true
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ecfc-v10-qa -port 5580 -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > "$d/emulator.log" 2>&1 </dev/null &
+          emu=$!
+          trap 'if kill -0 "$emu" 2>/dev/null; then kill "$emu" 2>/dev/null || true; fi' EXIT
+          ( while kill -0 "$emu" 2>/dev/null; do date -u; ps -p "$emu" -o pid,stat,rss,vsz,etime; free -m; cat /sys/fs/cgroup/memory.events 2>/dev/null || true; sleep 5; done; echo EMULATOR_PROCESS_EXITED ) > "$d/host-health.txt" 2>&1 &
+          timeout 180 adb -s "$serial" wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb -s emulator-5580 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          timeout 20 adb -s "$serial" shell wm size | tee "$d/display-size.txt"
+          timeout 20 adb -s "$serial" shell wm density | tee "$d/display-density.txt"
+          grep -q '360x800' "$d/display-size.txt"
+          grep -q '160' "$d/display-density.txt"
+          timeout 15 adb -s "$serial" shell dumpsys webviewupdate > "$d/webview-before.txt"
+          timeout 60 adb -s "$serial" install -r android/app/build/outputs/apk/release/app-release.apk
+          timeout 900 adb -s "$serial" logcat -v threadtime > "$d/early-logcat.txt" 2>&1 &
+          timeout 15 adb -s "$serial" shell input keyevent 82
+          timeout 15 adb -s "$serial" shell settings put global window_animation_scale 1
+          timeout 15 adb -s "$serial" shell settings put global transition_animation_scale 1
+          timeout 15 adb -s "$serial" shell settings put global animator_duration_scale 1
+          timeout 15 adb -s "$serial" exec-out screencap -p > "$d/before-launch.png"
           timeout 20 adb -s "$serial" shell am start -W -n fans.ecfc.app.anywhereqa/.MainActivity | tee "$d/launch.txt"
           for n in 2 5 10; do
             sleep "$n"
             timeout 10 adb -s "$serial" exec-out screencap -p > "$d/idle-$n.png" || true
             timeout 10 adb -s "$serial" logcat -d -v threadtime > "$d/logcat-$n.txt" || true
-            timeout 8 adb -s "$serial" shell pidof fans.ecfc.app.anywhereqa | tee "$d/pid-$n.txt" || true
           done
-          timeout 15 adb -s "$serial" shell dumpsys webviewupdate > "$d/webview.txt" || true
+          timeout 12 adb -s "$serial" get-state | tee "$d/device.txt"
           timeout 15 adb -s "$serial" shell dumpsys activity top > "$d/activity.txt" || true
-          timeout 10 adb -s "$serial" get-state | tee "$d/device.txt"
-      - name: Preserve early diagnostics before interaction
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: v10-initial-native-diagnostics
-          path: ${{ runner.temp }}/v10-evidence
-          if-no-files-found: warn
-          retention-days: 3
-      - name: Capture actual isolated single, five and ten draws
-        timeout-minutes: 20
-        run: python3 qa-v10/record.py "$RUNNER_TEMP/v10-evidence"
-      - name: Capture bounded Android diagnostics even when UI test fails
-        if: always()
-        timeout-minutes: 2
-        run: |
-          timeout 15 adb -s emulator-5580 logcat -d -v threadtime > "$RUNNER_TEMP/v10-evidence/logcat.txt" || true
-          timeout 15 adb -s emulator-5580 shell dumpsys webviewupdate > "$RUNNER_TEMP/v10-evidence/webview-final.txt" || true
-          timeout 15 adb -s emulator-5580 shell dumpsys activity top > "$RUNNER_TEMP/v10-evidence/activity-final.txt" || true
+          python3 qa-v10/record.py "$d"
       - name: Retain QA evidence (never an official APK)
         if: always()
         uses: actions/upload-artifact@v4
