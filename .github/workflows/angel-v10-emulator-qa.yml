@@ -8,7 +8,7 @@ permissions:
 jobs:
   isolated-emulator:
     runs-on: ubuntu-22.04
-    timeout-minutes: 55
+    timeout-minutes: 30
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
@@ -49,21 +49,52 @@ jobs:
             "$sdkman" --install "emulator" "system-images;android-34;google_apis;x86_64"
           fi
           echo no | "$(dirname "$sdkman")/avdmanager" create avd --force --name ecfc-v10-qa --package "system-images;android-34;google_apis;x86_64" --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -avd ecfc-v10-qa -port 5580 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -memory 2048 > "$RUNNER_TEMP/v10-evidence/emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd ecfc-v10-qa -port 5580 -no-window -gpu swiftshader_indirect -skin 360x800 -dpi-device 160 -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > "$RUNNER_TEMP/v10-evidence/emulator.log" 2>&1 &
           timeout 180 adb -s emulator-5580 wait-for-device
           timeout 180 bash -c 'until [[ "$(adb -s emulator-5580 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
           adb -s emulator-5580 shell settings put global window_animation_scale 1
           adb -s emulator-5580 shell settings put global transition_animation_scale 1
           adb -s emulator-5580 shell settings put global animator_duration_scale 1
-          adb -s emulator-5580 install -r android/app/build/outputs/apk/release/app-release.apk
-      - name: Capture actual isolated single, five and ten draws
-        run: python3 qa-v10/record.py "$RUNNER_TEMP/v10-evidence"
-      - name: Capture Android diagnostics even when UI test fails
-        if: always()
+          timeout 60 adb -s emulator-5580 install -r android/app/build/outputs/apk/release/app-release.apk
+          timeout 12 adb -s emulator-5580 shell wm size | tee "$RUNNER_TEMP/v10-evidence/display-size.txt"
+          timeout 12 adb -s emulator-5580 shell wm density | tee "$RUNNER_TEMP/v10-evidence/display-density.txt"
+          timeout 360 adb -s emulator-5580 logcat -v threadtime > "$RUNNER_TEMP/v10-evidence/early-logcat.txt" 2>&1 &
+      - name: Capture boot and initial WebView health without changing runtime screen size
+        timeout-minutes: 3
         run: |
-          adb -s emulator-5580 logcat -d -v threadtime > "$RUNNER_TEMP/v10-evidence/logcat.txt" || true
-          adb -s emulator-5580 shell dumpsys webviewupdate > "$RUNNER_TEMP/v10-evidence/webview.txt" || true
-          adb -s emulator-5580 shell dumpsys activity top > "$RUNNER_TEMP/v10-evidence/activity.txt" || true
+          set -euo pipefail
+          d="$RUNNER_TEMP/v10-evidence"
+          serial=emulator-5580
+          timeout 10 adb -s "$serial" shell input keyevent 82
+          timeout 10 adb -s "$serial" exec-out screencap -p > "$d/before-launch.png"
+          timeout 20 adb -s "$serial" shell am start -W -n fans.ecfc.app.anywhereqa/.MainActivity | tee "$d/launch.txt"
+          for n in 2 5 10; do
+            sleep "$n"
+            timeout 10 adb -s "$serial" exec-out screencap -p > "$d/idle-$n.png" || true
+            timeout 10 adb -s "$serial" logcat -d -v threadtime > "$d/logcat-$n.txt" || true
+            timeout 8 adb -s "$serial" shell pidof fans.ecfc.app.anywhereqa | tee "$d/pid-$n.txt" || true
+          done
+          timeout 15 adb -s "$serial" shell dumpsys webviewupdate > "$d/webview.txt" || true
+          timeout 15 adb -s "$serial" shell dumpsys activity top > "$d/activity.txt" || true
+          timeout 10 adb -s "$serial" get-state | tee "$d/device.txt"
+      - name: Preserve early diagnostics before interaction
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v10-initial-native-diagnostics
+          path: ${{ runner.temp }}/v10-evidence
+          if-no-files-found: warn
+          retention-days: 3
+      - name: Capture actual isolated single, five and ten draws
+        timeout-minutes: 20
+        run: python3 qa-v10/record.py "$RUNNER_TEMP/v10-evidence"
+      - name: Capture bounded Android diagnostics even when UI test fails
+        if: always()
+        timeout-minutes: 2
+        run: |
+          timeout 15 adb -s emulator-5580 logcat -d -v threadtime > "$RUNNER_TEMP/v10-evidence/logcat.txt" || true
+          timeout 15 adb -s emulator-5580 shell dumpsys webviewupdate > "$RUNNER_TEMP/v10-evidence/webview-final.txt" || true
+          timeout 15 adb -s emulator-5580 shell dumpsys activity top > "$RUNNER_TEMP/v10-evidence/activity-final.txt" || true
       - name: Retain QA evidence (never an official APK)
         if: always()
         uses: actions/upload-artifact@v4

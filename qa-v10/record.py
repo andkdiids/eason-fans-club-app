@@ -39,7 +39,7 @@ def wait_tap(text,name,tries=5):
     raise RuntimeError("missing accessible button "+text)
 records=[]
 for width,mode in [(360,"no"),(390,"yes")]:
-    adb("shell","wm","size",f"{width}x800")
+    if width!=360: adb("shell","wm","size",f"{width}x800")
     adb("shell","wm","density","160")
     adb("shell","cmd","uimode","night",mode)
     adb("shell","am","force-stop","fans.ecfc.app.anywhereqa")
