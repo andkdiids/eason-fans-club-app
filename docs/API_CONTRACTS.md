@@ -120,3 +120,13 @@ App 与 Web 共用门诊业务 API。App 使用现有认证客户端发送 Mobil
 ### V4 评论预览候选（2026-12-03，未部署）
 
 Mobile 请求 GET `/api/anywhere-door?commentsPreview=1`，预期每项新增可选 `commentsPreview`（最多三条现有 DoorComment）及 `commentsPreviewNextCursor`。不携带参数的既有 Web/Cookie 行为不变；评论排序、分页、删除权限及写入幂等沿用原契约。详见 [V4 候选说明](ANYWHERE_DOOR_V4.md)。Web 配套为 PR #243，原基线已通过真实隔离 MySQL/HTTP 7 项验证；2026-12-08 同步最新 main 后由当前 CI 重新核验。未部署，不得据此宣称生产已具备预览字段。
+
+### 草稿生命周期 V2（Web #516 候选配套）
+
+- V2 需显式识别成功列表结构和写入开关；只对未知非精确读取识别明确关闭或旧版单例结构。写入、批删、发布均绑定版本；精确确认不退回旧版。
+- 旧单例更新带原 ID 和版本，发布带原 ID、版本与时间，不发无条件删除。V2 发布保留相同的创建请求标识，直到明确收到处理结果；只在精确确认已发布后退出当前编辑。
+- V2 批删单个请求至多 50 条并核对回执；较大选择分批，每批只按本次选中的原版本发送，未确认的条目保留。
+- 需先同步受支持的 Web 和 App 版本再开放正式写入；暂无真实跨端和真机验收。
+
+### 天使的礼物 CD 展示与抽奖收据
+仅在返回 cdShelf 时启用收藏室。POST /api/angel-gift/draw-result 使用原 campaignId、drawCount、idempotencyKey，核对完整收据。仅明确 DRAW_RESULT_PENDING 时允许原键重试。POST /api/angel-gift/cd-preview 按 campaignId、prizeId 请求授权试听，限制同源、版本及有效期。见 ANGEL_CD.md。

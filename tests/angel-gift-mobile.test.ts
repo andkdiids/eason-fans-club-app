@@ -114,7 +114,7 @@ test('ANGEL_GIFT_COLLECTION, HIDDEN_RESULT and paginated history use server resp
   assert.match(file, /hiddenRevealedCount/u)
   assert.match(file, /collectionComplete/u)
   assert.match(file, /angelGiftApi\.history\(campaign\.id, nextPage\)/u)
-  assert.equal((api.match(/authenticated: true/g) || []).length, 4)
+  assert.equal((api.match(/authenticated: true/g) || []).length, 5)
 })
 
 test('ANGEL_GIFT_PHARMACY parses server inventory and uses the authenticated batch endpoint', async () => {

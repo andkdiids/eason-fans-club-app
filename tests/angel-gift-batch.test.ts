@@ -46,7 +46,8 @@ test('the screen exposes title-only theme buttons and binds drawing and cabinet 
   assert.doesNotMatch(tabs, /option\.(subtitle|description|visualUrl|startsAt|endsAt)/)
   assert.match(tabs, /disabled=\{drawing \|\| switching \|\| Boolean\(batchDraws\) \|\| drawConfirmationOpening \|\| Boolean\(drawConfirmation\) \|\| isAngelGiftDrawLocked\(revealPhase\)\}/)
   assert.match(screen, /isAngelGiftCampaignBound\(selectedCampaignRef\.current, campaign\.id\)/)
-  assert.match(screen, /data=\{campaign\?\.collection\.visibleBadges \|\| \[\]\}/)
+  assert.match(screen, /data=\{campaign\?\.cdShelf \|\| preview \? \[\] : campaign\?\.collection\.visibleBadges \|\| \[\]\}/)
+  assert.match(screen, /<DiscRoom[^>]*shelf=\{campaign\.cdShelf\}[^>]*>[\s\S]*?!preview && <>[\s\S]*?<DiscCabinet \/>/)
   assert.match(screen, /setPage\(result\.page\)/)
   assert.match(screen, /<SectionHeading>勋章柜<\/SectionHeading>/)
 })
@@ -171,4 +172,31 @@ test('recycling is bound to the selected campaign without changing server amount
   const result = await createAngelGiftApi(client).recycleAll('recycle-key', 'b')
   assert.deepEqual(sent, { idempotencyKey: 'recycle-key', campaignId: 'b' })
   assert.equal(result.rewardAmount, 16)
+})
+
+for (const count of [1,5,10] as const) {
+  test('CD recovery accepts only the committed batch for the original campaign, count '+count, async () => {
+    const request={campaignId:'a',idempotencyKey:'lost-response',drawCount:count}
+    const draws=Array.from({length:count},(_,i)=>draw(i))
+    const data={...response(draws).data,duplicateRequest:true,page:undefined}
+    const client=createAngelGiftApi({post:async (path:string,body:unknown,options:{authenticated:boolean})=>{
+      assert.equal(path,'/api/angel-gift/draw-result')
+      assert.deepEqual(body,request)
+      assert.equal(options.authenticated,true)
+      return {ok:true,data}
+    }} as unknown as ApiClient)
+    const receipt=await client.committed(request)
+    assert.equal(receipt?.draws.length,count)
+    assert.equal(receipt?.page,null)
+    data.draws[0]=draw(0,'b')
+    await assert.rejects(client.committed(request), {code:'API_CONTRACT_ERROR'})
+  })
+}
+test('unknown draw status cannot silently authorize a second charge',async()=>{
+  for(const status of [404,503]){
+    const api=createAngelGiftApi({post:async()=>{throw new ApiError(status,'DRAW_RESULT_PENDING','pending')}} as unknown as ApiClient)
+    const result=api.committed({campaignId:'a',idempotencyKey:'key',drawCount:1})
+    if(status===404)assert.equal(await result,null)
+    else await assert.rejects(result,{status:503})
+  }
 })

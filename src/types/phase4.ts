@@ -13,6 +13,9 @@ export type CloudDraft = {
   richContent?: unknown
   imageUrls: string[]
   pendingSticker?: unknown
+  videoAssetIds?: string[]
+  mediaOrder?: unknown
+  publishSettings?: unknown
   topicNames: string[]
   expiryType?: string | null
 }
