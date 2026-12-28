@@ -33,7 +33,9 @@ def wait_tap(text,name,tries=5):
     for i in range(tries):
         try:
             root=dump(f"{name}-{i}")
-            if tap_by(root,text=text):return
+            if any(a.attrib.get("enabled")=="true" and text in [a.attrib.get("text"),a.attrib.get("content-desc")] for a in root.iter("node")):
+                capture(name+"-found")
+                if tap_by(root,text=text):return
         except (ET.ParseError,subprocess.SubprocessError,RuntimeError):pass
         time.sleep(2)
     capture(name+"-missing")
@@ -43,7 +45,7 @@ width=int(os.environ["QA_WIDTH"])
 mode="no" if width==360 else "yes"
 assert width in (360,390)
 adb("shell","cmd","uimode","night",mode)
-for n in [1,5,10]:
+for n in [int(os.environ["QA_COUNT"])]:
         name=f"{width}-{n}"
         # Start each independent scenario from a fresh app process. This avoids
         # accessibility idle starvation after the previous GIF/receipt session.
@@ -53,7 +55,7 @@ for n in [1,5,10]:
         capture(name+"-before")
         root=dump(name+"-before")
         remote=f"/data/local/tmp/v10qa-{name}.mp4"
-        proc=subprocess.Popen(ADB+["shell","screenrecord","--time-limit","60",remote],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        proc=subprocess.Popen(ADB+["shell","screenrecord","--time-limit","90",remote],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:
             time.sleep(1)
             assert tap_by(root,suffix="angel-gift-draw"+(f"-{n}" if n!=1 else "")), "draw button not found"
@@ -67,12 +69,20 @@ for n in [1,5,10]:
             capture(name+"-receipt")
             wait_tap("\u8fd4\u56de\u5531\u7247\u67dc",name+"-return")
             time.sleep(2)
-            root=dump(name+"-returned")
-            assert any(a.attrib.get("resource-id","").endswith("angel-gift-draw") and a.attrib.get("enabled")=="true" for a in root.iter("node")), "no unlocked draw after receipt"
-            records.append({"width":width,"count":n,"receiptAndClose":True})
+            capture(name+"-returned")
+            # The animated idle rack can starve UiAutomator's wait-for-idle.
+            # Verify unlock by opening the synthetic five-draw confirmation
+            # (never confirm this extra draw).
+            before=ET.fromstring((dest/(name+"-before.xml")).read_bytes())
+            assert tap_by(before,suffix="angel-gift-draw-5"), "original five-draw control not found"
+            confirm=dump(name+"-unlocked-confirmation")
+            assert any(a.attrib.get("enabled")=="true" and "\u786e\u8ba4\u62bd\u53d6" in [a.attrib.get("text"),a.attrib.get("content-desc")] for a in confirm.iter("node")), "draw controls not unlocked"
+            capture(name+"-unlocked")
+            adb("shell","input","keyevent","4")
+            records.append({"width":width,"count":n,"receiptAndClose":True,"unlockedConfirmation":True})
         finally:
             # Limit to own adb screenrecord process; no global kill or production data.
-            try:proc.wait(timeout=67)
+            try:proc.wait(timeout=97)
             except subprocess.TimeoutExpired:proc.terminate()
             adb("pull",remote,str(dest/(name+".mp4")),check=True,timeout=60)
             assert (dest/(name+".mp4")).stat().st_size>10000, "screen recording missing"

@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REF_NAME" = qa/angel-v10-emulator
-          git diff --exit-code a4bd336f4ec44f3a66000b0b01c5eee8a8587f57 -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts
+          git diff --exit-code c95780db6c8cd1a837acd35cd24e0beb248c69ae -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts
           npm ci --include=dev
           python3 qa-v10/prepare.py
           npx expo prebuild --platform android --no-install
@@ -53,6 +53,7 @@ jobs:
       fail-fast: false
       matrix:
         width: [360, 390]
+        count: [1, 5, 10]
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -73,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REF_NAME" = qa/angel-v10-emulator
-          git diff --exit-code a4bd336f4ec44f3a66000b0b01c5eee8a8587f57 -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts
+          git diff --exit-code c95780db6c8cd1a837acd35cd24e0beb248c69ae -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts
           mkdir -p "$RUNNER_TEMP/v10-evidence"
           apk=android/app/build/outputs/apk/release/app-release.apk
           (cd android/app/build/outputs/apk/release && sha256sum -c qa-apk-sha.txt)
@@ -86,7 +87,7 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/v10-evidence"
           width=${{ matrix.width }}
-          export QA_WIDTH="$width"
+          export QA_WIDTH="$width" QA_COUNT="${{ matrix.count }}"
           serial=emulator-5580
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
@@ -133,7 +134,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v10-android-webview-qa-evidence-${{ matrix.width }}
+          name: v10-android-webview-qa-evidence-${{ matrix.width }}-${{ matrix.count }}
           path: ${{ runner.temp }}/v10-evidence
           if-no-files-found: warn
           retention-days: 3
