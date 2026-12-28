@@ -15,7 +15,7 @@ internal data class EffectParams(val speed: Double,val pitch: Double,val formant
       fun bounded(name:String,lo:Double,hi:Double):Double {
         val value=p.getDouble(name);require(value.isFinite()&&value in lo..hi);return value
       }
-      return EffectParams(bounded("speed",.8,1.5),bounded("pitch",-8.0,10.0),bounded("formant",-.35,.35),p.getBoolean("keepDuration"),
+      return EffectParams(bounded("speed",.8,1.8),bounded("pitch",-8.0,10.0),bounded("formant",-.35,.35),p.getBoolean("keepDuration"),
         p.getBoolean("dynamicSpeed"),bounded("dynamicDepth",0.0,.035),bounded("ringHz",0.0,160.0),bounded("ringMix",0.0,.65),
         bounded("lowHz",2000.0,10000.0),bounded("highHz",30.0,350.0),bounded("delayMs",0.0,280.0),bounded("delayMix",0.0,.32),
         bounded("reverbMix",0.0,.32),bounded("saturation",0.0,.4),bounded("noise",0.0,.002))

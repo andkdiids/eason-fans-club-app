@@ -87,7 +87,10 @@ test('native Chameleon catalog keeps historical unlocks but current duration sta
  const effects=DEFAULT_CHAMELEON_POLICY.effects
  assert.deepEqual([15,30,45,60].map(n=>effects.filter(e=>chameleonEffectUnlocked(e,n,false)).length),[3,5,7,8])
  assert.equal(effects.filter(e=>chameleonEffectUnlocked(e,15,true)).length,8)
- assert.equal(planChameleonLength(15*24000,15,effects.find(e=>e.id==='alien')!.params).durationMs,10715)
+ assert.equal(planChameleonLength(15*24000,15,effects.find(e=>e.id==='alien')!.params).durationMs,8824)
+ assert.equal(effects.find(e=>e.id==='alien')!.version,2)
+ assert.equal(effects.find(e=>e.id==='little-child')!.params.speed,1.3)
+ assert.equal(planChameleonLength(13*24000,15,effects.find(e=>e.id==='little-child')!.params).durationMs,10000)
  assert.equal(planChameleonLength(15*24000,15,effects.find(e=>e.id==='superman')!.params).durationMs,15000)
  assert.throws(()=>planChameleonLength(16*24000,15,effects.find(e=>e.id==='alien')!.params))
 })
