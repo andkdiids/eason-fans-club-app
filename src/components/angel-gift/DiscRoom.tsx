@@ -1,20 +1,13 @@
 import { createDeckGate } from '@/src/lib/angel-transport'
 import { voiceAudioCoordinator } from '@/src/lib/voice-audio-coordinator'
-import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { WebStage } from './WebStage'
 import Reanimated, {
-  cancelAnimation,
-  Easing as Ease,
-  measure,
-  useAnimatedRef,
-  useAnimatedReaction,
   useAnimatedStyle,
-  useDerivedValue,
   useSharedValue,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
-import { rackPose, rackTarget, createSpectrum, waveCount } from '@/src/lib/angel-rack'
+import { createSpectrum, waveCount } from '@/src/lib/angel-rack'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
@@ -251,6 +244,16 @@ const Medal = memo(function Medal({ disc, active, size }: { disc: Disc; active: 
     </View>
   )
 })
+// Same independent print and out-of-bounds bleed layers as angelGiftCd.module.css.
+// Only the circular tray is clipped. The revealed Medal always uses the full source.
+function DiscPrint({disc}:{disc:Disc}){
+  const uri=disc.image?.startsWith('/')&&!disc.image.startsWith('//')?env.apiBaseUrl+disc.image:disc.image
+  if(!uri?.startsWith('https://'))return <Art uri={disc.image} label={disc.title}/>
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill,{backgroundColor:'#1c141d'}]}>
+    <Image source={{uri}} resizeMode="cover" blurRadius={8} style={[StyleSheet.absoluteFill,{opacity:.72,transform:[{scale:1.72}]}]}/>
+    <Image source={{uri}} accessibilityLabel={disc.title} resizeMode="cover" style={[StyleSheet.absoluteFill,{opacity:.84,transform:[{scale:1.28}]}]}/>
+  </View>
+}
 const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) {
   return (
     <View
@@ -267,7 +270,7 @@ const Plate = memo(function Plate({ disc, size }: { disc: Disc; size: number }) 
         borderBottomWidth: 4,
       }}
     >
-      <Art uri={disc.image} label={disc.title} />
+      <DiscPrint disc={disc} />
       <Glaze foil />
       <View style={styles.ring} />
       <View style={styles.hole} />
@@ -325,7 +328,7 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
               justifyContent: 'center',
             }}
           >
-            <Art uri={disc.image} label={disc.title} />
+            <DiscPrint disc={disc} />
 
             <Glaze foil />
             <View style={styles.ring} />
@@ -366,95 +369,6 @@ const Lid = memo(function Lid({ disc, empty = false }: { disc: Disc; empty?: boo
     </View>
   )
 })
-function RackCase({
-  register,
-  item,
-  slot,
-  width,
-  progress,
-  active,
-  hidden,
-  empty,
-  open,
-}: {
-  item: Disc
-  slot: number
-  width: number
-  progress: Pick<SharedValue<number>, 'value'>
-  active: boolean
-  hidden: boolean
-  empty: boolean
-  register?: (node: View | null) => void
-  open: (node: Pick<View, 'measureInWindow'>) => void
-}) {
-  const pose = useAnimatedStyle(() => {
-    const t = rackPose(slot - progress.value, width)
-    return {
-      zIndex: t.layer,
-      opacity: t.opacity,
-      transform: [
-        { perspective: t.perspective },
-        { translateX: t.x },
-        { translateY: t.y },
-        { scale: t.scale },
-        { rotateX: t.pitch + 'deg' },
-        { rotateY: t.yaw + 'deg' },
-        { rotateZ: t.roll + 'deg' },
-      ],
-    }
-  })
-  const contact = useAnimatedStyle(() => {
-    const t = rackPose(slot - progress.value, width)
-    return { transform: [{ translateX: t.shadowShift }, { scaleX: t.shadowWidth }] }
-  })
-  return (
-    <Reanimated.View
-      pointerEvents={active ? 'auto' : 'none'}
-      style={[{ position: 'absolute', width, height: width / 1.13, display: hidden ? 'none' : 'flex' }, pose]}
-    >
-      <Reanimated.View
-        pointerEvents="none"
-        style={[
-          {
-            position: 'absolute',
-            height: 7,
-            bottom: -5,
-            left: 2,
-            right: 2,
-            backgroundColor: '#12070977',
-            borderRadius: 6,
-          },
-          contact,
-        ]}
-      />
-      <Pressable
-        ref={register}
-        collapsable={false}
-        disabled={empty || !active}
-        accessibilityRole="button"
-        accessibilityLabel={'打开 ' + item.title}
-        onPress={(e) => open(e.currentTarget)}
-        style={{ flex: 1, backgroundColor: '#47393980', borderRadius: 6, ...shadow }}
-      >
-        <View
-          style={{
-            position: 'absolute',
-            top: 3,
-            bottom: -3,
-            left: -5,
-            right: 3,
-            borderRadius: 4,
-            borderWidth: 2,
-            borderColor: '#856959',
-            backgroundColor: '#231a1c99',
-          }}
-        />
-        <Lid disc={item} empty={empty} />
-      </Pressable>
-    </Reanimated.View>
-  )
-}
-
 type Clip = NonNullable<ReturnType<typeof parseClip>>
 type Source = { uri: string; headers: Record<string, string> }
 const Well = memo(function Well() {
@@ -829,7 +743,7 @@ function Returning({ disc, start, end, done }: { disc: Disc; start: Seat; end: S
     </View>
   )
 }
-function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: React.RefObject<Map<Disc, View>>) {
+function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: React.RefObject<Map<Disc, Pick<View,'measureInWindow'>>>) {
   const seat = useRef<View>(null)
   const [path, setPath] = useState<{ start: Seat; end: Seat }>()
 
@@ -1614,12 +1528,12 @@ function Case({
 // A sibling of the list keeps the controls independent of its scroll position.
 const DeckSlot = createContext<((node: ReactNode) => void) | null>(null)
 const AvoidActions = createContext(false)
-export function DeckHost({ children, avoid }: { children: ReactNode; avoid: boolean }) {
+export function DeckHost({ children, avoid, hidden }: { hidden:boolean; children: ReactNode; avoid: boolean }) {
   const [panel, setPanel] = useState<ReactNode>(null)
   return (
     <DeckSlot.Provider value={setPanel}>
       <AvoidActions.Provider value={avoid}>{children}</AvoidActions.Provider>
-      {panel}
+      <View pointerEvents={hidden?'none':'box-none'} style={[StyleSheet.absoluteFill,hidden&&{opacity:0}]}>{panel}</View>
     </DeckSlot.Provider>
   )
 }
@@ -1628,7 +1542,7 @@ function FloatingDeck({
   inspection,
   drop,
   dragging,
-  browse,
+
   transport,
   controls,
   expanded,
@@ -1642,7 +1556,7 @@ function FloatingDeck({
   inspection: ReactNode
   drop: React.RefObject<View | null>
   dragging: boolean
-  browse: ReturnType<typeof Gesture.Pan>
+
   transport: ReactNode
   controls: ReactNode
   expanded: boolean
@@ -1679,9 +1593,7 @@ function FloatingDeck({
         {flight}
         {inspection}
         {expanded && !dragging && (
-          <GestureDetector gesture={browse}>
             <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="收起唱片机" onPress={close} />
-          </GestureDetector>
         )}
         <View
           pointerEvents="box-none"
@@ -1763,7 +1675,7 @@ function FloatingDeck({
     inspection,
     drop,
     dragging,
-    browse,
+
     expanded,
     transport,
     controls,
@@ -1787,6 +1699,10 @@ export function DiscCabinet() {
   return useContext(CabinetContext)
 }
 type RoomProps = {
+  title:string
+  waiting:boolean
+  draws:AngelGiftDraw[]|null
+  complete:()=>void
   campaignId: string
   shelf?: Shelf | null
   reduced: boolean
@@ -1798,7 +1714,7 @@ export function DiscRoom(props: RoomProps) {
   if (!props.shelf) return <>{props.children}</>
   return <Room {...props} shelf={props.shelf} />
 }
-function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
+function Room({ draws, complete, title, waiting, campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
   const discs = shelf.prizes
   const [cabinetId, setCabinetId] = useState<string>()
   const [dragging, setDragging] = useState(false)
@@ -1808,14 +1724,8 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
   const [source, setSource] = useState<{ x: number; y: number; w: number }>()
   const [closing, setClosing] = useState(false)
   const [anchored, setAnchored] = useState(false)
-  const direction = useRef(1)
-  const [touch, setTouch] = useState(false)
-  const until = useRef(0)
-  const defer = useCallback(() => {
-    until.current = Date.now() + 3900
-  }, [])
+  const [expanded, setExpanded] = useState(false)
   const openFrom = (node: Pick<View, 'measureInWindow'>, id: string, cabinet = false) => {
-    cancelAnimation(progress)
     node.measureInWindow((x, y, w, h) => {
       if (!w || !h) return
       setExpanded(false)
@@ -1824,10 +1734,9 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
       else setSelected(id)
     })
   }
-  const [expanded, setExpanded] = useState(false)
   const collapse = useCallback(() => setExpanded(false), [])
   const toggleDeck = useCallback(() => setExpanded((value) => !value), [])
-  const homes = useRef(new Map<Disc, View>())
+  const homes = useRef(new Map<Disc, Pick<View,'measureInWindow'>>())
   const register = (item: Disc) => (node: View | null) => {
     if (node) homes.current.set(item, node)
     else homes.current.delete(item)
@@ -1835,142 +1744,7 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
   const deck = useDeck(campaignId, expanded, reduced, homes)
   const absent = (item: Disc) => discInDeck(item, deck.loaded)
   const drop = useRef<View>(null)
-  const { width } = useWindowDimensions()
-  const [index, setIndex] = useState(0)
-  const hasMusic = [...discs, ...shelf.cabinet].some((item) => item.type === 'BADGE' && !!item.image)
-  const position = Math.max(0, Math.min(discs.length - 1, index))
-  const current = discs[position]
-  const max = Math.max(0, discs.length - 1)
-  const rack = useAnimatedRef<View>()
-  const { height } = useWindowDimensions()
-  const progress = useSharedValue(position)
-  const goal = useSharedValue(position)
-  const origin = useSharedValue(position)
-  const track = useSharedValue(width)
-  useEffect(() => {
-    progress.set(Math.min(progress.value, max))
-    goal.set(Math.min(goal.value, max))
-  }, [max, goal, progress])
-  useAnimatedReaction(
-    () => Math.round(progress.value),
-    (next, prev) => {
-      if (next !== prev) scheduleOnRN(setIndex, next)
-    },
-  )
-  const snap = (target: number) => {
-    'worklet'
-    const dest = Math.min(max, Math.max(0, target))
-    goal.set(dest)
-    progress.set(reduced ? dest : withTiming(dest, { duration: 680, easing: Ease.out(Ease.exp) }))
-  }
-  const move = (delta: number) => {
-    defer()
-    snap(goal.value + delta)
-  }
-  const [focused, setFocused] = useState(false)
-  useFocusEffect(
-    useCallback(() => {
-      setFocused(true)
-      return () => setFocused(false)
-    }, []),
-  )
-  useEffect(() => {
-    if (deck.returning || !focused || blocked || disc || touch || !max || reduced) return
-    let live = true
-    const interval = shelf.idleInterval ?? 3600
-    let timer: ReturnType<typeof setTimeout>
-    const schedule = () => {
-      clearTimeout(timer)
-      if (live && AppState.currentState === 'active')
-        timer = setTimeout(tick, interval + Math.max(0, until.current - Date.now()))
-    }
-    const tick = () => {
-      schedule()
-      if (AppState.currentState !== 'active' || Date.now() < until.current) return
-      rack.current?.measureInWindow((_x, y, w, h) => {
-        if (
-          !live ||
-          AppState.currentState !== 'active' ||
-          Date.now() < until.current ||
-          !w ||
-          y + h <= 0 ||
-          y >= height
-        )
-          return
-        const i = Math.round(goal.value)
-        if (i >= max) direction.current = -1
-        if (i <= 0) direction.current = 1
-        const dest = i + direction.current
-        goal.set(dest)
-        progress.set(
-          withTiming(dest, {
-            duration: 680,
-            easing: (t: number) => {
-              'worklet'
-              return t === 1 ? 1 : 1 - Math.exp(-7.8 * t * 0.68)
-            },
-          }),
-        )
-      })
-    }
-    const listener = AppState.addEventListener('change', schedule)
-    schedule()
-    return () => {
-      live = false
-      listener.remove()
-      clearTimeout(timer)
-    }
-  }, [
-    deck.returning,
-    focused,
-    blocked,
-    disc,
-    touch,
-    max,
-    reduced,
-    rack,
-    height,
-    goal,
-    progress,
-    shelf.idleInterval,
-  ])
-
-  const gestureForRack = () =>
-    Gesture.Pan()
-      .activeOffsetX([-7, 7])
-      .failOffsetY([-8, 8])
-      .enabled(!disc && !blocked)
-      .onStart(() => {
-        cancelAnimation(progress)
-        origin.set(progress.value)
-      })
-      .onUpdate((e) => {
-        progress.set(Math.min(max, Math.max(0, origin.value - e.translationX / Math.max(1, track.value * 0.22))))
-      })
-      .onEnd((e, success) => {
-        snap(rackTarget(progress.value, success ? e.velocityX : 0, max))
-      })
-  const swipe = gestureForRack()
-  // Gesture Handler registers this worklet now and measures the track only on native touch-down.
-  // eslint-disable-next-line react-hooks/refs -- measure runs on the UI thread after layout.
-  const browse = gestureForRack().onTouchesDown((event, manager) => {
-    'worklet'
-    const frame = measure(rack)
-    const touch = event.allTouches[0]
-    if (
-      !frame ||
-      !touch ||
-      touch.absoluteX < frame.pageX ||
-      touch.absoluteX > frame.pageX + frame.width ||
-      touch.absoluteY < frame.pageY ||
-      touch.absoluteY > frame.pageY + frame.height
-    )
-      manager.fail()
-  })
-
-  const radius = Math.max(4, Math.floor(shelf.density / 2) + 1)
-  const first = Math.max(0, position - radius)
-  const w = Math.min(195, width * 0.47)
+  const hasMusic = [...discs,...shelf.cabinet].some(item=>item.type==='BADGE'&&!!item.image)
   const finish = useCallback(() => {
     setSelected(undefined)
     setCabinetId(undefined)
@@ -1978,8 +1752,7 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
     setClosing(false)
     setAnchored(false)
     setSource(undefined)
-    defer()
-  }, [defer])
+  }, [])
   const back = useCallback(() => {
     if (expanded) setExpanded(false)
     else if (!dismiss.current?.()) setClosing(true)
@@ -1996,116 +1769,11 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
   )
   return (
     <>
-      <View
-        onTouchStart={() => setTouch(true)}
-        onTouchEnd={() => {
-          setTouch(false)
-          defer()
-        }}
-        onTouchCancel={() => {
-          setTouch(false)
-          defer()
-        }}
-        style={[styles.room, { backgroundColor: shelf.background }]}
-      >
-        {shelf.artwork ? (
-          <View pointerEvents="none" style={[styles.layer, { opacity: 0.32 }]}>
-            <Art uri={shelf.artwork} label="" />
-          </View>
-        ) : null}
-        <View
-          style={{
-            height: Math.max(251, Math.min(278, width * 0.72)),
-            overflow: 'hidden',
-            borderRadius: 9,
-            backgroundColor: '#180f15',
-            borderWidth: 1,
-            borderColor: '#604331',
-          }}
-        >
-          <ShelfDepth />
-          <Text style={[styles.label, { fontSize: 10, color: shelf.accent, marginTop: 6 }]}>{shelf.label}</Text>
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 48,
-              left: 0,
-              right: 0,
-              height: '35%',
-              backgroundColor: '#633d28',
-              transform: [{ perspective: 360 }, { rotateX: '54deg' }],
-            }}
-          >
-            <Wood />
-            {Array.from({ length: 12 }, (_, i) => (
-              <View
-                key={i}
-                style={{
-                  height: 8,
-                  borderTopWidth: 1,
-                  borderColor: '#38261f',
-                  backgroundColor: i % 2 ? '#81563a66' : '#59382255',
-                }}
-              />
-            ))}
-          </View>
-          <GestureDetector gesture={swipe}>
-            <View
-              ref={rack}
-              collapsable={false}
-              onLayout={(e) => {
-                track.set(e.nativeEvent.layout.width)
-              }}
-              style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
-            >
-              {!discs.length ? <Text style={styles.label}>暂无唱片</Text> : null}
-              {discs.slice(first, position + radius + 1).map((item, n) => (
-                <RackCase
-                  key={item.id}
-                  item={item}
-                  slot={first + n}
-                  width={w}
-                  progress={progress}
-                  active={first + n === position}
-                  hidden={anchored && selected === item.id}
-                  empty={absent(item)}
-                  register={register(item)}
-                  open={(node) => openFrom(node, item.id)}
-                />
-              ))}
-            </View>
-          </GestureDetector>
-          <View
-            style={{
-              height: 9,
-              backgroundColor: '#6d422b',
-              borderTopColor: shelf.light,
-              borderTopWidth: 1,
-              borderBottomWidth: 3,
-              borderBottomColor: '#341d13',
-              ...shadow,
-            }}
-          />
-          <View style={[styles.row, { height: 51 }]}>
-            <Key text="‹" disabled={position === 0} press={() => move(-1)} />
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={styles.label}>
-                {current?.title}
-              </Text>
-              <Text style={{ textAlign: 'center', color: shelf.accent, fontSize: 10 }}>
-                {current
-                  ? position +
-                    1 +
-                    ' / ' +
-                    discs.length +
-                    '  ·  ' +
-                    (current.owned === undefined ? '点击开盒' : current.owned ? '已拥有' : '未拥有')
-                  : ''}
-              </Text>
-            </View>
-            <Key text="›" disabled={position + 1 >= discs.length} press={() => move(1)} />
-          </View>
-        </View>
+      <View style={[styles.room,{backgroundColor:shelf.background}]}>
+        <WebStage shelf={shelf} title={title} reduced={reduced} waiting={waiting} paused={!!blocked||!!disc||expanded||dragging}
+          borrowed={anchored?selected:undefined} empty={discs.find(absent)?.id}
+          home={(item,frame)=>{if(frame)homes.current.set(item,frame);else homes.current.delete(item)}}
+          draws={draws} complete={complete} inspect={openFrom}/>
       </View>
       <FloatingDeck
         flight={deck.flight}
@@ -2133,7 +1801,7 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
             />
           ) : null
         }
-        browse={browse}
+
         transport={deck.transport}
         controls={hasMusic || deck.busy ? deck.controls : null}
         expanded={expanded}
@@ -2148,6 +1816,7 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
         value={
           !preview && shelf.cabinet.length ? (
             <View style={{ backgroundColor: '#36211b', padding: 8, borderRadius: 9, overflow: 'hidden' }}>
+              <ShelfDepth />
               <Wood />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
                 {shelf.cabinet.map((item) => (
@@ -2186,69 +1855,6 @@ function Room({ campaignId, shelf, reduced, children, preview, blocked }: RoomPr
   )
 }
 
-function DrawRack({ shelf, match, done }: { shelf: Shelf; match: Disc; done: () => void }) {
-  const { width } = useWindowDimensions()
-  const time = useSharedValue(0)
-  const max = shelf.prizes.length - 1
-  const target = shelf.prizes.indexOf(match)
-  const { flip, extract } = shelf.timings
-  const total = flip + extract
-  const cursor = useDerivedValue(() => {
-    const ms = time.value
-    const seconds = ms / 1000
-    const a = Math.min(1, ms / flip)
-    const u = Math.max(0, Math.min(1, (ms - flip) / extract))
-    const fade = u * u * (3 - 2 * u)
-    const flutter = a * (1 - fade) * Math.sin(seconds * (16 + a * 19))
-    const goal = target * (1 - Math.exp(-17 * seconds) * (1 - fade))
-    return Math.max(0, Math.min(max, goal + flutter * Math.min(1.45, max)))
-  })
-  const [focus, setFocus] = useState(0)
-  useAnimatedReaction(
-    () => Math.round(cursor.value),
-    (n, last) => {
-      if (n !== last) scheduleOnRN(setFocus, n)
-    },
-  )
-  const light = useAnimatedStyle(() => ({ opacity: 0.36 * Math.sin((Math.PI * time.value) / total) }))
-  useEffect(() => {
-    time.set(
-      withTiming(total, { duration: total, easing: Ease.linear }, (finished) => {
-        if (finished) scheduleOnRN(done)
-      }),
-    )
-    return () => cancelAnimation(time)
-  }, [done, time, total])
-  return (
-    <View
-      pointerEvents="none"
-      style={[
-        styles.room,
-        { height: 260, alignItems: 'center', justifyContent: 'center', backgroundColor: shelf.background },
-      ]}
-    >
-      <ShelfDepth />
-      <Reanimated.View
-        style={[StyleSheet.absoluteFill, { backgroundColor: match?.color ?? shelf.light }, light]}
-      />
-      {shelf.prizes.map((item, i) =>
-        Math.abs(i - focus) <= 5 ? (
-          <RackCase
-            key={item.id}
-            item={item}
-            slot={i}
-            width={Math.min(195, width * 0.47)}
-            progress={cursor}
-            active={false}
-            hidden={false}
-            empty={false}
-            open={() => {}}
-          />
-        ) : null,
-      )}
-    </View>
-  )
-}
 export function DiscAwards({
   draws,
   shelf,
@@ -2261,13 +1867,9 @@ export function DiscAwards({
   reduced: boolean
 }) {
   const [index, setIndex] = useState(0)
-  const [skip, setSkip] = useState(reduced)
   const { width } = useWindowDimensions()
   const awardSize = Math.max(1, (width - 36) * 0.65)
   const current = draws[index]
-  const [landed, setLanded] = useState<string>()
-  const done = useCallback(() => setLanded(current.id), [current.id])
-  const turning = !skip && shelf.prizes.length > 0 && landed !== current.id
   const match =
     (current.playbackPrizeId
       ? shelf.prizes.find((p) => p.id === current.playbackPrizeId || p.playbackPrizeId === current.playbackPrizeId)
@@ -2298,29 +1900,9 @@ export function DiscAwards({
         <Text style={styles.label}>
           {current.campaignTitle} / {index + 1} · {draws.length}
         </Text>
-        {turning ? (
-          <DrawRack
-            key={current.id}
-            shelf={match ? shelf : { ...shelf, prizes: [...shelf.prizes, disc] }}
-            match={match ?? disc}
-            done={done}
-          />
-        ) : (
-          <>
-            {current.badge && !skip ? (
-              <Case
-                auto
-                timing={shelf.timings}
-                rarity={current.animationRarity}
-                key={disc.id}
-                disc={disc}
-                reduced={reduced}
-              />
-            ) : current.badge ? (
-              <View style={{ width: awardSize, aspectRatio: 1, alignSelf: 'center' }}>
-                <Medal disc={disc} size={awardSize} active={!reduced} />
-              </View>
-            ) : null}
+        {current.badge ? <View style={{ width: awardSize, aspectRatio: 1, alignSelf: 'center' }}>
+          <Medal disc={disc} size={awardSize} active={!reduced} />
+        </View> : null}
             <Text style={styles.title}>{current.prizeName}</Text>
             <Text style={styles.label}>
               {current.isNewBadge
@@ -2331,8 +1913,6 @@ export function DiscAwards({
                     ? '挂号费 +' + current.rewardAmount
                     : current.resultType}
             </Text>
-          </>
-        )}
         {draws.length > 1 ? (
           <View style={styles.row}>
             {draws.map((item, i) => (
@@ -2340,14 +1920,6 @@ export function DiscAwards({
             ))}
           </View>
         ) : null}
-        {!skip ? <Key text="跳过动画" press={() => setSkip(true)} /> : null}
-        {skip && draws.length > 1
-          ? draws.map((item) => (
-              <Text key={item.id} style={styles.label}>
-                {item.prizeName} {item.rewardAmount != null ? '+' + item.rewardAmount : ''}
-              </Text>
-            ))
-          : null}
         <Key text="收起" press={close} />
       </ScrollView>
     </Modal>
