@@ -44,6 +44,7 @@ yarn-error.*
 /ios
 /android
 /modules/ecfc-app-update/android/build/
+/modules/ecfc-voice-chameleon/android/build/
 *.apk
 /logs/
 
