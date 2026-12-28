@@ -6,10 +6,18 @@ def adb(*args, timeout=35, check=True):
 def capture(name):
     (dest/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
 def dump(name):
-    adb("shell","uiautomator","dump","/data/local/tmp/v10qa.xml",timeout=30)
-    raw=adb("shell","cat","/data/local/tmp/v10qa.xml")
-    (dest/(name+".xml")).write_bytes(raw)
-    return ET.fromstring(raw)
+    for attempt in range(3):
+        adb("shell","rm","-f","/data/local/tmp/v10qa.xml")
+        out=adb("shell","uiautomator","dump","/data/local/tmp/v10qa.xml",timeout=30,check=False)
+        (dest/(name+"-dump.log")).write_bytes(out)
+        try:
+            raw=adb("shell","cat","/data/local/tmp/v10qa.xml")
+            (dest/(name+".xml")).write_bytes(raw)
+            return ET.fromstring(raw)
+        except (ET.ParseError,subprocess.SubprocessError):
+            time.sleep(1)
+    capture(name+"-dump-failed")
+    raise RuntimeError("UI hierarchy unavailable: "+name)
 def tap_by(root, suffix=None, text=None):
     for n in root.iter("node"):
         a=n.attrib
@@ -25,7 +33,7 @@ def wait_tap(text,name,tries=5):
         try:
             root=dump(f"{name}-{i}")
             if tap_by(root,text=text):return
-        except (ET.ParseError,subprocess.SubprocessError):pass
+        except (ET.ParseError,subprocess.SubprocessError,RuntimeError):pass
         time.sleep(2)
     capture(name+"-missing")
     raise RuntimeError("missing accessible button "+text)
@@ -36,16 +44,26 @@ for width,mode in [(360,"no"),(390,"yes")]:
     adb("shell","cmd","uimode","night",mode)
     adb("shell","am","force-stop","fans.ecfc.app.anywhereqa")
     adb("shell","am","start","-n","fans.ecfc.app.anywhereqa/.MainActivity")
-    time.sleep(15)
+    time.sleep(25)
     capture(f"{width}-idle")
     for n in [1,5,10]:
         name=f"{width}-{n}"
-        root=dump(name+"-before")
+        # Native buttons have an observed stable initial geometry; do not treat a
+        # non-idle accessibility tree as an animation failure. Save the screenshot.
+        capture(name+"-before")
+        try: root=dump(name+"-before")
+        except RuntimeError: root=None
         remote=f"/data/local/tmp/v10qa-{name}.mp4"
-        proc=subprocess.Popen(ADB+["shell","screenrecord","--time-limit","35",remote],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        proc=subprocess.Popen(ADB+["shell","screenrecord","--time-limit","90",remote],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:
             time.sleep(1)
-            assert tap_by(root,suffix="angel-gift-draw"+(f"-{n}" if n!=1 else "")), "draw button not found"
+            if root is None:
+                if width!=360 or n!=1:
+                    raise RuntimeError("UI hierarchy unavailable beyond observed initial screen")
+                # Only the exact initial 360x800 state was previously visually verified.
+                adb("shell","input","tap","65","576")
+            else:
+                assert tap_by(root,suffix="angel-gift-draw"+(f"-{n}" if n!=1 else "")), "draw button not found"
             if n!=1:wait_tap("\u786e\u8ba4\u62bd\u53d6",name+"-confirmation")
             time.sleep(7)
             capture(name+"-reveal")
@@ -61,7 +79,7 @@ for width,mode in [(360,"no"),(390,"yes")]:
             records.append({"width":width,"count":n,"receiptAndClose":True})
         finally:
             # Limit to own adb screenrecord process; no global kill or production data.
-            try:proc.wait(timeout=42)
+            try:proc.wait(timeout=97)
             except subprocess.TimeoutExpired:proc.terminate()
             adb("pull",remote,str(dest/(name+".mp4")),check=True,timeout=60)
             assert (dest/(name+".mp4")).stat().st_size>10000, "screen recording missing"

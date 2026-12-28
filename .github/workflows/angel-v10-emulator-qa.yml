@@ -4,6 +4,7 @@ on:
     branches: [qa/angel-v10-emulator]
 permissions:
   contents: read
+  actions: read
 jobs:
   isolated-emulator:
     runs-on: ubuntu-22.04
@@ -17,36 +18,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - name: Retrieve the unchanged QA APK from the successful build
+        uses: actions/download-artifact@v4
         with:
-          node-version: 24
-          cache: npm
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Generate isolated fixture using exact V10 source
+          name: v10-isolated-QA-APK-NOT-OFFICIAL
+          run-id: 52379912503
+          github-token: ${{ github.token }}
+          path: android/app/build/outputs/apk/release
+      - name: Verify exact isolated QA source and APK
         run: |
           set -euo pipefail
           test "$GITHUB_REF_NAME" = qa/angel-v10-emulator
           git diff --exit-code 3af8c9ce3730457300ef3b24d23d4c6e1cf73fa5 -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts
-          npm ci --include=dev
-          python3 qa-v10/prepare.py
-          npx expo prebuild --platform android --no-install
-          ./android/gradlew -p android --no-daemon --console=plain :app:assembleRelease -PreactNativeArchitectures=x86_64
           mkdir -p "$RUNNER_TEMP/v10-evidence"
           apk=android/app/build/outputs/apk/release/app-release.apk
-          test -f "$apk"
+          echo "afd71e0cd0db1073b5c1720e9b29da367021d8c0c4276b233e598b2b9a835e3b  $apk" | sha256sum -c
           aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
           "$aapt" dump badging "$apk" | grep "^package: name='fans.ecfc.app.anywhereqa'" | tee "$RUNNER_TEMP/v10-evidence/qa-package.txt"
           sha256sum "$apk" | tee "$RUNNER_TEMP/v10-evidence/qa-apk-sha.txt"
-      - name: Retain disposable test APK for retry only
-        uses: actions/upload-artifact@v4
-        with:
-          name: v10-isolated-QA-APK-NOT-OFFICIAL
-          path: android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-          retention-days: 1
       - name: Start real Android 34 emulator
         run: |
           set -euo pipefail
@@ -69,6 +58,12 @@ jobs:
           adb -s emulator-5580 install -r android/app/build/outputs/apk/release/app-release.apk
       - name: Capture actual isolated single, five and ten draws
         run: python3 qa-v10/record.py "$RUNNER_TEMP/v10-evidence"
+      - name: Capture Android diagnostics even when UI test fails
+        if: always()
+        run: |
+          adb -s emulator-5580 logcat -d -v threadtime > "$RUNNER_TEMP/v10-evidence/logcat.txt" || true
+          adb -s emulator-5580 shell dumpsys webviewupdate > "$RUNNER_TEMP/v10-evidence/webview.txt" || true
+          adb -s emulator-5580 shell dumpsys activity top > "$RUNNER_TEMP/v10-evidence/activity.txt" || true
       - name: Retain QA evidence (never an official APK)
         if: always()
         uses: actions/upload-artifact@v4
