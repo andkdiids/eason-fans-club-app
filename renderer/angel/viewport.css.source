@@ -1,50 +1,35 @@
-/* Native host has a single WebView. The measured rack remains its original
- * size/location; only the drawing overlay can leave the rack's paint bounds. */
+/* Native host has a single root-sized WebView and a permanent root-sized
+ * render surface. The rack alone has its own paint clip. */
 :root {
  --layer-dialog:1000;
  --background:#171215;--foreground:#fcebd8;--foreground-muted:#dbc1a8;
  --surface-elevated:#20151e;--border:#8d6c5155;--border-strong:#bf966b;
  --rack-left:0px;--rack-top:0px;--rack-width:100%;--rack-height:100vh;
  --rack-viewWidth:100vw;--rack-viewHeight:100vh;--rack-phoneWidth:100vw;
- --rack-focus-x:calc(var(--rack-viewWidth) / 2 - var(--rack-left));
- --rack-focus-y:calc(var(--rack-viewHeight) * .45 - var(--rack-top));
+ --rack-focus-x:calc(var(--rack-viewWidth) / 2);
+ --rack-focus-y:calc(var(--rack-viewHeight) * .45);
  --rack-full-scale:1.16;
 }
 html[data-theme='light'] {--background:#eee9e4;--foreground:#271e22;--foreground-muted:#62514b;--surface-elevated:#f7ede0;--border:#c6aa91;--border-strong:#98795e;}
 html,body,#root {width:100%;height:100%;margin:0;background:transparent}
-.stage {position:absolute;margin:0;left:var(--rack-left);top:var(--rack-top);width:var(--rack-width);height:var(--rack-height);border-radius:9px;}
+.stage {position:absolute;margin:0;inset:0;width:100%;height:100%;border-radius:0;background:transparent;box-shadow:none;overflow:visible;contain:none;}
+.rackPaint {position:absolute;left:var(--rack-left);top:var(--rack-top);width:var(--rack-width);height:var(--rack-height);overflow:hidden;border-radius:9px;background:#171215;box-shadow:0 12px 35px #1b101e24,inset 0 0 0 1px #ffdfad24;}
+.navigation {left:calc(var(--rack-left) + var(--rack-width) * .05);right:auto;width:calc(var(--rack-width) * .9);top:auto;bottom:calc(var(--rack-viewHeight) - var(--rack-top) - var(--rack-height) + 6px);}
 html[data-full='true'] body:has(.stage[data-drawing])::before {content:'';position:fixed;inset:0;pointer-events:none;background:#130e18bc;}
-html[data-full='true'] .stage[data-drawing] {overflow:visible;contain:none;}
-html[data-full='true'] .stage[data-drawing] .chamber {overflow:hidden;border-radius:inherit;}
+.stage .lens,.stage .particles {left:var(--rack-left);top:var(--rack-top);right:auto;bottom:auto;width:var(--rack-width);height:var(--rack-height);}
 html[data-full='true'] .stage[data-drawing] .lens,
-html[data-full='true'] .stage[data-drawing] .particles {left:calc(-1 * var(--rack-left));top:calc(-1 * var(--rack-top));right:auto;bottom:auto;width:var(--rack-viewWidth);height:var(--rack-viewHeight);}
+html[data-full='true'] .stage[data-drawing] .particles {inset:0;width:100%;height:100%;}
 html[data-full='true'] .stage[data-drawing] .flyingCase {
- left:calc(50% + (var(--rack-focus-x) - 50%) * var(--lift,0));
- top:calc(59% + (var(--rack-focus-y) - 59%) * var(--lift,0));
+ left:calc(var(--rack-left) + var(--rack-width) * .5 + (var(--rack-focus-x) - var(--rack-left) - var(--rack-width) * .5) * var(--lift,0));
+ top:calc(var(--rack-top) + var(--rack-height) * .59 + (var(--rack-focus-y) - var(--rack-top) - var(--rack-height) * .59) * var(--lift,0));
  transform:translate(-50%,-50%) translateY(calc((1 - var(--lift,0)) * 68px))
   scale(calc(.68 + var(--lift,0) * (var(--rack-full-scale) - .68)));
 }
 html[data-full='true'] .stage[data-drawing] .flyingPrize {
  left:var(--rack-focus-x);top:var(--rack-focus-y);
- width:min(calc(var(--rack-phoneWidth) * .61),270px,calc(var(--rack-viewHeight) * .47));
+ width:min(calc(var(--rack-phoneWidth) * .61),270px,calc(var(--rack-viewHeight) * .47));z-index:14;
 }
-html[data-full='true'] .stage[data-drawing] .batch {
- inset:auto;left:calc(-1 * var(--rack-left));top:calc(-1 * var(--rack-top));width:var(--rack-viewWidth);height:var(--rack-viewHeight);
-}
+html[data-full='true'] .stage[data-drawing] .batch {inset:0;width:100%;height:100%;}
 html[data-full='true'] .stage[data-drawing] .batchGrid {height:min(100%,340px);}
 html[data-full='true'] .stage[data-drawing] .batchGrid[data-size='5'] {height:min(100%,168px);}
-/* The physical mystery lid/tray remains 3D. The spinning disc is its own
- * normal 2D sibling, never a depth-sorted child or rotating mask. The RGBA
- * optical texture is made offline from the original Web gradients and hub.
- * At the closed-lid phase it stays behind the opaque jacket; as the lid
- * clears the front, the same flat annulus rises and rotates above the case. */
-.drawDiscPlane {
- position:absolute;z-index:3;top:5%;left:12%;width:76%;aspect-ratio:1;
- transform:translateY(calc(var(--disc-y,0) * 1%)) scale(calc(1 + var(--hinge,0) * .15));
- opacity:clamp(0,calc((var(--hinge,0) - .28) * 5),1);pointer-events:none;
-}
-.drawDiscSurface {
- position:absolute;inset:0;display:block;border-radius:50%;
- background-image:url('__DRAW_DISC_OPTICS__');background-size:100% 100%;background-repeat:no-repeat;
- transform:rotate(calc(var(--disc-spin,0) * 1deg));box-shadow:0 0 14px #eff3f980;
-}
+.drawDiscPlane {position:absolute;inset:0;width:100%;height:100%;z-index:13;pointer-events:none;}
