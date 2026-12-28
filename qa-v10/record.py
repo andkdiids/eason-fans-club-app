@@ -73,8 +73,12 @@ for n in [int(os.environ["QA_COUNT"])]:
             # The animated idle rack can starve UiAutomator's wait-for-idle.
             # Verify unlock by opening the synthetic five-draw confirmation
             # (never confirm this extra draw).
-            before=ET.fromstring((dest/(name+"-before.xml")).read_bytes())
-            assert tap_by(before,suffix="angel-gift-draw-5"), "original five-draw control not found"
+            # Returning scrolls the rack to its top: verified screenshots and
+            # actual returned hierarchies show y=488 (360) / y=507 (390).
+            # The pre-draw XML y=576/595 is stale and was hitting empty space.
+            adb("shell","input","tap",str(width//2),str(488 if width==360 else 507))
+            time.sleep(2)
+            capture(name+"-unlocked-immediate")
             confirm=dump(name+"-unlocked-confirmation")
             assert any(a.attrib.get("enabled")=="true" and "\u786e\u8ba4\u62bd\u53d6" in [a.attrib.get("text"),a.attrib.get("content-desc")] for a in confirm.iter("node")), "draw controls not unlocked"
             capture(name+"-unlocked")
