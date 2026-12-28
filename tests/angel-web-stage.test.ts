@@ -7,8 +7,11 @@ import { parseShelf } from '../src/lib/angel-cd'
 
 const room = readFileSync('src/components/angel-gift/DiscRoom.tsx', 'utf8')
 const bridge = readFileSync('src/components/angel-gift/WebStage.tsx', 'utf8')
+const host = readFileSync('src/components/angel-gift/WebStageHost.tsx', 'utf8')
 test('one in-place stage and no second draw rack in the receipt modal', () => {
-  assert.equal(room.match(/<WebStage\b/g)?.length, 1)
+  assert.equal(room.match(/<WebStageAnchor\b/g)?.length, 1)
+  assert.equal(host.match(/<WebStageRenderer\b/g)?.length, 1)
+  assert.match(host, /key=\{entry.props.scopeKey\}/)
   assert.doesNotMatch(room, /DrawRack/)
   assert.match(room, /draws=\{draws\}/)
   assert.match(room, /discInDeck\(item, deck.loaded\)/)
@@ -58,7 +61,7 @@ test('accept Android WebMessageListener origin and exact local document only', (
 
 test('shelf lengths resolve against the phone viewport, not inset WebView width', () => {
   assert.ok(stageHTML.includes('calc(45.5 * var(--phone-vw, 1vw))'))
-  assert.ok(bridge.includes('width / 100'))
+  assert.ok(bridge.includes('viewport.phoneWidth / 100'))
 })
 
 test('reviewed foil stencils are byte-identical local PNGs, never relative network requests', () => {

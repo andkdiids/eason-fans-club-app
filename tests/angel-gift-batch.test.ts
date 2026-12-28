@@ -47,7 +47,7 @@ test('the screen exposes title-only theme buttons and binds drawing and cabinet 
   assert.match(tabs, /disabled=\{drawing \|\| switching \|\| Boolean\(batchDraws\) \|\| drawConfirmationOpening \|\| Boolean\(drawConfirmation\) \|\| isAngelGiftDrawLocked\(revealPhase\)\}/)
   assert.match(screen, /isAngelGiftCampaignBound\(selectedCampaignRef\.current, campaign\.id\)/)
   assert.match(screen, /data=\{campaign\?\.cdShelf \|\| preview \? \[\] : campaign\?\.collection\.visibleBadges \|\| \[\]\}/)
-  assert.match(screen, /<DiscRoom[^>]*shelf=\{campaign\.cdShelf\}[^>]*>[\s\S]*?!preview && <>[\s\S]*?<DiscCabinet \/>/)
+  assert.match(screen, /<DiscRoom[\s\S]*?shelf=\{campaign\.cdShelf\}[\s\S]*?!preview && <>[\s\S]*?<DiscCabinet \/>/)
   assert.match(screen, /setPage\(result\.page\)/)
   assert.match(screen, /<SectionHeading>勋章柜<\/SectionHeading>/)
 })
