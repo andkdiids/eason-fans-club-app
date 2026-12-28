@@ -1,0 +1,37 @@
+/* Native-only renderer: draw optics in one viewport-sized canvas, outside
+ * the clipped rack and the physical 3D jewel. Never rasterize a rotating
+ * CSS image layer against the small rack's former damage/tile bounds. */
+const drawOpticalTexture = new window.Image()
+drawOpticalTexture.src = '__DRAW_DISC_OPTICS__'
+function paintDrawOptics(surface, jewel, active, hinge, lift, spin, fade) {
+  if (!surface || (!active && !surface.__drawOpticsActive)) return
+  surface.__drawOpticsActive = active
+  const ctx = surface.getContext('2d')
+  if (!ctx) return
+  const width = surface.clientWidth, height = surface.clientHeight
+  if (!width || !height) return
+  const dpr = window.devicePixelRatio || 1
+  const pixelWidth = Math.round(width * dpr), pixelHeight = Math.round(height * dpr)
+  if (surface.width !== pixelWidth || surface.height !== pixelHeight) {
+    surface.width = pixelWidth
+    surface.height = pixelHeight
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0)
+  ctx.clearRect(0,0,width,height)
+  const alpha = Math.max(0, Math.min(1, (hinge - .28) * 5)) * lift * fade
+  if (!active || !jewel || alpha <= 0 || !drawOpticalTexture.complete || !drawOpticalTexture.naturalWidth) return
+  const bounds = jewel.getBoundingClientRect()
+  const own = surface.getBoundingClientRect()
+  const diameter = bounds.width * .76
+  const size = diameter * (1 + hinge * .15)
+  const x = bounds.left - own.left + bounds.width * .5
+  const y = bounds.top - own.top + bounds.height * .05 + diameter * (.5 - .22 * hinge)
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.translate(x,y)
+  ctx.rotate(spin * Math.PI / 180)
+  ctx.shadowColor = '#eff3f980'
+  ctx.shadowBlur = 14 * dpr
+  ctx.drawImage(drawOpticalTexture,-size / 2,-size / 2,size,size)
+  ctx.restore()
+}
