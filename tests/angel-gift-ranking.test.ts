@@ -34,3 +34,9 @@ test('V2 reference board keeps real attempts, unknown completion and no formal p
  const result=await createAngelGiftRankingApi(fake(payload,[])).board('history','FORTUNE',1)
  assert.deepEqual([result.reference,result.rows[0].complete,result.rows[0].validDraws,result.rows[0].points,result.my?.referenceRank,result.my?.rank],[true,null,118,0,1,null])
 })
+
+ test('V3 personal public identity is optional, filtered and does not change server ordering',async()=>{
+ const payload={ok:true,data:{kind:'FORTUNE',page:1,pageSize:100,total:0,rows:[],my:{user:{uid:727,nickname:'Mine',avatarUrl:null,hidden:'private'},rank:null,referenceRank:42,actualDraws:7,score:7,complete:null},stats:{periodDraws:7,periodParticipants:1,periodComplete:0,lifetimeDraws:7,lifetimeParticipants:1}}}
+ const result=await createAngelGiftRankingApi(fake(payload,[])).board('period','FORTUNE',1)
+ assert.deepEqual(result.my?.user,{uid:727,nickname:'Mine',avatarUrl:null});assert.equal(result.my?.referenceRank,42);assert.equal(result.rows.length,0)
+ })

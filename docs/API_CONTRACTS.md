@@ -138,3 +138,5 @@ Authenticated read-only routes, shared with Web/PWA: GET /api/angel-gift/ranking
 
 ### 天使的禮物歷史榜單 V2（2026-12-28）
 現有已認證 `/api/angel-gift/ranking` 查詢新增兼容可選字段：`validDraws`（已結算有效黑面次數總和）、`historicalActualPeriods`、`historicalActual`、`reference`、`referenceUnsettled`、`my.referenceRank`、`my.rankReason`；未知 `complete` 與 `bestRank` 可以為 null。正式積分與參考排名分開，不將參考者當作正式已集齊或積分上榜，不在客戶端重算排名或歷史積分。
+
+2026-12-28 V3：`my.user` 是已認證觀看者的可選公開身份，只供榜單同款置頂行；舊服務端缺該字段時使用當前登入身份。伺服器提供收藏優先參考排名，不在客戶端補人、重算積分或推斷隱藏款。
