@@ -41,7 +41,7 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   const requestId = useRef(0)
 
   const play = useCallback(async (song: EasMusicSong, nextQueue?: EasMusicSong[]) => {
-    await voiceAudioCoordinator.userMusicAction()
+    await voiceAudioCoordinator.startMusic('easmusic')
     const items = nextQueue?.length ? nextQueue : [song]
     const nextIndex = Math.max(0, items.findIndex((item) => item.id === song.id))
     const currentRequest = ++requestId.current
@@ -98,7 +98,7 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
     return ()=>{if(AppState.currentState==='active'&&musicState.current.identity===before.identity&&musicState.current.id===before.id&&!musicState.current.playing)player.play()}
   }}),[player])
   const toggle = useCallback(() => {
-    void voiceAudioCoordinator.userMusicAction().then(()=>{if(status.playing)pauseAudio(player);else if(current)player.play()})
+    void (status.playing?voiceAudioCoordinator.userMusicAction():voiceAudioCoordinator.startMusic('easmusic')).then(()=>{if(status.playing)pauseAudio(player);else if(current)player.play()})
   }, [current, player, status.playing])
 
   const stop = useCallback(() => {

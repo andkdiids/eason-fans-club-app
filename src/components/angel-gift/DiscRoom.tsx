@@ -1,4 +1,5 @@
 import { createDeckGate } from '@/src/lib/angel-transport'
+import { voiceAudioCoordinator } from '@/src/lib/voice-audio-coordinator'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Reanimated, {
   cancelAnimation,
@@ -678,6 +679,7 @@ function Transport({
   onSampling,
   volume,
   paused,
+  onExternalPause,
   finish,
 }: {
   onPlaying: (value: boolean) => void
@@ -688,10 +690,20 @@ function Transport({
   onSampling: (enabled: boolean) => void
   volume: number
   paused: boolean
+  onExternalPause: () => void
   finish: (failure: boolean) => void
 }) {
   const player = useAudioPlayer(source, { updateInterval: 250 })
   const status = useAudioPlayerStatus(player)
+  const voiceSuspended=useRef(false),transportState=useRef({paused,clip})
+  useLayoutEffect(()=>{transportState.current={paused,clip};if(paused)voiceSuspended.current=false},[paused,clip])
+  useLayoutEffect(()=>voiceAudioCoordinator.registerMusic({suspend:async reason=>{
+    const before=transportState.current
+    if(before.paused||Date.now()>=before.clip.expiresAtMs)return null
+    voiceSuspended.current=true;player.pause()
+    if(reason==='other-music'){onExternalPause();return null}
+    return ()=>{const latest=transportState.current;voiceSuspended.current=false;if(!latest.paused&&latest.clip===before.clip&&Date.now()<latest.clip.expiresAtMs&&AppState.currentState==='active')player.play()}
+  }},'deck'),[player,onExternalPause])
   useEffect(() => {
     onPlaying(status.playing)
   }, [status.playing, onPlaying])
@@ -741,7 +753,7 @@ function Transport({
       finish(false)
       return
     }
-    if (paused) player.pause()
+    if (paused || voiceSuspended.current || voiceAudioCoordinator.isVoiceActive()) player.pause()
     else player.play()
   }, [clip, paused, player, finish])
   useEffect(() => {
@@ -837,10 +849,16 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
   const [sampling, setSampling] = useState(false)
   const [loaded, setLoaded] = useState<Disc>()
   const [paused, setPaused] = useState(false)
+  const onExternalPause=useCallback(()=>setPaused(true),[])
+  const togglePaused=useCallback(()=>{
+    if(paused)void voiceAudioCoordinator.startMusic('deck').then(()=>setPaused(false))
+    else {voiceAudioCoordinator.cancelMusicResume('deck');setPaused(true)}
+  },[paused])
   const [lastDisc, setLastDisc] = useState<Disc>()
   const [message, setMessage] = useState('')
   const stop = useCallback(
     (failed = false) => {
+      voiceAudioCoordinator.cancelMusicResume('deck')
       gate.reset()
       clearTimeout(timer.current)
       timer.current = undefined
@@ -867,6 +885,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
   }, [stop])
   const eject = useCallback(() => {
     if (!gate.eject()) return
+    voiceAudioCoordinator.cancelMusicResume('deck')
     if (reduced || !visible) {
       stop()
       return
@@ -929,6 +948,8 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
       if (!token) throw new ApiError(401, 'AUTH', '')
       if (!clip) throw new ApiError(410, 'INVALID_CLIP', '')
       if (!gate.accept(request)) return
+      await voiceAudioCoordinator.startMusic('deck')
+      if (!gate.current(request) || AppState.currentState !== 'active') return
       setSession({
         clip,
         id: request,
@@ -974,7 +995,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={paused ? '继续唱片' : '暂停唱片'}
-        onPress={() => setPaused((v) => !v)}
+        onPress={togglePaused}
         style={{
           height: 44,
           width: 44,
@@ -1003,6 +1024,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
         clip={session.clip}
         source={session.source}
         paused={paused}
+        onExternalPause={onExternalPause}
         finish={finish}
       />
     ) : null,
@@ -1163,7 +1185,7 @@ function useDeck(campaignId: string, visible: boolean, reduced: boolean, homes: 
               accessibilityRole="button"
               accessibilityLabel={isEject ? '取出唱片' : paused ? '继续' : '暂停'}
               disabled={isEject ? !loaded || ejecting : !session}
-              onPress={isEject ? eject : () => setPaused((v) => !v)}
+              onPress={isEject ? eject : togglePaused}
               hitSlop={4}
               style={{
                 height: 36,

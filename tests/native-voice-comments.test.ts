@@ -45,3 +45,25 @@ test('permission details retain actual history, recovery and sanctions from the 
  const p=parseVoicePermission({ok:true,data:{...base,seconds:0,penalty:sanction}});assert.deepEqual(p.penalty,sanction);assert.equal(p.seconds,0)
  assert.throws(()=>parseVoicePermission({ok:true,data:{...base,seconds:61}}))
 })
+
+
+test('deck and EasMusic share a serial voice lease and do not resume two sources',async()=>{
+ const {createVoiceAudioCoordinator}=await import('../src/lib/voice-audio-coordinator')
+ const c=createVoiceAudioCoordinator();const calls:string[]=[];let eas=true,deck=false
+ c.registerMusic({suspend:async reason=>{if(!eas)return null;eas=false;calls.push('eas:'+reason);return ()=>{eas=true;calls.push('resume-eas')}}})
+ const unregister=c.registerMusic({suspend:async reason=>{if(!deck)return null;deck=false;calls.push('deck:'+reason);return ()=>{deck=true;calls.push('resume-deck')}}},'deck')
+ await c.startMusic('deck');deck=true
+ const one=await c.claim(()=>{calls.push('stop-voice')});assert.equal(deck,false);assert.equal(eas,false)
+ await c.release(one);assert.equal(deck,true);assert.equal(eas,false)
+ const two=await c.claim(()=>{calls.push('stop-voice2')});c.cancelMusicResume('deck');await c.release(two);assert.equal(deck,false)
+ deck=true;const three=await c.claim(()=>{calls.push('stop-voice3')});unregister();await c.release(three);assert.equal(deck,false);assert.equal(eas,false)
+ assert.deepEqual(calls,['eas:other-music','deck:voice','resume-deck','deck:voice','deck:voice'])
+})
+
+
+test('a deck registered during a voice lease is suspended before its initial play and may resume only after release',async()=>{
+ const {createVoiceAudioCoordinator}=await import('../src/lib/voice-audio-coordinator');const c=createVoiceAudioCoordinator();let resumed=0,suspended=0
+ const lease=await c.claim(()=>{});assert.equal(c.isVoiceActive(),true)
+ c.registerMusic({suspend:async()=>{suspended++;return ()=>{resumed++}}},'deck')
+ await c.release(lease);assert.equal(suspended,1);assert.equal(resumed,1);assert.equal(c.isVoiceActive(),false)
+})
