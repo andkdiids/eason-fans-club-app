@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import { useFocusEffect, useNavigation, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { SymbolView } from 'expo-symbols'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -41,6 +41,8 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const hasReviews = Boolean(review.scope)
   const [reviewCount, setReviewCount] = useState<{ scope: string; count: number } | null>(null)
   const router = useRouter()
+  const { voiceRecovery } = useLocalSearchParams<{ voiceRecovery?: string }>()
+  const handledVoiceRecovery = useRef<string | undefined>(undefined)
   const reduceMotion = useReduceMotion()
   // Resolve the Tabs layout explicitly. The implicit navigation object can be
   // the enclosing stack in nested Expo Router contexts; navigating to `index`
@@ -109,6 +111,12 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
     const index = Math.round(event.nativeEvent.contentOffset.x / Math.max(1, width))
     setActiveTab(activeTabKeyAt(index, hasReviews))
   }, [width, hasReviews])
+
+  useFocusEffect(useCallback(() => {
+    if (!voiceRecovery || handledVoiceRecovery.current === voiceRecovery) return
+    handledVoiceRecovery.current = voiceRecovery
+    setActiveTab('today')
+  }, [voiceRecovery]))
 
   const onTabChange = useCallback((nextTab: ActiveTabKey) => {
     if (nextTab === activeTab) return

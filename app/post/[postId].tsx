@@ -260,6 +260,8 @@ export default function PostDetailScreen() {
     if ((!draft&&text.length<2)||sending||voiceRecordingBusy||voiceSendLock.current||!post) return
     const identity=voiceOwnerRef.current
     if(draft&&(draft.ownerKey!==identity||!voicePermission?.seconds)){setErrorMessage('語音權限已變更，請重新確認');return}
+    if(draft&&replyingTo&&!voicePermission?.nestedReplyEnabled){setErrorMessage('目前未開放樓中樓語音');return}
+    if(draft&&text&&!voicePermission?.textWithVoiceEnabled){setErrorMessage('目前不支持文字與語音組合');return}
     voiceSendLock.current=true
     setSending(true)
     try {

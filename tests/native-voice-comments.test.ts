@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {ApiClient,type ApiRequestOptions} from '../src/api/client'
-import {createVoiceCommentApi,parseVoiceMetadata,resolveVoiceSource} from '../src/api/voice-comments'
+import {createVoiceCommentApi,parseVoiceMetadata,parseVoicePermission,resolveVoiceSource} from '../src/api/voice-comments'
 
 const metadata={resourceId:'voice_1',durationMs:1250,waveform:Array(80).fill(127),hasAudibleSignal:true}
 test('native voice metadata and playback source stay same-origin and account bound',()=>{
@@ -35,4 +35,13 @@ test('voice audio leases transfer once and user music operations revoke old resu
  const d=await c.claim(()=>{calls.push('stop-d')})
  await c.userMusicAction();await c.release(d)
  assert.deepEqual(calls,['pause-music','stop-a','resume-music','pause-music','stop-d'])
+})
+
+
+test('permission details retain actual history, recovery and sanctions from the server',()=>{
+ const base={enabled:true,seconds:15,historicalMaxSeconds:60,longQualificationSeconds:60,registeredDays:200,historicalLongestCheckin:120,dailyTaskStreak:2,taskStreakExact:true,historyEvidence:'VERIFIED',advancedEverEarned:true,advancedActive:false,unrepairedDays:1,recoveryRequired:3,recoveryProgress:2,recoveryRemaining:1,syncing:false,globallyBlocked:false,adminExempt:false,audioMaxBytes:5*1024*1024,firstAdvancedDays:15,nestedReplyEnabled:true,textWithVoiceEnabled:true,penalty:null,stages:[{seconds:15,registrationDays:15,checkinDays:10},{seconds:30,registrationDays:60,checkinDays:10},{seconds:45,registrationDays:100,checkinDays:90},{seconds:60,registrationDays:150,checkinDays:120}]}
+ const v=parseVoicePermission({ok:true,data:base});assert.equal(v.seconds,15);assert.equal(v.historicalMaxSeconds,60);assert.equal(v.recoveryRemaining,1);assert.equal(v.stages.length,4)
+ const sanction={permanent:true,startsAt:'2026-01-01T00:00:00.000Z',endsAt:null,effectiveViolationCount:4,reason:'fixture',active:true}
+ const p=parseVoicePermission({ok:true,data:{...base,seconds:0,penalty:sanction}});assert.deepEqual(p.penalty,sanction);assert.equal(p.seconds,0)
+ assert.throws(()=>parseVoicePermission({ok:true,data:{...base,seconds:61}}))
 })
