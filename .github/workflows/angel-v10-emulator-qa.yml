@@ -1,0 +1,142 @@
+name: V11 isolated Android trusted pointer routing QA
+on:
+  push:
+    branches: [qa/angel-v11-pointer-bridge]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build-qa:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build exactly the revised V10 code with isolated fixture
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = qa/angel-v11-pointer-bridge
+          git diff --exit-code db8bca4418cc0feef594dd6f3e2ce58b714e1c8d -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts src/lib/angel-rack-orbit.ts src/lib/angel-stage-layout.ts
+          npm ci --include=dev
+          python3 qa-v10/prepare.py
+          npx expo prebuild --platform android --no-install
+          ./android/gradlew -p android --no-daemon --console=plain :app:assembleRelease -PreactNativeArchitectures=x86_64
+          mkdir -p "$RUNNER_TEMP/v10-build"
+          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/v10-build/app-release.apk"
+          cd "$RUNNER_TEMP/v10-build"
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
+          "$aapt" dump badging app-release.apk | grep "^package: name='fans.ecfc.app.anywhereqa'" | tee qa-package.txt
+          sha256sum app-release.apk | tee qa-apk-sha.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v11-pointer-QA-APK-NOT-OFFICIAL
+          path: ${{ runner.temp }}/v10-build
+          if-no-files-found: error
+          retention-days: 2
+  isolated-emulator:
+    needs: build-qa
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [390]
+        count: [1]
+        height: [720, 800]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Retrieve the exact isolated APK built once in this run
+        uses: actions/download-artifact@v4
+        with:
+          name: v11-pointer-QA-APK-NOT-OFFICIAL
+          path: android/app/build/outputs/apk/release
+      - name: Verify exact isolated QA source and APK
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = qa/angel-v11-pointer-bridge
+          git diff --exit-code db8bca4418cc0feef594dd6f3e2ce58b714e1c8d -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts src/lib/angel-rack-orbit.ts src/lib/angel-stage-layout.ts
+          mkdir -p "$RUNNER_TEMP/v10-evidence"
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          (cd android/app/build/outputs/apk/release && sha256sum -c qa-apk-sha.txt)
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
+          "$aapt" dump badging "$apk" | grep "^package: name='fans.ecfc.app.anywhereqa'" | tee "$RUNNER_TEMP/v10-evidence/qa-package.txt"
+          sha256sum "$apk" | tee "$RUNNER_TEMP/v10-evidence/qa-apk-sha.txt"
+      - name: Run one bounded isolated Android session with early host and WebView diagnostics
+        timeout-minutes: 24
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/v10-evidence"
+          width=${{ matrix.width }}
+          export QA_WIDTH="$width" QA_COUNT="${{ matrix.count }}" QA_HEIGHT="${{ matrix.height }}"
+          serial=emulator-5580
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdkman="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
+          [[ -x "$sdkman" ]]
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$(dirname "$sdkman"):$PATH"
+          img='system-images;android-34;default;x86_64'
+          if [[ ! -f "$ANDROID_HOME/system-images/android-34/default/x86_64/system.img" ]]; then
+            "$sdkman" --install "$img"
+          fi
+          echo no | "$(dirname "$sdkman")/avdmanager" create avd --force --name ecfc-v10-qa --package "$img" --device pixel_2
+          cfg="$HOME/.android/avd/ecfc-v10-qa.avd/config.ini"
+          sed -i -E '/^hw\.lcd\.(width|height|density)=/d' "$cfg"
+          printf '\nhw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=160\n' "$width" "$QA_HEIGHT" >> "$cfg"
+          "$ANDROID_HOME/emulator/emulator" -help-gpu > "$d/gpu-options.txt" 2>&1 || true
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ecfc-v10-qa -port 5580 -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > "$d/emulator.log" 2>&1 </dev/null &
+          emu=$!
+          trap 'if kill -0 "$emu" 2>/dev/null; then kill "$emu" 2>/dev/null || true; fi' EXIT
+          ( while kill -0 "$emu" 2>/dev/null; do date -u; ps -p "$emu" -o pid,stat,rss,vsz,etime; free -m; cat /sys/fs/cgroup/memory.events 2>/dev/null || true; sleep 5; done; echo EMULATOR_PROCESS_EXITED ) > "$d/host-health.txt" 2>&1 &
+          timeout 180 adb -s "$serial" wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb -s emulator-5580 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          timeout 20 adb -s "$serial" shell wm size | tee "$d/display-size.txt"
+          timeout 20 adb -s "$serial" shell wm density | tee "$d/display-density.txt"
+          grep -q "${width}x${QA_HEIGHT}" "$d/display-size.txt"
+          grep -q '160' "$d/display-density.txt"
+          timeout 15 adb -s "$serial" shell dumpsys webviewupdate > "$d/webview-before.txt"
+          timeout 60 adb -s "$serial" install -r android/app/build/outputs/apk/release/app-release.apk
+          timeout 900 adb -s "$serial" logcat -v threadtime > "$d/early-logcat.txt" 2>&1 &
+          timeout 15 adb -s "$serial" shell input keyevent 82
+          timeout 15 adb -s "$serial" shell settings put global window_animation_scale 1
+          timeout 15 adb -s "$serial" shell settings put global transition_animation_scale 1
+          timeout 15 adb -s "$serial" shell settings put global animator_duration_scale 1
+          timeout 15 adb -s "$serial" exec-out screencap -p > "$d/before-launch.png"
+          timeout 20 adb -s "$serial" shell am start -W -n fans.ecfc.app.anywhereqa/.MainActivity | tee "$d/launch.txt"
+          for n in 2 5 10; do
+            sleep "$n"
+            timeout 10 adb -s "$serial" exec-out screencap -p > "$d/idle-$n.png" || true
+            timeout 10 adb -s "$serial" logcat -d -v threadtime > "$d/logcat-$n.txt" || true
+          done
+          timeout 12 adb -s "$serial" get-state | tee "$d/device.txt"
+          timeout 15 adb -s "$serial" shell dumpsys activity top > "$d/activity.txt" || true
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0 websocket-client==1.8.0
+          python3 qa-v10/gesture.py "$d"
+      - name: Retain QA evidence (never an official APK)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v11-pointer-evidence-${{ matrix.height }}
+          path: ${{ runner.temp }}/v10-evidence
+          if-no-files-found: warn
+          retention-days: 3
