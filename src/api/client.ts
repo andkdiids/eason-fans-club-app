@@ -8,6 +8,7 @@ export type ApiRequestOptions = {
   body?: unknown
   /** Server-verified voice bytes; only permitted on the dedicated authenticated upload route. */
   rawVoiceBody?: ArrayBuffer
+  rawVoiceMime?: 'audio/mp4'|'audio/wav'
   headers?: Record<string, string>
   timeoutMs?: number
   accessToken?: string | null
@@ -320,6 +321,7 @@ export class ApiClient {
   }
 
   async request<T>(path: string, options: ApiRequestOptions = {}, parseResponse?: ApiResponseParser<T>) {
+    if(options.rawVoiceMime!==undefined&&(!options.rawVoiceBody||!['audio/mp4','audio/wav'].includes(options.rawVoiceMime)||options.rawVoiceMime==='audio/wav'&&(!path.includes('effectId=')||!path.includes('effectVersion=')||!path.includes('sourceMs='))))throw new ApiError(400,'VOICE_UPLOAD_REQUEST_INVALID','語音上傳資料無效')
     if(options.rawVoiceBody!==undefined&&(!/^\/api\/voice-comment\/upload\?/.test(path)||options.method!=='POST'||options.authenticated!==true||options.body!==undefined||!(options.rawVoiceBody instanceof ArrayBuffer)||options.rawVoiceBody.byteLength<1||options.rawVoiceBody.byteLength>5*1024*1024))throw new ApiError(400,'VOICE_UPLOAD_REQUEST_INVALID','語音上傳資料無效')
     const authGeneration = this.authGeneration
     const accessToken = options.accessToken !== undefined
@@ -418,7 +420,7 @@ export class ApiClient {
     const multipartBody = isFormDataBody(options.body) ? options.body : undefined
     const multipart = Boolean(multipartBody)
     const requestBody: BodyInit | undefined = options.rawVoiceBody ?? multipartBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body))
-    if (options.rawVoiceBody) headers['Content-Type'] = 'audio/mp4'
+    if (options.rawVoiceBody) headers['Content-Type'] = options.rawVoiceMime ?? 'audio/mp4'
     else if (options.body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`
 

@@ -270,7 +270,7 @@ export default function PostDetailScreen() {
     try {
       const parentId = replyingTo ? replyingTo.parentId || replyingTo.id : undefined
       let voiceResourceId:string|undefined
-      if(draft){const file=new File(draft.uri);if(!file.exists||file.size<=0)throw Error('錄音草稿已失效');const uploaded=await voiceCommentApi.upload(post.id,draft.requestKey,await file.arrayBuffer());if(voiceOwnerRef.current!==identity)return;voiceResourceId=uploaded.resourceId}
+      if(draft){const file=new File(draft.uri);if(!file.exists||file.size<=0)throw Error('錄音草稿已失效');const uploaded=await voiceCommentApi.upload(post.id,draft.requestKey,await file.arrayBuffer(),draft.effect);if(voiceOwnerRef.current!==identity)return;voiceResourceId=uploaded.resourceId}
       await repliesApi.create(post.id, text, parentId,voiceResourceId)
       if(voiceOwnerRef.current!==identity)return
       discardVoiceDraft(draft);updateVoiceDraft(null);setVoiceOpen(false)

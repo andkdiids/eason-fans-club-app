@@ -14,7 +14,7 @@ test('native voice metadata and playback source stay same-origin and account bou
  assert.deepEqual(resolveVoiceSource('voice_1','https://ecfc.fans','fixture-only'),{uri:'https://ecfc.fans/api/voice-comment/audio/voice_1',headers:{Authorization:'Bearer fixture-only'}})
 })
 test('voice upload uses original byte buffer, user-bound request and idempotency key',async()=>{
- const calls:Array<{path:string;options:ApiRequestOptions}>=[]
+ const calls:{path:string;options:ApiRequestOptions}[]=[]
  const fake={get:async<T>()=>({} as T),post:async<T>()=>({} as T),request:async<T>(path:string,options:ApiRequestOptions)=>{calls.push({path,options});return {ok:true,data:metadata} as T}}
  const bytes=new Uint8Array([1,2,3,4]).buffer
  assert.deepEqual(await createVoiceCommentApi(fake).upload('post_1','request_1',bytes),metadata)
@@ -76,4 +76,31 @@ test('post detail defers material reminders during voice composer activity', asy
  const guard=source.match(/const reminderBlocked=Boolean\(([^\n]+)\)/)?.[1]??''
  for(const state of ['composerExpanded','sending','voiceOpen','voiceDraft','voiceRecordingBusy'])assert.ok(guard.split('||').includes(state),state)
  assert.match(source,/useFocusEffect\(useCallback\(\(\)=>reminderBlocked\?acquireNativePopupBlocker\(\):undefined,\[reminderBlocked\]\)\)/)
+})
+
+test('Chameleon upload retains source bound, immutable effect metadata and exact WAV bytes',async()=>{
+ const calls:{path:string;options:ApiRequestOptions}[]=[]
+ const selected={id:'alien',version:2,name:'阿怪'}
+ const fake={get:async<T>()=>({} as T),post:async<T>()=>({} as T),request:async<T>(path:string,options:ApiRequestOptions)=>{calls.push({path,options});return {ok:true,data:{...metadata,effect:selected}} as T}}
+ const bytes=new Uint8Array([82,73,70,70]).buffer
+ const api=createVoiceCommentApi(fake)
+ assert.deepEqual(await api.upload('post_1','request_1',bytes,{effectId:'alien',effectVersion:2,sourceMs:14000}),{...metadata,effect:selected})
+ assert.equal(calls[0].path,'/api/voice-comment/upload?postId=post_1&requestKey=request_1&effectId=alien&effectVersion=2&sourceMs=14000')
+ assert.equal(calls[0].options.rawVoiceMime,'audio/wav');assert.equal(calls[0].options.rawVoiceBody,bytes)
+ await assert.rejects(api.upload('post_1','request_2',bytes,{effectId:'alien',effectVersion:2,sourceMs:61000}))
+ const client=new ApiClient('https://ecfc.fans')
+ await assert.rejects(client.request('/api/voice-comment/upload?postId=post_1',{method:'POST',authenticated:true,rawVoiceBody:bytes,rawVoiceMime:'audio/wav'}))
+ assert.deepEqual(parseVoiceMetadata({...metadata,effect:{id:'alien',version:0,name:'阿怪'}}),metadata)
+})
+test('native Chameleon catalog keeps historical unlocks but current duration stays independent',async()=>{
+ const {DEFAULT_CHAMELEON_POLICY,chameleonEffectUnlocked,planChameleonLength}=await import('../src/lib/voice-chameleon-policy')
+ const effects=DEFAULT_CHAMELEON_POLICY.effects
+ assert.deepEqual([15,30,45,60].map(n=>effects.filter(e=>chameleonEffectUnlocked(e,n,false)).length),[3,5,7,8])
+ assert.equal(effects.filter(e=>chameleonEffectUnlocked(e,15,true)).length,8)
+ assert.equal(planChameleonLength(15*24000,15,effects.find(e=>e.id==='alien')!.params).durationMs,8824)
+ assert.equal(effects.find(e=>e.id==='alien')!.version,2)
+ assert.equal(effects.find(e=>e.id==='little-child')!.params.speed,1.3)
+ assert.equal(planChameleonLength(13*24000,15,effects.find(e=>e.id==='little-child')!.params).durationMs,10000)
+ assert.equal(planChameleonLength(15*24000,15,effects.find(e=>e.id==='superman')!.params).durationMs,15000)
+ assert.throws(()=>planChameleonLength(16*24000,15,effects.find(e=>e.id==='alien')!.params))
 })
