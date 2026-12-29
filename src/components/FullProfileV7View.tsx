@@ -198,7 +198,7 @@ function ProfileMyQrOverlay({ profile, profileUrl, onClose }: { profile: Profile
     <Pressable accessibilityLabel="关闭我的二维码" onPress={onClose} style={[v7Styles.qrScrim, { backgroundColor: theme.colors.modalScrim }]} testID="profile-my-qr-overlay">
       <Pressable onPress={(event) => event.stopPropagation()} style={[v7Styles.myQrCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭我的二维码" onPress={onClose} style={v7Styles.myQrClose}><Text style={{ color: theme.colors.textMuted, fontSize: 24 }}>×</Text></Pressable>
-        <Avatar uri={profile.avatarUrl ?? undefined} label={profile.displayName || profile.nickname} size={68} />
+        <Avatar uid={profile.uid} uri={profile.avatarUrl ?? undefined} label={profile.displayName || profile.nickname} size={68} />
         <Text numberOfLines={1} style={[v7Styles.myQrName, { color: theme.colors.text }]}>{profile.displayName || profile.nickname}</Text>
         <Text style={[v7Styles.myQrUid, { color: theme.colors.textMuted }]}>UID {formatPublicUid(profile.uid)}</Text>
         {profileUrl ? <QRCode value={profileUrl} size={224} ecl="M" logo={require('../../assets/images/icon.png')} logoSize={36} logoBackgroundColor="#FFFFFF" backgroundColor="#FFFFFF" color="#111827" /> : null}

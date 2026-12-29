@@ -48,7 +48,7 @@ test('home header displays AuthProvider identity beside the theme control withou
   const home = readFileSync(resolve('app', '(tabs)', 'home.tsx'), 'utf8')
   assert.match(home, /const \{ status, authReady, user \} = useAuth\(\)/)
   assert.match(home, /resolveHomeIdentity\(user\)/)
-  assert.match(home, /Avatar uri=\{identity\.avatarUrl\} label=\{identity\.nickname\}/)
+  assert.match(home, /Avatar uid=\{user\?\.uid\} uri=\{identity\.avatarUrl\} label=\{identity\.nickname\}/)
   assert.match(home, /testID="home-user-nickname"/)
   assert.match(home, /testID="home-user-uid"/)
   assert.match(home, /numberOfLines=\{1\}[^\n]*headerNickname/)

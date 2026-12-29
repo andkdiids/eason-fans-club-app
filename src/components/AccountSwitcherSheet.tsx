@@ -91,7 +91,7 @@ export function AccountSwitcherSheet({ visible, onClose }: { visible: boolean; o
               return (
                 <View key={account.id} style={[styles.accountRow, { borderColor: theme.colors.border }]} testID={`saved-account-${account.id}`}>
                   <Pressable accessibilityRole="button" accessibilityLabel={`${account.nickname || '用户'}，UID ${formatPublicUid(account.uid)}${isCurrent ? '，当前' : ''}${account.needsRelogin ? '，需要重新登录' : ''}`} disabled={isCurrent || Boolean(busyId)} onPress={() => void selectAccount(account.id, account.needsRelogin)} style={styles.accountSelect}>
-                    <Avatar label={account.nickname} size={46} uri={account.avatarUrl} />
+                    <Avatar uid={account.uid} label={account.nickname} size={46} uri={account.avatarUrl} />
                     <View style={styles.identity}>
                       <Text numberOfLines={1} style={[styles.nickname, { color: theme.colors.text }]}>{account.nickname || '未设置昵称'}</Text>
                       <Text style={[styles.uid, { color: theme.colors.textMuted }]}>UID {formatPublicUid(account.uid)}</Text>

@@ -132,7 +132,7 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
         testID={`plaza-author-${post.id}`}
         style={styles.author}
       >
-        <Avatar label={displayName} size={18} uri={post.author.avatarUrl || post.author.profile?.avatarUrl || post.author.Profile?.avatarUrl} />
+        <Avatar uid={post.author.uid} label={displayName} size={18} uri={post.author.avatarUrl || post.author.profile?.avatarUrl || post.author.Profile?.avatarUrl} />
         <Text numberOfLines={1} ellipsizeMode="tail" style={[styles.authorName, { color: theme.colors.textMuted }]}>{displayName}</Text>
       </Pressable>
       <View style={styles.likeArea}>

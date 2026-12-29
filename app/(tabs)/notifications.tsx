@@ -111,7 +111,7 @@ export default function NotificationsScreen() {
         renderItem={({ item }) => {
           const body = item.replyPreview || item.content || item.title
           return <Pressable onPress={(event) => openNotification(item, event.timeStamp)} style={({ pressed }) => [styles.item, { backgroundColor: item.isRead ? theme.colors.background : theme.colors.surface, borderColor: theme.colors.border, opacity: pressed ? 0.75 : 1 }]}>
-            <Avatar label={item.actorName || item.typeLabel || '通知'} size={40} uri={item.actorAvatarUrl} />
+            <Avatar uid={item.actorUid} label={item.actorName || item.typeLabel || '通知'} size={40} uri={item.actorAvatarUrl} />
             <View style={styles.itemBody}><View style={styles.itemTop}><Text style={[styles.itemTitle, { color: theme.colors.text }]}>{item.title || item.typeLabel || '通知'}</Text>{!item.isRead ? <View style={[styles.dot, { backgroundColor: theme.colors.accent }]} /> : null}</View><Text numberOfLines={3} style={[styles.itemText, { color: theme.colors.textMuted }]}>{body}</Text><Text style={[styles.itemDate, { color: theme.colors.textMuted }]}>{formatServerDate(item.createdAt)}</Text></View>
           </Pressable>
         }}

@@ -43,6 +43,6 @@ test('tab order, route handling, tinting, and Profile avatar behavior remain unc
   assert.deepEqual(names.slice(0, 5), ['easmusic', 'index', 'home', 'active-syndrome', 'profile'])
   assert.match(layout, /<Tabs\.Screen name="active-syndrome" options=\{\{ title: '活跃症', tabBarLabel: '活跃症' \}\}/)
   assert.match(bar, /const color = focused \? theme\.colors\.text : theme\.colors\.textMuted/)
-  assert.match(bar, /<Avatar uri=\{avatarUrl\} label=\{userLabel\} size=\{24\} \/>/)
+  assert.match(bar, /<Avatar uid=\{userUid\} uri=\{avatarUrl\} label=\{userLabel\} size=\{24\} \/>/)
   assert.match(bar, /onPress=\{activeDoubleAction \? undefined : onSingle\}/)
 })

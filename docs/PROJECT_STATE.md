@@ -179,3 +179,8 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 - Reject a successful response from an old account after session generation changes, including a transport/body parser that ignores abort. Preserve native Bearer refresh and retry semantics.
 - Protect the profile picker and save, feedback preparation/picker, post and Live Photo attachment picker, topic proof loops, concert photos and voice file read from an intervening account switch. No upload format, reward, or server permission change.
 - 118 targeted native regressions including actual local HTTP draft lifecycle; TypeScript and scoped ESLint pass. Seven upload response race cases were simulated, not a real-device upload acceptance. Server profile/voice ingress correction is independent. Beethoven account-bound drafts and studio JSON save remain separate work. This candidate is not in Beta.52.
+## Android avatar frames — independent draft (2026-12-30)
+
+- Native collection, official offer and creator-market browsing; confirmed equipment, paid/series confirmation, account-scoped stored purchase intent and same-key receipt recovery. Uses existing Web transactional rules; no local balance or ownership mutation.
+- Batched public equipped-frame display and original PNG layers, non-square source geometry, enlarged animated PNG preview and reduced-motion handling. Native built-in particle/mask effects parity, creator authoring and revenue surfaces remain pending; no claim of complete release.
+- New authenticated Web routes are independently staged; actual cross-account MySQL/HTTP, purchase/series concurrency, emulator UI and official signed release are required before publication.

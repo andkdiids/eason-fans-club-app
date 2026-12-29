@@ -22,7 +22,7 @@ export function PostCard({ post, onPress }: PostCardProps) {
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.card, { backgroundColor: theme.colors.background, borderColor: theme.colors.border, opacity: pressed ? 0.78 : 1 }]}>
       <View style={styles.authorRow}>
         <Pressable disabled={!post.author.uid} onPress={(event) => { event.stopPropagation(); const route = profileRouteForUid(post.author.uid); if (route) router.push(route) }} style={styles.authorIdentity}>
-          <Avatar label={post.author.nickname} size={20} uri={authorAvatar(post)} />
+          <Avatar uid={post.author.uid} label={post.author.nickname} size={20} uri={authorAvatar(post)} />
           <View style={styles.authorText}>
             <Text numberOfLines={1} style={[styles.author, { color: theme.colors.text }]}>{post.author.nickname}</Text>
             <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(post.createdAt)}</Text>

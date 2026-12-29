@@ -75,7 +75,7 @@ function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManage
   return (
     <View style={[styles.comment, { borderColor: theme.colors.border }]}>
       <View style={styles.commentHead}>
-        <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View></Pressable>
+        <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar uid={reply.author.uid} label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View></Pressable>
         {reply.isPinned ? <Text style={[styles.pinned, { color: theme.colors.accent }]}>置顶</Text> : null}
       </View>
       <CommentContent content={reply.content} stickerUrl={reply.stickerUrl} />
@@ -420,7 +420,7 @@ export default function PostDetailScreen() {
           style={styles.authorAvatarTarget}
           testID="post-detail-author-avatar"
         >
-          <Avatar label={post.author.nickname} size={46} uri={authorAvatar(post)} />
+          <Avatar uid={post.author.uid} label={post.author.nickname} size={46} uri={authorAvatar(post)} />
         </Pressable>
         <Pressable
           accessibilityRole="button"

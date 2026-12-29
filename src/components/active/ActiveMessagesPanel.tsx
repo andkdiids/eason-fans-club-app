@@ -72,7 +72,7 @@ export function ActiveMessagesPanel({ active }: { active: boolean }) {
           } })}
           style={({ pressed }) => [styles.row, { borderBottomColor: theme.colors.border, opacity: pressed ? 0.7 : 1 }]}
         >
-          <Avatar label={item.otherUser.name} uri={item.otherUser.avatarUrl} size={48} />
+          <Avatar uid={item.otherUser.uid} label={item.otherUser.name} uri={item.otherUser.avatarUrl} size={48} />
           <View style={styles.rowCopy}>
             <View style={styles.rowTop}>
               <Text numberOfLines={1} style={[styles.name, { color: theme.colors.text }]}>{item.otherUser.name}</Text>

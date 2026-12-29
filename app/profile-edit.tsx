@@ -171,6 +171,7 @@ function ProfileEditAccount() {
               <Pressable accessibilityRole="button" disabled={saving || uploading !== null || !profile.nickname.trim()} onPress={() => void save()} style={[styles.saveButton, { backgroundColor: theme.colors.accent, opacity: saving || uploading !== null || !profile.nickname.trim() ? 0.55 : 1 }]}>
                 {saving ? <ActivityIndicator color={theme.colors.background} /> : <Text style={{ color: theme.colors.background, fontWeight: '700' }}>保存资料</Text>}
               </Pressable>
+              <Pressable accessibilityRole="button" disabled={saving||uploading!==null} onPress={()=>router.push('/avatar-frames')} style={{minHeight:44,alignItems:'center',justifyContent:'center',borderWidth:StyleSheet.hairlineWidth,borderColor:theme.colors.border,borderRadius:8,marginTop:8}}><Text style={{color:theme.colors.accent,fontWeight:'700'}}>我的头像框 · 领取与兑换</Text></Pressable>
             </ScrollView>
           )}
         </View>

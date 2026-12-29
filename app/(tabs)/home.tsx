@@ -275,7 +275,7 @@ export default function HomeScreen() {
               <Animated.View style={[styles.themeIconSlot, themeButtonFeedbackStyle]}><ThemeToggleGlyph isDark={theme.isDark} color={theme.colors.textMuted} /></Animated.View>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel={`打开${identity.nickname}的个人资料，${identity.uidLabel}`} onPress={() => router.push('/profile')} style={styles.headerAvatar} testID="home-profile-link">
-              <Avatar uri={identity.avatarUrl} label={identity.nickname} size={32} />
+              <Avatar uid={user?.uid} uri={identity.avatarUrl} label={identity.nickname} size={32} />
               <View style={styles.headerIdentityCopy}>
                 <Text numberOfLines={1} style={[styles.headerNickname, { color: theme.colors.text }]} testID="home-user-nickname">{identity.nickname}</Text>
                 <Text numberOfLines={1} style={[styles.headerUid, { color: theme.colors.textMuted }]} testID="home-user-uid">{identity.uidLabel}</Text>
