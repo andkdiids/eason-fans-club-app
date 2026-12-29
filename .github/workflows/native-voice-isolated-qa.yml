@@ -1,0 +1,94 @@
+name: Native voice isolated Android QA
+on:
+  push:
+    branches: [qa/native-voice-integrated-20261229]
+permissions:
+  contents: read
+jobs:
+  isolated-voice:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build strictly isolated QA package with exact production voice code
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = qa/native-voice-integrated-20261229
+          git diff --exit-code 994d67c78c34b50786fda63070e3e2815da62b80 -- app src modules package.json package-lock.json
+          [[ "${RUNNER_ENVIRONMENT:-}" == github-hosted && "${RUNNER_OS:-}" == Linux && "${GITHUB_ACTIONS:-}" == true ]]
+          df -h "$GITHUB_WORKSPACE"
+          for path in /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /usr/lib/google-cloud-sdk; do
+            if [[ -d "$path" && ! -L "$path" ]]; then sudo rm -rf -- "$path"; fi
+          done
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng ffmpeg
+          npm ci --include=dev
+          python3 qa-voice/prepare.py
+          npx expo prebuild --platform android --no-install
+          # This QA-only disposable release permits run-as to export synthetic samples;
+          # it has a distinct package and is never signed with the production key.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("android/app/build.gradle")
+          s=p.read_text()
+          anchor="        release {"
+          start=s.index("    buildTypes {")
+          i=s.index(anchor,start)+len(anchor)
+          p.write_text(s[:i]+"\n            debuggable true"+s[i:])
+          PY
+          ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease -PreactNativeArchitectures=x86_64
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          aapt=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)
+          "$aapt" dump badging "$apk" | grep "^package: name='fans.ecfc.app.voiceqa'"
+          mkdir -p "$RUNNER_TEMP/voice-evidence"
+          sha256sum "$apk" > "$RUNNER_TEMP/voice-evidence/qa-apk-sha.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/voice-evidence/qa-source.txt"
+      - name: Run real AOSP Android with offline speech fixtures and existing recorder
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/voice-evidence"
+          serial=emulator-5580
+          test -c /dev/kvm
+          sudo chmod 666 /dev/kvm
+          sdkman=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$(dirname "$sdkman"):$PATH"
+          img='system-images;android-34;default;x86_64'
+          if [[ ! -f "$ANDROID_HOME/system-images/android-34/default/x86_64/system.img" ]]; then "$sdkman" --install "$img"; fi
+          echo no | "$(dirname "$sdkman")/avdmanager" create avd --force --name ecfc-voice-qa --package "$img" --device pixel_2
+          cfg="$HOME/.android/avd/ecfc-voice-qa.avd/config.ini"
+          sed -i -E '/^hw\.(lcd\.(width|height|density))=/d' "$cfg"
+          printf '\nhw.lcd.width=390\nhw.lcd.height=800\nhw.lcd.density=160\n' >> "$cfg"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ecfc-voice-qa -port 5580 -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none -memory 3072 -cores 2 > "$d/emulator.log" 2>&1 </dev/null &
+          emu=$!
+          trap 'if kill -0 "$emu" 2>/dev/null; then kill "$emu" 2>/dev/null || true; fi' EXIT
+          timeout 180 adb -s "$serial" wait-for-device
+          timeout 180 bash -c 'until [[ "$(adb -s emulator-5580 shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          timeout 90 adb -s "$serial" install -r android/app/build/outputs/apk/release/app-release.apk
+          adb -s "$serial" shell input keyevent 82
+          adb -s "$serial" logcat -v threadtime > "$d/logcat.txt" 2>&1 &
+          adb -s "$serial" shell am start -W -n fans.ecfc.app.voiceqa/.MainActivity | tee "$d/launch.txt"
+          python3 qa-voice/record.py "$d"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: voice-isolated-android-qa-evidence
+          path: ${{ runner.temp }}/voice-evidence
+          if-no-files-found: warn
+          retention-days: 3
