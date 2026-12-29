@@ -73,9 +73,9 @@ function useBadgeMuseumMotion(id){
 const root=createRoot(document.getElementById('root'))
 function Surface({state}){
  const {theme,prizes,draw,borrowedId,session,receipt,duplicateTotal,duplicateRequired,...props}=state
- const visual=useMemo(()=>readCdVisual({theme}).theme,[JSON.stringify(theme)])
- const ordered=useMemo(()=>prizes,[JSON.stringify(prizes)])
- const results=useMemo(()=>draw,[JSON.stringify(draw)])
+ const visual=useMemo(()=>readCdVisual({theme}).theme,[theme])
+ const ordered=useMemo(()=>prizes,[prizes])
+ const results=useMemo(()=>draw,[draw])
  useEffect(()=>{
    if(!state.empty)return
    const update=()=>{
@@ -109,11 +109,24 @@ function Surface({state}){
     onClose={close} onContinue={close}/>,document.body):null}
  </>
 }
-let currentSession
-window.present=state=>{
-  if(currentSession!==state.session) motionAssets.clear()
-  rackPanAllowed=!state.full&&!state.waiting&&!state.paused
+let currentSession,currentState,currentRevision=-1,controlSeq=0,pendingControl
+const renderPresentation=()=>{
+  rackPanAllowed=!currentState.full&&!currentState.waiting&&!currentState.paused
   if(!rackPanAllowed)endRackPan()
+  root.render(<Surface state={currentState}/>)
+}
+window.present=(state,revision)=>{
+  if(!Number.isSafeInteger(revision)||revision<=currentRevision)return
+  if(currentSession!==state.session) motionAssets.clear()
+  // Equal content in a full refresh retains stable references and the existing draw timeline.
+  if(currentState)for(const key of ['theme','prizes','draw'])if(JSON.stringify(currentState[key])===JSON.stringify(state[key]))state[key]=currentState[key]
+  currentRevision=revision;controlSeq=0
+  currentState={...state,scrolling:state.scrolling===true,paused:state.paused===true}
+  if(pendingControl&&pendingControl.revision===revision&&pendingControl.control.session===state.session){
+    controlSeq=pendingControl.seq
+    currentState={...currentState,scrolling:pendingControl.control.scrolling===true,paused:pendingControl.control.paused===true}
+  }
+  if(pendingControl&&pendingControl.revision<=revision)pendingControl=null
   document.documentElement.dataset.full=state.full?'true':'false'
   document.documentElement.dataset.theme=state.dark?'dark':'light'
   if(state.viewport){
@@ -124,7 +137,22 @@ window.present=state=>{
    document.documentElement.style.setProperty('--rack-full-scale',String(Math.max(1.16,target/nominal)))
   }
   currentSession=state.session
-  root.render(<Surface state={state}/>)
+  renderPresentation()
+}
+// Small scoped control updates preserve the existing prize objects, receipt,
+// motion asset map and exact viewport, and never perform another viewport ack.
+window.presentation=(control,revision,seq)=>{
+  if(!control||typeof control.paused!=='boolean'||typeof control.scrolling!=='boolean'||typeof control.session!=='string'||!Number.isSafeInteger(revision)||!Number.isSafeInteger(seq)||seq<=0||revision<currentRevision)return
+  if(!currentState||revision>currentRevision){
+    if(!pendingControl||revision>pendingControl.revision||(revision===pendingControl.revision&&seq>pendingControl.seq))pendingControl={control,revision,seq}
+    return
+  }
+  if(control.session!==currentSession||seq<=controlSeq)return
+  controlSeq=seq
+  const paused=control.paused===true,scrolling=control.scrolling===true
+  if(paused===currentState.paused&&scrolling===currentState.scrolling)return
+  currentState={...currentState,paused,scrolling}
+  renderPresentation()
 }
 window.dismissReceipt=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
 window.motion=(id,url,session)=>{if(!session||session!==currentSession)return;motionAssets.set(id,url);window.dispatchEvent(new Event('motion:'+id))}

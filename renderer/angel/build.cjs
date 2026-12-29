@@ -26,6 +26,7 @@ const source = [
   read('draw-optics.ts.source').replace('__DRAW_DISC_OPTICS__', 'data:image/webp;base64,' + fs.readFileSync(path.resolve('renderer/angel/draw-disc-optics.webp')).toString('base64')),
 
   fs.readFileSync(path.resolve('src/lib/angel-rack-orbit.ts'),'utf8'),
+  'function writeStyle(style,name,value){if(style&&style.getPropertyValue(name)!==value)style.setProperty(name,value)}',
   part(430)
     .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ initialCursor = 0, onCursor, empty, scrolling = false, title')
     .replace('const [index, setIndex] = useState(0)', 'const [index, setIndex] = useState(initialCursor); useEffect(() => onCursor?.(index), [index, onCursor])')
@@ -38,8 +39,9 @@ const source = [
     .replace('<div className={css.lens} ref={lens} />', '</div><div className={css.lens} ref={lens} /><canvas className={css.drawDiscPlane} ref={drawOpticsCanvas} aria-hidden="true" />')
     .replace("a?.setProperty('--award', String(shown))", "paintDrawOptics(drawOpticsCanvas.current, jewel.current, active, hinge, lift, Math.max(0, seconds - timing.open) * 228 * theme.spin, 1 - shown * .80); a?.setProperty('--award', String(shown))")
     .replace('detailStill={i === index', 'emptyDisc={empty===prize.id} detailStill={i === index')
-    .replace('element.clientWidth * dpr','surface.clientWidth * dpr')
-    .replace('element.clientHeight * dpr','surface.clientHeight * dpr')
+    .replace(/(cam|styles|j|a|transportStyle)\?\.setProperty\(/g,(_, name)=>'writeStyle('+name+',')
+    .replace('surface.width = Math.ceil(element.clientWidth * dpr)','const pixelWidth=Math.ceil(surface.clientWidth*dpr); if(surface.width!==pixelWidth)surface.width=pixelWidth')
+    .replace('surface.height = Math.ceil(element.clientHeight * dpr)','const pixelHeight=Math.ceil(surface.clientHeight*dpr); if(surface.height!==pixelHeight)surface.height=pixelHeight')
     .replace('observer.observe(element)\n    return () => observer.disconnect()','observer.observe(element)\n    observer.observe(surface)\n    return () => observer.disconnect()'),
   read('surface.jsx.source').replace('/* portal */',read('award.tsx.source')),
 ].join('\n')

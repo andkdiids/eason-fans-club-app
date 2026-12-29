@@ -64,7 +64,7 @@ test('accept Android WebMessageListener origin and exact local document only', (
 
 test('shelf lengths resolve against the phone viewport, not inset WebView width', () => {
   assert.ok(stageHTML.includes('calc(45.5 * var(--phone-vw, 1vw))'))
-  assert.ok(bridge.includes('viewport.phoneWidth / 100'))
+  assert.ok(bridge.includes('viewHeight,phoneWidth}=viewport')); assert.ok(bridge.includes('phoneWidth / 100'))
 })
 
 test('reviewed foil stencils are byte-identical local PNGs, never relative network requests', () => {
