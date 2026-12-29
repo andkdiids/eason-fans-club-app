@@ -1,7 +1,7 @@
-name: V11 isolated Android scroll and orbit QA targeted retry
+name: V11 isolated Android direct rack gesture check
 on:
   push:
-    branches: [qa/angel-v11-scroll-orbit]
+    branches: [qa/angel-v11-direct-gesture]
 permissions:
   contents: read
   actions: read
@@ -11,12 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - width: 360
-            count: 5
           - width: 390
             count: 1
-          - width: 360
-            count: 10
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -38,7 +34,7 @@ jobs:
       - name: Verify exact isolated QA source and APK
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = qa/angel-v11-scroll-orbit
+          test "$GITHUB_REF_NAME" = qa/angel-v11-direct-gesture
           git diff --exit-code 2228066fb6ff8832aa1c990cd62a7492327b82c8 -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts src/lib/angel-rack-orbit.ts src/lib/angel-stage-layout.ts
           mkdir -p "$RUNNER_TEMP/v10-evidence"
           apk=android/app/build/outputs/apk/release/app-release.apk
@@ -96,12 +92,12 @@ jobs:
           timeout 12 adb -s "$serial" get-state | tee "$d/device.txt"
           timeout 15 adb -s "$serial" shell dumpsys activity top > "$d/activity.txt" || true
           python3 -c "from PIL import Image" || python3 -m pip install --disable-pip-version-check Pillow==11.3.0
-          python3 qa-v10/record.py "$d"
+          python3 qa-v10/gesture.py "$d"
       - name: Retain QA evidence (never an official APK)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v11-android-orbit-qa-evidence-${{ matrix.width }}-${{ matrix.count }}
+          name: v11-direct-gesture-evidence
           path: ${{ runner.temp }}/v10-evidence
           if-no-files-found: warn
           retention-days: 3
