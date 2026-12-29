@@ -114,7 +114,7 @@ export default function ShunMasterScreen() {
 }
 
 function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
-  const { record, side: initialSide, letter: letterParam, captureLetter: captureLetterParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string; captureLetter?: string }>()
+  const { record, side: initialSide, letter: letterParam, captureLetter: captureLetterParam, items: itemsParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string; captureLetter?: string; items?: string }>()
   const theme = useAppTheme()
   const router = useRouter()
   const reducedMotion = useReducedMotion()
@@ -149,7 +149,7 @@ function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
   const locked = useRef(false)
   const [requestId, setRequestId] = useState<string | null>(null)
   const [box, setBox] = useState<ShunBox>()
-  const [boxMode, setBoxMode] = useState<'box' | 'attack'>()
+  const [boxMode, setBoxMode] = useState<'box' | 'attack' | undefined>(() => itemsParam === '1' ? 'box' : undefined)
   const [boxError, setBoxError] = useState('')
   const [boxFeedback, setBoxFeedback] = useState('')
   const inventorySequence = useRef(0)

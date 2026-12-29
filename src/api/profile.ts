@@ -189,8 +189,8 @@ export class ProfileApi {
     return this.client.post<{ url: string; mimeType: string }>('/api/uploads/profile-image', form, { authenticated: true })
   }
 
-  recordView(entityType: ProfileHistoryEntityType, entityId: string) {
-    return this.client.post<{ ok: boolean }>('/api/profile/view-history', { entityType, entityId }, { authenticated: true })
+  recordView(entityType: ProfileHistoryEntityType, entityId: string, browsePermit?: string) {
+    return this.client.post<{ ok: boolean }>('/api/profile/view-history', { entityType, entityId, ...(browsePermit ? { browsePermit } : {}) }, { authenticated: true })
   }
 
   viewHistory(options: { entityType?: ProfileHistoryEntityType; query?: string; page?: number } = {}) {

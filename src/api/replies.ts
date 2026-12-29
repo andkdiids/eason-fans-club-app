@@ -19,7 +19,7 @@ export type ReplyCreateResponse = {
 }
 
 export const repliesApi = {
-  list: (postId: string, options: { page?: number; pageSize?: number; sort?: ReplySort; direction?: 'asc' | 'desc'; topicStatus?: TopicReviewFilter } = {}) => {
+  list: (postId: string, options: { page?: number; pageSize?: number; sort?: ReplySort; direction?: 'asc' | 'desc'; topicStatus?: TopicReviewFilter; focus?: string } = {}) => {
     const params = new URLSearchParams({
       page: String(options.page ?? 1),
       pageSize: String(options.pageSize ?? 20),
@@ -27,6 +27,7 @@ export const repliesApi = {
       direction: options.direction ?? 'asc',
     })
     if (options.topicStatus && options.topicStatus !== 'ALL') params.set('topicStatus', options.topicStatus)
+    if (options.focus && /^[A-Za-z0-9_-]{1,191}$/.test(options.focus)) params.set('focus', options.focus)
     return apiClient.get<PostReplyPageResponse>(`/api/posts/${encodeURIComponent(postId)}/replies?${params.toString()}`, { authenticated: true })
   },
   create: (postId: string, content: string, parentId?: string | null, voiceResourceId?: string) => apiClient.post<ReplyCreateResponse>(

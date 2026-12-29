@@ -8,6 +8,7 @@ import { ScopedPostCoverImage } from '@/src/components/ScopedPostCoverImage'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { useAppTheme } from '@/src/theme'
+import { useAuth } from '@/src/auth/AuthProvider'
 
 const CATEGORIES: readonly { id: 'ALL' | ProfileHistoryEntityType; label: string }[] = [
   { id: 'ALL', label: '全部' },
@@ -33,11 +34,19 @@ function HistoryHeaderIcon({ kind, color }: { kind: 'back' | 'search' | 'close';
 
 type HistoryOrigin = { x: number; y: number; width: number; height: number }
 
-export function ProfileHistoryContent({ onClose, fullScreenOverlay = false }: {
+type HistoryProps = {
   originOverride?: HistoryOrigin
   onClose?: () => void
   fullScreenOverlay?: boolean
-}) {
+}
+
+export function ProfileHistoryContent(props: HistoryProps) {
+  const { user, sessionGeneration } = useAuth()
+  // Never keep another account's old list or pending search results in this overlay.
+  return <AccountHistoryContent key={(user?.id ?? '') + ':' + sessionGeneration} {...props} />
+}
+
+function AccountHistoryContent({ onClose, fullScreenOverlay = false }: HistoryProps) {
   const theme = useAppTheme()
   const router = useRouter()
   const insets = useSafeAreaInsets()
@@ -112,6 +121,7 @@ export function ProfileHistoryContent({ onClose, fullScreenOverlay = false }: {
 
   useEffect(() => {
     void fetchPage(1, false)
+    return () => { requestId.current += 1 }
   }, [fetchPage])
 
   useEffect(() => subscribePostMutations((event) => {

@@ -108,7 +108,7 @@ test('post and comment reply notifications retain post navigation', () => {
     assert.equal(target.targetKind, 'post')
     assert.deepEqual(target.route, {
       pathname: '/post/[postId]',
-      params: { postId: link.includes('post-1') ? 'post-1' : 'post-2' },
+      params: link.includes('post-1') ? { postId: 'post-1', comments: '1' } : { postId: 'post-2', focus:'comment-1' },
     })
   }
 })

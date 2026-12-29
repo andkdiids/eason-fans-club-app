@@ -70,7 +70,7 @@ test('Profile API maps each operation to the current authenticated routes and pa
   await api.deletePostCollection('group/1')
   await api.addPostToCollection('group/1', 'post/1')
   await api.removePostFromCollection('group/1', 'post/1')
-  await api.recordView('POST', 'post/1')
+  await api.recordView('POST', 'post/1', 'detail-bound-permit')
   await api.viewHistory({ entityType: 'POST', query: '现场', page: 2 })
   await api.privacy()
   await api.updatePrivacy({ showFavorites: false })
@@ -112,7 +112,7 @@ test('Profile API maps each operation to the current authenticated routes and pa
   ])
 
   assert.deepEqual(calls[13]?.body, { groupId: null, expectedGroupId: 'group/1' })
-  assert.deepEqual(calls[14]?.body, { entityType: 'POST', entityId: 'post/1' })
+  assert.deepEqual(calls[14]?.body, { entityType: 'POST', entityId: 'post/1', browsePermit: 'detail-bound-permit' })
   assert.deepEqual(calls[17]?.body, { showFavorites: false })
   assert.deepEqual(calls[23]?.body, { nickname: '新名字', bio: '简介' })
   assert.equal(calls[24]?.body, form)
