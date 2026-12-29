@@ -1,4 +1,4 @@
-name: V11 isolated Android scroll and orbit QA
+name: V11 isolated Android scroll and orbit QA targeted retry
 on:
   push:
     branches: [qa/angel-v11-scroll-orbit]
@@ -6,54 +6,17 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build-qa:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 35
-    env:
-      CI: '1'
-      EXPO_NO_TELEMETRY: '1'
-      EXPO_PUBLIC_API_BASE_URL: http://127.0.0.1:9
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 24
-          cache: npm
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Build exactly the revised V10 code with isolated fixture
-        run: |
-          set -euo pipefail
-          test "$GITHUB_REF_NAME" = qa/angel-v11-scroll-orbit
-          git diff --exit-code 2228066fb6ff8832aa1c990cd62a7492327b82c8 -- src/components/AngelGiftScreen.tsx src/components/angel-gift renderer/angel src/api/angel-gift.ts src/lib/angel-rack-orbit.ts src/lib/angel-stage-layout.ts
-          npm ci --include=dev
-          python3 qa-v10/prepare.py
-          npx expo prebuild --platform android --no-install
-          ./android/gradlew -p android --no-daemon --console=plain :app:assembleRelease -PreactNativeArchitectures=x86_64
-          mkdir -p "$RUNNER_TEMP/v10-build"
-          cp android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/v10-build/app-release.apk"
-          cd "$RUNNER_TEMP/v10-build"
-          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
-          "$aapt" dump badging app-release.apk | grep "^package: name='fans.ecfc.app.anywhereqa'" | tee qa-package.txt
-          sha256sum app-release.apk | tee qa-apk-sha.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: v11-isolated-QA-APK-NOT-OFFICIAL
-          path: ${{ runner.temp }}/v10-build
-          if-no-files-found: error
-          retention-days: 2
   isolated-emulator:
-    needs: build-qa
     strategy:
       fail-fast: false
       matrix:
-        width: [360, 390]
-        count: [1, 5, 10]
+        include:
+          - width: 360
+            count: 5
+          - width: 390
+            count: 1
+          - width: 360
+            count: 10
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
@@ -65,10 +28,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Retrieve the exact isolated APK built once in this run
+      - name: Retrieve the exact isolated APK from the successful original build
         uses: actions/download-artifact@v4
         with:
           name: v11-isolated-QA-APK-NOT-OFFICIAL
+          run-id: 52452942331
+          github-token: ${{ github.token }}
           path: android/app/build/outputs/apk/release
       - name: Verify exact isolated QA source and APK
         run: |
@@ -78,6 +43,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/v10-evidence"
           apk=android/app/build/outputs/apk/release/app-release.apk
           (cd android/app/build/outputs/apk/release && sha256sum -c qa-apk-sha.txt)
+          echo "15eb1faac9464354cf9894767216eaa79007cc21a8652ce4253256bf527064b6  $apk" | sha256sum -c -
           aapt="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -1)"
           "$aapt" dump badging "$apk" | grep "^package: name='fans.ecfc.app.anywhereqa'" | tee "$RUNNER_TEMP/v10-evidence/qa-package.txt"
           sha256sum "$apk" | tee "$RUNNER_TEMP/v10-evidence/qa-apk-sha.txt"
@@ -129,6 +95,7 @@ jobs:
           done
           timeout 12 adb -s "$serial" get-state | tee "$d/device.txt"
           timeout 15 adb -s "$serial" shell dumpsys activity top > "$d/activity.txt" || true
+          python3 -c "from PIL import Image" || python3 -m pip install --disable-pip-version-check Pillow==11.3.0
           python3 qa-v10/record.py "$d"
       - name: Retain QA evidence (never an official APK)
         if: always()

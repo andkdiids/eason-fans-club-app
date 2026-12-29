@@ -1,4 +1,5 @@
 import pathlib,sys,subprocess,time,re,xml.etree.ElementTree as ET, json, os
+from PIL import Image
 dest=pathlib.Path(sys.argv[1]);dest.mkdir(parents=True,exist_ok=True)
 ADB=["adb","-s","emulator-5580"]
 def adb(*args, timeout=35, check=True):
@@ -36,6 +37,34 @@ def draw_bounds(root,suffix):
             b=[int(v) for v in re.findall(r"\d+",a["bounds"])]
             if len(b)==4 and b[3]>b[1]:return b
     raise RuntimeError("draw control missing: "+suffix)
+
+def visual_return_offset(before_path, after_path, bounds):
+    # UiAutomator waits for a completely idle accessibility tree. A visible
+    # WebView may stay animated; use three real native button pixel templates
+    # instead, based on the pre-draw accessibility bounds (never fixed coords).
+    with Image.open(before_path) as image: before=image.convert('RGB')
+    with Image.open(after_path) as image: after=image.convert('RGB')
+    assert before.size==after.size, 'screenshot viewport differs'
+    a,b=before.load(),after.load()
+    width,height=before.size
+    points=[]
+    for x1,y1,x2,y2 in bounds:
+        assert 0<=x1<x2<=width and 80<=y1<y2<=height-80, 'unsafe button bounds'
+        assert x2-x1>=40 and y2-y1>=30, 'button template too small'
+        points.extend((x,y,a[x,y]) for y in range(y1+6,y2-6,2) for x in range(x1+6,x2-6,2))
+    candidates=[]
+    for delta in range(-80,81):
+        total=0
+        for x,y,rgb in points:
+            current=b[x,y+delta]
+            total+=sum(abs(v-w) for v,w in zip(rgb,current))
+        candidates.append((total/(len(points)*3),delta))
+    candidates.sort()
+    best,delta=candidates[0]
+    second=candidates[1][0]
+    assert best<=3 and second-best>=5, f'button template ambiguous: {candidates[:5]}'
+    assert abs(delta)<=5, f'draw changed vertical scroll offset: {delta}'
+    return delta,best,second
 
 def wait_tap(text,name,tries=5):
     for i in range(tries):
@@ -77,6 +106,8 @@ for n in [int(os.environ["QA_COUNT"])]:
             capture(name+"-scroll-down")
             root=dump(name+"-scroll-down")
             before=draw_bounds(root,suffix)
+            template_bounds=[draw_bounds(root,key) for key in ['angel-gift-draw','angel-gift-draw-5','angel-gift-draw-10']]
+            capture(name+'-template-before')
             assert up[1]<initial[1]-15 and before[1]>up[1]+10,"vertical scrolling did not move the list in both directions"
             assert tap_by(root,suffix=suffix), "draw button not found"
             if n!=1:wait_tap("\u786e\u8ba4\u62bd\u53d6",name+"-confirmation")
@@ -91,17 +122,21 @@ for n in [int(os.environ["QA_COUNT"])]:
             time.sleep(2)
             capture(name+"-returned")
             # The five-draw button must remain at the pre-draw user's scroll offset.
-            after_root=dump(name+"-returned")
-            after=draw_bounds(after_root,suffix)
-            assert abs(after[1]-before[1])<=5,"draw changed vertical scroll offset: "+str((before,after))
-            assert tap_by(after_root,suffix="angel-gift-draw-5"),"returned controls missing"
+            # The last run showed zero pixel drift for all six scenarios, but
+            # returned UI hierarchy timed out in three. Test the real viewport
+            # with the three distinct native controls, then independently prove
+            # the returned control is interactive by opening its confirmation.
+            delta,best,second=visual_return_offset(dest/(name+'-template-before.png'),dest/(name+'-returned.png'),template_bounds)
+            after=[before[0],before[1]+delta,before[2],before[3]+delta]
+            x1,y1,x2,y2=template_bounds[1]
+            adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2+delta))
             time.sleep(2)
             capture(name+"-unlocked-immediate")
             confirm=dump(name+"-unlocked-confirmation")
             assert any(a.attrib.get("enabled")=="true" and "\u786e\u8ba4\u62bd\u53d6" in [a.attrib.get("text"),a.attrib.get("content-desc")] for a in confirm.iter("node")), "draw controls not unlocked"
             capture(name+"-unlocked")
             adb("shell","input","keyevent","4")
-            records.append({"width":width,"count":n,"receiptAndClose":True,"unlockedConfirmation":True,"scrollUpDown":True,"before":before,"after":after,"verticalOffsetDelta":after[1]-before[1]})
+            records.append({"width":width,"count":n,"receiptAndClose":True,"unlockedConfirmation":True,"scrollUpDown":True,"before":before,"after":after,"verticalOffsetDelta":after[1]-before[1],"returnTemplateMAE":best,"returnNextBestMAE":second,"returnTemplateCount":3})
         finally:
             # Limit to own adb screenrecord process; no global kill or production data.
             try:proc.wait(timeout=97)
