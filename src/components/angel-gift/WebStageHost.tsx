@@ -1,7 +1,5 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { View, StyleSheet, type StyleProp, type ViewStyle, useWindowDimensions } from 'react-native'
-import { useAnimatedReaction, type SharedValue } from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
 import { WebStageRenderer, type WebStageProps } from './WebStage'
 import { moveRackWithScroll, rackPlacement, rackUiTranslation, type RackGeometry as Geometry, type RackRect as Rect, type RackPanEvent } from '@/src/lib/angel-stage-layout'
 
@@ -19,11 +17,20 @@ const rackHeight=(width:number)=>Math.max(251,Math.min(278,width*.72))
 /** In idle mode the rack is a real child of the native scroll content.
  * Only the committed reveal uses the full-screen host, replacing the idle
  * renderer. Both share a cursor; never render two active stage surfaces. */
-export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;viewportRef:RefObject<View|null>;nativeScroll:SharedValue<number>;onRackDrag:(start:number,translation:number)=>void;style?:StyleProp<ViewStyle>}>(function WebStageHost({children,viewportRef,nativeScroll,onRackDrag,style},ref){
+export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;viewportRef:RefObject<View|null>;onRackDrag:(start:number,translation:number)=>void;style?:StyleProp<ViewStyle>}>(function WebStageHost({children,viewportRef,onRackDrag,style},ref){
  const root=useRef<View>(null)
  const current=useRef<Entry|null>(null),frame=useRef<number|null>(null),epoch=useRef(0),sequence=useRef(0),lastApplied=useRef(0)
  const [entry,setEntry]=useState<Entry|null>(null),[geometry,setGeometry]=useState<(Geometry&{frozen?:Rect;measuredOffset:number})|null>(null)
  const [scrolling,setScrolling]=useState(false),[rackDragging,setRackDragging]=useState(false)
+ const scrollingActive=useRef(false),geometryRef=useRef<typeof geometry>(null),visibleRef=useRef(false)
+ const [visible,setVisible]=useState(false)
+ const updateVisibility=useCallback((offset:number)=>{
+  const g=geometryRef.current,props=current.current?.props
+  const full=!!props&&(props.waiting||!!props.draws?.length)
+  const y=g?g.rack.y+rackUiTranslation(g.measuredOffset,offset,false):0
+  const next=!!g&&(full||(y<g.list.y+g.list.height&&y+g.rack.height>g.list.y))
+  if(next!==visibleRef.current){visibleRef.current=next;setVisible(next)}
+ },[])
  const [cursor,setCursor]=useState<{scope:string;index:number}>({scope:'',index:0})
  const panDispatch=useRef<(event:RackPanEvent)=>void>(()=>undefined)
  const reportCursor=useCallback((scope:string,index:number)=>{
@@ -36,14 +43,14 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
    frame.current=null
    const selected=current.current,node=root.current,list=viewportRef.current,anchor=selected?.anchor.current
    if(!selected||!node||!list||!anchor)return
-   const ticket=epoch.current,measurement=++sequence.current,scrollTicket=scrollGeneration.current,measuredOffset=nativeScroll.value
+   const ticket=epoch.current,measurement=++sequence.current,scrollTicket=scrollGeneration.current,measuredOffset=scrollOffset.current
    node.measureInWindow((x,y,width,height)=>{
     const rootRect={x,y,width,height}
     if(!valid(rootRect)||epoch.current!==ticket||current.current?.id!==selected.id)return
     list.measureInWindow((lx,ly,lw,lh)=>{
      const listRect=relative({x:lx,y:ly,width:lw,height:lh},rootRect)
      anchor.measureInWindow((ax,ay,aw,ah)=>{
-      if(epoch.current!==ticket||scrollTicket!==scrollGeneration.current||Math.abs(nativeScroll.value-measuredOffset)>.5||measurement<lastApplied.current||current.current?.id!==selected.id||!valid(listRect))return
+      if(epoch.current!==ticket||scrollTicket!==scrollGeneration.current||Math.abs(scrollOffset.current-measuredOffset)>.5||measurement<lastApplied.current||current.current?.id!==selected.id||!valid(listRect))return
       const rack=relative({x:ax,y:ay,width:aw,height:ah},rootRect)
       if(!valid(rack))return
       lastApplied.current=measurement
@@ -57,7 +64,7 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
     })
    })
   })
- },[nativeScroll,viewportRef])
+ },[viewportRef])
  const scroll=useCallback((offset:number)=>{
   if(!Number.isFinite(offset))return
   const delta=offset-scrollOffset.current
@@ -65,10 +72,11 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
   scrollOffset.current=offset
   scrollGeneration.current++
   // No React geometry updates on each list event; the native scroll content owns motion.
-  setScrolling(true)
+  updateVisibility(offset)
+  if(!scrollingActive.current){scrollingActive.current=true;setScrolling(true)}
   if(scrollTimer.current!==null)clearTimeout(scrollTimer.current)
-  scrollTimer.current=setTimeout(()=>{scrollTimer.current=null;setScrolling(false);refresh()},160)
- },[refresh])
+  scrollTimer.current=setTimeout(()=>{scrollTimer.current=null;scrollingActive.current=false;setScrolling(false);refresh()},160)
+ },[refresh,updateVisibility])
  useImperativeHandle(ref,()=>({refresh,scroll}),[refresh,scroll])
  const slot=useMemo<Slot>(()=>({
   register(next){
@@ -78,7 +86,7 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
    else {
     const wasFull=previous.props.waiting||!!previous.props.draws?.length
     const isFull=next.props.waiting||!!next.props.draws?.length
-    if(wasFull!==isFull)setGeometry(old=>old?{...old,frozen:isFull?rackPlacement(moveRackWithScroll(old,nativeScroll.value-old.measuredOffset),true).fullRack:undefined}:old)
+    if(wasFull!==isFull)setGeometry(old=>old?{...old,frozen:isFull?rackPlacement(moveRackWithScroll(old,scrollOffset.current-old.measuredOffset),true).fullRack:undefined}:old)
    }
    current.current=next;setEntry(next);refresh()
   },
@@ -86,21 +94,15 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
   refresh,
   rackPan(event){panDispatch.current(event)},
   reportCursor,
- }),[nativeScroll,refresh,reportCursor])
+ }),[refresh,reportCursor])
  useEffect(()=>()=>{epoch.current++;if(frame.current!==null)cancelAnimationFrame(frame.current);if(scrollTimer.current!==null)clearTimeout(scrollTimer.current)},[])
  const full=!!entry&&(entry.props.waiting||!!entry.props.draws?.length)
  // Freeze the draw anchor instead of moving the user's list or following residual momentum.
  const placement=geometry?rackPlacement(geometry,full,geometry.frozen):null
  const viewport=placement?.viewport
- const [visible,setVisible]=useState(false)
- // This visibility signal can arrive late without moving any rack pixels:
- // the idle renderer is physically in the native list.
- useAnimatedReaction(()=>{
-  if(!geometry)return false
-  if(full)return true
-  const y=geometry.rack.y+rackUiTranslation(geometry.measuredOffset,nativeScroll.value,false)
-  return y<geometry.list.y+geometry.list.height&&y+geometry.rack.height>geometry.list.y
- },(next,previous)=>{if(next!==previous)scheduleOnRN(setVisible,next)},[full,geometry])
+ // These measurements only pause/resume offscreen rendering and align a later reveal.
+ // The native scroll content owns every idle rack position, independently of JS.
+ useLayoutEffect(()=>{geometryRef.current=geometry;updateVisibility(scrollOffset.current)},[geometry,full,updateVisibility])
  // The bundled document owns touch routing. Its trusted, bounded vertical
  // translation uses screen coordinates; native recognizers can be cancelled
  // by a WebView child on some viewport sizes. Only the list is repositioned.
@@ -114,7 +116,7 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  const rackPan=useCallback((event:RackPanEvent)=>{
   if(event.phase==='begin'){
    cancelRackPanFrame()
-   activeRackPan.current={id:event.id,start:nativeScroll.value};setRackDragging(true);return
+   activeRackPan.current={id:event.id,start:scrollOffset.current};setRackDragging(true);return
   }
   const pan=activeRackPan.current
   if(!pan||pan.id!==event.id)return
@@ -129,7 +131,7 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
    const props=current.current?.props
    if(pending&&props&&!props.waiting&&!props.draws?.length&&!props.paused)onRackDrag(pending.start,pending.translation)
   })
- },[cancelRackPanFrame,nativeScroll,onRackDrag])
+ },[cancelRackPanFrame,onRackDrag])
  useLayoutEffect(()=>{panDispatch.current=rackPan},[rackPan])
  useEffect(()=>{if(full||!visible||entry?.props.paused){activeRackPan.current=null;cancelRackPanFrame();setRackDragging(false)}},[full,visible,entry?.props.paused,cancelRackPanFrame])
  useEffect(()=>()=>cancelRackPanFrame(),[cancelRackPanFrame])
