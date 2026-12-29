@@ -181,6 +181,7 @@ function parseDraw(value: unknown): AngelGiftDraw {
     if (!isRecord(value.badge)) throw contractError()
     badge = {
       ...(value.badge.motion === true ? { motion: true } : {}),
+      ...(typeof value.badge.serial === 'string' ? { serial:value.badge.serial } : {}),
       id: stringValue(value.badge.id),
       name: stringValue(value.badge.name),
       imageUrl: nullableString(value.badge.imageUrl),

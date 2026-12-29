@@ -1,0 +1,31 @@
+  const awardId = cdDraw?.length === 1 ? cdDraw[0].id : null
+  const awardHost = useMemo(() => {
+    if (!awardId || typeof document === 'undefined') return null
+    const host = document.createElement('div')
+    host.dataset.sharedAward = awardId
+    return host
+  }, [awardId])
+  const previousAward = useRef<{ id: string; rect: DOMRect } | null>(null)
+  const awardTransition = useRef<Animation | null>(null)
+  useEffect(() => () => { awardTransition.current?.cancel(); awardHost?.remove() }, [awardHost])
+  const attachStageAward = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !awardHost) return
+    awardTransition.current?.cancel()
+    node.append(awardHost)
+  }, [awardHost])
+  const reducedRef = useRef(reducedMotion)
+  reducedRef.current = reducedMotion
+  const attachReceiptAward = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !awardHost) return
+    node.append(awardHost)
+    const prior = previousAward.current
+    if (!prior || prior.id !== awardId || reducedRef.current || typeof awardHost.animate !== 'function') return
+    const first = prior.rect
+    const last = awardHost.getBoundingClientRect()
+    if (!last.width || !last.height) return
+    awardTransition.current?.cancel()
+    awardTransition.current = awardHost.animate([
+      { transform: `translate(${first.left + first.width / 2 - last.left - last.width / 2}px,${first.top + first.height / 2 - last.top - last.height / 2}px) scale(${first.width / last.width})` },
+      { transform: 'none' },
+    ], { duration: 380, easing: 'cubic-bezier(.22,.7,.28,1)' })
+  }, [awardHost, awardId])
