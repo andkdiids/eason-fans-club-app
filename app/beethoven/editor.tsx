@@ -32,7 +32,7 @@ const TOOLS: { id: EditorTool | 'color' | 'reference' | 'undo' | 'redo'; label: 
 export default function BeethovenEditorScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { session, setSession } = useBeethovenSession()
+  const { session, setSession,ownerId,isCurrent } = useBeethovenSession()
   const { status } = useAuth()
   const [tool, setTool] = useState<EditorTool>('brush')
   const [selectedColor, setSelectedColor] = useState(0)
@@ -54,25 +54,25 @@ export default function BeethovenEditorScreen() {
     if (!session) return
     const timer = setTimeout(() => {
       try {
-        writeLocalBeethovenDraft({ id: session.id, title: session.title, data: session.data, updatedAt: new Date().toISOString() })
+        writeLocalBeethovenDraft(ownerId,{ id: session.id, title: session.title, data: session.data, updatedAt: new Date().toISOString() })
       } catch {
         // The in-memory canvas remains usable when local storage is unavailable.
       }
     }, 450)
     return () => clearTimeout(timer)
-  }, [session])
+  }, [session,ownerId])
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
         const current = sessionRef.current
         if (current) {
-          try { writeLocalBeethovenDraft({ id: current.id, title: current.title, data: current.data, updatedAt: new Date().toISOString() }) } catch {}
+          try { writeLocalBeethovenDraft(ownerId,{ id: current.id, title: current.title, data: current.data, updatedAt: new Date().toISOString() }) } catch {}
         }
       }
     })
     return () => subscription.remove()
-  }, [])
+  }, [ownerId])
 
   const commitData = useCallback((data: BeadProjectData, dirty = true) => {
     const current = sessionRef.current
@@ -149,18 +149,19 @@ export default function BeethovenEditorScreen() {
     }
     setSaving(true)
     try {
-      const result = await saveBeethovenProject({ projectId: current.id.startsWith('local-beethoven-') ? undefined : current.id, title: current.title, data: current.data })
+      const result = await saveBeethovenProject({ projectId: current.id, ownerId, current:isCurrent, title: current.title, data: current.data })
+      if(!isCurrent())return
       const next = { ...current, id: result.project.id, data: result.data, dirty: false, updatedAt: result.project.updatedAt }
       sessionRef.current = next
       setSession(next)
-      writeLocalBeethovenDraft({ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
+      writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
       Alert.alert('已保存', '作品已保存为可继续编辑的拼豆项目。')
     } catch (error) {
       Alert.alert('保存失败', getUserFacingErrorMessage(error, '网络不稳定，作品仍保存在本机草稿中。'))
     } finally {
       setSaving(false)
     }
-  }, [setSession, status])
+  }, [setSession, status,ownerId,isCurrent])
 
   const askToExit = useCallback(() => {
     const current = sessionRef.current
@@ -184,7 +185,7 @@ export default function BeethovenEditorScreen() {
   }, [])
 
   const finishDiscard = () => {
-    clearLocalBeethovenDraft()
+    clearLocalBeethovenDraft(ownerId)
     setSheet(null)
     setSession(null)
     router.back()
@@ -194,17 +195,18 @@ export default function BeethovenEditorScreen() {
     setSheet(null)
     try {
       const current = sessionRef.current
-      if (current && status === 'authenticated') {
+      if (current && status === 'authenticated'&&isCurrent()) {
         setSaving(true)
         const result = await saveBeethovenProject({
-          projectId: current.id.startsWith('local-beethoven-') ? undefined : current.id,
+          projectId: current.id, ownerId, current:isCurrent,
           title: current.title,
           data: current.data,
         })
-        const next = { ...current, id: result.project.id, data: result.data, dirty: false, updatedAt: result.project.updatedAt }
+        if(!isCurrent())return
+      const next = { ...current, id: result.project.id, data: result.data, dirty: false, updatedAt: result.project.updatedAt }
         sessionRef.current = next
         setSession(next)
-        writeLocalBeethovenDraft({ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
+        writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
       }
       router.back()
     } catch (error) {
@@ -217,11 +219,12 @@ export default function BeethovenEditorScreen() {
   const chooseReference = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 1 })
-      if (result.canceled || !result.assets[0] || !sessionRef.current) return
+      if (!isCurrent()||result.canceled || !result.assets[0] || !sessionRef.current) return
       setBusyReference(true)
       const asset = result.assets[0]
-      const localUri = await makePersistentReference(asset.uri)
+      const localUri = await makePersistentReference(asset.uri,ownerId,isCurrent)
       const current = sessionRef.current
+      if(!current||!isCurrent())return
       const oldLayer = referenceLayerFromStack(current.data.layers)
       const reference: BeadReferenceLayer = {
         id: 'reference',

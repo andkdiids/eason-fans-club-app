@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto'
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useMemo, useState } from 'react'
@@ -27,7 +28,7 @@ export default function BeethovenPrepareScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const params = useLocalSearchParams<{ uri?: string; width?: string; height?: string; mimeType?: string }>()
-  const { setSession } = useBeethovenSession()
+  const { setSession,isCurrent } = useBeethovenSession()
   const uri = param(params.uri)
   const sourceWidth = Number(param(params.width) || 0)
   const sourceHeight = Number(param(params.height) || 0)
@@ -39,6 +40,7 @@ export default function BeethovenPrepareScreen() {
   const previewSource = useMemo(() => uri ? { uri } : undefined, [uri])
 
   const generate = async () => {
+    if (!isCurrent()) return
     if (!uri) {
       setError('没有收到可处理的图片，请返回重新选择。')
       return
@@ -48,9 +50,10 @@ export default function BeethovenPrepareScreen() {
     try {
       const palette = getPalette(settings.brand, settings.series, settings.paletteMode)
       const pattern = await generatePatternFromNativeImage(uri, sourceWidth, sourceHeight, settings, palette)
+      if (!isCurrent()) return
       const title = param(params.mimeType) ? '未命名作品' : '未命名作品'
       setSession({
-        id: 'local-beethoven-' + Date.now(),
+        id: 'native-beethoven-' + randomUUID(),
         title,
         dirty: true,
         updatedAt: new Date().toISOString(),

@@ -1,14 +1,15 @@
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient,getUserFacingErrorMessage } from '@/src/api/client'
 import * as ImagePicker from 'expo-image-picker'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Screen } from '@/src/components/Screen'
-import { resolveMediaUrl } from '@/src/lib/media-url'
+import { env } from '@/src/config/env'
+import { studioThumbnailSource } from '@/src/features/beethoven/core/studio-ownership'
 import { useAppTheme } from '@/src/theme'
 import { BeethovenSession, useBeethovenSession } from '@/src/features/beethoven/session'
-import { readLocalBeethovenDraft, type LocalBeethovenDraft } from '@/src/features/beethoven/core/local-draft'
+import { readLocalBeethovenDraft, hasUnassignedLegacyBeethovenDraft, type LocalBeethovenDraft } from '@/src/features/beethoven/core/local-draft'
 import { beethovenProjectApi, type StudioProjectSummary } from '@/src/features/beethoven/core/project-api'
 import { normalizeBeadProjectData } from '@/src/features/beethoven/core/compat'
 
@@ -26,12 +27,12 @@ function MiniPattern({ draft }: { draft: LocalBeethovenDraft }) {
   )
 }
 
-function ProjectCard({ project, onPress }: { project: StudioProjectSummary; onPress: () => void }) {
+function ProjectCard({ project, onPress,cacheScope }: { project: StudioProjectSummary; onPress: () => void;cacheScope:string }) {
   const theme = useAppTheme()
-  const imageUri = resolveMediaUrl(project.thumbnailUrl)
+  const imageSource=studioThumbnailSource(project.thumbnailUrl,project.id,env.apiBaseUrl,cacheScope,apiClient.getAccessToken(),apiClient.getProtectedMediaHeaders())
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={'继续编辑：' + project.title} onPress={onPress} style={({ pressed }) => [styles.projectCard, { backgroundColor: theme.colors.surface, opacity: pressed ? 0.78 : 1 }]}>
-      {imageUri ? <Image source={{ uri: imageUri }} resizeMode="cover" style={styles.projectThumb} /> : (
+      {imageSource ? <Image key={cacheScope+imageSource.uri} source={imageSource} resizeMode="cover" style={styles.projectThumb} /> : (
         <View style={[styles.projectThumb, styles.projectPlaceholder, { backgroundColor: theme.colors.surfaceMuted }]}>
           <Text style={[styles.placeholderText, { color: theme.colors.textMuted }]}>{project.metadata?.width || '拼豆'}{project.metadata?.width ? ' × ' + project.metadata.height : ''}</Text>
         </View>
@@ -46,7 +47,7 @@ export default function BeethovenHomeScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { status } = useAuth()
-  const { setSession } = useBeethovenSession()
+  const { setSession,ownerId,isCurrent,cacheScope } = useBeethovenSession()
   const [projects, setProjects] = useState<StudioProjectSummary[]>([])
   const [draft, setDraft] = useState<LocalBeethovenDraft | null>(null)
   const [loading, setLoading] = useState(true)
@@ -57,12 +58,12 @@ export default function BeethovenHomeScreen() {
     async function load() {
       setLoading(true)
       setMessage(null)
-      const local = await readLocalBeethovenDraft()
-      if (!cancelled) setDraft(local)
+      const local = await readLocalBeethovenDraft(ownerId)
+      if (!cancelled&&isCurrent()) {setDraft(local);if(!local&&hasUnassignedLegacyBeethovenDraft())setMessage('旧版本草稿所属账号未能确认，已保留原文件。')}
       if (status === 'authenticated') {
         try {
           const result = await beethovenProjectApi.list()
-          if (!cancelled) setProjects(result.projects.filter((item) => item.toolSlug === 'beads').slice(0, 4))
+          if (!cancelled&&isCurrent()) setProjects(result.projects.filter((item) => item.toolSlug === 'beads').slice(0, 4))
         } catch {
           if (!cancelled) setMessage('最近作品暂时无法读取，离线草稿仍保留在本机。')
         }
@@ -73,9 +74,10 @@ export default function BeethovenHomeScreen() {
     }
     void load()
     return () => { cancelled = true }
-  }, [status]))
+  }, [status,ownerId,isCurrent]))
 
   const chooseImage = async () => {
+    if(!isCurrent())return
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
       if (!permission.granted) {
@@ -87,7 +89,7 @@ export default function BeethovenHomeScreen() {
         allowsEditing: false,
         quality: 1,
       })
-      if (result.canceled) return
+      if (!isCurrent()||result.canceled) return
       const asset = result.assets[0]
       if (!asset) return
       router.push({
@@ -100,15 +102,17 @@ export default function BeethovenHomeScreen() {
   }
 
   const openLocal = () => {
-    if (!draft) return
+    if (!draft||!isCurrent()) return
     const next: BeethovenSession = { id: draft.id, title: draft.title, data: draft.data, dirty: false, updatedAt: draft.updatedAt }
     setSession(next)
     router.push('/beethoven/editor')
   }
 
   const openProject = async (project: StudioProjectSummary) => {
+    if(!isCurrent())return
     try {
       const response = await beethovenProjectApi.get(project.id)
+      if(!isCurrent()||response.project.id!==project.id||response.project.toolSlug!=='beads')return
       const data = normalizeBeadProjectData(response.project.data)
       if (!data) throw new Error('项目格式无法识别')
       setSession({ id: response.project.id, title: response.project.title || '未命名作品', data, dirty: false, updatedAt: response.project.updatedAt })
@@ -153,7 +157,7 @@ export default function BeethovenHomeScreen() {
         </View>
         {loading ? <ActivityIndicator color={theme.colors.accent} style={styles.loading} /> : projects.length ? (
           <View style={styles.projectGrid}>
-            {projects.map((project) => <ProjectCard key={project.id} project={project} onPress={() => void openProject(project)} />)}
+            {projects.map((project) => <ProjectCard key={project.id} project={project} cacheScope={cacheScope} onPress={() => void openProject(project)} />)}
           </View>
         ) : !draft ? (
           <View style={styles.emptyState}>

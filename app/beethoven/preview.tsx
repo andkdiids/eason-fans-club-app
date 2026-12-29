@@ -31,7 +31,7 @@ function ArtworkCanvas({ pattern }: { pattern: NonNullable<ReturnType<typeof use
 export default function BeethovenPreviewScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { session, setSession } = useBeethovenSession()
+  const { session, setSession,ownerId,isCurrent } = useBeethovenSession()
   const { status } = useAuth()
   const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -49,13 +49,14 @@ export default function BeethovenPreviewScreen() {
     setSaving(true)
     try {
       const result = await saveBeethovenProject({
-        projectId: session.id.startsWith('local-beethoven-') ? undefined : session.id,
+        projectId: session.id, ownerId, current:isCurrent,
         title: session.title,
         data: session.data,
       })
+      if(!isCurrent())return
       const next = { ...session, id: result.project.id, data: result.data, dirty: false, updatedAt: result.project.updatedAt }
       setSession(next)
-      writeLocalBeethovenDraft({ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
+      writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
       Alert.alert('已保存', '作品项目已保存，可以稍后继续编辑。')
     } catch (error) {
       Alert.alert('保存失败', getUserFacingErrorMessage(error, '作品仍保存在本机草稿中。'))
@@ -68,6 +69,7 @@ export default function BeethovenPreviewScreen() {
     setExporting(true)
     try {
       const output = await exportPatternToPng(session.data.pattern)
+      if(!isCurrent())return
       setResolution(output.width + ' × ' + output.height)
       await savePngToPhotoLibrary(output.uri)
       Alert.alert('已保存到照片', '拼豆作品已按图纸尺寸导出，参考图未包含在图片中。')
