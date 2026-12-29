@@ -87,6 +87,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady, popupReady }: { o
         <Stack.Screen name="points-history" />
         <Stack.Screen name="badges" />
         <Stack.Screen name="avatar-frames" />
+        <Stack.Screen name="avatar-frame-editor" />
         <Stack.Screen name="creator-revenue" />
         <Stack.Screen name="badges/[badgeId]" />
         <Stack.Screen name="badge-series/[seriesId]" />

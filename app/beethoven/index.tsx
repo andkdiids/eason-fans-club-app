@@ -129,7 +129,9 @@ export default function BeethovenHomeScreen() {
           <Text style={[styles.back, { color: theme.colors.text }]}>‹</Text>
         </Pressable>
         <Text style={[styles.topTitle, { color: theme.colors.text }]}>贝多芬与我</Text>
-        <View style={styles.backButton} />
+        <Pressable accessibilityRole="button" accessibilityLabel="创作头像框" onPress={() => { if (isCurrent()) router.push('/avatar-frame-editor') }} style={[styles.backButton, { alignItems: 'flex-end' }]}>
+          <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: '600' }}>头像框</Text>
+        </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>拼豆图纸</Text>
