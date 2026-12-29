@@ -1,3 +1,4 @@
+import { appendNativeMultipartFile } from '@/src/lib/native-multipart'
 import { apiClient, ApiError, type ApiClient } from '@/src/api/client'
 
 export type TopicActivity = {
@@ -83,7 +84,7 @@ export async function uploadTopicActivityImage(activityId: string, purpose: 'FOR
   body.append('activityId', activityId)
   body.append('purpose', purpose)
   if (rewardEntryId) body.append('rewardEntryId', rewardEntryId)
-  body.append('file', { uri, name, type: mimeType } as unknown as Blob)
+  appendNativeMultipartFile(body, 'file', uri, name, mimeType)
   return client.post<{ asset: TopicActivityUploadedAsset }>('/api/uploads/topic-activity-image', body, { authenticated: true })
 }
 
