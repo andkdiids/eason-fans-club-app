@@ -1,0 +1,9 @@
+// Offline optical texture derived from the reviewed Web CD gradients. The
+// live Android animation rotates only one pre-composited RGBA surface, not
+// a nested GPU mask or a 3D plane. No badge asset is altered.
+const path=require('node:path')
+const {chromium}=require(process.env.ANGEL_OPTICS_PLAYWRIGHT||'playwright')
+const css=`*{box-sizing:border-box}html,body{margin:0;background:transparent}.disc{position:relative;width:128px;height:128px;border-radius:50%;border:1px solid #fff5;
+background:radial-gradient(circle,transparent 0 11%,#ebe9ed55 12% 14%,#bcb8c287 15% 17%,transparent 19% 26%,#fffcf474 27% 28%,transparent 29% 61%,#fff7 63% 64%,transparent 65%),repeating-radial-gradient(circle,transparent 0 3px,#35143620 4px 5px),conic-gradient(from 255deg,#bdb6d6,#a9d6e4,#f2deba,#d698d9,#b3b2d8,#f7f4e1,#7fa5ad,#d8afbd,#bdb6d6);mask-image:radial-gradient(circle,transparent 0 10%,#000 11%);box-shadow:inset 0 0 0 2px #fffa}
+.hub{position:absolute;inset:34.5%;z-index:4;border-radius:50%;pointer-events:none;mask-image:radial-gradient(circle closest-side,transparent 0 39%,#000 42%,#000 96%,transparent);background:radial-gradient(circle closest-side,transparent 39%,#eeedf9a6 43%,transparent 49%,#e2edd71c 65%,#f7eff597 73%,transparent 80%),conic-gradient(from 90deg,#edf2ff23,#fef4deac,#dde9ee0a,#a76bd348,#eabfd328,#fff8e3b0,#edf2ff23);box-shadow:inset 0 0 2px #fff9}`
+;(async()=>{const browser=await chromium.launch({channel:'chrome'});try{const page=await browser.newPage({viewport:{width:128,height:128},deviceScaleFactor:6});await page.setContent(`<style>${css}</style><div class="disc"><span class="hub"></span></div>`);const png=await page.screenshot({omitBackground:true});await require(process.env.ANGEL_OPTICS_SHARP||'sharp')(png).webp({lossless:true,effort:5}).toFile(path.resolve('renderer/angel/draw-disc-optics.webp'))}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View, AppState, useWindowDimensions } from 'react-native'
+import { View, AppState, BackHandler } from 'react-native'
+import { useAppTheme } from '@/src/theme'
 import { WebView } from 'react-native-webview'
 import { useFocusEffect } from 'expo-router'
 import { stageHTML } from '../../../renderer/angel/stage.generated'
@@ -11,7 +12,11 @@ import { stageOrigin, trustedStageMessage } from '@/src/lib/angel-stage-origin'
 
 const documentSource = { html: stageHTML, baseUrl: stageOrigin + '/' }
 type Frame = Pick<View, 'measureInWindow'>
-type Props = {
+export type WebStageProps = {
+  scopeKey: string
+  duplicateTotal: number
+  duplicateRequired: number | null
+  failure: () => void
   shelf: Shelf
   title: string
   reduced: boolean
@@ -24,7 +29,8 @@ type Props = {
   inspect: (frame: Frame, id: string) => void
   home: (disc: Disc, frame: Frame | null) => void
 }
-export function WebStage({
+export type WebStageViewport = {left:number;top:number;width:number;height:number;viewWidth:number;viewHeight:number;phoneWidth:number}
+export function WebStageRenderer({
   shelf,
   title,
   reduced,
@@ -36,10 +42,16 @@ export function WebStage({
   complete,
   inspect,
   home,
-}: Props) {
+  duplicateTotal,
+  duplicateRequired,
+  failure,
+  viewport,
+  full,
+  rackVisible,
+}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean}) {
   const host = useRef<View>(null),
     web = useRef<WebView>(null)
-  const { width } = useWindowDimensions()
+  const appearance=useAppTheme()
   const [focused, focus] = useState(false)
   useFocusEffect(
     useCallback(() => {
@@ -50,6 +62,7 @@ export function WebStage({
   const [active, setActive] = useState(AppState.currentState === 'active')
   const [ready, setReady] = useState(0)
   const [failed, setFailed] = useState(false)
+  const failedReceipt=useRef('')
   const session = draws?.map((d) => d.id).join('/') || ''
   const payload = JSON.stringify({
     title,
@@ -85,11 +98,13 @@ export function WebStage({
       rarity: d.animationRarity ?? 'white',
       isHiddenBadge: d.isHiddenBadge,
     })),
+    receipt: draws?.map(d=>({id:d.id,drawAt:d.drawAt,drawCost:d.drawCost,prizeName:d.prizeName,prizeType:d.prizeType,isNewBadge:d.isNewBadge,isDuplicate:d.isDuplicate,rewardAmount:d.rewardAmount,balanceAfter:d.balanceAfter,badge:d.badge?.serial?{serial:d.badge.serial}:null})),
+    duplicateTotal,duplicateRequired,viewport,full,dark:appearance.isDark,
     borrowedId: borrowed,
     empty,
     waiting,
     reduced,
-    paused: !active || !focused || (!draws && paused),
+    paused: !active || !focused || !rackVisible || (!draws && paused),
   })
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'))
@@ -97,9 +112,9 @@ export function WebStage({
   }, [])
   useEffect(() => {
     if (ready) web.current?.injectJavaScript(
-      `document.documentElement.style.setProperty('--phone-vw','${width / 100}px');window.present(${payload});true;`,
+      `document.documentElement.style.setProperty('--phone-vw','${viewport.phoneWidth / 100}px');window.present(${payload});true;`,
     )
-  }, [payload, ready, width])
+  }, [payload, ready, viewport.phoneWidth])
   useEffect(() => {
     if (!ready || !draws) return
     let live = true
@@ -121,13 +136,19 @@ export function WebStage({
     }
   }, [draws, ready, session])
   useEffect(() => {
-    if (failed && draws) complete()
-  }, [failed, draws, complete])
+    if (failed && session && failedReceipt.current!==session) {failedReceipt.current=session;failure()}
+    if(failed && !session && !waiting){setFailed(false);web.current?.reload()}
+  }, [failed, session, waiting, failure])
+  useEffect(()=>{
+    if(!full)return
+    const sub=BackHandler.addEventListener('hardwareBackPress',()=>{web.current?.injectJavaScript('window.dismissReceipt?.();true;');return true})
+    return ()=>sub.remove()
+  },[full])
   return (
     <View
       ref={host}
       collapsable={false}
-      style={{ height: Math.max(251, Math.min(278, width * 0.72)), overflow: 'hidden', borderRadius: 9 }}
+      style={{ flex:1, overflow:'hidden' }}
     >
       <WebView
         ref={web}

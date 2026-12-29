@@ -19,7 +19,7 @@ export type AngelGiftDraw = {
   drawCost: number
   prizeType: string
   prizeName: string
-  badge: { motion?: boolean; id: string; name: string; imageUrl: string | null; rarity: string | null } | null
+  badge: { motion?: boolean; serial?: string; id: string; name: string; imageUrl: string | null; rarity: string | null } | null
   rewardAmount: number | null
   resultType: string
   isNewBadge: boolean
