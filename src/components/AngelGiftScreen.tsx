@@ -1,5 +1,6 @@
 import { DiscAwards, DiscRoom, DeckHost, DiscCabinet } from '@/src/components/angel-gift/DiscRoom'
 import { WebStageHost, type WebStageHostHandle } from '@/src/components/angel-gift/WebStageHost'
+import { rackDragOffset } from '@/src/lib/angel-stage-layout'
 import { randomUUID } from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -82,6 +83,7 @@ export function AngelGiftScreen() {
   const stageList=useRef<FlatList<AngelGiftVisibleBadge>>(null)
   const stageHost=useRef<WebStageHostHandle>(null)
   const stageViewport=useRef<View>(null)
+  const stageScrollBounds=useRef({content:0,viewport:0})
   const pendingCdPage=useRef<{data:AngelGiftPageData;userId:string;campaignId:string}|null>(null)
   const [receiptTotals,setReceiptTotals]=useState<{total:number;required:number|null}>({total:0,required:null})
   const [finishedStage,setFinishedStage]=useState<string>()
@@ -151,6 +153,13 @@ export function AngelGiftScreen() {
       setAvoidDraw(occupied)
     }
   }, [width])
+  const onRackDrag=useCallback((start:number,translation:number)=>{
+    if(drawLock.current||switchLock.current||drawConfirmationLock.current||isAngelGiftDrawLocked(phaseRef.current))return
+    const {content,viewport}=stageScrollBounds.current
+    if(content<=0||viewport<=0)return
+    const offset=rackDragOffset(start,translation,Math.max(0,content-viewport))
+    if(offset!==null)stageList.current?.scrollToOffset({offset,animated:false})
+  },[])
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement } = event.nativeEvent
     checkDock({ scroll: contentOffset.y })
@@ -591,7 +600,7 @@ export function AngelGiftScreen() {
 
   return (
     <Screen>
-      <WebStageHost ref={stageHost} viewportRef={stageViewport} style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <WebStageHost ref={stageHost} viewportRef={stageViewport} onRackDrag={onRackDrag} style={[styles.container, { backgroundColor: theme.colors.background }]}>
         <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="返回E院中心" onPress={() => router.back()} style={styles.backButton} hitSlop={8}>
             <Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text>
@@ -621,7 +630,8 @@ export function AngelGiftScreen() {
           windowSize={5}
           viewabilityConfig={viewabilityConfig}
           onViewableItemsChanged={onViewableItemsChanged}
-          onLayout={e => checkDock({ list: e.nativeEvent.layout.height })}
+          onLayout={e => { stageScrollBounds.current.viewport=e.nativeEvent.layout.height;checkDock({list:e.nativeEvent.layout.height}) }}
+          onContentSizeChange={(_width,height)=>{stageScrollBounds.current.content=height}}
           onScroll={onScroll}
           scrollEventThrottle={16}
           contentContainerStyle={styles.content}

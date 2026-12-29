@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { moveRackWithScroll, rackPlacement } from '../src/lib/angel-stage-layout'
+import { moveRackWithScroll, rackPlacement, rackDragOffset } from '../src/lib/angel-stage-layout'
 import { rackOrbitAngle, rackOrbitPose, type RackPose } from '../src/lib/angel-rack-orbit'
 
 const root={x:0,y:0,width:390,height:780}
@@ -31,6 +31,15 @@ test('clipped offscreen rack stays sized, full draw freezes anchor and full orig
   const outside=rackPlacement(moveRackWithScroll(geometry,600),false)
   assert.equal(outside.visible,false)
   assert.equal(outside.inner.width,390)
+})
+test('manual vertical rack translation drives only bounded native list offset',()=>{
+  assert.equal(rackDragOffset(50,-120,380),170)
+  assert.equal(rackDragOffset(170,60,380),110)
+  assert.equal(rackDragOffset(10,200,380),0)
+  assert.equal(rackDragOffset(300,-200,380),380)
+  assert.equal(rackDragOffset(0,-100,0),0)
+  assert.equal(rackDragOffset(0,NaN,380),null)
+  assert.equal(rackDragOffset(0,10,-1),null)
 })
 const idle:RackPose={x:0,y:0,z:0,pitch:-10,yaw:0,roll:0,layer:90,depth:0,sign:0}
 test('actual rack spin angle makes exactly one forward revolution with no reversals',()=>{

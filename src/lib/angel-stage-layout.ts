@@ -8,6 +8,12 @@ export function moveRackWithScroll(geometry: RackGeometry, delta: number): RackG
   if (!Number.isFinite(delta) || delta === 0) return geometry
   return { ...geometry, rack: { ...geometry.rack, y: geometry.rack.y - delta } }
 }
+/** A rack-origin vertical pan requests only the native list offset. The
+ * original pointer translation is stable even when the overlay itself moves. */
+export function rackDragOffset(start: number, translation: number, max: number): number | null {
+  if (![start, translation, max].every(Number.isFinite) || max < 0) return null
+  return Math.max(0, Math.min(max, start - translation))
+}
 export function rackPlacement(geometry: RackGeometry, full: boolean, frozen?: RackRect) {
   const { root, list, rack } = geometry
   const clip = intersect(intersect(rack, list), root)
