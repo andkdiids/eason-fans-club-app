@@ -148,3 +148,10 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 - 基線：已正式發布的 Beta.51 / code64，Mobile master 56af2c9946c0b4f5e58b4375f5eb8223d7637f78。獨立分支 `fix/angel-gift-ranking-compact-native`。
 - 榜單及個人檔案採用固定列、相同自己的排名行、緊湊分段及統一統計單元；保留原 API、身份隔離、服務端排行、隱藏收藏口徑及頭像框比例。未改執藥、聲音、動畫、版號、獎勵及資料庫。
 - 定向列寬（320/360/390及更寬）、排行榜API、入口回歸共10項通過，TypeScript及定向ESLint通過。專用唯讀Android模擬器合成資料真實檢查已通過320/360/390寬度×深淺色6組：表頭及我的排名位置、幸災樂禍/黑面、歷史總榜和檔案均正常。真機體驗及正式發布仍待驗證。
+
+### Android daily task share and scroll candidate (2026-12-29)
+- Fix the missing native CONTENT_SHARE_ACTIVE callback through the existing authenticated Web endpoint; match successful native share dispatch/copy/confirmed in-app DM and protect the original account generation. No reward implementation change.
+- Bound Today content within nested vertical ScrollView; retain horizontal tab pager.
+- TypeScript, scoped ESLint, 28 targeted navigation/share tests passed locally. Real isolated HTTP and small-screen gesture checks remain pending; not released.
+
+- Actual isolated Android with product TodayPanel and same horizontal pager: 320x720 and 390x836 bottom/top and cross-tab gestures verified; mock task data only. Real share reward HTTP remains pending; no official release.

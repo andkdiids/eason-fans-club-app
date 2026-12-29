@@ -228,7 +228,7 @@ test('RC4 in-app friend share uses existing contacts, server-authorized DM, and 
   const contacts = source('app/contacts.tsx')
   const friendText = buildGlobalShareFriendMessage({ kind: 'profile', uid: 8, nickname: '院友' })
   assert.match(friendText, /https:\/\/ecfc\.fans\/user\/00008/u)
-  assert.match(contacts, /useLocalSearchParams<\{ shareText\?: string \| string\[\]; shareTitle\?: string \| string\[\] \}>\(\)/u)
+  assert.match(contacts, /useLocalSearchParams<\{ shareText\?: string \| string\[\]; shareTitle\?: string \| string\[\]; sharePostId\?: string \| string\[\]; shareGeneration\?: string \| string\[\] \}>\(\)/u)
   const contactsPanel = source('src/components/active/ActiveContactsPanel.tsx')
   assert.match(contactsPanel, /phase4Api\.friends\(selectedGroup, requestedPage, 50\)/u)
   assert.match(contactsPanel, /directMessagesApi\.openForUid\(friend\.uid\)/u)
