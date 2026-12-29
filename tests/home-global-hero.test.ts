@@ -97,7 +97,7 @@ test('cold start hydrates the last successful slide manifest before Home can ren
   assert.match(storage, /cacheFile\.write\(JSON\.stringify\(\{ slides \}\)\)/)
   assert.match(rootLayout, /hydrateGlobalHomeHeroCache\(\)/)
   assert.match(rootLayout, /if \(!homeHeroCacheReady\) return <LoadingView/)
-  assert.match(rootLayout, /<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} homeHeroCacheReady=\{homeHeroCacheReady\} \/>/)
+  assert.match(rootLayout, /<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} homeHeroCacheReady=\{homeHeroCacheReady\} popupReady=\{launchHidden\} \/>/)
 })
 
 test('new Hero is prefetched before replacing the visible list; image failure restores last-good cache', () => {

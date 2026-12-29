@@ -1,3 +1,4 @@
+import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { createContext, useCallback, useContext, useMemo, useState, type PropsWithChildren, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 
@@ -7,6 +8,7 @@ const RootOverlayPortalContext = createContext<RootOverlayPortalValue | null>(nu
 
 export function RootOverlayPortalProvider({ children }: PropsWithChildren) {
   const [overlay, setOverlay] = useState<ReactNode | null>(null)
+  useNativePopupBlocker(Boolean(overlay))
   const setRootOverlay = useCallback((next: ReactNode | null) => setOverlay(next), [])
   const value = useMemo(() => ({ setRootOverlay }), [setRootOverlay])
 

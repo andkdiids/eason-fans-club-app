@@ -1,10 +1,11 @@
+import {acquireNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { useCallback, useEffect, useMemo, useRef, useState , useLayoutEffect} from 'react'
 import { File } from 'expo-file-system'
 import {VoiceCommentRecorder,discardVoiceDraft,type VoiceDraft} from '@/src/components/VoiceCommentRecorder'
 import {VoiceCommentPlayer,VoicePlaybackProvider} from '@/src/components/VoiceCommentPlayer'
 import {voiceCommentApi,type VoicePermission} from '@/src/api/voice-comments'
 import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import Svg, { Path } from 'react-native-svg'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -148,6 +149,8 @@ export default function PostDetailScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  const reminderBlocked=Boolean(composerExpanded||content.trim()||sending||replyingTo||viewerIndex!==null||postMenuVisible||managementBusy||collectionActionsVisible||deletingReplyId||reviewingSubmissionId||voiceOpen||voiceDraft||voiceRecordingBusy)
+  useFocusEffect(useCallback(()=>reminderBlocked?acquireNativePopupBlocker():undefined,[reminderBlocked]))
   const postLikeGuard = useRef(new PostLikeMutationGuard())
   const favoriteMutationLock = useRef(false)
   const repliesListRef = useRef<FlatList<PostReply>>(null)
