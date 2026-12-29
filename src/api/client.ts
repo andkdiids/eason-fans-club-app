@@ -6,6 +6,8 @@ import type { ApiErrorPayload } from '@/src/types/api'
 export type ApiRequestOptions = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
+  /** Server-verified voice bytes; only permitted on the dedicated authenticated upload route. */
+  rawVoiceBody?: ArrayBuffer
   headers?: Record<string, string>
   timeoutMs?: number
   accessToken?: string | null
@@ -318,6 +320,7 @@ export class ApiClient {
   }
 
   async request<T>(path: string, options: ApiRequestOptions = {}, parseResponse?: ApiResponseParser<T>) {
+    if(options.rawVoiceBody!==undefined&&(!/^\/api\/voice-comment\/upload\?/.test(path)||options.method!=='POST'||options.authenticated!==true||options.body!==undefined||!(options.rawVoiceBody instanceof ArrayBuffer)||options.rawVoiceBody.byteLength<1||options.rawVoiceBody.byteLength>5*1024*1024))throw new ApiError(400,'VOICE_UPLOAD_REQUEST_INVALID','語音上傳資料無效')
     const authGeneration = this.authGeneration
     const accessToken = options.accessToken !== undefined
       ? options.accessToken
@@ -414,8 +417,9 @@ export class ApiClient {
 
     const multipartBody = isFormDataBody(options.body) ? options.body : undefined
     const multipart = Boolean(multipartBody)
-    const requestBody: BodyInit | undefined = multipartBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body))
-    if (options.body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
+    const requestBody: BodyInit | undefined = options.rawVoiceBody ?? multipartBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body))
+    if (options.rawVoiceBody) headers['Content-Type'] = 'audio/mp4'
+    else if (options.body !== undefined && !multipart) headers['Content-Type'] = 'application/json'
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`
 
     // Inspect and send the exact normalized header collection Fetch receives.
@@ -423,7 +427,7 @@ export class ApiClient {
     if (accessToken) requestHeaders.set('Authorization', `Bearer ${accessToken}`)
 
     const method = options.method || 'GET'
-    const bodyType = multipart ? 'FormData' : options.body === undefined ? 'none' : 'json'
+    const bodyType = options.rawVoiceBody ? 'raw-voice' : multipart ? 'FormData' : options.body === undefined ? 'none' : 'json'
     const contentType = requestHeaders.get('content-type') || (multipart ? 'auto' : bodyType === 'json' ? 'application/json' : 'none')
     const authorization = requestHeaders.get('authorization')
     const authMode = authorization?.toLowerCase().startsWith('bearer ') ? 'BEARER' : 'NONE'

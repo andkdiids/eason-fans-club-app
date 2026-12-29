@@ -29,9 +29,9 @@ export const repliesApi = {
     if (options.topicStatus && options.topicStatus !== 'ALL') params.set('topicStatus', options.topicStatus)
     return apiClient.get<PostReplyPageResponse>(`/api/posts/${encodeURIComponent(postId)}/replies?${params.toString()}`, { authenticated: true })
   },
-  create: (postId: string, content: string, parentId?: string | null) => apiClient.post<ReplyCreateResponse>(
+  create: (postId: string, content: string, parentId?: string | null, voiceResourceId?: string) => apiClient.post<ReplyCreateResponse>(
     `/api/posts/${encodeURIComponent(postId)}/replies`,
-    { content, ...(parentId ? { parentId } : {}) },
+    { content, ...(parentId ? { parentId } : {}), ...(voiceResourceId ? {voiceResourceId} : {}) },
     { authenticated: true },
   ),
   like: (replyId: string) => apiClient.post<LikeResponse>(`/api/replies/${encodeURIComponent(replyId)}/like`, undefined, { authenticated: true }),
