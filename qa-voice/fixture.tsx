@@ -23,7 +23,7 @@ function fileFor(key:keyof typeof samples){
  f.create(); f.write(Uint8Array.from(atob(samples[key]),c=>c.charCodeAt(0)))
  return f
 }
-function exportFile(source:File,name:string){const out=new File(Paths.document,name);if(out.exists)out.delete();source.copy(out);return out}
+async function exportFile(source:File,name:string){const out=new File(Paths.document,name);if(out.exists)out.delete();await source.copy(out);if(!out.exists||out.size!==source.size)throw Error("QA_EXPORT_SIZE:"+name);return out}
 function saveJson(name:string,obj:unknown){const f=new File(Paths.document,name);if(f.exists)f.delete();f.create();f.write(JSON.stringify(obj))}
 export default function VoiceQA(){
  const theme=useAppTheme()
@@ -39,7 +39,7 @@ export default function VoiceQA(){
    const rows=[]
    for(const key of Object.keys(samples) as (keyof typeof samples)[]){
     const cap=key.endsWith('15')?15:60,source=fileFor(key),before=await source.base64()
-    exportFile(source,key+'-original.m4a')
+    await exportFile(source,key+'-original.m4a')
     for(const e of effects.filter(e=>e.id!=='original')){
      const start=Date.now(),r=await mod.render(source.uri,Crypto.randomUUID(),JSON.stringify(e.params),cap),ms=Date.now()-start
      const file=new File(r.uri)
@@ -47,7 +47,7 @@ export default function VoiceQA(){
      if(e.id==='alien'&&r.durationMs>r.sourceMs*.64)throw Error('ALIEN_NOT_FAST')
      if(e.id==='little-child'&&r.durationMs>r.sourceMs*.82)throw Error('CHILD_NOT_FAST')
      if(e.params.keepDuration&&Math.abs(r.durationMs-r.sourceMs)>2)throw Error('DURATION_MISMATCH')
-     exportFile(file,key+'-'+e.id+'.wav');file.delete()
+     await exportFile(file,key+'-'+e.id+'.wav');file.delete()
      rows.push({key,effect:e.id,sourceMs:r.sourceMs,durationMs:r.durationMs,processingMs:ms,waveform:r.waveform})
     }
     if(await source.base64()!==before)throw Error('SOURCE_MUTATED')

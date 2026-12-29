@@ -12,7 +12,7 @@ def find(s,tries=10):
         try:
             doc=xml()
             for n in doc.iter("node"):
-                if s in [n.attrib.get("text"),n.attrib.get("content-desc")]:return n
+                if s in [n.attrib.get("text"),n.attrib.get("content-desc"),n.attrib.get("resource-id")]:return n
         except (subprocess.SubprocessError,ET.ParseError):pass
         time.sleep(2)
     raise RuntimeError("QA element not found: "+s)
@@ -21,6 +21,7 @@ def tap(s):
     adb("shell","input","tap",str((bounds[0]+bounds[2])//2),str((bounds[1]+bounds[3])//2))
 def pull(name):
     data=adb("exec-out","run-as",pkg,"cat","files/"+name,timeout=40)
+    if not data or data.startswith(b"cat:"):raise RuntimeError("QA_EXPORT_MISSING:"+name)
     (root/name).write_bytes(data)
     return data
 find("QA_DSP_PASS",tries=45);snapshot("dsp-pass-collapsed")
@@ -47,4 +48,6 @@ tap("試聽");time.sleep(1.5);snapshot("preview-playing")
 tap("原聲");find("QA_DRAFT_original");snapshot("original-restored")
 # Close only the effect panel, not the original recording.
 tap("變色龍 ▲");snapshot("collapsed-after-preview")
-(root/"verification.json").write_text(json.dumps({"nativeDsp":True,"outputs":28,"actualWavDecode":True,"sourceLimit":True,"cachePathFence":True,"distinctEffects":True,"realRecorderEffectSelection":True,"restoredOriginal":True,"offlineSynthesizedSpeech":True,"physicalMicrophoneAndHumanSpeechAcceptance":"PENDING_OWNER_ACCEPTANCE"},indent=2))
+tap("QA_EMPTY");find("QA_DRAFT_none");tap("開始錄音")
+tap("com.android.permissioncontroller:id/permission_deny_button");find("QA_DRAFT_none");snapshot("microphone-denied")
+(root/"verification.json").write_text(json.dumps({"nativeDsp":True,"outputs":28,"actualWavDecode":True,"sourceLimit":True,"cachePathFence":True,"distinctEffects":True,"realRecorderEffectSelection":True,"restoredOriginal":True,"offlineSynthesizedSpeech":True,"microphonePermissionDenied":True,"physicalMicrophoneAndHumanSpeechAcceptance":"PENDING_OWNER_ACCEPTANCE"},indent=2))

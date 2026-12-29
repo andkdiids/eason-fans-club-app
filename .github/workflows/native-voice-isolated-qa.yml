@@ -59,6 +59,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/voice-evidence"
           sha256sum "$apk" > "$RUNNER_TEMP/voice-evidence/qa-apk-sha.txt"
           git rev-parse HEAD > "$RUNNER_TEMP/voice-evidence/qa-source.txt"
+      - name: Retain the exact QA-only package for a targeted emulator rerun if needed
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-qa-package-NOT-OFFICIAL
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            ${{ runner.temp }}/voice-evidence/qa-apk-sha.txt
+            ${{ runner.temp }}/voice-evidence/qa-source.txt
+          if-no-files-found: error
+          retention-days: 3
       - name: Run real AOSP Android with offline speech fixtures and existing recorder
         timeout-minutes: 25
         run: |
