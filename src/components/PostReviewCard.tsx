@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, { ReduceMotion, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { commentParts } from '@/src/lib/comment-media'
@@ -11,6 +11,8 @@ import { LiveMedia, stopLiveMedia } from '@/src/components/LiveMedia'
 import { livePhotoId } from '@/src/lib/live-media'
 import type { AdminReviewItem, ReviewDecision } from '@/src/lib/admin-review'
 import { useAppTheme } from '@/src/theme'
+import { isPrivateReviewMediaCandidate } from '@/src/lib/private-review-media'
+import { useProtectedReviewImage } from '@/src/components/useProtectedReviewImage'
 
 export function postReviewSwipe(translation: number, width: number, vertical = 0): ReviewDecision | null {
   'worklet'
@@ -46,11 +48,16 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
   const [failed, setFailed] = useState<Record<string, boolean>>({})
   const images = useMemo(() => postReviewImages(item), [item])
   const uri = images[photo]
+  const privateCandidate = isPrivateReviewMediaCandidate(uri)
+  const privateAsset = item.sourceType === 'CREATION' ? item.media.find(media => media.src === uri && !media.livePhoto) : undefined
+  const protectedImage = useProtectedReviewImage(privateCandidate, uri, privateAsset?.id)
+  const displayUri = privateCandidate ? protectedImage.uri : uri
+  const imageFailed = Boolean(uri && failed[uri]) || protectedImage.failed
   const live = item.media.find(media => media.src === uri && media.livePhoto)
   useEffect(() => {
     let active = true
     for (const candidate of images.slice(Math.max(0, photo - 1), photo + 2)) {
-      if (livePhotoId(candidate)) continue
+      if (livePhotoId(candidate) || isPrivateReviewMediaCandidate(candidate)) continue
       void Image.getSize(candidate).then(({ width, height }) => {
         if (active && width > 0 && height > 0) {
           const ratio = width / height
@@ -140,13 +147,13 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
                 onOpen={() => { setZoomLevel(1); setViewer(true) }}
                 onPlaybackChange={setPlaying} onPlaybackEnd={() => onMediaReviewed?.(item, live.id)}
                 onSize={(width, height) => setAspects(previous => previous[uri] === width / height ? previous : { ...previous, [uri]: width / height })}
-                style={[styles.image, image]} /> : <Pressable accessibilityRole="button" accessibilityLabel={failed[uri] ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
-                if (failed[uri]) setFailed(previous => ({ ...previous, [uri]: false }))
-                else { setZoomLevel(1); setViewer(true) }
+                style={[styles.image, image]} /> : <Pressable accessibilityRole="button" accessibilityLabel={imageFailed ? '重新加载图片' : '查看帖子原图'} disabled={disabled} onPress={() => {
+                if (imageFailed) { setFailed(previous => ({ ...previous, [uri]: false })); if (privateCandidate) protectedImage.retry() }
+                else if (displayUri) { setZoomLevel(1); setViewer(true) }
               }}>
                 <View style={[styles.image, image, { backgroundColor: colors.surfaceMuted }]}>
-                  {failed[uri] ? <Text style={{ color: colors.textMuted }}>图片加载失败，点击重试</Text> :
-                    <Image key={uri} source={{ uri }} resizeMode="contain" accessibilityLabel={'帖子图片 ' + (photo + 1) + '/' + images.length} style={image}
+                  {imageFailed ? <Text style={{ color: colors.textMuted }}>图片加载失败，点击重试</Text> : !displayUri ? <ActivityIndicator color={colors.accent} /> :
+                    <Image key={displayUri} source={{ uri: displayUri }} resizeMode="contain" accessibilityLabel={'帖子图片 ' + (photo + 1) + '/' + images.length} style={image}
                       onLoad={({ nativeEvent: { source } }) => {
                         if (source.width > 0 && source.height > 0) setAspects(previous => ({ ...previous, [uri]: source.width / source.height }))
                       }}
@@ -171,7 +178,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
               {item.title ? <Text style={[styles.title, { color: colors.text }]}>{item.title}</Text> : null}
               {item.richContent ? <RichTextRenderer content={item.richContent} fallbackText={item.body} /> :
                 copy.map((part, index) => part.type === 'text' ? <Text key={index} style={{ color: colors.text, lineHeight: 23 }}>{part.value}</Text> :
-                  <Image key={index} source={{ uri: part.value }} resizeMode="contain" style={part.type === 'image' ? styles.inlineImage : styles.sticker} />)}
+                  isPrivateReviewMediaCandidate(part.value) ? null : <Image key={index} source={{ uri: part.value }} resizeMode="contain" style={part.type === 'image' ? styles.inlineImage : styles.sticker} />)}
             </ScrollView>
           </GestureDetector>
         </View>
@@ -189,7 +196,8 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
               <ScrollView horizontal scrollEnabled={zoomLevel > 1} nestedScrollEnabled>
                 {live ? <LiveMedia cover={live.src} video={live.videoUrl} onPlaybackEnd={() => onMediaReviewed?.(item, live.id)}
                   style={{ width: width * zoomLevel, height: width * zoomLevel / (aspects[uri] ?? 1.25) }} /> :
-                  <Image source={{ uri }} resizeMode="contain" style={{ width: width * zoomLevel, height: width * zoomLevel / (aspects[uri] ?? 1.25) }} accessibilityLabel="帖子原图" />}
+                  displayUri && !imageFailed ? <Image key={displayUri} source={{ uri: displayUri }} resizeMode="contain" style={{ width: width * zoomLevel, height: width * zoomLevel / (aspects[uri] ?? 1.25) }} accessibilityLabel="帖子原图" /> :
+                  imageFailed ? <Pressable accessibilityRole="button" onPress={() => { setFailed(previous => ({ ...previous, [uri]: false })); if (privateCandidate) protectedImage.retry() }}><Text style={styles.viewerText}>图片加载失败，点击重试</Text></Pressable> : <ActivityIndicator color="#fff" />}
               </ScrollView>
             </ScrollView>
           </View>

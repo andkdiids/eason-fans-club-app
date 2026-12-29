@@ -6,6 +6,7 @@ import React from 'react'
 import Renderer, { act } from 'react-test-renderer'
 import ts from 'typescript'
 import * as model from '../src/lib/post-review-queue'
+import * as privateMedia from '../src/lib/private-review-media'
 import type { AdminReviewItem } from '../src/lib/admin-review'
 
 const source = readFileSync(new URL('../src/components/PostReviewDeck.tsx', import.meta.url), 'utf8')
@@ -48,6 +49,7 @@ test('deck advances before a delayed response, preserves rejection draft and rel
     '@/src/components/PostReviewCard': { PostReviewCard: 'card', postReviewImages: () => [] },
     '@/src/lib/admin-review-events': { publishAdminReviewDecision: ({ sourceId }: { sourceId: string }) => events.push(sourceId) },
     '@/src/lib/post-review-queue': model,
+    '@/src/lib/private-review-media': privateMedia,
     '@/src/theme': { useAppTheme: () => theme },
   }
   const module = { exports: {} as { PostReviewDeck: React.ComponentType<{ scope: string; onDenied: () => void; initial: AdminReviewItem; initialActions: React.ReactNode }> } }

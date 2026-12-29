@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { useProfileAvatarActions } from '@/src/components/useProfileAvatarActions'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
 import { findPublicProfileByUid, profileMatchesTarget, profileTargetKey } from '@/src/lib/profile-target'
@@ -872,6 +873,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setMenuVisible(false)
     router.push('/profile-edit')
   }, [router])
+  const refreshAvatar = useCallback(() => { void loadProfile(true) }, [loadProfile])
+  const openAvatarActions = useProfileAvatarActions(isSelf && profileMatchesCurrentTarget, openProfileEdit, refreshAvatar)
   const openAccountSwitcher = useCallback(() => {
     setMenuVisible(false)
     setAccountSwitcherVisible(true)
@@ -1101,7 +1104,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   return (
     <Screen edges={showBack ? ['top', 'bottom'] : ['top']}>
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
+        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onAvatarPress={isSelf && profileMatchesCurrentTarget ? openAvatarActions : undefined} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
         <View>
           <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} />
           {relationshipError ? <View style={sharedStyles.relationshipError}><Text style={[sharedStyles.relationshipErrorText, { color: theme.colors.textMuted }]}>{relationshipError}</Text><Pressable accessibilityRole="button" accessibilityLabel="重试加载关系" hitSlop={6} onPress={() => void loadSocial(profile)}><Text style={[sharedStyles.relationshipRetry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}

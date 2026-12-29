@@ -137,11 +137,11 @@ export default function EventCenterScreen() {
         const topicParticipation = item.kind === 'registration' && item.value.kind === 'topic-participation' ? item.value.participation : null
         const topic = isTopicActivityType(activity.type)
         return <Pressable accessibilityRole="button" onPress={() => open(activity)} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <RemoteImage uri={activity.coverUrl || activity.bannerUrl} label={activity.title} style={styles.cover} />
+          <RemoteImage uri={activity.coverUrl || activity.bannerUrl} label={activity.title} resizeMode="contain" style={[styles.cover, { backgroundColor: theme.colors.surfaceMuted }]} />
           <View style={styles.cardBody}>
             <View style={styles.titleRow}><Text numberOfLines={2} style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text><Text style={[styles.status, { color: registration?.status === 'ACTIVE' || topicParticipation ? theme.colors.success : theme.colors.accent }]}>{topicParticipation ? '审核通过 · 已参与' : registration ? registration.status === 'ACTIVE' ? '已报名' : '已取消' : statusLabel(activity.displayStatus)}</Text></View>
-            <Text numberOfLines={2} style={[styles.description, { color: theme.colors.textMuted }]}>{activity.subtitle || activity.description || '查看活动详情与参加规则'}</Text>
-            <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activityDate(activity)}{activity.locationName ? ` · ${activity.locationName}` : ''}</Text>
+            <Text numberOfLines={1} style={[styles.description, { color: theme.colors.textMuted }]}>{activity.subtitle || activity.description || '查看活动详情与参加规则'}</Text>
+            <Text numberOfLines={2} style={[styles.meta, { color: theme.colors.textMuted }]}>{activityDate(activity)}{activity.locationName ? ` · ${activity.locationName}` : ''}</Text>
             {topic ? <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{topicParticipation ? `审核通过投稿 ${topicParticipation.approvedSubmissionCount} 项` : '话题活动 · 点击进入关联帖子'}</Text> : <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{activity.signupCount}{activity.signupLimit ? ` / ${activity.signupLimit}` : ''} 人报名 · {activity.registrationFee > 0 ? `${activity.registrationFee} 挂号费` : '免费报名'}</Text>}
           </View>
         </Pressable>
@@ -155,18 +155,18 @@ const styles = StyleSheet.create({
   back: { width: 64, minHeight: 44, justifyContent: 'center' },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700' },
   tabs: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E5E7EB' },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 46, borderBottomWidth: 2 },
-  filters: { flexDirection: 'row', paddingHorizontal: 14, paddingVertical: 10, gap: 8 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 40, borderBottomWidth: 2 },
+  filters: { flexDirection: 'row', paddingHorizontal: 10, paddingVertical: 6, gap: 4 },
   filter: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 6 },
   inlineError: { paddingHorizontal: 16, paddingVertical: 10, fontSize: 12 },
   list: { paddingBottom: 16 },
-  card: { marginHorizontal: 14, marginTop: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden' },
-  cover: { width: '100%', aspectRatio: 2.2 },
-  cardBody: { padding: 13, gap: 6 },
-  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  title: { flex: 1, fontSize: 16, fontWeight: '700', lineHeight: 22 },
-  status: { fontSize: 12, fontWeight: '600', marginTop: 3 },
-  description: { fontSize: 13, lineHeight: 19 },
+  card: { marginHorizontal: 10, marginTop: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', padding: 8, gap: 9 },
+  cover: { width: 94, height: 74, borderRadius: 5 },
+  cardBody: { flex: 1, minWidth: 0, gap: 3 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 6, rowGap: 2 },
+  title: { flexBasis: '100%', fontSize: 14, fontWeight: '700', lineHeight: 19 },
+  status: { fontSize: 11, fontWeight: '600' },
+  description: { fontSize: 12, lineHeight: 16 },
   meta: { fontSize: 11, lineHeight: 16 },
   empty: { alignItems: 'center', padding: 36 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 },
