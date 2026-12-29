@@ -17,6 +17,8 @@ export type AppNotification = {
   readAt: string | null
   createdAt: string
   replyPreview?: string | null
+  replyTarget?: { kind: string; resourceId: string; parentId: string } | null
+  replyDisabledReason?: string | null
 }
 
 export type NotificationsResponse = {

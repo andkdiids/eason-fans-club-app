@@ -467,6 +467,8 @@ function CreatePostOwner() {
   }, [attachments, boardId, draftBlocked, editPostId, expiryType, publishMode, richContent, scheduledLocal, submitPending, title])
 
   const pickImages = async () => {
+    const apiGeneration = apiClient.getSessionGeneration()
+    const isCurrent = () => mounted.current && apiGeneration === apiClient.getSessionGeneration()
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!permission.granted) {
       Alert.alert('需要照片权限', '允许访问照片后，才能把图片附加到帖子。')
@@ -478,7 +480,7 @@ function CreatePostOwner() {
       selectionLimit: Math.max(2, (MAX_IMAGES - attachments.length) * 2),
       quality: 1,
     })
-    if (result.canceled) return
+    if (!isCurrent() || result.canceled) return
     let selection: ReturnType<typeof classifyPostSelection>
     try {
       selection = classifyPostSelection(result.assets)
@@ -539,7 +541,8 @@ function CreatePostOwner() {
 
   const uploadOneInternal = async (item: Attachment) => {
     const generation = sessionGenerationRef.current
-    const active = () => mounted.current && generation === sessionGenerationRef.current && !removedAttachments.current.has(item.id)
+    const apiGeneration = apiClient.getSessionGeneration()
+    const active = () => mounted.current && apiGeneration === apiClient.getSessionGeneration() && generation === sessionGenerationRef.current && !removedAttachments.current.has(item.id)
     const assertActive = () => { if (!active()) throw new Error('Upload cancelled') }
     const showStaticNotice = () => {
       if (!active() || staticLiveNoticeShown.current) return
@@ -574,7 +577,7 @@ function CreatePostOwner() {
       let abandoned = false
       let cleanedAssetId: string | undefined
       const discard = (id?: string) => {
-        if (id && id !== cleanedAssetId && generation === sessionGenerationRef.current) {
+        if (id && id !== cleanedAssetId && apiGeneration === apiClient.getSessionGeneration() && generation === sessionGenerationRef.current) {
           cleanedAssetId = id
           void livePhotoApi.cancel(id).catch(() => undefined)
         }
@@ -665,6 +668,8 @@ function CreatePostOwner() {
   }
 
   const pickRichImage = async () => {
+    const apiGeneration = apiClient.getSessionGeneration()
+    const isCurrent = () => mounted.current && apiGeneration === apiClient.getSessionGeneration()
     if (attachments.length >= MAX_IMAGES) {
       setErrorMessage(`最多添加 ${MAX_IMAGES} 张图片`)
       return null
@@ -675,7 +680,7 @@ function CreatePostOwner() {
       return null
     }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: false, quality: 0.82 })
-    if (result.canceled || !result.assets?.length) return null
+    if (!isCurrent() || result.canceled || !result.assets?.length) return null
     const asset = result.assets[0]
     if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE) {
       setErrorMessage('图片超过 20MB，请选择较小的图片')
@@ -688,7 +693,9 @@ function CreatePostOwner() {
     try {
       const form = new FormData()
       form.append('file', new File(asset.uri), name)
+      if (!isCurrent()) return null
       const response = await phase4Api.uploadContentImage(form)
+      if (!isCurrent()) return null
       setAttachments((current) => current.map((item) => item.id === attachment.id ? { ...item, uri: response.url, remoteUrl: response.url, state: 'uploaded' } : item))
       setErrorMessage(null)
       return response.url

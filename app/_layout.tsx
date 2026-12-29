@@ -86,6 +86,8 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady, popupReady }: { o
         <Stack.Screen name="prescription-history" />
         <Stack.Screen name="points-history" />
         <Stack.Screen name="badges" />
+        <Stack.Screen name="avatar-frames" />
+        <Stack.Screen name="creator-revenue" />
         <Stack.Screen name="badges/[badgeId]" />
         <Stack.Screen name="badge-series/[seriesId]" />
         <Stack.Screen name="profile-history" options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }} />

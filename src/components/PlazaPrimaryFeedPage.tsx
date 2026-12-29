@@ -127,7 +127,7 @@ function FriendActivityRow({ item, onPress }: { item: FriendActivity; onPress: (
   const kind = item.type === 'CHECKIN' ? `${item.moodEmoji || '✚'} ${item.moodText || '今日挂号'}` : item.type === 'BADGE' ? '🎖 获得勋章' : '✎ 最近发帖'
   const createdAt = item.createdAt ? new Date(item.createdAt).toLocaleString('zh-CN') : ''
   return <Pressable accessibilityRole="button" accessibilityLabel={`查看${item.actor.displayName}的动态`} onPress={onPress} style={[styles.friendRow, { borderBottomColor: theme.colors.border }]}>
-    <Avatar label={item.actor.displayName} uri={item.actor.profile?.avatarUrl || item.actor.avatarUrl} size={42} />
+    <Avatar uid={item.actor.uid} label={item.actor.displayName} uri={item.actor.profile?.avatarUrl || item.actor.avatarUrl} size={42} />
     <View style={styles.friendBody}>
       <View style={styles.friendTitleRow}>
         <Text numberOfLines={1} style={[styles.friendName, { color: theme.colors.text }]}>{item.actor.displayName}</Text>

@@ -580,6 +580,11 @@ export class ApiClient {
         throw apiError
       }
       if (betaEndpoint) logBetaAccessDiagnostic(betaEndpoint, method, response.status, 'NONE', responseContentType)
+      // An already-resolved fetch/body read may complete after AbortController
+      // was signaled. Never deliver an old account's successful payload.
+      if (belongsToActiveSession && requestAuthGeneration !== this.authGeneration) {
+        throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新加载页面')
+      }
       return parsed
     } catch (error) {
       if (belongsToActiveSession && requestAuthGeneration !== this.authGeneration) {

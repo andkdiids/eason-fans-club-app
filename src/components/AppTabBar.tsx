@@ -55,6 +55,7 @@ type TabButtonProps = {
   onDouble: () => void
   onSwipeSnap?: (snap: 'closed' | 'half' | 'full') => void
   canSwipeHome?: boolean
+  userUid?: number
   userLabel?: string
   avatarUrl?: string | null
   reduceMotion: boolean
@@ -64,7 +65,7 @@ type TabButtonProps = {
   onTabLayout: (route: VisibleRoute, part: LayoutPart, event: LayoutChangeEvent, target: MeasurableTarget) => void
 }
 
-function TabButton({ tab, focused, onSingle, onDouble, onSwipeSnap, canSwipeHome = false, userLabel, avatarUrl, reduceMotion, isCenterOpen, indicatorY, indicatorWidth, onTabLayout }: TabButtonProps) {
+function TabButton({ tab, focused, onSingle, onDouble, onSwipeSnap, canSwipeHome = false, userUid, userLabel, avatarUrl, reduceMotion, isCenterOpen, indicatorY, indicatorWidth, onTabLayout }: TabButtonProps) {
   const theme = useAppTheme()
   const cellRef = useRef<View>(null)
   const contentRef = useRef<View>(null)
@@ -220,7 +221,7 @@ function TabButton({ tab, focused, onSingle, onDouble, onSwipeSnap, canSwipeHome
         <View ref={contentRef} style={styles.centerContainer} onLayout={(event) => onTabLayout(tab.route, 'content', event, contentRef.current)}>
           <View ref={iconSlotRef} style={styles.iconSlot} onLayout={(event) => onTabLayout(tab.route, 'icon', event, iconSlotRef.current)} testID={`bottom-tab-icon-slot-${tab.route}`}>
             {tab.route === 'profile'
-              ? <View ref={avatarFrameRef} onLayout={(event) => onTabLayout(tab.route, 'avatar', event, avatarFrameRef.current)} style={[styles.avatarFrame, focused && { borderColor: theme.colors.text }]}><View ref={avatarVisualRef} onLayout={(event) => onTabLayout(tab.route, 'avatarVisual', event, avatarVisualRef.current)} style={styles.avatarVisual}><Avatar uri={avatarUrl} label={userLabel} size={24} /></View></View>
+              ? <View ref={avatarFrameRef} onLayout={(event) => onTabLayout(tab.route, 'avatar', event, avatarFrameRef.current)} style={[styles.avatarFrame, focused && { borderColor: theme.colors.text }]}><View ref={avatarVisualRef} onLayout={(event) => onTabLayout(tab.route, 'avatarVisual', event, avatarVisualRef.current)} style={styles.avatarVisual}><Avatar uid={userUid} uri={avatarUrl} label={userLabel} size={24} /></View></View>
               : <View ref={iconVisualRef} onLayout={(event) => onTabLayout(tab.route, 'iconVisual', event, iconVisualRef.current)} style={styles.symbolVisual}>
                 {tab.route === 'active-syndrome'
                   ? <ActiveTabDocumentHeart color={color} focused={focused} />
@@ -468,6 +469,7 @@ export function AppTabBar({ state, navigation, insets }: BottomTabBarProps) {
         focused={focused}
         reduceMotion={reduceMotion}
         isCenterOpen={isOpen}
+        userUid={user?.uid}
         userLabel={user?.nickname}
         avatarUrl={user?.avatarUrl}
         indicatorY={indicatorY}

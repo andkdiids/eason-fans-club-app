@@ -107,7 +107,7 @@ test('follow mutation always reloads the authoritative relationship and blocks d
 
 test('background, identity, optional bio, and private background-like follow the supported API scope', () => {
   assert.match(profileSource, /source=\{\{ uri: backgroundUri \}\}/)
-  assert.match(profileSource, /<Avatar uri=\{profile\.avatarUrl\} label=\{displayName\} size=\{58\}/)
+  assert.match(profileSource, /<Avatar uid=\{profile\.uid\} uri=\{profile\.avatarUrl\} label=\{displayName\} size=\{58\}/)
   assert.match(profileSource, /UID \{formatPublicUid\(profile\.uid\)\}/)
   const hero = profileSource.slice(profileSource.indexOf('export function ProfileHero'), profileSource.indexOf('export function ProfileRelationActions'))
   assert.match(hero, /const bio = profile\.bio\?\.trim\(\) \|\| ''/)

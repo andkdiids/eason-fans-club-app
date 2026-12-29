@@ -47,6 +47,7 @@ export default function ProfileSettingsScreen() {
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="头像框" onPress={()=>router.push('/avatar-frames')} style={[styles.row,{borderBottomColor:theme.colors.border}]}><View style={styles.rowCopy}><Text style={[styles.rowTitle,{color:theme.colors.text}]}>头像框</Text><Text style={[styles.rowDescription,{color:theme.colors.textMuted}]}>我的头像框 · 领取与兑换</Text></View><Text style={[styles.chevron,{color:theme.colors.textMuted}]}>›</Text></Pressable>
         <NotificationSettingsRow />
         <Pressable accessibilityRole="button" accessibilityLabel="反馈与更新" onPress={() => router.push('/feedback-and-updates')} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-feedback-updates">
           <View style={styles.rowCopy}>

@@ -1,4 +1,4 @@
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { randomUUID } from 'expo-crypto'
 import Constants from 'expo-constants'
 import * as Device from 'expo-device'
@@ -30,8 +30,8 @@ function feedbackImageName(asset: ImagePicker.ImagePickerAsset) {
 }
 
 export default function FeedbackAndUpdatesScreen() {
-  const { activeAccountId } = useAuth()
-  return <FeedbackAndUpdatesContent key={activeAccountId ?? 'signed-out'} />
+  const { activeAccountId, sessionGeneration } = useAuth()
+  return <FeedbackAndUpdatesContent key={JSON.stringify([activeAccountId, sessionGeneration])} />
 }
 
 function FeedbackAndUpdatesContent() {
@@ -39,6 +39,8 @@ function FeedbackAndUpdatesContent() {
   const theme = useAppTheme()
   const { status: authStatus } = useAuth()
   const { currentVersion, state: updateState, checkForUpdate, showDownloadStatus } = useAppUpdate()
+  const [ownerGeneration] = useState(() => apiClient.getSessionGeneration())
+  const isCurrent = () => ownerGeneration === apiClient.getSessionGeneration()
   const [type, setType] = useState<MobileFeedbackType>('SUGGESTION')
   const [content, setContent] = useState('')
   const [attachments, setAttachments] = useState<FeedbackImage[]>([])
@@ -54,9 +56,11 @@ function FeedbackAndUpdatesContent() {
     : updateReady ? '更新包已准备好 · 点击继续安装' : `当前版本 ${currentVersion || Constants.expoConfig?.version || '暂不可用'}`
 
   const uploadImage = async (item: FeedbackImage) => {
+    if (!isCurrent()) return
     setAttachments((current) => current.map((image) => image.id === item.id ? { ...image, state: 'uploading', error: undefined } : image))
     try {
       const uploaded = await uploadMobileFeedbackImage(item.uri, item.name, item.mimeType)
+      if (!isCurrent()) return
       setAttachments((current) => current.map((image) => image.id === item.id ? { ...image, state: 'ready', url: uploaded.url, uploadedMimeType: uploaded.mimeType } : image))
     } catch (error) {
       setAttachments((current) => current.map((image) => image.id === item.id ? { ...image, state: 'failed', error: getMobileFeedbackImageErrorMessage(error) } : image))
@@ -64,17 +68,18 @@ function FeedbackAndUpdatesContent() {
   }
 
   const chooseImages = async () => {
-    if (submitting) return
+    if (submitting || !isCurrent()) return
     const room = MOBILE_FEEDBACK_MAX_ATTACHMENTS - attachments.length
     if (room <= 0) return
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
+      if (!isCurrent()) return
       if (!permission.granted) {
         Alert.alert('需要照片权限', '允许访问照片后，才能把图片附加到反馈。')
         return
       }
       const selection = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: room, quality: 1 })
-      if (selection.canceled || !selection.assets.length) return
+      if (!isCurrent() || selection.canceled || !selection.assets.length) return
       const selected = selection.assets.slice(0, room).map((asset) => ({
         id: randomUUID(), uri: asset.uri, name: feedbackImageName(asset), mimeType: feedbackImageType(asset), state: 'uploading' as const,
       }))
@@ -100,7 +105,7 @@ function FeedbackAndUpdatesContent() {
         : lengthHint
 
   const submit = async () => {
-    if (submittingRef.current) return
+    if (submittingRef.current || !isCurrent()) return
     submittingRef.current = true
     setSubmitting(true)
     setMessage(null)
@@ -119,6 +124,7 @@ function FeedbackAndUpdatesContent() {
           deviceModel: Device.modelName || null,
         },
       })
+      if (!isCurrent()) return
       setSuccess(true)
       setMessage('感谢你的反馈')
       setContent('')

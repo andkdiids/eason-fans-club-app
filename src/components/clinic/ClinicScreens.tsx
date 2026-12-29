@@ -50,7 +50,7 @@ function Author({ author }: { author: Identity | null }) {
   const router = useRouter()
   const route = author?.type === 'public' ? profileRouteForUid(author.uid) : null
   return author?.type === 'public' && route
-    ? <Row><Avatar label={author.displayName} uri={author.avatarUrl} size={28} /><Action label={author.displayName + (author.equippedBadge ? ' · ' + author.equippedBadge.name : '')} onPress={() => router.push(route)} /></Row>
+    ? <Row><Avatar uid={author.uid} label={author.displayName} uri={author.avatarUrl} size={28} /><Action label={author.displayName + (author.equippedBadge ? ' · ' + author.equippedBadge.name : '')} onPress={() => router.push(route)} /></Row>
     : <Copy>{author?.displayName}</Copy>
 }
 

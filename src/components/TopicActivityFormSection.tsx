@@ -2,7 +2,7 @@ import type * as ImagePicker from 'expo-image-picker'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { activitiesApi, type TopicActivityFormField, type TopicActivityFormSchemaResponse, type TopicActivityFormSubmission, type TopicActivityUploadedAsset } from '@/src/api/activities'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { prepareTopicActivityImage, selectTopicActivityImages } from '@/src/lib/topic-activity-image-upload'
 import { useAppTheme } from '@/src/theme'
 
@@ -105,6 +105,8 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
   }
 
   async function chooseImages(field: TopicActivityFormField | null, replySubmissionId?: string) {
+    const generation = apiClient.getSessionGeneration()
+    const isCurrent = () => generation === apiClient.getSessionGeneration()
     if (field && (!canSubmit || !allowImages || field.type !== 'IMAGE')) return
     if (!field && !replySubmissionId) return
     const current = field ? imagesByField[field.id] || [] : replyDrafts[replySubmissionId!]?.images || []
@@ -115,15 +117,17 @@ export function TopicActivityFormSection({ activityId, mode, allowImages, canMan
     try { result = await selectTopicActivityImages(room, field ? field.multiple : true) }
     catch (cause) { setError(getUserFacingErrorMessage(cause, '无法选择照片')); return }
 
-    if (result.canceled) return
+    if (!isCurrent() || result.canceled) return
     setBusy(true); setError('')
     const uploaded: TopicActivityUploadedAsset[] = []
     try {
       for (const asset of result.assets.slice(0, room)) {
         const prepared = await prepareTopicActivityImage(asset.uri, fileName(asset), fileType(asset))
+        if (!isCurrent()) return
         const response = field
           ? await activitiesApi.uploadFormImage(activityId, prepared.uri, prepared.name, prepared.mimeType)
           : await activitiesApi.uploadReplyImage(activityId, prepared.uri, prepared.name, prepared.mimeType)
+        if (!isCurrent()) return
         uploaded.push(response.asset)
       }
       if (field) {

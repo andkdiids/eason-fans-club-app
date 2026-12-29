@@ -206,7 +206,7 @@ export default function SearchScreen() {
     ListHeaderComponent={header}
     ListEmptyComponent={queryReady ? loading ? <ActivityIndicator color={theme.colors.accent} style={styles.empty} /> : errorMessage ? <ErrorView message={errorMessage} onRetry={() => submitSearch(keyword)} /> : <EmptyView message="没有找到用户" /> : null}
     renderItem={({ item }) => <Pressable onPress={() => { const route = profileRouteForUid(item.uid); if (route) router.push(route) }} style={({ pressed }) => [styles.userRow, { borderBottomColor: theme.colors.border, backgroundColor: theme.colors.surface, opacity: pressed ? 0.8 : 1 }]}>
-      <Avatar uri={item.avatarUrl || item.profile?.avatarUrl} label={item.nickname} size={42} /><View style={styles.userCopy}><Text numberOfLines={1} style={[styles.userName, { color: theme.colors.text }]}>{item.nickname}</Text><Text numberOfLines={2} style={[styles.userBio, { color: theme.colors.textMuted }]}>{item.profile?.bio || '这位院友还没有简介'}</Text></View>
+      <Avatar uid={item.uid} uri={item.avatarUrl || item.profile?.avatarUrl} label={item.nickname} size={42} /><View style={styles.userCopy}><Text numberOfLines={1} style={[styles.userName, { color: theme.colors.text }]}>{item.nickname}</Text><Text numberOfLines={2} style={[styles.userBio, { color: theme.colors.textMuted }]}>{item.profile?.bio || '这位院友还没有简介'}</Text></View>
     </Pressable>}
     showsVerticalScrollIndicator={false}
   />
