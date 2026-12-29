@@ -32,6 +32,7 @@ export type WebStageProps = {
 }
 export type WebStageViewport = {left:number;top:number;width:number;height:number;viewWidth:number;viewHeight:number;phoneWidth:number}
 export function WebStageRenderer({
+  scopeKey,
   shelf,
   title,
   reduced,
@@ -51,10 +52,13 @@ export function WebStageRenderer({
   rackVisible,
   scrolling,
   onRackPan,
-}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void}) {
+  initialCursor=0,
+  onCursor,
+}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void;initialCursor?:number;onCursor?:(scope:string,index:number)=>void}) {
   const host = useRef<View>(null),
     web = useRef<WebView>(null)
   const appearance=useAppTheme()
+  const [startingCursor]=useState(()=>Math.max(0,Math.min(shelf.prizes.length-1,initialCursor)))
   const [focused, focus] = useState(false)
   useFocusEffect(
     useCallback(() => {
@@ -104,7 +108,7 @@ export function WebStageRenderer({
       isHiddenBadge: d.isHiddenBadge,
     })),
     receipt: draws?.map(d=>({id:d.id,drawAt:d.drawAt,drawCost:d.drawCost,prizeName:d.prizeName,prizeType:d.prizeType,isNewBadge:d.isNewBadge,isDuplicate:d.isDuplicate,rewardAmount:d.rewardAmount,balanceAfter:d.balanceAfter,badge:d.badge?.serial?{serial:d.badge.serial}:null})),
-    duplicateTotal,duplicateRequired,viewport,full,scrolling,dark:appearance.isDark,
+    duplicateTotal,duplicateRequired,viewport,full,scrolling,initialCursor:startingCursor,dark:appearance.isDark,
     borrowedId: borrowed,
     empty,
     waiting,
@@ -184,6 +188,10 @@ export function WebStageRenderer({
           }
           if (!event || typeof event !== 'object' || Array.isArray(event)) return
           if(event.type==='viewport'){if(event.revision===viewportRevision)setReadyViewport(viewportRevision);return}
+          if(event.type==='cursor'){
+            if(!full&&Number.isSafeInteger(event.index)&&event.index>=0&&event.index<shelf.prizes.length)onCursor?.(scopeKey,event.index)
+            return
+          }
           if(event.type==='rack-pan'){
             const pan=parseRackPanEvent(event)
             if(pan&&(pan.phase==='end'||(!full&&!waiting&&!paused&&rackVisible&&active&&focused&&readyViewport===viewportRevision)))onRackPan(pan)

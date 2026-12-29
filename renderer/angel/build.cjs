@@ -27,7 +27,12 @@ const source = [
 
   fs.readFileSync(path.resolve('src/lib/angel-rack-orbit.ts'),'utf8'),
   part(430)
-    .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ empty, scrolling = false, title')
+    .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ initialCursor = 0, onCursor, empty, scrolling = false, title')
+    .replace('const [index, setIndex] = useState(0)', 'const [index, setIndex] = useState(initialCursor); useEffect(() => onCursor?.(index), [index, onCursor])')
+    .replace('const indexRef = useRef(0)', 'const indexRef = useRef(initialCursor)')
+    .replace('const position = useRef(0)', 'const position = useRef(initialCursor)')
+    .replace('const goal = useRef(0)', 'const goal = useRef(initialCursor)')
+    .replace('if (visible && !resultReady && !paused && (!reduced || active)) frame', 'if (visible && !resultReady && !paused && (!scrolling || active) && (!reduced || active)) frame')
     .replace('const canvas = useRef<HTMLCanvasElement>(null)', 'const canvas = useRef<HTMLCanvasElement>(null); const drawOpticsCanvas = useRef<HTMLCanvasElement>(null)')
     .replace('<div className={css.chamber} ref={camera}>', '<div className={css.rackPaint}><div className={css.chamber} ref={camera}>')
     .replace('<div className={css.lens} ref={lens} />', '</div><div className={css.lens} ref={lens} /><canvas className={css.drawDiscPlane} ref={drawOpticsCanvas} aria-hidden="true" />')
