@@ -3,7 +3,8 @@ import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, Sc
 import { useFocusEffect, useRouter } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { File } from 'expo-file-system'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
+import { useAuth } from '@/src/auth/AuthProvider'
 import { profileApi } from '@/src/api/profile'
 import { Screen } from '@/src/components/Screen'
 import { resolveMediaUrl } from '@/src/lib/media-url'
@@ -23,6 +24,13 @@ function text(value: unknown) {
 }
 
 export default function ProfileEditScreen() {
+  const { user, sessionGeneration } = useAuth()
+  return <ProfileEditAccount key={JSON.stringify([user?.id, sessionGeneration])} />
+}
+
+function ProfileEditAccount() {
+  const [ownerGeneration] = useState(() => apiClient.getSessionGeneration())
+  const isCurrent = useCallback(() => ownerGeneration === apiClient.getSessionGeneration(), [ownerGeneration])
   const router = useRouter()
   const theme = useAppTheme()
   const [profile, setProfile] = useState(EMPTY_PROFILE)
@@ -33,10 +41,12 @@ export default function ProfileEditScreen() {
   const [saved, setSaved] = useState(false)
 
   const load = useCallback(async () => {
+    if (!isCurrent()) return
     setLoading(true)
     setError(null)
     try {
       const raw = (await profileApi.me()).profile
+      if (!isCurrent()) return
       if (!raw) throw new Error('Profile response was empty')
       const nested = raw.profile && typeof raw.profile === 'object' ? raw.profile as Record<string, unknown> : {}
       setProfile({
@@ -46,25 +56,26 @@ export default function ProfileEditScreen() {
         backgroundUrl: text(raw.backgroundUrl || nested.backgroundUrl) || null,
       })
     } catch {
+      if (!isCurrent()) return
       setError('资料暂时无法加载，请重试。')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [isCurrent])
 
   useFocusEffect(useCallback(() => {
     void load()
   }, [load]))
 
   const chooseImage = useCallback(async (kind: 'avatar' | 'background') => {
-    if (uploading || saving) return
+    if (uploading || saving || !isCurrent()) return
     const selection = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: kind === 'avatar' ? [1, 1] : [16, 9],
       quality: 0.9,
     })
-    if (selection.canceled || !selection.assets[0]) return
+    if (!isCurrent() || selection.canceled || !selection.assets[0]) return
     setUploading(kind)
     setError(null)
     setSaved(false)
@@ -73,31 +84,36 @@ export default function ProfileEditScreen() {
       const form = new FormData()
       form.append('kind', kind)
       form.append('file', new File(asset.uri), asset.fileName || `${kind}.jpg`)
+      if (!isCurrent()) return
       const response = await profileApi.uploadProfileImage(form)
+      if (!isCurrent()) return
       setProfile((current) => ({ ...current, [kind === 'avatar' ? 'avatarUrl' : 'backgroundUrl']: response.url }))
       setSaved(true)
     } catch (cause) {
+      if (!isCurrent()) return
       setError(getUserFacingErrorMessage(cause, '图片上传失败，请重试。'))
     } finally {
       setUploading(null)
     }
-  }, [saving, uploading])
+  }, [isCurrent, saving, uploading])
 
   const save = useCallback(async () => {
-    if (saving || !profile.nickname.trim()) return
+    if (saving || !profile.nickname.trim() || !isCurrent()) return
     setSaving(true)
     setError(null)
     setSaved(false)
     try {
       await profileApi.updateProfile({ nickname: profile.nickname.trim(), bio: profile.bio.trim() })
+      if (!isCurrent()) return
       setSaved(true)
       router.back()
     } catch (cause) {
+      if (!isCurrent()) return
       setError(getUserFacingErrorMessage(cause, '资料暂时无法保存，请重试。'))
     } finally {
       setSaving(false)
     }
-  }, [profile.bio, profile.nickname, router, saving])
+  }, [isCurrent, profile.bio, profile.nickname, router, saving])
 
   const backgroundUri = resolveMediaUrl(profile.backgroundUrl)
   const avatarUri = resolveMediaUrl(profile.avatarUrl)

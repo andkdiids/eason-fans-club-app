@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { topicActivityV2Api as api } from '@/src/api/topic-activity-v2'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import type { TopicActivityUploadedAsset } from '@/src/api/activities'
 import { prepareTopicActivityImage, selectTopicActivityImages } from '@/src/lib/topic-activity-image-upload'
 import { entryAction, entryProgress, topicActionMessage, topicErrorMessage, topicReviewLabel, topicRewardLabel, validateTaskProof } from '@/src/lib/topic-activity-v2'
@@ -48,17 +48,21 @@ export function TopicActivityV2Section({ initialView, authenticated }: { initial
   const login = () => router.push('/(auth)/login')
 
   async function upload(chosen: TopicEntry) {
+    const generation = apiClient.getSessionGeneration()
+    const isCurrent = () => generation === apiClient.getSessionGeneration()
     if (lock.current) return
     lock.current = true; setBusy(true); setError('')
     try {
       const picked = await selectTopicActivityImages(Math.max(1, chosen.maxImages - assets.length))
-      if (picked.canceled) return
+      if (!isCurrent() || picked.canceled) return
       const incoming = picked.assets.slice(0, chosen.maxImages - assets.length)
       for (let index = 0; index < incoming.length; index++) {
         const image = incoming[index]
         setUploadProgress(`正在上传 ${index + 1}/${incoming.length}`)
         const prepared = await prepareTopicActivityImage(image.uri, image.fileName || '', image.mimeType || '')
+        if (!isCurrent()) return
         const result = await api.uploadProof(activityId, chosen.id, prepared.uri, prepared.name, prepared.mimeType)
+        if (!isCurrent()) return
         // Keep successful uploads if a later image fails; retry does not re-upload them.
         setAssets((current) => [...current, result.asset])
       }
