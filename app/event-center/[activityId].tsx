@@ -1,3 +1,4 @@
+import { attributeMaterialReminderWithRetry } from '@/src/api/material-reminders'
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -87,7 +88,8 @@ function ActivityPublicWinners({ activityId, lottery }: { activityId: string; lo
 export default function EventCenterDetailScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { activityId } = useLocalSearchParams<{ activityId: string }>()
+  const { activityId, reminder } = useLocalSearchParams<{ activityId: string; reminder?:string }>()
+  const exposure=typeof reminder==='string'&&/^[A-Za-z0-9_-]{1,191}$/.test(reminder)?reminder:undefined
   const { status, sessionGeneration } = useAuth()
   const [detail, setDetail] = useState<EventActivityDetail | null>(null)
   const [loading, setLoading] = useState(true)
@@ -166,6 +168,7 @@ export default function EventCenterDetailScreen() {
         canRegister: false,
       } : current)
       const redemption = result.registration?.linkedMaterialRedemption
+      if(exposure&&result.registration?.status==='ACTIVE'&&redemption?.id)void attributeMaterialReminderWithRetry(exposure,redemption.id)
       if (redemption) {
         Alert.alert('报名成功', `活动物料「${redemption.title}」已加入我的兑换。`, [
           { text: '稍后查看', style: 'cancel' },

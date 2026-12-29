@@ -1,3 +1,4 @@
+import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
 import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useRouter } from 'expo-router'
@@ -73,6 +74,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const [generating, setGenerating] = useState(false)
   const [shareMenuRequest, setShareMenuRequest] = useState<GlobalShareMenuRequest | null>(null)
   const [preparingImage, setPreparingImage] = useState(false)
+  useNativePopupBlocker(Boolean(job||shareMenuRequest||preparingImage))
   const cardWidth = Math.max(220, Math.min(320, windowWidth - 36))
   const cardHeight = Math.round(cardWidth * 4 / 3)
   const payload = useMemo(() => job ? buildGlobalSharePayload(job.target, job.source) : null, [job])

@@ -2,6 +2,7 @@ import { apiClient, type ApiClient } from '@/src/api/client'
 import type { PostSummary, RichTextContent } from '@/src/types/post'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import { coarseProfileIpRegion } from '@/src/lib/profile-ip-region'
+import { postMediaCover, staticPostCover } from '@/src/lib/post-cover'
 import type {
   DraftResponse,
   DraftWriteResponse,
@@ -79,7 +80,7 @@ export function normalizeSearchPost(input: PostSummary | Record<string, unknown>
   const board = (value.board || value.Board || {}) as Record<string, unknown>
   const cover = (value.cover || value.coverMedia || {}) as Record<string, unknown>
   const media = Array.isArray(value.media) ? value.media as Record<string, unknown>[] : []
-  const firstImage = media.find((item) => item.type === 'image')
+  const firstCover = media.filter(item => item && typeof item === 'object').map(postMediaCover).find(item => item.candidates.length)?.candidates[0]
   const contentImages = Array.isArray(value.contentImages) ? value.contentImages : []
   return {
     id: String(value.id || ''),
@@ -90,7 +91,7 @@ export function normalizeSearchPost(input: PostSummary | Record<string, unknown>
     likeCount: Number(value.likeCount || 0),
     replyCount: Number(value.replyCount || 0),
     viewCount: Number(value.viewCount || 0),
-    coverUrl: typeof cover.url === 'string' ? cover.url : typeof firstImage?.thumbnail === 'string' ? firstImage.thumbnail : typeof firstImage?.url === 'string' ? firstImage.url : typeof contentImages[0] === 'string' ? contentImages[0] : null,
+    coverUrl: staticPostCover(cover.url) || firstCover || staticPostCover(contentImages[0]),
     topics: Array.isArray(value.topics) ? value.topics as PostSummary['topics'] : [],
     board: { name: String(board.name || '广场'), slug: String(board.slug || '') },
     author: { id: String(author.id || ''), uid: typeof author.uid === 'number' ? author.uid : undefined, nickname: String(author.nickname || author.displayName || '院友'), avatarUrl: typeof author.avatarUrl === 'string' ? author.avatarUrl : typeof profile.avatarUrl === 'string' ? profile.avatarUrl : null },

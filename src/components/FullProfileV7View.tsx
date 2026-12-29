@@ -1,3 +1,4 @@
+import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFocusEffect, useRouter } from 'expo-router'
 import {
@@ -271,6 +272,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const [loadingMore, setLoadingMore] = useState(false)
   const [groupLoadingMore, setGroupLoadingMore] = useState(false)
   const [relationshipLoading, setRelationshipLoading] = useState(false)
+  useNativePopupBlocker(Boolean(editor||menuVisible||accountSwitcherVisible||relationshipLoading))
   const [relationshipError, setRelationshipError] = useState<string | null>(null)
 
   const pagerRef = useRef<ScrollView>(null)
