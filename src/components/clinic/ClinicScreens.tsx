@@ -27,7 +27,7 @@ const consultationPath = (id: string) => '/consultations/' + encodeURIComponent(
 
 function Action({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
   const { colors } = useAppTheme()
-  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={{ padding: 8 }}>
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={event => { event.stopPropagation(); onPress() }} style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4 }}>
     <Text style={{ color: disabled ? colors.textMuted : colors.accent }}>{label}</Text>
   </Pressable>
 }
@@ -125,7 +125,7 @@ function Page({ title, busy, error, reload, children, scroll, contentView }: {
     }} />} />
     <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }}
       refreshControl={<RefreshControl refreshing={busy} onRefresh={() => void reload()} />}>
-      <View ref={contentView} collapsable={false} style={{ padding: 14, gap: 12 }}>
+      <View ref={contentView} collapsable={false} style={{ padding: 12, gap: 8 }}>
         {busy ? <ActivityIndicator /> : null}
         {error ? <Panel><Copy>{error}</Copy><Action label="重试" onPress={() => void reload()} /></Panel> : null}
         {children}
@@ -138,6 +138,16 @@ function Choices({ options, value, select }: { options: string[][]; value: strin
   return <Row>{options.map(([key, label]) => <Action key={key} label={value === key ? '✓ ' + label : label} onPress={() => select(key)} />)}</Row>
 }
 
+function CompactChoices({ options, value, select }: { options: string[][]; value: string; select: (value: string) => void }) {
+  const { colors } = useAppTheme()
+  return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 5, alignItems: 'center' }}>
+    {options.map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: value === key }} onPress={() => select(key)}
+      style={{ minHeight: 34, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 6, backgroundColor: value === key ? colors.accentSoft : colors.surface }}>
+      <Text numberOfLines={1} style={{ color: value === key ? colors.accent : colors.textMuted, fontSize: 12, fontWeight: value === key ? '600' : '400' }}>{label}</Text>
+    </Pressable>)}
+  </ScrollView>
+}
+
 function Draft({ value, change, max, placeholder }: { value: string; change: (value: string) => void; max?: number; placeholder: string }) {
   const { colors } = useAppTheme()
   return <TextInput accessibilityLabel={placeholder} placeholder={placeholder} placeholderTextColor={colors.textMuted}
@@ -147,16 +157,20 @@ function Draft({ value, change, max, placeholder }: { value: string; change: (va
 
 function RecordCard({ record, aspirin }: { record: RecordItem; aspirin?: { busy: boolean; toggle: () => void } }) {
   const router = useRouter()
-  return <Panel>
+  const { colors } = useAppTheme()
+  const openRecord = () => router.push({ pathname: '/clinic/[recordId]', params: { recordId: record.id } })
+  return <Pressable accessible={false} testID={'clinic-record-card:' + record.id} onPress={openRecord}
+    style={({ pressed }) => ({ borderWidth: 1, borderColor: colors.border, backgroundColor: pressed ? colors.surfaceMuted : colors.surface, borderRadius: 9, padding: 10, gap: 5 })}>
     <Author author={record.author} />
-    <Copy>{record.categoryLabel} · {record.needLabel}</Copy>
-    <Copy>{record.content}</Copy>
-    {record.bestMouthpiece ? <Copy>今日喉舌 · {record.bestMouthpiece.content}</Copy> : null}
-    {aspirin ? <Action label={'阿士匹灵 ' + record.aspirinCount + (record.viewerHasAspirin ? ' ✓' : '')}
-      disabled={aspirin.busy} onPress={aspirin.toggle} /> : null}
-    <Action label={'查看病历 · 会诊 ' + record.consultationCount}
-      onPress={() => router.push({ pathname: '/clinic/[recordId]', params: { recordId: record.id } })} />
-  </Panel>
+    <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{record.categoryLabel} · {record.needLabel}</Text>
+    <Text numberOfLines={3} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{record.content}</Text>
+    {record.bestMouthpiece ? <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: 12, lineHeight: 18 }}>今日喉舌 · {record.bestMouthpiece.content}</Text> : null}
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopColor: colors.border, borderTopWidth: 0.5 }}>
+      {aspirin ? <Action label={'阿士匹灵 ' + record.aspirinCount + (record.viewerHasAspirin ? ' ✓' : '')}
+        disabled={aspirin.busy} onPress={aspirin.toggle} /> : <View />}
+      <Action label={'查看病历 · 会诊 ' + record.consultationCount} onPress={openRecord} />
+    </View>
+  </Pressable>
 }
 
 type RecordPage = { items: RecordItem[]; totalPages: number }
@@ -174,8 +188,8 @@ export function ClinicHome() {
       <Action label="我的门诊" onPress={() => router.push('/clinic/me')} />
       <Action label="门诊日报" onPress={() => router.push('/clinic/daily-report')} />
     </Row>
-    <Choices options={ [['', '全部'], ...categories] } value={category} select={value => { setCategory(value); setPage(1) }} />
-    <Choices options={ [['latest', '最新'], ['consultations', '最多会诊'], ['aspirin', '最多阿士匹灵']] }
+    <CompactChoices options={ [['', '全部'], ...categories] } value={category} select={value => { setCategory(value); setPage(1) }} />
+    <CompactChoices options={ [['latest', '最新'], ['consultations', '最多会诊'], ['aspirin', '最多阿士匹灵']] }
       value={sort} select={value => { setSort(value); setPage(1) }} />
         {state.data?.items.map(record => <RecordCard key={record.id} record={record} aspirin={{
       busy: mutation.busy,

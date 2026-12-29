@@ -41,8 +41,14 @@ test('all authenticated upload responses from replaced sessions fail closed even
 
 test('profile editor binds picker and save to the mounted account generation',()=>{
   const src=readFileSync('app/profile-edit.tsx','utf8')
+  const picker=readFileSync('src/lib/profile-image-picker.ts','utf8')
+  const profile=readFileSync('src/components/FullProfileV7View.tsx','utf8')
+  const actions=readFileSync('src/components/useProfileAvatarActions.ts','utf8')
   assert.match(src,/ProfileEditAccount key=\{JSON\.stringify\(\[user\?\.id, sessionGeneration\]\)\}/)
   assert.match(src,/const \[ownerGeneration\] = useState\(\(\) => apiClient\.getSessionGeneration\(\)\)/)
-  assert.match(src,/await ImagePicker\.launchImageLibraryAsync[\s\S]*if \(!isCurrent\(\) \|\| selection\.canceled/)
-  assert.match(src,/if \(!isCurrent\(\)\) return\s+const response = await profileApi\.uploadProfileImage\(form\)\s+if \(!isCurrent\(\)\) return/)
+  assert.match(picker,/await ImagePicker\.launchImageLibraryAsync[\s\S]*if \(!isCurrent\(\) \|\| selection\.canceled/)
+  assert.match(picker,/if \(!isCurrent\(\)\) return null\s+const response = await profileApi\.uploadProfileImage\(form\)\s+return isCurrent\(\) \? response\.url : null/)
+  assert.match(src,/await pickAndUploadProfileImage\(kind, isCurrent/)
+  assert.match(profile,/onAvatarPress=\{isSelf && profileMatchesCurrentTarget \? openAvatarActions : undefined\}/)
+  assert.match(actions,/pickAndUploadProfileImage\('avatar', isCurrent/ )
 })

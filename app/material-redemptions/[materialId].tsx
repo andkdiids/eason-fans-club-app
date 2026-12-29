@@ -107,9 +107,9 @@ export default function MaterialRedemptionDetailScreen() {
   return <Screen edges={['top']}>
     <ScrollView contentContainerStyle={styles.content}>
       {header}
-      <RemoteImage uri={resolveMediaUrl(material.coverImageUrl)} label={material.title} style={styles.cover} />
-      <Text style={[styles.title, { color: theme.colors.text }]}>{material.title}</Text>
-      <Text style={[styles.stateLabel, { color: theme.colors.accent }]}>{material.stateLabel}</Text>
+      <RemoteImage uri={resolveMediaUrl(material.coverImageUrl)} label={material.title} resizeMode="contain" style={[styles.cover, { backgroundColor: theme.colors.surfaceMuted }]} />
+      <View style={styles.titleLine}><Text style={[styles.title, { color: theme.colors.text }]}>{material.title}</Text>
+        <Text style={[styles.stateLabel, { color: theme.colors.accent }]}>{material.stateLabel}</Text></View>
       {material.description ? <Text style={[styles.body, { color: theme.colors.textMuted }]}>{material.description}</Text> : null}
       <View style={[styles.infoCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
         <InfoRow label="兑换所需" value={material.isActivityBound ? '按活动规则参与' : `${material.cost} 挂号费`} color={theme.colors.text} />
@@ -137,14 +137,15 @@ const styles = StyleSheet.create({
   header: { minHeight: 54, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12 },
   headerSide: { minWidth: 64, minHeight: 44, justifyContent: 'center' },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700' },
-  content: { paddingBottom: 26, gap: 12 },
-  cover: { width: '100%', aspectRatio: 1.4, marginTop: 12 },
-  title: { marginHorizontal: 16, fontSize: 22, lineHeight: 30, fontWeight: '700' },
-  stateLabel: { marginHorizontal: 16, fontSize: 13, fontWeight: '600' },
+  content: { paddingBottom: 20, gap: 8 },
+  cover: { width: '100%', aspectRatio: 1.9, marginTop: 8 },
+  titleLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginHorizontal: 12, gap: 8 },
+  title: { flex: 1, minWidth: 0, fontSize: 18, lineHeight: 24, fontWeight: '700' },
+  stateLabel: { fontSize: 12, fontWeight: '600' },
   body: { marginHorizontal: 16, fontSize: 14, lineHeight: 21 },
-  infoCard: { marginHorizontal: 16, padding: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, gap: 12 },
+  infoCard: { marginHorizontal: 12, padding: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, gap: 7 },
   infoRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  section: { marginHorizontal: 16, gap: 8 },
+  section: { marginHorizontal: 12, gap: 5 },
   sectionTitle: { fontSize: 16, fontWeight: '700' },
   link: { marginHorizontal: 16, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
   success: { marginHorizontal: 16, padding: 14, borderRadius: 10, gap: 9 },
