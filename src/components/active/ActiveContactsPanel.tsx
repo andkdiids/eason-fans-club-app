@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type GestureResponderEvent } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import * as Crypto from 'expo-crypto'
 import { apiClient, ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { completePostShareTask, type PostShareTask } from '@/src/lib/post-share-task'
@@ -292,18 +293,20 @@ function ContactIndexRail({ available, jump, height }: { available: ReadonlyMap<
     if (!letter || last.current === letter || !available.has(letter)) return
     if (jump(letter)) { last.current = letter; setCurrent(letter) }
   }, [available, jump])
-  const chooseEvent = (event: GestureResponderEvent) => choose(contactIndexAtPosition(event.nativeEvent.locationY, height))
-  const finish = () => { clearTimer(); timer.current = setTimeout(() => { last.current = null; setCurrent(null) }, 450) }
-  return <View
+  const finish = useCallback(() => { clearTimer(); timer.current = setTimeout(() => { last.current = null; setCurrent(null) }, 450) }, [clearTimer])
+  // The coordinate reported by the old JS responder can be relative to a child
+  // Text and the overlay can lose the touch to FlatList. Native gesture events
+  // measure y in the detector's rail view and keep ownership for the entire drag.
+  const gesture = useMemo(() => Gesture.Pan().minDistance(0).runOnJS(true)
+    // eslint-disable-next-line react-hooks/refs -- Native gesture invokes this callback after render, never during construction.
+    .onBegin(event => { clearTimer(); last.current = null; choose(contactIndexAtPosition(event.y, height)) })
+    // eslint-disable-next-line react-hooks/refs -- A real native touch owns the rail; the list ref is used only then.
+    .onUpdate(event => choose(contactIndexAtPosition(event.y, height)))
+    // eslint-disable-next-line react-hooks/refs -- The finalizer runs on actual gesture completion.
+    .onFinalize(() => { Keyboard.dismiss(); finish() }), [choose, clearTimer, finish, height])
+  return <GestureDetector gesture={gesture}><View collapsable={false}
     style={[styles.rail, { height, top: '50%', transform: [{ translateY: -height / 2 }] }]}
     testID="contacts-letter-index"
-    onStartShouldSetResponder={() => true}
-    onMoveShouldSetResponder={() => true}
-    onResponderGrant={event => { clearTimer(); last.current = null; chooseEvent(event) }}
-    onResponderMove={chooseEvent}
-    onResponderRelease={() => { Keyboard.dismiss(); finish() }}
-    onResponderTerminate={finish}
-    onResponderTerminationRequest={() => false}
   >
     {CONTACT_INDEX_LETTERS.map(letter => <Text
       key={letter} pointerEvents="none" allowFontScaling={false}
@@ -313,7 +316,7 @@ function ContactIndexRail({ available, jump, height }: { available: ReadonlyMap<
       style={[styles.railLetter, { height: height / CONTACT_INDEX_LETTERS.length, lineHeight: height / CONTACT_INDEX_LETTERS.length, fontSize: Math.min(12, Math.max(8, height / CONTACT_INDEX_LETTERS.length - 2)), color: current === letter ? theme.colors.accent : available.has(letter) ? theme.colors.textMuted : theme.colors.border, fontWeight: current === letter ? '800' : '500' }]}
     >{letter}</Text>)}
     {current ? <View pointerEvents="none" style={[styles.railBubble, { backgroundColor: theme.colors.accent }]}><Text allowFontScaling={false} style={styles.railBubbleText}>{current}</Text></View> : null}
-  </View>
+  </View></GestureDetector>
 }
 
 const styles = StyleSheet.create({
@@ -346,7 +349,7 @@ const styles = StyleSheet.create({
   meta: { marginTop: 3, fontSize: 11 },
   friendActions: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   action: { maxWidth: 65, minHeight: 42, minWidth: 32, paddingHorizontal: 3, justifyContent: 'center' },
-  rail: { position: 'absolute', right: 0, width: 28, alignItems: 'center', justifyContent: 'center' },
+  rail: { position: 'absolute', zIndex: 10, right: 0, width: 28, alignItems: 'center', justifyContent: 'center' },
   railLetter: { textAlign: 'center', includeFontPadding: false, width: '100%' },
   railBubble: { position: 'absolute', width: 46, height: 46, borderRadius: 10, right: 33, top: '50%', transform: [{ translateY: -23 }], alignItems: 'center', justifyContent: 'center' },
   railBubbleText: { fontSize: 25, fontWeight: '800', color: '#fff' },

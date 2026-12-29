@@ -19,7 +19,7 @@ const primarySources = POINTS_HISTORY_SOURCES.slice(1, 5)
 const otherSources = POINTS_HISTORY_SOURCES.slice(5)
 const numberFormat = new Intl.NumberFormat('zh-CN')
 function signed(value: number | null | undefined) {
-  return value == null ? '—' : `${value > 0 ? '+' : ''}${numberFormat.format(value)}`
+  return value == null ? '—' : `${value > 0 ? '+' : ''}${numberFormat.format(value === 0 ? 0 : value)}`
 }
 
 export default function PointsHistoryScreen() {
@@ -144,7 +144,7 @@ export default function PointsHistoryScreen() {
         {dateError ? <Text accessibilityRole="alert" style={[styles.caption, { color: theme.colors.danger }]}>请输入正确日期，例如 2026-12-30。</Text> : null}
         <View style={styles.summaryHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>{categoryLabel}</Text><Pressable accessibilityRole="button" onPress={() => selectCategory('all')} style={styles.clearButton}><Text style={[styles.caption, { color: theme.colors.accent }]}>全部来源</Text></Pressable></View>
         <View style={[styles.totals, { backgroundColor: theme.colors.surfaceMuted }]}>
-          {[{ label: '入账', value: result?.income, color: theme.colors.success }, { label: '支出', value: result ? -result.expense : null, color: theme.colors.danger }, { label: '净额', value: result?.net, color: result && result.net !== 0 ? result.net > 0 ? theme.colors.success : theme.colors.danger : theme.colors.text }].map(entry => <View key={entry.label} style={styles.totalCell}><Text style={[styles.caption, { color: theme.colors.textMuted }]}>{entry.label}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[styles.totalValue, { color: entry.color }]}>{signed(entry.value)}</Text></View>)}
+          {[{ label: '入账', value: result?.income, color: theme.colors.success }, { label: '支出', value: result ? -result.expense : null, color: result?.expense ? theme.colors.danger : theme.colors.text }, { label: '净额', value: result?.net, color: result && result.net !== 0 ? result.net > 0 ? theme.colors.success : theme.colors.danger : theme.colors.text }].map(entry => <View key={entry.label} style={styles.totalCell}><Text style={[styles.caption, { color: theme.colors.textMuted }]}>{entry.label}</Text><Text numberOfLines={1} adjustsFontSizeToFit style={[styles.totalValue, { color: entry.color }]}>{signed(entry.value)}</Text></View>)}
         </View>
         <View style={styles.sources}>{primarySources.map(sourceButton)}</View>
         <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={styles.more}>
