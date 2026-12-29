@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
+import { badgeSeriesProgressUi } from '@/src/lib/badge-series-progress'
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { BadgeCard } from '@/src/components/BadgeCard'
 import { BadgeImage } from '@/src/components/BadgeImage'
@@ -40,16 +41,17 @@ export default function BadgeSeriesScreen() {
   if (errorMessage && !data) return <Screen><ErrorView message={errorMessage} onRetry={() => void load()} /></Screen>
   if (!data) return <Screen><ErrorView title="系列不可见" message="这个勋章系列不存在或当前账号无权查看。" onRetry={() => void load()} /></Screen>
 
+  const progress = badgeSeriesProgressUi(data)
   const header = (
     <View>
       <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>勋章系列</Text><View style={styles.topSpacer} /></View>
       <View style={[styles.hero, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
         <Text style={[styles.name, { color: theme.colors.text }]}>{data.series.name}</Text>
         {data.series.description ? <Text style={[styles.description, { color: theme.colors.textMuted }]}>{data.series.description}</Text> : null}
-        <View style={styles.stats}><Text style={[styles.stat, { color: theme.colors.text }]}>{data.collected}/{data.total} <Text style={{ color: theme.colors.textMuted }}>已收集</Text></Text><Text style={[styles.stat, { color: theme.colors.text }]}>{data.percentage}% <Text style={{ color: theme.colors.textMuted }}>完成度</Text></Text><Text style={[styles.stat, { color: data.completed ? theme.colors.success : theme.colors.textMuted }]}>{data.completed ? '已完成' : '进行中'}</Text></View>
-        <View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceMuted }]}><View style={[styles.progressFill, { backgroundColor: theme.colors.accent, width: `${Math.max(0, Math.min(100, data.percentage))}%` }]} /></View>
+        <View style={styles.stats}><Text style={[styles.stat, { color: theme.colors.text }]}>{progress.summary}</Text>{progress.status?<Text style={[styles.stat, { color: progress.complete ? theme.colors.success : theme.colors.textMuted }]}>{progress.status}</Text>:null}</View>
+        {progress.percentage!==null?<View style={[styles.progressTrack, { backgroundColor: theme.colors.surfaceMuted }]}><View style={[styles.progressFill, { backgroundColor: theme.colors.accent, width: `${progress.percentage}%` }]} /></View>:null}
       </View>
-      {data.reward ? <View style={[styles.reward, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.border }]}><BadgeImage badge={data.reward} size={48} /><View style={styles.rewardCopy}><Text style={[styles.rewardLabel, { color: theme.colors.accent }]}>系列奖励</Text><Text style={[styles.rewardName, { color: theme.colors.text }]}>{data.reward.name}</Text><Text style={[styles.rewardStatus, { color: theme.colors.textMuted }]}>{data.completed ? '已完成并获得' : '完成系列后获得'}</Text></View></View> : null}
+      {data.reward ? <View style={[styles.reward, { backgroundColor: theme.colors.accentSoft, borderColor: theme.colors.border }]}><BadgeImage badge={data.reward} size={48} /><View style={styles.rewardCopy}><Text style={[styles.rewardLabel, { color: theme.colors.accent }]}>系列奖励</Text><Text style={[styles.rewardName, { color: theme.colors.text }]}>{data.reward.name}</Text><Text style={[styles.rewardStatus, { color: theme.colors.textMuted }]}>{progress.complete ? '已完成并获得' : '完成系列后获得'}</Text></View></View> : null}
       {errorMessage ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
       <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>系列成员</Text>
     </View>

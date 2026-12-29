@@ -85,12 +85,16 @@ export type Badge = Omit<EquippedBadge, 'rarity' | 'obtainedAt'> & {
   ownershipStats?: BadgeOwnershipStats | null
 }
 
+export type BadgeSeriesCompletionState = 'COMPLETE' | 'INCOMPLETE' | 'INCOMPLETE_UNDISCLOSED' | 'VISITOR_VISIBLE_ONLY' | 'NO_TARGETS'
+
 export type BadgeSeriesCompletion = {
   series: BadgeSeries
   collected: number
   total: number
   percentage: number
   completed: boolean
+  displayPercentage?: number | null
+  completionState?: BadgeSeriesCompletionState
   reward: Badge | null
 }
 
