@@ -4,6 +4,10 @@ const intersect = (a: RackRect, b: RackRect): RackRect => {
   const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y)
   return { x, y, width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x), height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y) }
 }
+export function rackUiTranslation(measuredOffset: number, nativeOffset: number, full: boolean): number {
+  'worklet'
+  return full ? 0 : measuredOffset - nativeOffset
+}
 export function moveRackWithScroll(geometry: RackGeometry, delta: number): RackGeometry {
   if (!Number.isFinite(delta) || delta === 0) return geometry
   return { ...geometry, rack: { ...geometry.rack, y: geometry.rack.y - delta } }

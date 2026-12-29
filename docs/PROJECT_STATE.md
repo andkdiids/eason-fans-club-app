@@ -142,3 +142,7 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 ## 2026-12-29 原生帖子封面接续 V9
 
 - 已无冲突合入正式 Beta.48 / code61 master 9552efe45c1be250d95a6a1a501507136183636e；不改现有 CD 及版本号。实际封面分辨、LiveMedia 运行、身份资源边界定向5项通过；干净完整Mobile/Ubuntu构建、正式签名及真实设备仍待验证。
+
+### Native rack scroll synchronization candidate (2026-12-29)
+- Owner reported Beta.51 rack still oscillates and page drops frames. Use the native FlatList UI-runtime scroll value to translate the persistent rack inside a fixed list clip; no React geometry updates or WebView payload rebuilds per scroll frame. Preserve orbit, dimensions, content, and assets.
+- TypeScript, lint and 16 targeted tests passed; synthetic offline Android bundle and QA-only APK built. Continuous device-frame evidence pending; no real-device FPS claim or official release.

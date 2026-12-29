@@ -4,8 +4,9 @@ import { rackDragOffset } from '@/src/lib/angel-stage-layout'
 import { randomUUID } from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Image, AppState, ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import { Image, AppState, ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type ViewToken } from 'react-native'
+import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
@@ -82,6 +83,7 @@ export function AngelGiftScreen() {
   const [drawResult, setDrawResult] = useState<AngelGiftDraw | null>(null)
   const stageList=useRef<FlatList<AngelGiftVisibleBadge>>(null)
   const stageHost=useRef<WebStageHostHandle>(null)
+  const stageNativeScroll=useSharedValue(0)
   const stageViewport=useRef<View>(null)
   const stageScrollBounds=useRef({content:0,viewport:0})
   const pendingCdPage=useRef<{data:AngelGiftPageData;userId:string;campaignId:string}|null>(null)
@@ -160,14 +162,20 @@ export function AngelGiftScreen() {
     const offset=rackDragOffset(start,translation,Math.max(0,content-viewport))
     if(offset!==null)stageList.current?.scrollToOffset({offset,animated:false})
   },[])
-  const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, layoutMeasurement } = event.nativeEvent
-    checkDock({ scroll: contentOffset.y })
-    stageHost.current?.scroll(contentOffset.y)
+  const observeScroll = useCallback((offset: number, height: number) => {
+    checkDock({ scroll: offset })
+    stageHost.current?.scroll(offset)
     const bounds = poolBounds.current
-    const visible = contentOffset.y < bounds.y + bounds.height && contentOffset.y + layoutMeasurement.height > bounds.y
+    const visible = offset < bounds.y + bounds.height && offset + height > bounds.y
     if (visible !== poolVisibility.current) { poolVisibility.current = visible; setPoolVisible(visible) }
   }, [checkDock])
+  // Geometry follows the native list event on the UI runtime, not React/JS frame callbacks.
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      stageNativeScroll.value = event.contentOffset.y
+      scheduleOnRN(observeScroll, event.contentOffset.y, event.layoutMeasurement.height)
+    },
+  }, [observeScroll])
   const onSelectBadge = useCallback((badge: AngelGiftVisibleBadge) => setSelectedBadge(badge), [setSelectedBadge])
   const renderBadge = useCallback(({ item }: { item: AngelGiftVisibleBadge }) => <BadgeGalleryCard
     badge={item}
@@ -600,7 +608,7 @@ export function AngelGiftScreen() {
 
   return (
     <Screen>
-      <WebStageHost ref={stageHost} viewportRef={stageViewport} onRackDrag={onRackDrag} style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      <WebStageHost ref={stageHost} viewportRef={stageViewport} nativeScroll={stageNativeScroll} onRackDrag={onRackDrag} style={[styles.container, { backgroundColor: theme.colors.background }]}>
         <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="返回E院中心" onPress={() => router.back()} style={styles.backButton} hitSlop={8}>
             <Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text>
@@ -616,7 +624,7 @@ export function AngelGiftScreen() {
 
         <DeckHost hidden={!!campaign?.cdShelf && (drawing||!!batchDraws)} avoid={avoidDraw}>
         <View ref={stageViewport} collapsable={false} style={{flex:1}} onLayout={()=>stageHost.current?.refresh()}>
-        <FlatList
+        <Animated.FlatList
           ref={stageList}
           scrollEnabled={!campaign?.cdShelf||(!drawing&&!batchDraws)}
           removeClippedSubviews={!campaign?.cdShelf}

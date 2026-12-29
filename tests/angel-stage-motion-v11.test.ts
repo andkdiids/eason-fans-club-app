@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { moveRackWithScroll, rackPlacement, rackDragOffset, parseRackPanEvent } from '../src/lib/angel-stage-layout'
+import { moveRackWithScroll, rackPlacement, rackUiTranslation, rackDragOffset, parseRackPanEvent } from '../src/lib/angel-stage-layout'
 import { rackOrbitAngle, rackOrbitPose, type RackPose } from '../src/lib/angel-rack-orbit'
 
 const root={x:0,y:0,width:390,height:780}
@@ -70,4 +70,18 @@ test('each mounted card travels a ring in 3D, spreads into four quadrants then r
   assert.deepEqual(rackOrbitPose(1,0,0,10,idle),idle)
   assert.deepEqual(rackOrbitPose(.5,0,0,1,idle),idle)
   for(const v of values)for(const n of Object.values(v))assert.ok(Number.isFinite(n))
+})
+
+test('continuous native scroll drives the same relative rack position regardless of JS delivery or direction',()=>{
+  for(const width of [320,360,390])for(const height of [720,800,836]){
+    const measured=73.25,anchor=height*.36,widthInset=width-32
+    const nextOffsets=[0,4,18,55,90,137,214,330,410,355,210,83,18,0,-12,0]
+    for(const offset of nextOffsets){
+      const rackY=anchor+rackUiTranslation(measured,offset,false)
+      const siblingY=anchor+278+measured-offset
+      assert.ok(Math.abs(siblingY-rackY-278)<1e-7)
+      assert.ok(widthInset>0)
+      assert.equal(rackUiTranslation(measured,offset,true),0)
+    }
+  }
 })
