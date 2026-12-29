@@ -4,13 +4,15 @@ import { ActivityIndicator, Alert, Image, Modal, Pressable, StyleSheet, Text, Vi
 import { useRouter } from 'expo-router'
 import { captureRef } from 'react-native-view-shot'
 import QRCode from 'react-native-qrcode-svg'
+import { apiClient } from '@/src/api/client'
 import { Avatar } from '@/src/components/Avatar'
 import { buildGlobalShareFriendMessage, buildGlobalShareLinkPayload, buildGlobalSharePayload, firstPostImageCandidates, sanitizeShareText, type GlobalShareTarget, type ShareSource } from '@/src/lib/global-share'
 import { copyGlobalShareLink, registerGlobalShareCardHandler, registerGlobalShareMenuHandler, shareGlobalImage, shareGlobalLink, shareGlobalText, type GlobalShareMenuRequest } from '@/src/lib/global-share-native'
+import { capturePostShareTask } from '@/src/lib/post-share-task'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
 
-type ShareJob = { id: number; target: GlobalShareTarget; imageUri?: string; source: ShareSource; finish: () => void }
+type ShareJob = { id: number; target: GlobalShareTarget; imageUri?: string; source: ShareSource; generation: number; finish: () => void }
 type CardCopy = { summary: string; meta?: string }
 
 function postDate(value?: string | null) {
@@ -72,6 +74,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const [authorAvatarFailed, setAuthorAvatarFailed] = useState(false)
   const [captureError, setCaptureError] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const shareMenuGeneration = useRef<number | null>(null)
   const [shareMenuRequest, setShareMenuRequest] = useState<GlobalShareMenuRequest | null>(null)
   const [preparingImage, setPreparingImage] = useState(false)
   useNativePopupBlocker(Boolean(job||shareMenuRequest||preparingImage))
@@ -112,31 +115,39 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
     setAuthorAvatarFailed(false)
     setCaptureError(false)
     setGenerating(true)
-    const nextJob = { id, target, imageUri: localImage, source, finish: resolve }
+    const nextJob = { id, target, imageUri: localImage, source, generation: apiClient.getSessionGeneration(), finish: resolve }
     activeJob.current = nextJob
     setJob(nextJob)
   }), [])
 
   useEffect(() => registerGlobalShareCardHandler(beginShare), [beginShare])
 
-  const openShareMenu = useCallback((request: GlobalShareMenuRequest) => setShareMenuRequest(request), [])
+  const openShareMenu = useCallback((request: GlobalShareMenuRequest) => {
+    shareMenuGeneration.current = apiClient.getSessionGeneration()
+    setShareMenuRequest(request)
+  }, [])
   useEffect(() => registerGlobalShareMenuHandler(openShareMenu), [openShareMenu])
 
   const closeShareMenu = useCallback(() => setShareMenuRequest(null), [])
   const shareToFriend = useCallback(() => {
     if (!shareMenuRequest) return
+    if (shareMenuGeneration.current !== apiClient.getSessionGeneration()) { setShareMenuRequest(null); return }
     const { target, source = 'app' } = shareMenuRequest
     const payload = buildGlobalSharePayload(target, source)
     setShareMenuRequest(null)
-    router.push({ pathname: '/contacts', params: { shareText: buildGlobalShareFriendMessage(target, source), shareTitle: payload.title } })
+    const task = capturePostShareTask(target)
+    router.push({ pathname: '/contacts', params: { shareText: buildGlobalShareFriendMessage(target, source), shareTitle: payload.title, ...(task ? { sharePostId: task.postId, shareGeneration: String(task.generation) } : {}) } })
   }, [router, shareMenuRequest])
   const shareAsImage = useCallback(async () => {
     const request = shareMenuRequest
     if (!request) return
+    const generation = shareMenuGeneration.current
+    if (generation !== apiClient.getSessionGeneration()) { setShareMenuRequest(null); return }
     setShareMenuRequest(null)
     setPreparingImage(true)
     try {
       const localImage = request.imageUri || await request.prepareImage?.()
+      if (generation !== apiClient.getSessionGeneration()) { setPreparingImage(false); return }
       const pendingShare = beginShare(request.target, localImage, request.source || 'app')
       setPreparingImage(false)
       await pendingShare
@@ -148,11 +159,14 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const shareAsLink = useCallback(async () => {
     const request = shareMenuRequest
     if (!request || !linkPayload) return
+    const generation = shareMenuGeneration.current
+    if (generation !== apiClient.getSessionGeneration()) { setShareMenuRequest(null); return }
     setShareMenuRequest(null)
     try {
       await shareGlobalLink(request.target)
     } catch {
       try {
+        if (generation !== apiClient.getSessionGeneration()) return
         await copyGlobalShareLink(request.target)
         Alert.alert('链接已复制', '分享面板无法打开，已将网页链接复制到剪贴板。')
       } catch {
@@ -162,6 +176,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   }, [linkPayload, shareMenuRequest])
   const copyLink = useCallback(async () => {
     if (!shareMenuRequest || !linkPayload) return
+    if (shareMenuGeneration.current !== apiClient.getSessionGeneration()) { setShareMenuRequest(null); return }
     try {
       await copyGlobalShareLink(shareMenuRequest.target)
       setShareMenuRequest(null)
@@ -206,6 +221,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
         if (!cardRef.current) throw new Error('分享卡片暂不可用。')
         const uri = await captureRef(cardRef.current, { format: 'png', quality: 1, result: 'tmpfile', width: 1080, height: 1440 })
         if (!active || activeId.current !== current.id) return
+        if (current.generation !== apiClient.getSessionGeneration()) { finishJob(current.id); return }
         await shareGlobalImage(uri, current.target, current.source)
         if (active) finishJob(current.id)
       } catch {
@@ -244,6 +260,7 @@ export function GlobalShareCardProvider({ children }: PropsWithChildren) {
   const markAuthorAvatarReady = () => setAuthorAvatarSettled(true)
   const shareTextFallback = async () => {
     if (!job) return
+    if (job.generation !== apiClient.getSessionGeneration()) { finishJob(job.id); return }
     try { await shareGlobalText(job.target, job.source); finishJob(job.id) }
     catch { setCaptureError(true) }
   }

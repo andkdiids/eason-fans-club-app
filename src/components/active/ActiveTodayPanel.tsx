@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useAppTheme } from '@/src/theme'
 import {
   activeTaskStatusLabel,
@@ -99,7 +99,7 @@ export function ActiveTodayPanel({ overview, loading, error, loadErrorCopy, onRe
 
   const passiveItems = overview?.passive.items.filter((task) => task.code !== 'LISTEN_DUEL_BRANCH') ?? []
 
-  return <View style={styles.panel} testID="active-today-panel">
+  return <ScrollView style={styles.viewport} contentContainerStyle={styles.panel} nestedScrollEnabled directionalLockEnabled showsVerticalScrollIndicator={false} testID="active-today-panel">
     {renderToday()}
     {renderWeekly()}
     {renderDuel()}
@@ -107,10 +107,11 @@ export function ActiveTodayPanel({ overview, loading, error, loadErrorCopy, onRe
       <SectionHeading title="之外" />
       {passiveItems.map((task) => <CompactTaskRow key={task.code} task={task} />)}
     </View> : null}
-  </View>
+  </ScrollView>
 }
 
 const styles = StyleSheet.create({
-  panel: { flex: 1, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 28 },
+  viewport: { flex: 1, minHeight: 0 },
+  panel: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 28 },
   ...sharedActiveStyles,
 })
