@@ -69,6 +69,29 @@ def visual_return_offset(before_path, after_path, bounds, limit=80, require_stat
     if require_stationary: assert abs(delta)<=5, f'draw changed vertical scroll offset: {delta}'
     return delta,best,second
 
+def wait_visual_offset(name,before,bounds,limit,accept,attempts=10):
+    # A software-rendered emulator can report native onScroll before the next
+    # compositor frame is available to screencap. Wait for actual pixels only;
+    # never treat a native event or a failed/ambiguous template as a visual pass.
+    samples=[]
+    last=None
+    for i in range(attempts):
+        capture(f"{name}-sample-{i}")
+        screenshot=dest/(f"{name}-sample-{i}.png")
+        try:
+            delta,best,second=visual_return_offset(before,screenshot,bounds,limit=limit,require_stationary=False)
+            last=(delta,best,second)
+            samples.append({"attempt":i,"delta":delta,"mae":best,"nextBest":second})
+            if accept(delta):
+                (dest/(name+".png")).write_bytes(screenshot.read_bytes())
+                (dest/(name+"-convergence.json")).write_text(json.dumps(samples,indent=2))
+                return last
+        except AssertionError as error:
+            samples.append({"attempt":i,"error":str(error)})
+        time.sleep(1)
+    (dest/(name+"-convergence.json")).write_text(json.dumps(samples,indent=2))
+    raise AssertionError(f"{name} visual pixels never reached expected offset: {last}")
+
 def wait_tap(text,name,tries=5):
     for i in range(tries):
         try:
@@ -109,12 +132,14 @@ try:
         result['horizontalRackPixelMAE']=sum(sum(abs(c-d) for c,d in zip(a.getpixel(p),b.getpixel(p))) for p in points)/(3*len(points))
     capture('before-vertical')
     adb('shell','input','swipe',str(mid_x),str(visual_y),str(mid_x),str(visual_y-120),'420')
-    time.sleep(.8)
-    capture('after-vertical')
-    try: input_probe.save(dest)
-    except Exception as e: (dest/'actual-dom-probe-error.txt').write_text(str(e))
-    (dest/'native-gesture-log.txt').write_bytes(adb('logcat','-d','-s','ReactNativeJS:V','chromium:V',timeout=15,check=False))
-    delta,mae,second=visual_return_offset(dest/'before-vertical.png',dest/'after-vertical.png',buttons,limit=160,require_stationary=False)
+    # Previous software runner showed native y=120 after the first screenshot.
+    # No additional input is issued while waiting for the visible 120px travel.
+    try:
+        delta,mae,second=wait_visual_offset('after-vertical',dest/'before-vertical.png',buttons,160,lambda d: abs(d+120)<=5)
+    finally:
+        try: input_probe.save(dest)
+        except Exception as e: (dest/'actual-dom-probe-error.txt').write_text(str(e))
+        (dest/'native-gesture-log.txt').write_bytes(adb('logcat','-d','-s','ReactNativeJS:V','chromium:V',timeout=15,check=False))
     result['verticalOnRackPageDelta']=delta
     result['verticalTemplateMAE']=mae
     result['verticalNextBestMAE']=second
@@ -151,8 +176,7 @@ try:
     time.sleep(.8);capture('draw-orbit')
     time.sleep(6);capture('draw-reveal')
     wait_tap('\u8fd4\u56de\u5531\u7247\u67dc','return')
-    time.sleep(2);capture('returned')
-    offset,best,second=visual_return_offset(dest/'partial-before-draw.png',dest/'returned.png',moved,limit=60)
+    offset,best,second=wait_visual_offset('returned',dest/'partial-before-draw.png',moved,60,lambda d: abs(d)<=5)
     result['postDrawOffsetDelta']=offset
     result['postDrawTemplateMAE']=best
     x1,y1,x2,y2=moved[1]
