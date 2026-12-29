@@ -84,16 +84,33 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  // translation uses screen coordinates; native recognizers can be cancelled
  // by a WebView child on some viewport sizes. Only the list is repositioned.
  const activeRackPan=useRef<{id:number;start:number}|null>(null)
+ const pendingRackPan=useRef<{start:number;translation:number}|null>(null)
+ const rackPanFrame=useRef<number|null>(null)
+ const cancelRackPanFrame=useCallback(()=>{
+  if(rackPanFrame.current!==null)cancelAnimationFrame(rackPanFrame.current)
+  rackPanFrame.current=null;pendingRackPan.current=null
+ },[])
  const rackPan=useCallback((event:RackPanEvent)=>{
   if(event.phase==='begin'){
+   cancelRackPanFrame()
    activeRackPan.current={id:event.id,start:scrollOffset.current};setRackDragging(true);return
   }
   const pan=activeRackPan.current
   if(!pan||pan.id!==event.id)return
   if(event.phase==='end'){activeRackPan.current=null;setRackDragging(false);return}
-  onRackDrag(pan.start,event.translation)
- },[onRackDrag])
- useEffect(()=>{if(full||!visible||entry?.props.paused){activeRackPan.current=null;setRackDragging(false)}},[full,visible,entry?.props.paused])
+  // The renderer may deliver begin/move/end in a single native event batch.
+  // Keep the newest real finger offset and submit it on the next frame, even
+  // when release was delivered in that same batch. Never scroll after a draw.
+  pendingRackPan.current={start:pan.start,translation:event.translation}
+  if(rackPanFrame.current===null)rackPanFrame.current=requestAnimationFrame(()=>{
+   rackPanFrame.current=null
+   const pending=pendingRackPan.current;pendingRackPan.current=null
+   const props=current.current?.props
+   if(pending&&props&&!props.waiting&&!props.draws?.length&&!props.paused)onRackDrag(pending.start,pending.translation)
+  })
+ },[cancelRackPanFrame,onRackDrag])
+ useEffect(()=>{if(full||!visible||entry?.props.paused){activeRackPan.current=null;cancelRackPanFrame();setRackDragging(false)}},[full,visible,entry?.props.paused,cancelRackPanFrame])
+ useEffect(()=>()=>cancelRackPanFrame(),[cancelRackPanFrame])
  return <View ref={root} collapsable={false} style={[{flex:1},style]} onLayout={refresh}>
   <SlotContext.Provider value={slot}>{children}</SlotContext.Provider>
   {entry&&outer&&inner&&viewport?<View collapsable={false} pointerEvents={full?'auto':'box-none'} style={[styles.layer,{left:outer.x,top:outer.y,width:outer.width,height:outer.height},!full&&!visible&&{opacity:0},!full&&{borderRadius:9}]}>

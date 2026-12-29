@@ -25,7 +25,7 @@ window.addEventListener('pointerdown',event=>{
  const target=event.target.closest('.rackPaint,.navigation')
  activePointer={id:++panSerial,pointerId:event.pointerId,target,x:event.screenX,y:event.screenY,axis:null,last:0}
 },true)
-window.addEventListener('pointermove',event=>{
+const updateRackPan=event=>{
  const state=activePointer
  if(!state||state.pointerId!==event.pointerId)return
  if(!rackPanAllowed){endRackPan();return}
@@ -46,8 +46,11 @@ window.addEventListener('pointermove',event=>{
    state.last=translation
    send({type:'rack-pan',phase:'move',id:state.id,translation})
  }
-},true)
-window.addEventListener('pointerup',endRackPan,true)
+}
+window.addEventListener('pointermove',updateRackPan,true)
+// A busy WebView can batch the last movement into pointerup. Apply the
+// actual release coordinate before ending; cancellation never adds movement.
+window.addEventListener('pointerup',event=>{updateRackPan(event);endRackPan(event)},true)
 window.addEventListener('pointercancel',endRackPan,true)
 window.addEventListener('blur',()=>endRackPan())
 window.addEventListener('click',event=>{if(rackTarget(event.target)&&performance.now()<suppressRackClickUntil){event.preventDefault();event.stopImmediatePropagation()}},true)
