@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols'
 import { useRouter } from 'expo-router'
 import { getUserFacingErrorMessage } from '@/src/api/client'
@@ -15,6 +15,7 @@ import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { clearSearchHistory, normalizeSearchHistory, readSearchHistory, saveSearchHistory } from '@/src/lib/search-history'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { ScopedPostCoverImage } from '@/src/components/ScopedPostCoverImage'
 import type { PostSummary } from '@/src/types/post'
 import type { SearchResponse } from '@/src/types/phase4'
 import type { TopicSummary } from '@/src/types/topic'
@@ -30,7 +31,7 @@ function SearchPostRow({ post, onPress }: { post: SearchPost; onPress: () => voi
   const theme = useAppTheme()
   const cover = resolveMediaUrl(post.coverUrl)
   return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.postRow, { backgroundColor: theme.colors.surface, borderBottomColor: theme.colors.border, opacity: pressed ? 0.8 : 1 }]}>
-    {cover ? <Image source={{ uri: cover }} resizeMode="cover" style={[styles.postImage, { backgroundColor: theme.colors.surfaceMuted }]} /> : null}
+    {cover ? <ScopedPostCoverImage uri={cover} resizeMode="cover" style={[styles.postImage, { backgroundColor: theme.colors.surfaceMuted }]} /> : null}
     <View style={styles.postCopy}>
       <Text numberOfLines={2} style={[styles.postTitle, { color: theme.colors.text }]}>{post.title}</Text>
       {post.isPinned || post.isFeatured ? <View style={styles.statusRow}>{post.isPinned ? <Text style={[styles.status, { color: theme.colors.accent }]}>置顶</Text> : null}{post.isFeatured ? <Text style={[styles.status, { color: theme.colors.accent }]}>精华</Text> : null}</View> : null}

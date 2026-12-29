@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, BackHandler, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import Svg, { Circle, Path } from 'react-native-svg'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { profileApi, type ProfileHistoryEntityType, type ProfileHistoryItem } from '@/src/api/profile'
-import { resolveMediaUrl } from '@/src/lib/media-url'
+import { ScopedPostCoverImage } from '@/src/components/ScopedPostCoverImage'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
 import { useAppTheme } from '@/src/theme'
@@ -136,7 +136,7 @@ export function ProfileHistoryContent({ onClose, fullScreenOverlay = false }: {
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={`打开${historyTypeLabel(item.entityType)}：${item.title}`} disabled={item.entityType !== 'POST'} onPress={open} style={{ flex: 1, margin: 4, minWidth: 0 }}>
         <View style={{ aspectRatio: 0.88, overflow: 'hidden', borderRadius: 5, backgroundColor: theme.colors.surfaceMuted }}>
-          {item.previewUrl ? <Image source={{ uri: resolveMediaUrl(item.previewUrl) || item.previewUrl }} resizeMode="cover" resizeMethod="resize" style={{ width: '100%', height: '100%' }} /> : <View style={{ flex: 1, justifyContent: 'center', padding: 12 }}><Text numberOfLines={5} style={{ color: theme.colors.text, fontSize: 13, lineHeight: 19 }}>{item.title}</Text></View>}
+          {item.previewUrl ? <ScopedPostCoverImage uri={item.previewUrl} resizeMode="cover" resizeMethod="resize" style={{ width: '100%', height: '100%' }} /> : <View style={{ flex: 1, justifyContent: 'center', padding: 12 }}><Text numberOfLines={5} style={{ color: theme.colors.text, fontSize: 13, lineHeight: 19 }}>{item.title}</Text></View>}
         </View>
         <View style={{ paddingHorizontal: 3, paddingTop: 5 }}>
           {item.entityType !== 'POST' ? <Text numberOfLines={1} style={{ color: theme.colors.accent, fontSize: 10, marginBottom: 2 }}>{historyTypeLabel(item.entityType)}</Text> : null}

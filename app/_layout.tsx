@@ -1,3 +1,4 @@
+import { NativeMaterialReminder } from '@/src/components/NativeMaterialReminder'
 import { Stack, useRouter, useSegments } from 'expo-router'
 import { useReducedMotion } from 'react-native-reanimated'
 import * as SplashScreen from 'expo-splash-screen'
@@ -45,7 +46,7 @@ function NavigationGuard() {
   return null
 }
 
-function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
+function RootNavigator({ onBootstrapReady, homeHeroCacheReady, popupReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean; popupReady:boolean }) {
   const theme = useAppTheme()
   const reduceMotion = useReducedMotion()
   const { status, authReady, errorMessage, retryRestore, sessionGeneration } = useAuth()
@@ -96,11 +97,12 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
         <Stack.Screen name="profile-privacy" />
         <Stack.Screen name="scanner" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
       </Stack>
+      <NativeMaterialReminder key={sessionGeneration} ready={authReady && homeHeroCacheReady && popupReady} />
     </>
   )
 }
 
-function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
+function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady, popupReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean; popupReady:boolean }) {
   const { sessionGeneration } = useAuth()
   return (
     <GlobalShareCardProvider key={`share-${sessionGeneration}`}>
@@ -109,7 +111,7 @@ function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady }: { onBootstra
           <DirectMessageProvider key={`messages-${sessionGeneration}`}>
             <AnywhereDoorProvider>
             <PushNotificationRoot />
-            <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+            <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} popupReady={popupReady} />
             </AnywhereDoorProvider>
           </DirectMessageProvider>
         </RootOverlayPortalProvider>
@@ -118,7 +120,7 @@ function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady }: { onBootstra
   )
 }
 
-function BetaAwareRoot({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean }) {
+function BetaAwareRoot({ onBootstrapReady, homeHeroCacheReady, popupReady }: { onBootstrapReady: () => void; homeHeroCacheReady: boolean; popupReady:boolean }) {
   const { status } = useBetaAccess()
 
   useEffect(() => {
@@ -129,7 +131,7 @@ function BetaAwareRoot({ onBootstrapReady, homeHeroCacheReady }: { onBootstrapRe
   if (status !== 'valid' && status !== 'bypassed') return <BetaGateScreen />
   return (
     <AuthProvider>
-      <AccountScopedApp onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+      <AccountScopedApp onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} popupReady={popupReady} />
     </AuthProvider>
   )
 }
@@ -172,7 +174,7 @@ export default function RootLayout() {
             <UpdateProvider>
             <BetaAccessProvider>
               <View style={styles.root}>
-                <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} />
+                <BetaAwareRoot onBootstrapReady={markBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} popupReady={launchHidden} />
                 {!launchHidden ? <BrandedLaunchScreen bootstrapReady={bootstrapReady} onHidden={hideBrandedLaunch} /> : null}
               </View>
             </BetaAccessProvider>

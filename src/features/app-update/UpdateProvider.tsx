@@ -1,3 +1,4 @@
+import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
 import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useAppTheme } from '@/src/theme'
@@ -34,6 +35,7 @@ export function useAppUpdate() {
 export function UpdateProvider({ children }: PropsWithChildren) {
   const [state, setState] = useState(controller.getState)
   const [completionNoticeVisible, setCompletionNoticeVisible] = useState(false)
+  useNativePopupBlocker(state.visible||completionNoticeVisible)
   const completionNoticePending = useRef(false)
   const lastPhase = useRef(controller.getState().phase)
   useEffect(() => {

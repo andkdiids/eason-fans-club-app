@@ -67,3 +67,13 @@ test('a deck registered during a voice lease is suspended before its initial pla
  c.registerMusic({suspend:async()=>{suspended++;return ()=>{resumed++}}},'deck')
  await c.release(lease);assert.equal(suspended,1);assert.equal(resumed,1);assert.equal(c.isVoiceActive(),false)
 })
+
+// Cross-feature integration: reminder deferral remains tied to the focused composer,
+// including recording and a retained preview draft even if its panel is collapsed.
+test('post detail defers material reminders during voice composer activity', async()=>{
+ const {readFileSync}=await import('node:fs')
+ const source=readFileSync(new URL('../app/post/[postId].tsx',import.meta.url),'utf8')
+ const guard=source.match(/const reminderBlocked=Boolean\(([^\n]+)\)/)?.[1]??''
+ for(const state of ['composerExpanded','sending','voiceOpen','voiceDraft','voiceRecordingBusy'])assert.ok(guard.split('||').includes(state),state)
+ assert.match(source,/useFocusEffect\(useCallback\(\(\)=>reminderBlocked\?acquireNativePopupBlocker\(\):undefined,\[reminderBlocked\]\)\)/)
+})

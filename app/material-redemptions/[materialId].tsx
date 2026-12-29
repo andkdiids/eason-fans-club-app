@@ -1,3 +1,4 @@
+import { attributeMaterialReminderWithRetry } from '@/src/api/material-reminders'
 import * as Crypto from 'expo-crypto'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -13,7 +14,8 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 
 export default function MaterialRedemptionDetailScreen() {
-  const { materialId } = useLocalSearchParams<{ materialId: string }>()
+  const { materialId, reminder } = useLocalSearchParams<{ materialId: string; reminder?:string }>()
+  const exposure=typeof reminder==='string'&&/^[A-Za-z0-9_-]{1,191}$/.test(reminder)?reminder:undefined
   const id = Array.isArray(materialId) ? materialId[0] : materialId
   const theme = useAppTheme()
   const router = useRouter()
@@ -75,6 +77,7 @@ export default function MaterialRedemptionDetailScreen() {
       const result = await materialRedemptionsApi.exchange(id, { quantity: 1, idempotencyKey: operationKey })
       if (sessionGenerationRef.current !== operationSessionGeneration || exchangeGeneration.current !== operationGeneration) return
       setOrder(result)
+      if(exposure)void attributeMaterialReminderWithRetry(exposure,result.id)
       if (idempotencyKey.current === operationKey) idempotencyKey.current = null
       await load()
     } catch (cause) {
@@ -116,7 +119,7 @@ export default function MaterialRedemptionDetailScreen() {
       </View>
       {material.rules.length ? <View style={styles.section}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>兑换条件</Text>{material.rules.map((rule, index) => <Text key={`${rule.type}:${index}`} style={[styles.body, { color: theme.colors.textMuted }]}>• {rule.label}</Text>)}</View> : null}
       {eligibility?.reasons.map((reason, index) => <Text key={`${reason}:${index}`} style={[styles.body, { color: theme.colors.textMuted }]}>{reason}</Text>) ?? null}
-      {material.linkedActivity ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/event-center/[activityId]', params: { activityId: material.linkedActivity!.id } })} style={[styles.link, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.accent }}>查看活动：{material.linkedActivity.title}</Text></Pressable> : null}
+      {material.linkedActivity ? <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/event-center/[activityId]', params: { activityId: material.linkedActivity!.id,...(exposure?{reminder:exposure}:{}) } })} style={[styles.link, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.accent }}>查看活动：{material.linkedActivity.title}</Text></Pressable> : null}
       {material.instructions ? <View style={styles.section}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>领取说明</Text><Text style={[styles.body, { color: theme.colors.textMuted }]}>{material.instructions}</Text></View> : null}
       {order ? <View accessibilityRole="alert" style={[styles.success, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={[styles.sectionTitle, { color: theme.colors.success }]}>兑换已确认</Text><Text style={{ color: theme.colors.text }}>兑换码：{order.redeemCode}</Text><Text style={{ color: theme.colors.textMuted }}>请在 {formatServerDate(order.material.redeemEndAt)} 前完成领取。</Text><Pressable accessibilityRole="button" onPress={() => router.push('/material-redemptions/me')}><Text style={{ color: theme.colors.accent }}>查看我的兑换</Text></Pressable></View> : null}
       {actionError ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{actionError}</Text> : null}
