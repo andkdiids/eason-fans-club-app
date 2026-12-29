@@ -151,12 +151,13 @@ test('internal destinations use Expo Router and external HTTPS destinations open
   assert.deepEqual(opened, [])
 
   assert.equal(dispatchTaskNavigation({ code: 'FIRST_SALON', actionHref: '/salon/upload' }, handlers), true)
-  assert.deepEqual(opened, ['https://ecfc.fans/salon/upload'])
+  assert.deepEqual(pushed, ['/create-post', '/salon/upload'])
+  assert.deepEqual(opened, [])
   assert.equal(dispatchTaskNavigation({ code: 'PUBLISH_POST_ACTIVE', actionHref: 'ecfc:///' }, handlers), false)
   assert.equal(dispatchTaskNavigation({ code: 'POST_LIKED' }, handlers), false)
-  assert.deepEqual(pushed, ['/create-post'])
+  assert.deepEqual(pushed, ['/create-post', '/salon/upload'])
   assert.deepEqual(tabs, [])
-  assert.deepEqual(opened, ['https://ecfc.fans/salon/upload'])
+  assert.deepEqual(opened, [])
 
   const source = readFileSync(path.join(root, 'src/components/ActiveSyndromeOverlay.tsx'), 'utf8')
   const callbackStart = source.indexOf('const goToTask = useCallback')

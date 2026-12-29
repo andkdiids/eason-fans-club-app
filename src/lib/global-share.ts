@@ -159,7 +159,7 @@ export function buildGlobalSharePayload(target: GlobalShareTarget, source: Share
       title = sanitizeShareText(target.title || '') || '沙龙作品'
       label = [`沙龙作品：${title}`, sanitizeShareText(target.summary || '', 160)].filter(Boolean).join('\n')
       webPath = `/salon/${id}`
-      // There is no Mobile Salon detail route in this release.
+      appPath = webPath
       break
     }
     case 'prescription': {

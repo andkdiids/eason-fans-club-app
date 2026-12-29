@@ -19,7 +19,11 @@ test('draw confirmation is the only entry to new user draws and preserves server
 test('confirmation prompt is one custom safe-area dialog with daily checkbox and no request on cancel', () => {
   const screen = read('src/components/AngelGiftScreen.tsx')
   const confirmation = read('src/lib/angel-gift-draw-confirmation.ts')
-  assert.match(screen, /<Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose=\{cancelRequestedDraw\}/)
+  assert.match(screen, /<DrawConfirmationLayer inline=\{inlineCdConfirmation\} onRequestClose=\{cancelRequestedDraw\}/)
+  assert.match(screen, /const inlineCdConfirmation=Platform.OS==='android'&&Boolean\(campaign\?\.cdShelf\)/)
+  assert.match(screen, /if\(inline\)return <View accessibilityViewIsModal testID="angel-gift-inline-confirmation"/)
+  assert.match(screen, /return <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose=\{onRequestClose\}/)
+  assert.match(screen, /BackHandler\.addEventListener\('hardwareBackPress',\(\)=>\{onRequestClose\(\);return true\}\)/)
   assert.match(screen, /useSafeAreaInsets\(\)/)
   assert.match(screen, /accessibilityRole="checkbox"/)
   assert.match(screen, /本日不再提醒/)

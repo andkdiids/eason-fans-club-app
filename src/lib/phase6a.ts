@@ -80,6 +80,9 @@ export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   ACTIVITY_CENTER: '/event-center',
   STICKERS: '/stickers',
   FEEDBACK: '/feedback-and-updates',
+  TODAY: '/today',
+  RATINGS: '/ratings',
+  SALON: '/salon',
 }
 
 export type EcenterEntryKind = 'native' | 'route-correction' | 'deferred' | 'admin-only'

@@ -129,10 +129,10 @@ window.present=(state,revision,viewportAck)=>{
   // Equal content in a full refresh retains stable references and the existing draw timeline.
   if(currentState)for(const key of ['theme','prizes','draw'])if(JSON.stringify(currentState[key])===JSON.stringify(state[key]))state[key]=currentState[key]
   currentRevision=revision;controlSeq=0
-  currentState={...state,viewportAck:typeof viewportAck==='string'?viewportAck:currentState?.viewportAck,scrolling:state.scrolling===true,paused:state.paused===true}
+  currentState={...state,viewportAck:typeof viewportAck==='string'?viewportAck:currentState?.viewportAck,scrolling:state.scrolling===true,paused:state.paused===true,waiting:state.waiting===true}
   if(pendingControl&&pendingControl.revision===revision&&pendingControl.control.session===state.session){
     controlSeq=pendingControl.seq
-    currentState={...currentState,scrolling:pendingControl.control.scrolling===true,paused:pendingControl.control.paused===true}
+    currentState={...currentState,scrolling:pendingControl.control.scrolling===true,paused:pendingControl.control.paused===true,waiting:pendingControl.control.waiting===true}
   }
   if(pendingControl&&pendingControl.revision<=revision)pendingControl=null
   document.documentElement.dataset.full=state.full?'true':'false'
@@ -151,16 +151,16 @@ window.present=(state,revision,viewportAck)=>{
 // Small scoped control updates preserve the existing prize objects, receipt,
 // motion asset map and exact viewport, and never perform another viewport ack.
 window.presentation=(control,revision,seq)=>{
-  if(!control||typeof control.paused!=='boolean'||typeof control.scrolling!=='boolean'||typeof control.session!=='string'||!Number.isSafeInteger(revision)||!Number.isSafeInteger(seq)||seq<=0||revision<currentRevision)return
+  if(!control||typeof control.paused!=='boolean'||typeof control.scrolling!=='boolean'||typeof control.waiting!=='boolean'||typeof control.session!=='string'||!Number.isSafeInteger(revision)||!Number.isSafeInteger(seq)||seq<=0||revision<currentRevision)return
   if(!currentState||revision>currentRevision){
     if(!pendingControl||revision>pendingControl.revision||(revision===pendingControl.revision&&seq>pendingControl.seq))pendingControl={control,revision,seq}
     return
   }
   if(control.session!==currentSession||seq<=controlSeq)return
   controlSeq=seq
-  const paused=control.paused===true,scrolling=control.scrolling===true
-  if(paused===currentState.paused&&scrolling===currentState.scrolling)return
-  currentState={...currentState,paused,scrolling}
+  const paused=control.paused===true,scrolling=control.scrolling===true,waiting=control.waiting===true
+  if(paused===currentState.paused&&scrolling===currentState.scrolling&&waiting===currentState.waiting)return
+  currentState={...currentState,paused,scrolling,waiting}
   renderPresentation()
 }
 window.dismissReceipt=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))

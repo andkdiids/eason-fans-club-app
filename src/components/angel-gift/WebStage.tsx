@@ -123,10 +123,9 @@ export function WebStageRenderer({
     duplicateTotal,duplicateRequired,viewport:{left,top,width:viewportWidth,height:viewportHeight,viewWidth,viewHeight,phoneWidth},full,initialCursor:startingCursor,dark:appearance.isDark,
     borrowedId: borrowed,
     empty,
-    waiting,
     reduced,
-  }),[title,session,shelf,draws,duplicateTotal,duplicateRequired,left,top,viewportWidth,viewportHeight,viewWidth,viewHeight,phoneWidth,full,startingCursor,appearance.isDark,borrowed,empty,waiting,reduced])
-  const controlPayload=JSON.stringify({session,scrolling,paused:!active||!focused||!rackVisible||(!draws&&paused)})
+  }),[title,session,shelf,draws,duplicateTotal,duplicateRequired,left,top,viewportWidth,viewportHeight,viewWidth,viewHeight,phoneWidth,full,startingCursor,appearance.isDark,borrowed,empty,reduced])
+  const controlPayload=JSON.stringify({session,scrolling,waiting,paused:!active||!focused||!rackVisible||(!draws&&paused)})
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'))
     return () => sub.remove()

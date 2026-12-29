@@ -1,2 +1,2 @@
-import { EasMusicMyRatingsScreen } from '@/src/features/easmusic/screens'
-export default EasMusicMyRatingsScreen
+import { MyRatingsScreen } from '@/src/features/ratings/screens'
+export default MyRatingsScreen

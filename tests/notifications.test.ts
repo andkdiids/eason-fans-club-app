@@ -133,6 +133,15 @@ test('ordinary activity result notifications return to Event Center while topic 
   assert.deepEqual(topic.route, { pathname: '/activities/[activityId]', params: { activityId: 'activity-52' } })
 })
 
+test('salon notifications use only the actual native owner and detail routes', () => {
+  const mine = resolveNotificationRoute(notification({ type: 'SYSTEM', key: null, link: '/salon/mine', targetUrl: '/salon/mine' }))
+  assert.equal(mine.route, '/salon/mine')
+  const post = resolveNotificationRoute(notification({ type: 'SYSTEM', key: null, link: '/salon/salon-2#salon-comments', targetUrl: '/salon/salon-2#salon-comments' }))
+  assert.deepEqual(post.route, { pathname: '/salon/[postId]', params: { postId: 'salon-2' } })
+  assert.equal(resolveNotificationRoute(notification({ type: 'SYSTEM', key: null, link: '/salon/upload', targetUrl: '/salon/upload' })).route, null)
+  assert.equal(resolveNotificationRoute(notification({ type: 'SYSTEM', key: null, link: '/salon/a%2Fb', targetUrl: '/salon/a%2Fb' })).route, null)
+})
+
 test('mark-read failure never blocks navigation', async () => {
   const target = resolveNotificationRoute(notification())
   const routes: unknown[] = []
