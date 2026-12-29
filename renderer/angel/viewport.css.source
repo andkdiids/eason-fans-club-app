@@ -1,5 +1,5 @@
-/* Native host has a single root-sized WebView and a permanent root-sized
- * render surface. The rack alone has its own paint clip. */
+/* Idle renders only inside its native rack-sized scroll cell. The full reveal
+ * uses the root-sized host; the rack artwork retains its own paint clip. */
 :root {
  --layer-dialog:1000;
  --background:#171215;--foreground:#fcebd8;--foreground-muted:#dbc1a8;

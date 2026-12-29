@@ -149,9 +149,23 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 - 榜單及個人檔案採用固定列、相同自己的排名行、緊湊分段及統一統計單元；保留原 API、身份隔離、服務端排行、隱藏收藏口徑及頭像框比例。未改執藥、聲音、動畫、版號、獎勵及資料庫。
 - 定向列寬（320/360/390及更寬）、排行榜API、入口回歸共10項通過，TypeScript及定向ESLint通過。專用唯讀Android模擬器合成資料真實檢查已通過320/360/390寬度×深淺色6組：表頭及我的排名位置、幸災樂禍/黑面、歷史總榜和檔案均正常。真機體驗及正式發布仍待驗證。
 
+### Native rack scroll synchronization candidate (2026-12-29)
+- Owner reported Beta.51 rack still oscillates and page drops frames. Use the native FlatList UI-runtime scroll value to translate the persistent rack inside a fixed list clip; no React geometry updates or WebView payload rebuilds per scroll frame. Preserve orbit, dimensions, content, and assets.
+- TypeScript, lint and 16 targeted tests passed; synthetic offline Android bundle and QA-only APK built. Continuous device-frame evidence pending; no real-device FPS claim or official release.
+
+- First actual 390x836 scroll video decoded 163 frames: 160 reliable template matches, peak relative slip 74px, P95 13px; NOT ACCEPTED. GFX on recorded QA run was 187 frames/100% jank/P95 200ms; no claim about physical device. Replace the idle overlay with the actual rack-sized WebView in native scroll content. Full reveal replaces the idle renderer, guarded mutually exclusive; preserve cursor and existing visual assets. Skip idle render loop during vertical scrolling, never while an active draw is rendering. Final TypeScript/lint/16 scoped tests pass; fresh actual continuous scroll and draw tests pending.
+
+- Actual synthetic inline candidate 5e17db5: 390x836 151/151 independent decoded frame templates, 320x720 251/251, relative rack/native anchor drift 0px peak and P95 across 101/105px actual scroll; one complete single draw returned with synthetic balance 19993 and actual count1. Unrecorded GFX remains below target and Android secondary bind NPE requires independent review; no owner FPS claim. Follow-up removes unneeded UI-to-JS worklet dispatch and limits CD list notification cadence to 32ms (native scrolling itself remains unrestricted); visibility/start/end state updates only on transitions. TypeScript/lint/16 targeted tests passed; fresh frame and multi-draw acceptance pending.
+
+- Further scroll performance: memoize low-frequency content JSON; scroll/paused update only the tiny scoped control payload via monotonic data revision/control seq, no repeated viewport ack or media/receipt JSON; preserve equal asset references and draw timeline, no motion asset reset on control. Synthetic 5 inlined images total 1,161,250 characters, unlike ordinary production URLs. Only write changed CSS and resize canvas when dimensions change. TypeScript, lint, 18 scoped tests passed; exact new merged/running QA still pending, not released.
+
 ### Android daily task share and scroll candidate (2026-12-29)
 - Fix the missing native CONTENT_SHARE_ACTIVE callback through the existing authenticated Web endpoint; match successful native share dispatch/copy/confirmed in-app DM and protect the original account generation. No reward implementation change.
 - Bound Today content within nested vertical ScrollView; retain horizontal tab pager.
 - TypeScript, scoped ESLint, 28 targeted navigation/share tests passed locally. Real isolated HTTP and small-screen gesture checks remain pending; not released.
 
 - Actual isolated Android with product TodayPanel and same horizontal pager: 320x720 and 390x836 bottom/top and cross-tab gestures verified; mock task data only. Real share reward HTTP remains pending; no official release.
+
+- Real isolated MySQL HTTP workflow 52535904328 verified native Bearer middleware and route, two accounts, lost committed response, concurrent duplicate and exactly one ledger award per account; official mobile PR 72 merged db97ba0.
+
+- Exact 28a1218 renderer synthetic QA: 233+364=597 reliable frame templates, relative drift peak/P95 0px across 110/113px native scroll; 5-draw receipt verified with 35 fee, balance 19965. Ten-draw and final performance remain pending; no formal release.

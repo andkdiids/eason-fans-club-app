@@ -8,9 +8,12 @@ import { parseShelf } from '../src/lib/angel-cd'
 const room = readFileSync('src/components/angel-gift/DiscRoom.tsx', 'utf8')
 const bridge = readFileSync('src/components/angel-gift/WebStage.tsx', 'utf8')
 const host = readFileSync('src/components/angel-gift/WebStageHost.tsx', 'utf8')
-test('one in-place stage and no second draw rack in the receipt modal', () => {
+test('idle rack is in the scroll content and full reveal replaces it without a duplicate visible stage', () => {
   assert.equal(room.match(/<WebStageAnchor\b/g)?.length, 1)
-  assert.equal(host.match(/<WebStageRenderer\b/g)?.length, 1)
+  assert.equal(host.match(/<WebStageRenderer\b/g)?.length, 2)
+  assert.match(host, /entry&&full&&geometry&&viewport\?<View/)
+  assert.match(host, /slot&&size&&!full&&!presentation.full\?<WebStageRenderer/)
+  assert.match(host, /initialCursor=\{presentation.cursor.scope===props.scopeKey\?presentation.cursor.index:0\}/)
   assert.match(host, /key=\{entry.props.scopeKey\}/)
   assert.doesNotMatch(room, /DrawRack/)
   assert.match(room, /draws=\{draws\}/)
@@ -61,7 +64,7 @@ test('accept Android WebMessageListener origin and exact local document only', (
 
 test('shelf lengths resolve against the phone viewport, not inset WebView width', () => {
   assert.ok(stageHTML.includes('calc(45.5 * var(--phone-vw, 1vw))'))
-  assert.ok(bridge.includes('viewport.phoneWidth / 100'))
+  assert.ok(bridge.includes('viewHeight,phoneWidth}=viewport')); assert.ok(bridge.includes('phoneWidth / 100'))
 })
 
 test('reviewed foil stencils are byte-identical local PNGs, never relative network requests', () => {
@@ -95,9 +98,14 @@ test('native stage keeps its size, follows native scroll without delayed HTML tr
   const screen=readFileSync('src/components/AngelGiftScreen.tsx','utf8')
   assert.ok(layout.includes('x: rack.x - outer.x, y: rack.y - outer.y'))
   assert.ok(layout.includes('full ? fullRack : { ...rack, x: 0, y: 0 }'))
-  assert.ok(host.includes('moveRackWithScroll(old,delta)'))
-  assert.ok(host.includes('frozen:isFull?rackPlacement(old,true).fullRack:undefined'))
-  assert.ok(screen.includes('stageHost.current?.scroll(contentOffset.y)'))
+  assert.ok(host.includes('rackUiTranslation(g.measuredOffset,offset,false)'))
+  assert.ok(!host.includes('setGeometry(old=>old?{...old,...moveRackWithScroll(old,delta)}:old)'))
+  assert.ok(host.includes('viewWidth:size.width,viewHeight:size.height,phoneWidth:width'))
+  assert.ok(!host.includes('transform:[{translateY:'))
+  assert.ok(host.includes('frozen:isFull?rackPlacement(moveRackWithScroll(old,scrollOffset.current-old.measuredOffset),true).fullRack:undefined'))
+  assert.ok(screen.includes('scrollEventThrottle={campaign?.cdShelf?32:16}'))
+  assert.ok(screen.includes('stageHost.current?.scroll(offset)'))
+  assert.ok(!screen.includes('scheduleOnRN(observeScroll'))
   // Only a real manual rack pan may reposition the list, never submitDraw.
   const manual=screen.slice(screen.indexOf('const onRackDrag='),screen.indexOf('const onScroll ='))
   const submit=screen.slice(screen.indexOf('const submitDraw ='),screen.indexOf('const requestDraw'))
@@ -117,5 +125,6 @@ test('native stage keeps its size, follows native scroll without delayed HTML tr
   assert.ok(touch.includes("window.addEventListener('pointercancel',endRackPan"))
   assert.ok(touch.includes("window.addEventListener('pointerup',event=>{updateRackPan(event);endRackPan(event)}"))
   assert.ok(bridge.includes('readyViewport===viewportRevision?1:0'))
-  assert.equal(host.match(/<WebStageRenderer\b/g)?.length,1)
+  assert.match(host, /slot&&size&&!full&&!presentation.full\?<WebStageRenderer/)
+  assert.match(bridge, /event.type===.cursor./)
 })

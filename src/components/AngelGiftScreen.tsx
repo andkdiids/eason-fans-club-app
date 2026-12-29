@@ -161,11 +161,11 @@ export function AngelGiftScreen() {
     if(offset!==null)stageList.current?.scrollToOffset({offset,animated:false})
   },[])
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, layoutMeasurement } = event.nativeEvent
-    checkDock({ scroll: contentOffset.y })
-    stageHost.current?.scroll(contentOffset.y)
+    const offset=event.nativeEvent.contentOffset.y,height=event.nativeEvent.layoutMeasurement.height
+    checkDock({ scroll: offset })
+    stageHost.current?.scroll(offset)
     const bounds = poolBounds.current
-    const visible = contentOffset.y < bounds.y + bounds.height && contentOffset.y + layoutMeasurement.height > bounds.y
+    const visible = offset < bounds.y + bounds.height && offset + height > bounds.y
     if (visible !== poolVisibility.current) { poolVisibility.current = visible; setPoolVisible(visible) }
   }, [checkDock])
   const onSelectBadge = useCallback((badge: AngelGiftVisibleBadge) => setSelectedBadge(badge), [setSelectedBadge])
@@ -633,7 +633,7 @@ export function AngelGiftScreen() {
           onLayout={e => { stageScrollBounds.current.viewport=e.nativeEvent.layout.height;checkDock({list:e.nativeEvent.layout.height}) }}
           onContentSizeChange={(_width,height)=>{stageScrollBounds.current.content=height}}
           onScroll={onScroll}
-          scrollEventThrottle={16}
+          scrollEventThrottle={campaign?.cdShelf?32:16}
           contentContainerStyle={styles.content}
           refreshControl={<RefreshControl refreshing={refreshing} enabled={!drawing && !switching && !batchDraws && !isAngelGiftDrawLocked(revealPhase)} onRefresh={() => { if (!drawLock.current && !switchLock.current) void load(true) }} tintColor={theme.colors.accent} />}
           ListHeaderComponent={<View>

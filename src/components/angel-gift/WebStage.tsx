@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, AppState, BackHandler } from 'react-native'
 import { useAppTheme } from '@/src/theme'
 import { WebView } from 'react-native-webview'
@@ -9,6 +9,7 @@ import { motionAsset, type Disc, type Shelf } from '@/src/lib/angel-cd'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 
 import { stageOrigin, trustedStageMessage } from '@/src/lib/angel-stage-origin'
+import { planStagePresentation, type StagePresentationSent } from '@/src/lib/angel-stage-presentation'
 import { parseRackPanEvent, type RackPanEvent } from '@/src/lib/angel-stage-layout'
 
 const documentSource = { html: stageHTML, baseUrl: stageOrigin + '/' }
@@ -32,6 +33,7 @@ export type WebStageProps = {
 }
 export type WebStageViewport = {left:number;top:number;width:number;height:number;viewWidth:number;viewHeight:number;phoneWidth:number}
 export function WebStageRenderer({
+  scopeKey,
   shelf,
   title,
   reduced,
@@ -51,10 +53,13 @@ export function WebStageRenderer({
   rackVisible,
   scrolling,
   onRackPan,
-}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void}) {
+  initialCursor=0,
+  onCursor,
+}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void;initialCursor?:number;onCursor?:(scope:string,index:number)=>void}) {
   const host = useRef<View>(null),
     web = useRef<WebView>(null)
   const appearance=useAppTheme()
+  const [startingCursor]=useState(()=>Math.max(0,Math.min(shelf.prizes.length-1,initialCursor)))
   const [focused, focus] = useState(false)
   useFocusEffect(
     useCallback(() => {
@@ -64,12 +69,16 @@ export function WebStageRenderer({
   )
   const [active, setActive] = useState(AppState.currentState === 'active')
   const [ready, setReady] = useState(0)
+  const readyCounter=useRef(0),sentPresentation=useRef<StagePresentationSent|null>(null)
   const [failed, setFailed] = useState(false)
   const [readyViewport,setReadyViewport]=useState<string|null>(null)
-  const viewportRevision=JSON.stringify([ready,full,viewport.left,viewport.top,viewport.width,viewport.height,viewport.viewWidth,viewport.viewHeight])
+  const viewportRevision=JSON.stringify([ready,full,viewport.left,viewport.top,viewport.width,viewport.height,viewport.viewWidth,viewport.viewHeight,viewport.phoneWidth])
   const failedReceipt=useRef('')
   const session = draws?.map((d) => d.id).join('/') || ''
-  const payload = JSON.stringify({
+  const {left,top,width:viewportWidth,height:viewportHeight,viewWidth,viewHeight,phoneWidth}=viewport
+  // Content and geometry change rarely. Scrolling and pause are tiny independent
+  // presentation updates, never reserialize/copy all media and receipt data.
+  const contentPayload = useMemo(()=>JSON.stringify({
     title,
     session,
     theme: shelf.theme,
@@ -104,22 +113,31 @@ export function WebStageRenderer({
       isHiddenBadge: d.isHiddenBadge,
     })),
     receipt: draws?.map(d=>({id:d.id,drawAt:d.drawAt,drawCost:d.drawCost,prizeName:d.prizeName,prizeType:d.prizeType,isNewBadge:d.isNewBadge,isDuplicate:d.isDuplicate,rewardAmount:d.rewardAmount,balanceAfter:d.balanceAfter,badge:d.badge?.serial?{serial:d.badge.serial}:null})),
-    duplicateTotal,duplicateRequired,viewport,full,scrolling,dark:appearance.isDark,
+    duplicateTotal,duplicateRequired,viewport:{left,top,width:viewportWidth,height:viewportHeight,viewWidth,viewHeight,phoneWidth},full,initialCursor:startingCursor,dark:appearance.isDark,
     borrowedId: borrowed,
     empty,
     waiting,
     reduced,
-    paused: !active || !focused || !rackVisible || (!draws && paused),
-  })
+  }),[title,session,shelf,draws,duplicateTotal,duplicateRequired,left,top,viewportWidth,viewportHeight,viewWidth,viewHeight,phoneWidth,full,startingCursor,appearance.isDark,borrowed,empty,waiting,reduced])
+  const controlPayload=JSON.stringify({session,scrolling,paused:!active||!focused||!rackVisible||(!draws&&paused)})
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'))
     return () => sub.remove()
   }, [])
   useEffect(() => {
-    if (ready) web.current?.injectJavaScript(
-      `document.documentElement.style.setProperty('--phone-vw','${viewport.phoneWidth / 100}px');window.present(${payload});requestAnimationFrame(()=>requestAnimationFrame(()=>window.ReactNativeWebView?.postMessage(JSON.stringify({type:"viewport",revision:${JSON.stringify(viewportRevision)}}))));true;`,
-    )
-  }, [payload, ready, viewport.phoneWidth, viewportRevision])
+    const command=planStagePresentation(sentPresentation.current,ready,contentPayload,controlPayload,viewportRevision)
+    if(command.type==='none')return
+    const target=web.current
+    if(!target)return
+    const {revision,seq}=command.state
+    if(command.type==='full'){
+      const ack=command.ackViewport?`requestAnimationFrame(()=>requestAnimationFrame(()=>window.ReactNativeWebView?.postMessage(JSON.stringify({type:"viewport",revision:${JSON.stringify(viewportRevision)}}))));`:''
+      target.injectJavaScript(`document.documentElement.style.setProperty('--phone-vw','${phoneWidth / 100}px');window.present({...${contentPayload},...${controlPayload}},${revision});${ack}true;`)
+    }else{
+      target.injectJavaScript(`window.presentation(${controlPayload},${revision},${seq});true;`)
+    }
+    sentPresentation.current=command.state
+  },[contentPayload,controlPayload,ready,phoneWidth,viewportRevision])
   useEffect(() => {
     if (!ready || !draws) return
     let live = true
@@ -171,7 +189,7 @@ export function WebStageRenderer({
         onOpenWindow={() => undefined}
         thirdPartyCookiesEnabled={false}
         domStorageEnabled={false}
-        onLoadEnd={() => setReady((n) => n + 1)}
+        onLoadStart={()=>{sentPresentation.current=null;setReadyViewport(null);setReady(0)}} onLoadEnd={()=>setReady(++readyCounter.current)}
         onError={() => setFailed(true)}
         onRenderProcessGone={() => setFailed(true)}
         onMessage={({ nativeEvent: { data, url } }) => {
@@ -184,6 +202,10 @@ export function WebStageRenderer({
           }
           if (!event || typeof event !== 'object' || Array.isArray(event)) return
           if(event.type==='viewport'){if(event.revision===viewportRevision)setReadyViewport(viewportRevision);return}
+          if(event.type==='cursor'){
+            if(!full&&Number.isSafeInteger(event.index)&&event.index>=0&&event.index<shelf.prizes.length)onCursor?.(scopeKey,event.index)
+            return
+          }
           if(event.type==='rack-pan'){
             const pan=parseRackPanEvent(event)
             if(pan&&(pan.phase==='end'||(!full&&!waiting&&!paused&&rackVisible&&active&&focused&&readyViewport===viewportRevision)))onRackPan(pan)
