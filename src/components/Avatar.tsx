@@ -5,6 +5,8 @@ import { useAppTheme } from '@/src/theme'
 import { avatarFrameStore } from '@/src/lib/avatar-frame-runtime'
 import type { FrameArt } from '@/src/api/avatar-frames'
 import { AvatarFrameArtLayer } from '@/src/components/AvatarFrameArtLayer'
+import { apiClient } from '@/src/api/client'
+import { wornAvatarEffectPriority } from '@/src/lib/avatar-frame-built-in-effects'
 
 type AvatarProps = {
   uid?: number | null
@@ -12,19 +14,20 @@ type AvatarProps = {
   label?: string | null
   size?: number
   onImageReady?: () => void
+  frameCanvasSize?: number
 }
 
-export function Avatar({ uid, ...props }: AvatarProps) {
-  const size=props.size??42
-  const [entry,setEntry]=useState<{uid:number;frame:FrameArt|null}|null>(null)
-  useEffect(()=>{if(!uid||!Number.isSafeInteger(uid)||uid<1)return;return avatarFrameStore.subscribe(uid,frame=>setEntry({uid,frame}))},[uid])
-  const frame=entry&&entry.uid===uid?entry.frame:null
+export function Avatar({ uid, frameCanvasSize, ...props }: AvatarProps) {
+  const size=props.size??42,generation=apiClient.getSessionGeneration()
+  const [entry,setEntry]=useState<{uid:number;generation:number;frame:FrameArt|null}|null>(null)
+  useEffect(()=>{if(!uid||!Number.isSafeInteger(uid)||uid<1)return;return avatarFrameStore.subscribe(uid,frame=>setEntry({uid,generation,frame}))},[uid,generation])
+  const frame=entry&&entry.uid===uid&&entry.generation===generation?entry.frame:null
   const source=resolveMediaUrl(frame?.imageUrl)
   if(!uid)return <AvatarBase {...props}/>
   // Keep the original circle and fit the decorative layer into a bounded outset.
-  const canvas=size+Math.min(16,size*.45),extent=frame?Math.min(canvas,size/frame.avatarScale*frame.frameScale):size,limit=(canvas-extent)/2
+  const canvas=frameCanvasSize===undefined?size+Math.min(16,size*.45):Math.max(size,frameCanvasSize),extent=frame?Math.min(canvas,size/frame.avatarScale*frame.frameScale):size,limit=(canvas-extent)/2
   const fit=(offset:number)=>size/2-extent/2+Math.max(-limit,Math.min(limit,-extent*offset/100))
-  return <View style={{width:size,height:size,overflow:'visible'}}><AvatarBase {...props}/>{frame&&source?<AvatarFrameArtLayer frame={frame} size={extent} left={fit(frame.avatarOffsetX)} top={fit(frame.avatarOffsetY)} animate={size>=60}/>:null}</View>
+  return <View style={{width:size,height:size,overflow:'visible'}}><AvatarBase {...props}/>{frame&&source?<AvatarFrameArtLayer frame={frame} size={extent} left={fit(frame.avatarOffsetX)} top={fit(frame.avatarOffsetY)} animate priority={wornAvatarEffectPriority(size)}/>:null}</View>
 }
 
 function AvatarBase({ uri, label, size = 42, onImageReady }: AvatarProps) {

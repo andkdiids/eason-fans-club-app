@@ -64,7 +64,8 @@ test('Panels load once when first activated and keep their own refresh handles',
   assert.match(messages, /onRefresh=\{\(\) => void refreshConversations\(\)\}/)
   // Contacts owns its own loader and refresh handle.
   assert.match(contacts, /hasLoadedRef\.current/)
-  assert.match(contacts, /if \(!active && hasLoadedRef\.current\) return/)
+  assert.match(contacts, /if \(!active\) return/)
+  assert.match(contacts, /void load\(false, hasLoadedRef\.current && lastLoadedGroup\.current === selectedGroup\)/)
   assert.match(contacts, /onRefresh=\{\(\) => void load\(true\)\}/)
 })
 

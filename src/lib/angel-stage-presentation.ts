@@ -1,3 +1,10 @@
+/** The idle rack stays painted and is paused until the real committed reveal
+ * has an acknowledged surface in the same account and campaign scope. */
+export function stageHandoffPresentation(input:{full:boolean;committed:boolean;geometry:boolean;paintedScope:string|null;scope?:string}) {
+  const fullVisible=input.full&&input.committed&&input.geometry&&Boolean(input.scope)&&input.paintedScope===input.scope
+  return {fullVisible,idleVisible:!fullVisible,idlePaused:input.full}
+}
+
 export type StagePresentationSent = Readonly<{
   ready: number; content: string; controls: string; viewportRevision: string; revision: number; seq: number
 }>

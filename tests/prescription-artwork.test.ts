@@ -59,7 +59,7 @@ test('prescription artwork publishes UID without private account identifiers', (
 test('screen and collection render from the shared fixed-canvas Picture while export stays independent', () => {
   const history = source('app/prescription-history.tsx')
   const detail = source('app/prescription-detail.tsx')
-  const checkin = source('app/checkin.tsx')
+  const checkin = source('app/daily-prescription.tsx')
   const profile = source('src/components/FullProfileView.tsx')
   const profileScreen = source('src/components/FullProfileV7View.tsx')
   const sleeve = source('src/components/PrescriptionSleeve.tsx')

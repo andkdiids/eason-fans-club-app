@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { Image, View } from 'react-native'
 import {useImage} from '@shopify/react-native-skia'
+import {useIsFocused} from 'expo-router'
 import {AvatarFrameBuiltInEffects} from '@/src/components/AvatarFrameBuiltInEffects'
 import {normalizeFrameBuiltInEffects,planFrameBuiltInEffects} from '@/src/lib/avatar-frame-built-in-effects'
 import {useFrameEffectSlot} from '@/src/lib/avatar-frame-effect-budget'
@@ -37,10 +38,12 @@ function PngOverlay({item,size,animate}:{item:FramePng;size:number;animate:boole
  return <View pointerEvents="none" style={{position:'absolute',left:box.centerX-box.width/2,top:box.centerY-box.height/2,width:box.width,height:box.height,opacity:item.opacity,transform:[{rotate:`${item.angle}deg`}]}}><Animated.Image accessible={false} source={{uri:item.assetUrl}} resizeMode="contain" style={[{width:box.width,height:box.height},animated]}/></View>
 }
 /** Original frame art and PNG layers remain intact. Built-in layers use a bounded shared native compositor budget. */
-export function AvatarFrameArtLayer({frame,size,left,top,animate=false}:{frame:FrameArt;size:number;left:number;top:number;animate?:boolean}){
- const reduced=useReducedMotion(),layers=useMemo(()=>framePngOverlays(frame.effects),[frame.effects]),effects=useMemo(()=>normalizeFrameBuiltInEffects(frame.effects),[frame.effects]),uri=resolveMediaUrl(frame.imageUrl)
- const activeRequest=animate&&!reduced&&(effects.length>0||layers.some(p=>p.motion))
- const mode=useFrameEffectSlot(activeRequest,size>=120?2:1),seed=useMemo(()=>Array.from(frame.frameId).reduce((n,ch)=>(n*31+ch.charCodeAt(0))%100003,0),[frame.frameId])
+export function AvatarFrameArtLayer({frame,size,left,top,animate=false,priority}:{frame:FrameArt;size:number;left:number;top:number;animate?:boolean;priority?:number}){
+ const focused=useIsFocused(),reduced=useReducedMotion(),layers=useMemo(()=>framePngOverlays(frame.effects),[frame.effects]),effects=useMemo(()=>normalizeFrameBuiltInEffects(frame.effects),[frame.effects]),uri=resolveMediaUrl(frame.imageUrl)
+ const activeRequest=animate&&focused&&!reduced&&(effects.length>0||layers.some(p=>p.motion))
+ const requestedPriority=priority??(size>=120?5:1),slot=useFrameEffectSlot(activeRequest,requestedPriority)
+ // Small worn avatars use a reduced plan even when they are the sole active slot.
+ const mode=slot==='full'&&requestedPriority<=1?'reduced':slot,seed=useMemo(()=>Array.from(frame.frameId).reduce((n,ch)=>(n*31+ch.charCodeAt(0))%100003,0),[frame.frameId])
  const plans=useMemo(()=>planFrameBuiltInEffects(effects,size,mode,seed),[effects,size,mode,seed])
  const masked=plans.some(plan=>plan.particles.some(p=>p.masked)),mask=useImage(masked&&uri?uri:null),clock=useSharedValue(0)
  const active=mode!=='off'&&effects.length>0

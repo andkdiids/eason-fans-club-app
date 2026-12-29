@@ -130,6 +130,7 @@ export function applyThreadPage(thread: ConversationThread, page: DirectMessageP
     peerLastReadAt: page.peerLastReadAt || thread.peerLastReadAt,
     loaded: true,
     loading: false,
+    loadingOlder: false,
     error: null,
   }
 }
@@ -174,7 +175,7 @@ export type DirectMessageAction =
   | { type: 'thread/loading'; conversationId: string }
   | { type: 'thread/loaded'; conversationId: string; page: DirectMessagePage }
   | { type: 'thread/catch-up'; conversationId: string; page: DirectMessagePage }
-  | { type: 'thread/error'; conversationId: string; message: string }
+  | { type: 'thread/error'; conversationId: string; message: string; inaccessible?: boolean }
   | { type: 'thread/older-loading'; conversationId: string; value: boolean }
   | { type: 'thread/older-loaded'; conversationId: string; page: DirectMessagePage }
   | { type: 'thread/older-error'; conversationId: string; message: string }
@@ -236,7 +237,7 @@ export function directMessageReducer(state: DirectMessageState, action: DirectMe
       return withThread(state, action.conversationId, (thread) => applyThreadCatchUp(thread, action.page))
     case 'thread/error':
       return withThread(state, action.conversationId, (thread) => ({
-        ...thread,
+        ...(action.inaccessible ? emptyThread() : thread),
         loading: false,
         loadingOlder: false,
         error: action.message,

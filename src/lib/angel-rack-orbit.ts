@@ -23,3 +23,20 @@ export function rackOrbitPose(progress: number, index: number, center: number, c
     sign:lerp(idle.sign,side,blend),
   }
 }
+
+export type DrawOpticsViewport = { left:number; top:number; width:number; height:number; viewWidth:number; viewHeight:number; phoneWidth:number }
+const between = (min:number, value:number, max:number) => Math.max(min,Math.min(value,max))
+
+/** Matches .flyingCase's CSS border-box/center-origin transform without any
+ * measured layout reads in the animation loop; all values are CSS pixels. */
+export function drawOpticsGeometry(v:DrawOpticsViewport, lift:number, hinge:number) {
+  const p=limit01(lift)
+  const nominal=between(125,v.phoneWidth*.31,196)
+  const nominalHeight=between(106,v.phoneWidth*.26,168)
+  const target=Math.min(310,v.phoneWidth*.70,v.viewHeight*.50)
+  const scale=lerp(.68,Math.max(1.16,target/nominal),p)
+  const centerX=lerp(v.left+v.width*.5,v.viewWidth*.5,p)
+  const centerY=lerp(v.top+v.height*.59,v.viewHeight*.45,p)+(1-p)*68
+  const width=nominal*scale,height=nominalHeight*scale,diameter=width*.76
+  return { x:centerX,y:centerY-height*.45+diameter*(.5-.22*hinge),size:diameter*(1+hinge*.15) }
+}

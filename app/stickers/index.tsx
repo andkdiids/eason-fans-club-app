@@ -7,6 +7,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { Screen } from '@/src/components/Screen'
+import { MarketCategoryTabs } from '@/src/components/MarketCategoryTabs'
 import { useAppTheme } from '@/src/theme'
 
 const SORTS: readonly [StickerStoreSort, string][] = [['hot', '热门'], ['new', '最新'], ['official', '官方']]
@@ -62,22 +63,26 @@ export default function StickerStoreScreen() {
     } finally { setBusyPack(null) }
   }
 
-  if (status === 'unauthenticated') return <Screen edges={['top']}><View style={styles.center}><Text style={[styles.title, { color: theme.colors.text }]}>表情包商店</Text><Text style={{ color: theme.colors.textMuted }}>登录后查看并添加表情包</Text><Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')} style={[styles.primaryButton, { backgroundColor: theme.colors.accent }]}><Text style={[styles.primaryText, { color: theme.colors.surface }]}>去登录</Text></Pressable></View></Screen>
+  if (status === 'unauthenticated') return <Screen edges={['top']}><View style={styles.center}><Text style={[styles.title, { color: theme.colors.text }]}>跳蚤市场</Text><Text style={{ color: theme.colors.textMuted }}>登录后查看并收藏商品</Text><Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')} style={[styles.primaryButton, { backgroundColor: theme.colors.accent }]}><Text style={[styles.primaryText, { color: theme.colors.surface }]}>去登录</Text></Pressable></View></Screen>
 
-  const header = <View>
+  const marketHeader = <View>
     <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
       <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.headerAction}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable>
-      <Text style={[styles.headerTitle, { color: theme.colors.text }]}>表情包商店</Text>
+      <Text style={[styles.headerTitle, { color: theme.colors.text }]}>跳蚤市场</Text>
       <Pressable accessibilityRole="button" onPress={() => router.push('/stickers/library' as never)} style={styles.headerAction}><Text style={{ color: theme.colors.accent }}>我的表情库</Text></Pressable>
     </View>
-    <Text style={[styles.intro, { color: theme.colors.textMuted }]}>浏览真实上架的表情包，添加后可在表情库中使用。</Text>
+    <MarketCategoryTabs selected="stickers"/>
+  </View>
+
+  const header = <View>
     <View style={styles.sortRow}>{SORTS.map(([value, label]) => <Pressable accessibilityRole="tab" accessibilityState={{ selected: sort === value }} key={value} onPress={() => setSort(value)} style={[styles.pill, { borderColor: theme.colors.border, backgroundColor: sort === value ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: sort === value ? theme.colors.accent : theme.colors.textMuted, fontWeight: '600' }}>{label}</Text></Pressable>)}</View>
     {categories.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories}><Pressable accessibilityRole="button" accessibilityState={{ selected: category === null }} onPress={() => setCategory(null)} style={[styles.category, { borderBottomColor: category === null ? theme.colors.accent : 'transparent' }]}><Text style={{ color: category === null ? theme.colors.accent : theme.colors.textMuted }}>全部</Text></Pressable>{categories.map((item) => <Pressable accessibilityRole="button" accessibilityState={{ selected: category === item }} key={item} onPress={() => setCategory(item)} style={[styles.category, { borderBottomColor: category === item ? theme.colors.accent : 'transparent' }]}><Text style={{ color: category === item ? theme.colors.accent : theme.colors.textMuted }}>{item}</Text></Pressable>)}</ScrollView> : null}
     {error && packs.length ? <Text accessibilityRole="alert" style={[styles.inlineError, { color: theme.colors.danger }]}>{error}</Text> : null}
   </View>
 
   return <Screen edges={['top']}>
-    {loading && !packs.length ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取上架表情包…</Text></View> : error && !packs.length ? <><View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.headerAction}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text style={[styles.headerTitle, { color: theme.colors.text }]}>表情包商店</Text><View style={styles.headerAction} /></View><ErrorView message={error} onRetry={() => void load()} /></> : <FlatList
+    {marketHeader}
+    {loading && !packs.length ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取上架表情包…</Text></View> : error && !packs.length ? <ErrorView message={error} onRetry={() => void load()} /> : <FlatList
       data={packs}
       keyExtractor={(item) => item.id}
       numColumns={2}

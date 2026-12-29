@@ -230,7 +230,7 @@ test('RC4 in-app friend share uses existing contacts, server-authorized DM, and 
   assert.match(friendText, /https:\/\/ecfc\.fans\/user\/00008/u)
   assert.match(contacts, /useLocalSearchParams<\{ shareText\?: string \| string\[\]; shareTitle\?: string \| string\[\]; sharePostId\?: string \| string\[\]; shareGeneration\?: string \| string\[\] \}>\(\)/u)
   const contactsPanel = source('src/components/active/ActiveContactsPanel.tsx')
-  assert.match(contactsPanel, /phase4Api\.friends\(selectedGroup, requestedPage, 50\)/u)
+  assert.match(contactsPanel, /phase4Api\.friendsDirectory\(selectedGroup\)/u)
   assert.match(contactsPanel, /directMessagesApi\.openForUid\(friend\.uid\)/u)
   assert.match(contactsPanel, /directMessagesApi\.sendText\(conversationId, shareText, clientMessageId\)/u)
   assert.match(contactsPanel, /shareMessageIds\.current\.set\(conversationId, clientMessageId\)/u)
@@ -240,7 +240,7 @@ test('RC4 in-app friend share uses existing contacts, server-authorized DM, and 
 
 test('daily prescription shares the original exported PNG directly through the native sharesheet', () => {
   const action = source('src/components/PrescriptionShareAction.tsx')
-  const checkin = source('app/checkin.tsx')
+  const checkin = source('app/daily-prescription.tsx')
   assert.match(action, /import \* as Sharing from 'expo-sharing'/u)
   assert.match(action, /const image = await exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/u)
   assert.match(action, /Sharing\.shareAsync\(image\.uri, \{ mimeType: 'image\/png'/u)

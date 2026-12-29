@@ -30,6 +30,7 @@ export type ActiveQuickAccessKey = 'chat' | 'friends' | 'today' | 'new-life'
 export type ActiveTaskRoute =
   | '/'
   | '/checkin'
+  | '/daily-prescription'
   | '/entertainment'
   | '/create-post'
   | '/profile-edit'
@@ -41,7 +42,7 @@ export type ActiveTaskRoute =
 export type ActiveTaskTab = 'index'
 
 export const TASK_NAVIGATION_ROUTE_ALLOWLIST: readonly ActiveTaskRoute[] = [
-  '/', '/checkin', '/entertainment', '/create-post', '/profile-edit',
+  '/', '/checkin', '/daily-prescription', '/entertainment', '/create-post', '/profile-edit',
   '/contacts', '/event-center', '/beethoven', '/badges',
 ]
 
@@ -87,7 +88,7 @@ const external = (actionHref: string, path: string): ActiveTaskDestination => ({
  */
 export const ACTIVE_TASK_DESTINATIONS: Readonly<Record<ActiveTaskCode, ActiveTaskDestination | null>> = {
   DAILY_CHECKIN: internal('/checkin', '/checkin'),
-  DAILY_PRESCRIPTION: internal('/games/daily-prescription', '/checkin'),
+  DAILY_PRESCRIPTION: internal('/games/daily-prescription', '/daily-prescription'),
   DAILY_GAME: internal('/games', '/entertainment'),
   // `/forum` is the Server task destination. On Mobile, select the existing
   // plaza tab directly; pushing `/` or `/(tabs)/index` from this nested tab

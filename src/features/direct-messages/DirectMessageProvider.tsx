@@ -71,6 +71,8 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const clientRef = useRef<DirectMessageRealtimeClient | null>(null)
   const accountRef = useRef<string | null>(null)
+  // A new full read or an access denial invalidates earlier page responses.
+  const threadEpochs = useRef(new Map<string, number>())
 
   useEffect(() => {
     stateRef.current = state
@@ -81,8 +83,9 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
   }, [])
 
   const refreshConversations = useCallback(async (options?: { silent?: boolean }) => {
-    if (refreshInFlight.current) return refreshInFlight.current
     const owner = accountRef.current
+    if (!owner) return
+    if (refreshInFlight.current) return refreshInFlight.current
     const task = (async () => {
       dispatch({ type: 'conversations/loading', refreshing: !options?.silent })
       try {
@@ -115,18 +118,24 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
   const loadThread = useCallback(async (conversationId: string) => {
     if (!conversationId) return
     const owner = accountRef.current
+    if (!owner) return
+    const epoch = (threadEpochs.current.get(conversationId) || 0) + 1
+    threadEpochs.current.set(conversationId, epoch)
+    const current = () => accountRef.current === owner && threadEpochs.current.get(conversationId) === epoch
     dispatch({ type: 'thread/loading', conversationId })
     try {
       const page = await directMessagesApi.messages(conversationId)
-      if (accountRef.current !== owner) return
+      if (!current()) return
       dispatch({ type: 'thread/loaded', conversationId, page })
       if (stateRef.current.activeConversationId === conversationId) {
         const latest = page.messages[page.messages.length - 1]
         if (latest) void directMessagesApi.markRead(conversationId, latest.id).catch(() => undefined)
       }
     } catch (error) {
-      if (accountRef.current !== owner) return
-      dispatch({ type: 'thread/error', conversationId, message: errorCopy(error) })
+      if (!current()) return
+      const inaccessible = error instanceof ApiError && [401, 403, 404].includes(error.status)
+      if (inaccessible) threadEpochs.current.set(conversationId, epoch + 1)
+      dispatch({ type: 'thread/error', conversationId, message: errorCopy(error), inaccessible })
     }
   }, [])
 
@@ -138,6 +147,7 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
   }, [loadThread])
 
   const markConversationRead = useCallback(async (conversationId: string, messageId?: string) => {
+    if (!accountRef.current) return
     dispatch({ type: 'conversation/read', conversationId })
     const thread = stateRef.current.threads[conversationId]
     const lastId = messageId || (thread ? latestServerMessageId(thread) : null)
@@ -151,16 +161,29 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
 
   const catchUpThread = useCallback(async (conversationId: string) => {
     const thread = stateRef.current.threads[conversationId]
-    if (!thread?.loaded) return
+    if (!thread?.loaded || thread.loading) return
     const owner = accountRef.current
+    if (!owner) return
+    const epoch = threadEpochs.current.get(conversationId) || 0
+    const current = () => accountRef.current === owner && (threadEpochs.current.get(conversationId) || 0) === epoch
     let cursor = thread.cursor
     if (!cursor) {
-      await ensureThread(conversationId)
+      await loadThread(conversationId)
       return
     }
     for (let page = 0; page < CATCH_UP_MAX_PAGES; page += 1) {
-      const result = await directMessagesApi.messagesAfter(conversationId, cursor)
-      if (accountRef.current !== owner) return
+      let result
+      try {
+        result = await directMessagesApi.messagesAfter(conversationId, cursor)
+      } catch (error) {
+        if (!current()) return
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          threadEpochs.current.set(conversationId, epoch + 1)
+          dispatch({ type: 'thread/error', conversationId, message: errorCopy(error), inaccessible: true })
+        }
+        throw error
+      }
+      if (!current()) return
       dispatch({ type: 'thread/catch-up', conversationId, page: result })
       if (stateRef.current.activeConversationId === conversationId && result.messages.length) {
         const newest = result.messages[result.messages.length - 1]
@@ -169,7 +192,7 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
       if (!result.hasMore || !result.cursor || result.cursor === cursor) return
       cursor = result.cursor
     }
-  }, [ensureThread, markConversationRead])
+  }, [loadThread, markConversationRead])
 
   const handleRealtimeEvent = useCallback((event: { changed: string[]; conversationIds: string[]; directMessages: number }) => {
     if (event.directMessages >= 0) dispatch({ type: 'unread/summary', unreadTotal: event.directMessages })
@@ -210,6 +233,7 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
       client.stop()
       clientRef.current = null
       accountRef.current = null
+      threadEpochs.current.clear()
       if (refreshTimer.current) {
         clearTimeout(refreshTimer.current)
         refreshTimer.current = null
@@ -270,20 +294,30 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
 
   const loadOlder = useCallback(async (conversationId: string) => {
     const thread = stateRef.current.threads[conversationId]
-    if (!thread?.loaded || thread.loadingOlder) return
+    if (!thread?.loaded || thread.loading || thread.loadingOlder) return
+    const owner = accountRef.current
     const cursor = thread.olderCursor
-    if (!cursor || !thread.hasOlder) return
+    if (!owner || !cursor || !thread.hasOlder) return
+    const epoch = threadEpochs.current.get(conversationId) || 0
+    const current = () => accountRef.current === owner && (threadEpochs.current.get(conversationId) || 0) === epoch
     dispatch({ type: 'thread/older-loading', conversationId, value: true })
     try {
       const page = await directMessagesApi.messages(conversationId, cursor)
+      if (!current()) return
       dispatch({ type: 'thread/older-loaded', conversationId, page })
     } catch (error) {
-      dispatch({ type: 'thread/older-error', conversationId, message: errorCopy(error) })
+      if (!current()) return
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+        threadEpochs.current.set(conversationId, epoch + 1)
+        dispatch({ type: 'thread/error', conversationId, message: errorCopy(error), inaccessible: true })
+      } else dispatch({ type: 'thread/older-error', conversationId, message: errorCopy(error) })
     }
   }, [])
 
   const deliver = useCallback(async (conversationId: string, text: string, clientMessageId: string) => {
     const senderId = user?.id || ''
+    const owner = accountRef.current
+    if (!owner || senderId !== owner) return
     const localId = createLocalId()
     const optimistic: ChatMessage = {
       id: localId,
@@ -299,10 +333,12 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
     dispatch({ type: 'message/outgoing', conversationId, message: optimistic })
     try {
       const message = await directMessagesApi.sendText(conversationId, text, clientMessageId)
+      if (accountRef.current !== owner) return
       dispatch({ type: 'message/acknowledged', conversationId, localId, message })
       scheduleConversationRefresh()
       return
     } catch (error) {
+      if (accountRef.current !== owner) return
       dispatch({ type: 'message/failed', conversationId, localId })
       throw error
     }
@@ -315,6 +351,8 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
   }, [deliver])
 
   const retryMessage = useCallback(async (conversationId: string, localId: string) => {
+    const owner = accountRef.current
+    if (!owner) return
     const thread = stateRef.current.threads[conversationId]
     const message = thread?.items.find((item) => item.localId === localId)
     if (!message || message.outgoing !== 'failed') return
@@ -324,9 +362,11 @@ export function DirectMessageProvider({ children }: { children: React.ReactNode 
       // Same idempotency key: a retry that already reached the server returns
       // the original message instead of creating a second one.
       const sent = await directMessagesApi.sendText(conversationId, message.content, clientMessageId)
+      if (accountRef.current !== owner) return
       dispatch({ type: 'message/acknowledged', conversationId, localId, message: sent })
       scheduleConversationRefresh()
     } catch (error) {
+      if (accountRef.current !== owner) return
       dispatch({ type: 'message/failed', conversationId, localId })
       throw error
     }

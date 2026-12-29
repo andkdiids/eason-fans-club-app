@@ -166,7 +166,7 @@ export function PostReviewCard({ item, typeLabel, disabled, exit, onDecision, on
             <ScrollView style={styles.copy} contentContainerStyle={styles.copyContent} nestedScrollEnabled
               onContentSizeChange={uri ? undefined : (_width, height) => setCopyHeight(height)}>
               <View style={styles.author}>
-                <Avatar label={item.author.name} size={38} uri={item.author.avatarUrl} />
+                <Avatar uid={item.author.uid} label={item.author.name} size={38} uri={item.author.avatarUrl} />
                 <View style={styles.authorCopy}>
                   <View style={styles.identity}>
                     <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{item.author.name}</Text>

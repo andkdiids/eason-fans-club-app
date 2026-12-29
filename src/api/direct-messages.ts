@@ -1,5 +1,6 @@
 import { ApiError, apiClient } from '@/src/api/client'
 import type { DirectConversation, DirectMessage, DirectMessagePage } from '@/src/types/directMessages'
+import { parseDirectPostShare } from '@/src/features/direct-messages/post-share'
 
 type JsonRecord = Record<string, unknown>
 
@@ -59,11 +60,12 @@ function parseMessage(value: unknown): DirectMessage {
   return {
     id: requiredString(record, 'id'),
     type: typeof record.type === 'string' ? record.type : 'TEXT',
-    content: typeof record.content === 'string' ? record.content : '',
+    content: record.recalled === true || record.type === 'POST_SHARE' ? '' : typeof record.content === 'string' ? record.content : '',
     senderId: requiredString(record, 'senderId'),
     createdAt: requiredString(record, 'createdAt'),
     recalled: record.recalled === true,
     clientMessageId: nullableString(record.clientMessageId),
+    ...(record.type === 'POST_SHARE' && record.recalled !== true ? { postShare: parseDirectPostShare(record.postShare) } : {}),
   }
 }
 

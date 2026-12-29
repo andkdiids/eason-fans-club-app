@@ -132,7 +132,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
           refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={gold} />}
           ListEmptyComponent={!loading ? <Text style={styles.copy}>没有符合条件的好友。对方可能已达到今天的被顺取额度，或不满足当前顺取条件。</Text> : null}
           renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: target?.id === item.id }} onPress={() => setTarget(item)} style={styles.friend}>
-            <Avatar uri={item.avatarUrl} label={item.nickname} size={38} />
+            <Avatar uid={item.uid} uri={item.avatarUrl} label={item.nickname} size={38} />
             <View style={styles.fill}><Text style={styles.accent}>{item.nickname}{target?.id === item.id ? ' ✓' : ''}</Text>
               <Text style={styles.copy}>UID {formatPublicUid(item.uid)}{item.remark ? ' · 备注 ' + item.remark : ''}</Text></View>
           </Pressable>}

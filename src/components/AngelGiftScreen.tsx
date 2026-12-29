@@ -134,7 +134,8 @@ export function AngelGiftScreen() {
   const revealVisible = shouldMountAngelGiftReveal(revealPhase)
   const overlayVisible = Boolean(selectedBadge) || revealVisible || Boolean(batchDraws)
   const animationVisible = Boolean(selectedBadge) || revealing
-  const motion = useAngelGiftMotion(drawing, Boolean(reducedMotion), overlayVisible || (!poolVisible && visibleIds.size === 0), animationVisible)
+  const cdDrawBusy=Boolean(page?.campaign?.cdShelf)&&(drawing||Boolean(batchDraws))
+  const motion = useAngelGiftMotion(drawing, Boolean(reducedMotion), overlayVisible || (!poolVisible && visibleIds.size === 0) || cdDrawBusy, animationVisible)
   const viewabilityConfig = useMemo(() => ({ itemVisiblePercentThreshold: 20, minimumViewTime: 100 }), [])
   const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken<AngelGiftVisibleBadge>[] }) => {
     const next = new Set(viewableItems.map((item) => item.item.id))

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { View, AppState, BackHandler } from 'react-native'
 import { useAppTheme } from '@/src/theme'
 import { WebView } from 'react-native-webview'
@@ -55,7 +55,8 @@ export function WebStageRenderer({
   onRackPan,
   initialCursor=0,
   onCursor,
-}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void;initialCursor?:number;onCursor?:(scope:string,index:number)=>void}) {
+  onPaintReady,
+}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void;initialCursor?:number;onCursor?:(scope:string,index:number)=>void;onPaintReady?:(scope:string,painted:boolean)=>void}) {
   const host = useRef<View>(null),
     web = useRef<WebView>(null)
   const appearance=useAppTheme()
@@ -74,6 +75,12 @@ export function WebStageRenderer({
   const [readyViewport,setReadyViewport]=useState<string|null>(null)
   const viewportRevision=JSON.stringify([ready,full,viewport.left,viewport.top,viewport.width,viewport.height,viewport.viewWidth,viewport.viewHeight,viewport.phoneWidth])
   const failedReceipt=useRef('')
+  const failureRef=useRef(failure)
+  useLayoutEffect(()=>{failureRef.current=failure},[failure])
+  // A new document is hidden until a React commit + two paint turns acknowledge it.
+  // Later geometry updates keep the last painted document visible.
+  const painted=readyViewport!==null&&!failed
+  useEffect(()=>{onPaintReady?.(scopeKey,painted)},[onPaintReady,scopeKey,painted])
   const session = draws?.map((d) => d.id).join('/') || ''
   const {left,top,width:viewportWidth,height:viewportHeight,viewWidth,viewHeight,phoneWidth}=viewport
   // Content and geometry change rarely. Scrolling and pause are tiny independent
@@ -131,8 +138,8 @@ export function WebStageRenderer({
     if(!target)return
     const {revision,seq}=command.state
     if(command.type==='full'){
-      const ack=command.ackViewport?`requestAnimationFrame(()=>requestAnimationFrame(()=>window.ReactNativeWebView?.postMessage(JSON.stringify({type:"viewport",revision:${JSON.stringify(viewportRevision)}}))));`:''
-      target.injectJavaScript(`document.documentElement.style.setProperty('--phone-vw','${phoneWidth / 100}px');window.present({...${contentPayload},...${controlPayload}},${revision});${ack}true;`)
+      const ack=command.ackViewport?JSON.stringify(viewportRevision):'null'
+      target.injectJavaScript(`document.documentElement.style.setProperty('--phone-vw','${phoneWidth / 100}px');window.present({...${contentPayload},...${controlPayload}},${revision},${ack});true;`)
     }else{
       target.injectJavaScript(`window.presentation(${controlPayload},${revision},${seq});true;`)
     }
@@ -159,9 +166,18 @@ export function WebStageRenderer({
     }
   }, [draws, ready, session])
   useEffect(() => {
-    if (failed && session && failedReceipt.current!==session) {failedReceipt.current=session;failure()}
+    if (failed && session && failedReceipt.current!==session) {failedReceipt.current=session;failureRef.current()}
     if(failed && !session && !waiting){setFailed(false);web.current?.reload()}
-  }, [failed, session, waiting, failure])
+  }, [failed, session, waiting])
+  useEffect(()=>{
+    // A slow or suspended WebView must never hide a committed reward indefinitely.
+    // This only opens the existing native receipt; it never resubmits the draw.
+    if(!full||!session||painted||!active||!focused)return
+    const timer=setTimeout(()=>{
+      if(failedReceipt.current!==session){failedReceipt.current=session;failureRef.current()}
+    },4000)
+    return()=>clearTimeout(timer)
+  },[full,session,painted,active,focused])
   useEffect(()=>{
     if(!full)return
     const sub=BackHandler.addEventListener('hardwareBackPress',()=>{web.current?.injectJavaScript('window.dismissReceipt?.();true;');return true})
@@ -176,7 +192,7 @@ export function WebStageRenderer({
       <WebView
         ref={web}
         source={documentSource}
-        style={{ backgroundColor: 'transparent',opacity:readyViewport===viewportRevision?1:0 }}
+        style={{ backgroundColor: 'transparent',opacity:painted?1:0 }}
         scrollEnabled={false}
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={(r) => r.url === documentSource.baseUrl || r.url === 'about:blank'}
@@ -215,7 +231,7 @@ export function WebStageRenderer({
             complete()
             return
           }
-          if (event.type !== 'inspect' && event?.type !== 'home') return
+          if (full || (event.type !== 'inspect' && event?.type !== 'home')) return
           const disc = shelf.prizes.find((d) => d.id === event.id)
           if (!disc) return
           const rect = event.rect

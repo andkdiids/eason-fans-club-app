@@ -65,6 +65,11 @@ export function frameEffectMotion(p:ParticlePlan,elapsedMs:number):EffectMotion{
  }
  return {x,y,scale,rotation,opacity,tiltX,tiltY}
 }
+/** Worn avatar eligibility includes ordinary 18–58dp list, comment and profile avatars.
+ * The shared allocator still caps moving avatars; the explicit preview ranks above these. */
+export function wornAvatarEffectPriority(avatarSize:number):number{
+ return avatarSize>=120?4:avatarSize>=56?3:avatarSize>=32?2:1
+}
 /** Higher-priority detail previews win; when none are open, a single normal
  * large profile may still receive full quality. Stable ties use mount order. */
 export function allocateFrameEffectModes(priorities:readonly number[],foreground:boolean):FrameEffectMode[]{

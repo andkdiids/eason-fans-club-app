@@ -72,7 +72,15 @@ function useBadgeMuseumMotion(id){
 }
 const root=createRoot(document.getElementById('root'))
 function Surface({state}){
- const {theme,prizes,draw,borrowedId,session,receipt,duplicateTotal,duplicateRequired,...props}=state
+ const {theme,prizes,draw,borrowedId,session,receipt,duplicateTotal,duplicateRequired,viewportAck,...props}=state
+ // Acknowledgement follows the committed Surface, not the native injection itself.
+ // Preserve the token across content/control updates until the geometry changes.
+ useLayoutEffect(()=>{
+   if(!viewportAck)return
+   let second=0
+   const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>send({type:'viewport',revision:viewportAck}))})
+   return ()=>{cancelAnimationFrame(first);cancelAnimationFrame(second)}
+ },[viewportAck])
  const visual=useMemo(()=>readCdVisual({theme}).theme,[theme])
  const ordered=useMemo(()=>prizes,[prizes])
  const results=useMemo(()=>draw,[draw])
@@ -115,13 +123,13 @@ const renderPresentation=()=>{
   if(!rackPanAllowed)endRackPan()
   root.render(<Surface state={currentState}/>)
 }
-window.present=(state,revision)=>{
+window.present=(state,revision,viewportAck)=>{
   if(!Number.isSafeInteger(revision)||revision<=currentRevision)return
   if(currentSession!==state.session) motionAssets.clear()
   // Equal content in a full refresh retains stable references and the existing draw timeline.
   if(currentState)for(const key of ['theme','prizes','draw'])if(JSON.stringify(currentState[key])===JSON.stringify(state[key]))state[key]=currentState[key]
   currentRevision=revision;controlSeq=0
-  currentState={...state,scrolling:state.scrolling===true,paused:state.paused===true}
+  currentState={...state,viewportAck:typeof viewportAck==='string'?viewportAck:currentState?.viewportAck,scrolling:state.scrolling===true,paused:state.paused===true}
   if(pendingControl&&pendingControl.revision===revision&&pendingControl.control.session===state.session){
     controlSeq=pendingControl.seq
     currentState={...currentState,scrolling:pendingControl.control.scrolling===true,paused:pendingControl.control.paused===true}
@@ -131,6 +139,7 @@ window.present=(state,revision)=>{
   document.documentElement.dataset.theme=state.dark?'dark':'light'
   if(state.viewport){
    const v=state.viewport
+   setDrawOpticsViewport(v)
    for(const [name,value] of Object.entries(v))document.documentElement.style.setProperty('--rack-'+name,value+'px')
    const nominal=Math.max(125,Math.min(196,v.phoneWidth*.31))
    const target=Math.min(310,v.phoneWidth*.70,v.viewHeight*.50)

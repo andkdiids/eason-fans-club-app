@@ -44,40 +44,102 @@ const auth = { authenticated: true }
 const date = (value: string) =>
   new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
 const checkMessage = '领取结果待确认，请先查询到账状态'
-const palette: Record<string, string> = { VERMILION: '#BC3328', WINE: '#831F39', CHAMPAGNE: '#956129' }
+const palette: Record<string, string> = { VERMILION: '#8D2936', WINE: '#73253F', CHAMPAGNE: '#82532F', IMPERIAL: '#96382D' }
+
 function Button({
   label,
   onPress,
   disabled = false,
+  tone = 'outline',
+  inEnvelope = false,
 }: {
   label: string
   onPress: () => void
   disabled?: boolean
+  tone?: 'primary' | 'outline' | 'plain'
+  inEnvelope?: boolean
 }) {
+  const { colors, isDark } = useAppTheme()
+  const gold = '#F0D1A4'
+  const accent = inEnvelope ? gold : isDark ? '#E8B78A' : '#883341'
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [s.button, { opacity: disabled || pressed ? 0.6 : 1 }]}
+      style={({ pressed }) => [
+        s.button,
+        tone === 'primary' && { backgroundColor: inEnvelope ? gold : accent },
+        tone === 'outline' && { borderWidth: 1, borderColor: inEnvelope ? '#F0D1A466' : colors.border },
+        { opacity: disabled ? 0.48 : pressed ? 0.78 : 1 },
+      ]}
     >
-      <Text style={s.label}>{label}</Text>
+      <Text style={[s.buttonLabel, { color: tone === 'primary' ? inEnvelope || isDark ? '#54222B' : '#FFFFFF' : accent }]}>{label}</Text>
     </Pressable>
   )
 }
+
 function Result({ row }: { row: Receipt }) {
+  const { colors, isDark } = useAppTheme()
   const reward = row.reward ?? row.rewardSnapshot
+  const accent = isDark ? '#F1CAA0' : '#7D303A'
   return (
-    <View style={s.result}>
+    <View style={[s.result, { backgroundColor: isDark ? '#342723' : '#FBF3E7', borderColor: isDark ? '#685044' : '#E9D7BF' }]}>
       {confirmed(row) ? (
         <>
-          {reward?.type === combined && reward.lucky && <Text style={s.gold}>手气王</Text>}
-          <Text style={s.label}>{rewardLines(row)}</Text>
+          {reward?.type === combined && reward.lucky && <Text style={[s.lucky, { color: accent }]}>手气王</Text>}
+          <Text style={[s.reward, { color: accent }]}>{rewardLines(row)}</Text>
         </>
       ) : (
-        <Text style={s.label}>{row.status === 'IN_HISTORY' ? '请在领取记录中查看' : '到账确认中'}</Text>
+        <Text style={[s.reward, { color: colors.text }]}>{row.status === 'IN_HISTORY' ? '请在领取记录中查看' : '到账确认中'}</Text>
       )}
-      <Text style={s.time}>{date(row.createdAt)}</Text>
+      <Text style={[s.time, { color: colors.textMuted }]}>{date(row.createdAt)}</Text>
+    </View>
+  )
+}
+
+function HistoryReceipt({ row, disabled, onPress }: { row: Receipt; disabled: boolean; onPress: () => void }) {
+  const { colors, isDark } = useAppTheme()
+  const ready = confirmed(row)
+  const accent = isDark ? '#F1CAA0' : '#883341'
+  const reward = row.reward ?? row.rewardSnapshot
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled || !ready }}
+      disabled={disabled || !ready}
+      onPress={onPress}
+      testID="packet-history-row"
+      style={({ pressed }) => [s.historyRow, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
+    >
+      <View style={[s.receiptIcon, { backgroundColor: isDark ? '#342723' : '#FAF0E5', borderColor: isDark ? '#685044' : '#E9D7BF' }]} accessibilityElementsHidden importantForAccessibility="no">
+        <View style={[s.receiptFold, { borderColor: accent }]} />
+        <View style={[s.receiptSeal, { backgroundColor: accent }]} />
+      </View>
+      <View style={s.historyTitle}>
+        <Text style={[s.historyName, { color: colors.text }]} numberOfLines={2}>{row.packet?.name || '口令红包'}</Text>
+        <Text style={[s.time, { color: colors.textMuted }]}>{date(row.createdAt)}</Text>
+      </View>
+      <View style={s.historyAward}>
+        {ready && reward?.type === combined && reward.lucky && <Text style={[s.lucky, { color: accent }]}>手气王</Text>}
+        <Text style={[s.historyReward, { color: ready ? accent : colors.textMuted }]}>
+          {ready ? rewardLines(row) : row.status === 'IN_HISTORY' ? '请在领取记录中查看' : '到账确认中'}
+        </Text>
+      </View>
+      {ready && <Text accessibilityElementsHidden importantForAccessibility="no" style={[s.chevron, { color: colors.textMuted }]}>›</Text>}
+    </Pressable>
+  )
+}
+
+function EnvelopeFoil() {
+  return (
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
+      <View style={s.foil} />
+      <View style={s.fold} />
+      <View style={[s.corner, { left: 9 }]} />
+      <View style={[s.corner, { right: 9 }]} />
     </View>
   )
 }
@@ -88,14 +150,14 @@ export default function PasswordPacket() {
     <>
       <Stack.Screen options={{ title: '口令红包', headerShown: true }} />
       {user ? (
-        <PacketScreen key={user.id} uid={user.id} />
+        <PacketScreen key={user.id} uid={user.id} publicUid={user.uid} />
       ) : (
         <Text style={{ color: colors.text, padding: 24 }}>请先登录后领取红包</Text>
       )}
     </>
   )
 }
-function PacketScreen({ uid }: { uid: string }) {
+function PacketScreen({ uid, publicUid }: { uid: string; publicUid: number }) {
   const { colors } = useAppTheme()
   const insets = useSafeAreaInsets()
   const [password, setPassword] = useState('')
@@ -316,57 +378,65 @@ function PacketScreen({ uid }: { uid: string }) {
       <ScrollView
         ref={scroll}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[s.container, { paddingBottom: insets.bottom + 24 }]}
+        contentContainerStyle={[s.container, { paddingBottom: insets.bottom + 16 }]}
       >
         {!!error && (
-          <Text accessibilityLiveRegion="polite" style={[s.note, ink]}>
+          <Text accessibilityLiveRegion="polite" style={[s.note, { color: colors.danger, borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}>
             {error}
           </Text>
         )}
         {details ? (
           <View style={s.stack}>
-            <Button label={'关闭详情'} disabled={disabled} onPress={close} />
-            <Text style={[s.title, ink]}>{details.name}</Text>
-            <Text style={muted}>{details.blessing}</Text>
-            <Text style={ink}>
-              {states[details.status]} ·{' '}
-              {details.totalSlots != null && details.claimedSlots != null
-                ? '已领 ' + details.claimedSlots + ' / ' + details.totalSlots + ' 份'
-                : '已有 ' + details.recipients + ' 人领取'}
-              {details.remaining != null ? ' · 剩余 ' + details.remaining + ' 份' : ''}
-            </Text>
+            <View style={s.detailHeading}>
+              <View style={s.flexContent}>
+                <Text style={[s.heading, ink]}>{details.name}</Text>
+                {!!details.blessing && <Text style={[s.body, muted]}>{details.blessing}</Text>}
+              </View>
+              <Button label="关闭详情" disabled={disabled} onPress={close} tone="plain" />
+            </View>
+            <View style={[s.summaryBar, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}>
+              <Text style={[s.body, ink]}>{states[details.status] || '暂不可领取'}</Text>
+              <Text style={[s.body, muted]}>
+                {details.totalSlots != null && details.claimedSlots != null
+                  ? '已领 ' + details.claimedSlots + ' / ' + details.totalSlots + ' 份'
+                  : '已有 ' + details.recipients + ' 人领取'}
+                {details.remaining != null ? ' · 剩余 ' + details.remaining + ' 份' : ''}
+              </Text>
+            </View>
             {(owned ? [owned] : (packet?.mine ?? [])).map((row) => (
               <Result key={row.id} row={row} />
             ))}
             <Text style={[s.heading, ink]}>领取记录</Text>
             {!details.showClaims ? (
-              <Text style={muted}>本次活动不公开领取名单</Text>
+              <Text style={[s.empty, muted]}>本次活动不公开领取名单</Text>
             ) : !details.records.length ? (
-              <Text style={muted}>暂无领取记录</Text>
+              <Text style={[s.empty, muted]}>暂无领取记录</Text>
             ) : (
-              details.records.map((r) => (
-                <View key={r.slot} style={[s.row, { borderColor: colors.border }]}>
-                  <Avatar size={34} uri={r.avatarUrl} label={r.nickname} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={ink}>{r.nickname}</Text>
-                    <Text style={muted}>{date(r.createdAt)}</Text>
+              <View style={[s.historyPanel, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+                {details.records.map((r) => (
+                  <View key={r.slot} style={[s.row, { borderColor: colors.border }]}>
+                    <Avatar size={34} uri={r.avatarUrl} label={r.nickname} uid={r.isSelf === true && Number.isSafeInteger(publicUid) && publicUid > 0 ? publicUid : undefined} />
+                    <View style={s.flexContent}>
+                      <Text style={[s.historyName, ink]} numberOfLines={2}>{r.nickname}</Text>
+                      <Text style={[s.time, muted]}>{date(r.createdAt)}</Text>
+                    </View>
+                    <View style={s.historyAward}>
+                      {isLucky(details, r) && <Text style={[s.lucky, { color: '#B07718' }]}>手气王</Text>}
+                      <Text style={[s.historyReward, ink]}>{rewardLines(r)}</Text>
+                    </View>
                   </View>
-                  <View style={{ flex: 1 }}>
-                    {isLucky(details, r) && <Text style={s.gold}>手气王</Text>}
-                    <Text style={ink}>{rewardLines(r)}</Text>
-                  </View>
-                </View>
-              ))
+                ))}
+              </View>
             )}
             {!!details.nextCursor && (
-              <Button label={'加载更多'} disabled={disabled} onPress={() => show(owned, details)} />
+              <Button label="加载更多" disabled={disabled} onPress={() => show(owned, details)} />
             )}
           </View>
         ) : packet ? (
           <View style={s.stack}>
             <Animated.View
               style={[
-                s.cover,
+                s.envelope,
                 {
                   backgroundColor: palette[packet.theme] ?? palette.VERMILION,
                   opacity: reveal,
@@ -374,15 +444,24 @@ function PacketScreen({ uid }: { uid: string }) {
                 },
               ]}
             >
-              {cover && <Image source={{ uri: cover }} style={s.image} resizeMode="contain" />}
-              <Text style={[s.title, s.light]}>{packet.name}</Text>
-              {!!packet.blessing && <Text style={s.light}>{packet.blessing}</Text>}
-              <Text style={s.light}>
-                {states[packet.status]} · {packet.recipients} 人已领
-                {packet.remaining != null ? ' · 剩余 ' + packet.remaining + ' 份' : ''}
-              </Text>
+              <EnvelopeFoil />
+              <View style={s.packetHeading}>
+                {cover && <Image source={{ uri: cover }} style={s.image} resizeMode="contain" />}
+                <View style={s.flexContent}>
+                  <Text style={s.kicker}>私家 E 院 · 口令红包</Text>
+                  <Text style={s.packetTitle}>{packet.name}</Text>
+                  {!!packet.blessing && <Text style={s.envelopeBody}>{packet.blessing}</Text>}
+                </View>
+              </View>
+              <View style={s.packetStatus}>
+                <Text style={s.statusLabel}>{states[packet.status] || '暂不可领取'}</Text>
+                <Text style={s.envelopeMeta}>
+                  {packet.recipients} 人已领
+                  {packet.remaining != null ? ' · 剩余 ' + packet.remaining + ' 份' : ''}
+                </Text>
+              </View>
               {!!packet.mine.length && (
-                <View style={{ width: '100%', overflow: 'hidden', gap: 8 }}>
+                <View style={s.resultSlot}>
                   {packet.mine.map((r) => (
                     <Result key={r.id} row={r} />
                   ))}
@@ -392,8 +471,7 @@ function PacketScreen({ uid }: { uid: string }) {
                       StyleSheet.absoluteFill,
                       {
                         backgroundColor: palette[packet.theme] ?? palette.VERMILION,
-                        borderBottomLeftRadius: 64,
-                        borderBottomRightRadius: 64,
+                        borderRadius: 8,
                         opacity: flap.interpolate({ inputRange: [0, 0.65, 1], outputRange: [1, 1, 0] }),
                         transform: [
                           { translateY: flap.interpolate({ inputRange: [0, 1], outputRange: [0, -160] }) },
@@ -404,132 +482,163 @@ function PacketScreen({ uid }: { uid: string }) {
                 </View>
               )}
               {busy === '领取' ? (
-                <Text style={s.light}>正在确认到账…</Text>
+                <Text accessibilityLiveRegion="polite" style={s.stateText}>正在确认到账…</Text>
               ) : pending ? (
-                <Text style={s.light}>{checkMessage}</Text>
+                <Text accessibilityLiveRegion="polite" style={s.stateText}>{checkMessage}</Text>
               ) : blockReason(packet) ? (
-                <Text style={s.light}>{blockReason(packet)}</Text>
+                <Text style={s.stateText}>{blockReason(packet)}</Text>
               ) : (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="开红包"
+                  accessibilityState={{ disabled }}
                   disabled={disabled}
                   onPress={() => open(packet)}
-                  style={s.coin}
+                  style={({ pressed }) => [s.openAction, { opacity: disabled || pressed ? 0.7 : 1 }]}
                 >
-                  <Text style={s.open}>开</Text>
+                  <View style={s.coin}>
+                    <Text style={s.open}>开</Text>
+                  </View>
+                  <Text style={s.openLabel}>开红包</Text>
                 </Pressable>
               )}
-              <Text style={s.light}>
-                {date(packet.startsAt)} 起{packet.endsAt ? '\n至 ' + date(packet.endsAt) : ''}
+              <Text style={s.envelopeMeta}>
+                {date(packet.startsAt)} 起{packet.endsAt ? ' · 至 ' + date(packet.endsAt) : ''}
               </Text>
+              <View style={s.actionRow}>
+                <View style={s.flexContent}>
+                  <Button
+                    label={pending ? '查询到账状态' : '刷新活动状态'}
+                    disabled={disabled}
+                    onPress={() => void lookup(packet)}
+                    inEnvelope
+                  />
+                </View>
+                <View style={s.flexContent}>
+                  <Button label="红包详情" disabled={disabled} onPress={() => show()} inEnvelope />
+                </View>
+              </View>
             </Animated.View>
-            {!!packet.description && <Text style={ink}>{packet.description}</Text>}
-            <Button
-              label={pending ? '查询到账状态' : '刷新活动状态'}
-              disabled={disabled}
-              onPress={() => void lookup(packet)}
-            />
-            <Button label={'红包详情'} disabled={disabled} onPress={() => show()} />
-            <Button label={'返回输入口令'} disabled={disabled} onPress={close} />
+            {!!packet.description && <Text style={[s.body, ink]}>{packet.description}</Text>}
+            <Button label="返回输入口令" disabled={disabled} onPress={close} tone="plain" />
           </View>
         ) : (
           <View style={s.stack}>
-            <View style={s.cover}>
-              <Text style={s.light}>私 家 E 院</Text>
-              <Text style={[s.title, s.light]}>口令红包</Text>
-              <TextInput
-                value={password}
-                editable={!disabled}
-                onChangeText={setPassword}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="输入红包口令"
-                placeholderTextColor="#896D61"
-                accessibilityLabel="红包口令"
-                style={s.input}
-                returnKeyType="go"
-                onSubmitEditing={({ nativeEvent }) => void lookup(undefined, nativeEvent.text)}
-              />
-              <Button
-                label={'粘贴口令'}
-                disabled={disabled}
-                onPress={() =>
-                  void run('粘贴', async (valid) => {
-                    const text = await Clipboard.getStringAsync()
-                    if (valid()) setPassword(text.trim())
-                  })
-                }
-              />
-              <Button label={'查看红包'} disabled={disabled} onPress={() => void lookup()} />
+            <View style={[s.envelope, s.lookupEnvelope, { backgroundColor: palette.VERMILION }]}>
+              <EnvelopeFoil />
+              <View style={s.lookupHeading}>
+                <View style={s.flexContent}>
+                  <Text style={s.kicker}>私家 E 院</Text>
+                  <Text style={s.packetTitle}>口令红包</Text>
+                </View>
+                <View style={s.brandSeal} accessibilityElementsHidden importantForAccessibility="no">
+                  <Text style={s.brandSealText}>E</Text>
+                </View>
+              </View>
+              <View style={s.inputGroup}>
+                <TextInput
+                  value={password}
+                  editable={!disabled}
+                  onChangeText={setPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder="输入红包口令"
+                  placeholderTextColor="#E2B7AA"
+                  accessibilityLabel="红包口令"
+                  style={s.input}
+                  returnKeyType="go"
+                  onSubmitEditing={({ nativeEvent }) => void lookup(undefined, nativeEvent.text)}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="粘贴口令"
+                  accessibilityState={{ disabled }}
+                  disabled={disabled}
+                  onPress={() =>
+                    void run('粘贴', async (valid) => {
+                      const text = await Clipboard.getStringAsync()
+                      if (valid()) setPassword(text.trim())
+                    })
+                  }
+                  style={({ pressed }) => [s.paste, { opacity: disabled || pressed ? 0.55 : 1 }]}
+                >
+                  <Text style={s.pasteLabel}>粘贴</Text>
+                </Pressable>
+              </View>
+              <Button label="查看红包" disabled={disabled} onPress={() => void lookup()} tone="primary" inEnvelope />
             </View>
-            <Text style={[s.heading, ink]}>我的领取记录</Text>
-            {!history.length && !busy && !error && <Text style={muted}>暂无领取记录</Text>}
-            {history.map((row) => (
-              <Pressable
-                key={row.id}
-                disabled={disabled || !confirmed(row)}
-                onPress={() => show(row)}
-                style={s.stack}
-              >
-                <Text style={ink}>{row.packet?.name}</Text>
-                <Result row={row} />
-              </Pressable>
-            ))}
-            <Button label={'刷新领取记录'} disabled={disabled} onPress={() => void refreshHistory()} />
+            <View style={s.sectionHeading}>
+              <Text style={[s.heading, ink]}>我的领取记录</Text>
+              <Button label="刷新领取记录" disabled={disabled} onPress={() => void refreshHistory()} tone="plain" />
+            </View>
+            <View style={[s.historyPanel, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+              {!history.length && !busy && !error && <Text style={[s.empty, muted]}>暂无领取记录</Text>}
+              {history.map((row) => (
+                <HistoryReceipt key={row.id} row={row} disabled={disabled} onPress={() => show(row)} />
+              ))}
+            </View>
           </View>
         )}
-        {!!busy && <Text style={muted}>{busy}中…</Text>}
+        {!!busy && <Text accessibilityLiveRegion="polite" style={[s.busy, muted]}>{busy}中…</Text>}
       </ScrollView>
     </KeyboardAvoidingView>
   )
 }
+
 const s = StyleSheet.create({
-  container: { padding: 18, alignSelf: 'center', width: '100%', maxWidth: 520, gap: 14 },
-  stack: { gap: 14 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 10,
-  },
-  cover: { padding: 22, borderRadius: 24, backgroundColor: '#BC3328', gap: 16, alignItems: 'center' },
-  title: { fontSize: 25, fontWeight: '700', textAlign: 'center' },
-  heading: { fontSize: 18, fontWeight: '600' },
-  note: { textAlign: 'center', padding: 8 },
-  light: { color: '#FFF5DC', textAlign: 'center', lineHeight: 30 },
-  input: {
-    borderRadius: 14,
-    padding: 14,
-    width: '100%',
-    backgroundColor: '#FFFAF3',
-    color: '#462215',
-    fontSize: 17,
-    textAlign: 'center',
-  },
-  button: {
-    borderRadius: 24,
-    backgroundColor: '#FFE1A7',
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 48,
-    paddingHorizontal: 24,
-  },
-  label: { fontSize: 16, fontWeight: '600', color: '#772618', lineHeight: 24, textAlign: 'center' },
-  result: { borderRadius: 14, padding: 14, gap: 6, backgroundColor: '#FFF2D8', width: '100%' },
-  gold: { color: '#B07718', fontWeight: '700', textAlign: 'center' },
-  time: { color: '#80563C', textAlign: 'center', fontSize: 12 },
-  image: { width: '100%', aspectRatio: 1.5 },
-  coin: {
-    width: 94,
-    height: 94,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 47,
-    backgroundColor: '#FFDC8B',
-    borderColor: '#F2B852',
-    borderWidth: 5,
-  },
-  open: { color: '#862617', fontSize: 38, fontWeight: '700' },
+  container: { paddingHorizontal: 14, paddingTop: 14, alignSelf: 'center', width: '100%', maxWidth: 520, gap: 10 },
+  stack: { gap: 10 },
+  flexContent: { flex: 1, minWidth: 0 },
+  envelope: { padding: 16, gap: 11, borderRadius: 10, overflow: 'hidden', position: 'relative' },
+  lookupEnvelope: { gap: 10 },
+  foil: { position: 'absolute', top: 6, bottom: 6, left: 6, right: 6, borderRadius: 7, borderWidth: StyleSheet.hairlineWidth, borderColor: '#F0D1A44D' },
+  fold: { position: 'absolute', top: 0, left: -8, right: -8, height: 77, borderBottomLeftRadius: 62, borderBottomRightRadius: 62, borderBottomWidth: 1, borderColor: '#EDC49C38', backgroundColor: '#FFFFFF08' },
+  corner: { position: 'absolute', top: 9, width: 4, height: 4, borderRadius: 2, backgroundColor: '#F0D1A4AA' },
+  lookupHeading: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 3 },
+  packetHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  kicker: { color: '#EAC4A2', fontSize: 11, fontWeight: '500', letterSpacing: 1.4, lineHeight: 17 },
+  packetTitle: { color: '#FFF5E5', fontSize: 23, lineHeight: 31, fontWeight: '700' },
+  brandSeal: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: '#EAC4A2', alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0D1A41C' },
+  brandSealText: { color: '#F0D1A4', fontSize: 22, lineHeight: 28, fontWeight: '700' },
+  heading: { fontSize: 16, fontWeight: '700', lineHeight: 23 },
+  body: { fontSize: 13, lineHeight: 20 },
+  note: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13, lineHeight: 20 },
+  envelopeBody: { color: '#F8E0C9', fontSize: 13, lineHeight: 20 },
+  envelopeMeta: { color: '#EAC8AD', fontSize: 11, lineHeight: 17, flexShrink: 1 },
+  inputGroup: { flexDirection: 'row', alignItems: 'center', minHeight: 44, borderRadius: 6, borderWidth: 1, borderColor: '#EBC5A666', backgroundColor: '#40172466', overflow: 'hidden' },
+  input: { flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 8, minHeight: 44, color: '#FFF4E3', fontSize: 15 },
+  paste: { minHeight: 44, minWidth: 54, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderLeftWidth: StyleSheet.hairlineWidth, borderColor: '#EBC5A666' },
+  pasteLabel: { color: '#F0D1A4', fontSize: 13, fontWeight: '600' },
+  button: { minHeight: 44, borderRadius: 6, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 7 },
+  buttonLabel: { fontSize: 14, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
+  sectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  detailHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  summaryBar: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, padding: 10, borderRadius: 6, borderWidth: StyleSheet.hairlineWidth },
+  historyPanel: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden' },
+  historyRow: { flexDirection: 'row', alignItems: 'center', minHeight: 61, paddingHorizontal: 10, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, gap: 9 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 58, paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, gap: 9 },
+  receiptIcon: { width: 28, height: 34, borderWidth: 1, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
+  receiptFold: { position: 'absolute', top: 4, left: 3, right: 3, height: 9, borderBottomLeftRadius: 9, borderBottomRightRadius: 9, borderBottomWidth: StyleSheet.hairlineWidth, opacity: 0.65 },
+  receiptSeal: { width: 7, height: 7, borderRadius: 3.5 },
+  historyTitle: { flex: 1, minWidth: 0, gap: 2 },
+  historyName: { fontSize: 14, fontWeight: '600', lineHeight: 19 },
+  historyAward: { maxWidth: '42%', flexShrink: 1, alignItems: 'flex-end', gap: 2 },
+  historyReward: { fontSize: 13, fontWeight: '700', lineHeight: 18, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  chevron: { fontSize: 21, lineHeight: 24 },
+  empty: { padding: 18, fontSize: 13, textAlign: 'center', lineHeight: 20 },
+  resultSlot: { gap: 5, overflow: 'hidden', borderRadius: 8 },
+  result: { borderRadius: 7, paddingHorizontal: 12, paddingVertical: 9, gap: 4, alignItems: 'center', borderWidth: StyleSheet.hairlineWidth },
+  reward: { fontSize: 19, fontWeight: '700', lineHeight: 25, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  lucky: { fontSize: 11, lineHeight: 15, fontWeight: '700', textAlign: 'right' },
+  time: { fontSize: 11, lineHeight: 16 },
+  image: { width: 62, height: 62, borderRadius: 5, backgroundColor: '#FFFFFF11' },
+  packetStatus: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  statusLabel: { color: '#F0D1A4', borderColor: '#F0D1A46B', borderWidth: StyleSheet.hairlineWidth, borderRadius: 4, overflow: 'hidden', paddingHorizontal: 7, paddingVertical: 3, fontSize: 12, fontWeight: '600' },
+  stateText: { color: '#FFF3DE', fontSize: 14, lineHeight: 22, fontWeight: '600', textAlign: 'center', paddingVertical: 7 },
+  openAction: { alignSelf: 'center', minWidth: 86, alignItems: 'center', justifyContent: 'center', gap: 4, padding: 5 },
+  coin: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0D1A4', borderColor: '#D5A776', borderWidth: 2 },
+  open: { color: '#652935', fontSize: 25, lineHeight: 32, fontWeight: '700' },
+  openLabel: { color: '#F0D1A4', fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  actionRow: { flexDirection: 'row', gap: 8 },
+  busy: { fontSize: 12, lineHeight: 18, textAlign: 'center' },
 })

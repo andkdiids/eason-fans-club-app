@@ -18,6 +18,16 @@ export type DirectConversation = Readonly<{
   unreadCount: number
 }>
 
+export type DirectPostShare = Readonly<{ available: false }> | Readonly<{
+  available: true
+  postId: string
+  title: string
+  summary: string
+  authorName: string
+  boardName: string
+  imageUrl: string | null
+}>
+
 export type DirectMessage = Readonly<{
   id: string
   type: string
@@ -31,6 +41,7 @@ export type DirectMessage = Readonly<{
    * collapsed into a single bubble.
    */
   clientMessageId?: string | null
+  postShare?: DirectPostShare
 }>
 
 export type DirectMessagePage = Readonly<{
