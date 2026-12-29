@@ -14,6 +14,13 @@ export function rackDragOffset(start: number, translation: number, max: number):
   if (![start, translation, max].every(Number.isFinite) || max < 0) return null
   return Math.max(0, Math.min(max, start - translation))
 }
+export type RackPanEvent = { type:'rack-pan'; phase:'begin'|'move'|'end'; id:number; translation:number }
+export function parseRackPanEvent(value: unknown): RackPanEvent | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const e = value as Record<string,unknown>
+  if (e.type !== 'rack-pan' || !['begin','move','end'].includes(String(e.phase)) || typeof e.id !== 'number' || !Number.isSafeInteger(e.id) || e.id < 1 || e.id > 2147483647 || typeof e.translation !== 'number' || !Number.isFinite(e.translation) || Math.abs(e.translation)>4096 || (e.phase !== 'move' && e.translation !== 0)) return null
+  return e as RackPanEvent
+}
 export function rackPlacement(geometry: RackGeometry, full: boolean, frozen?: RackRect) {
   const { root, list, rack } = geometry
   const clip = intersect(intersect(rack, list), root)

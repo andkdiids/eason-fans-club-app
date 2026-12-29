@@ -9,6 +9,7 @@ import { motionAsset, type Disc, type Shelf } from '@/src/lib/angel-cd'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 
 import { stageOrigin, trustedStageMessage } from '@/src/lib/angel-stage-origin'
+import { parseRackPanEvent, type RackPanEvent } from '@/src/lib/angel-stage-layout'
 
 const documentSource = { html: stageHTML, baseUrl: stageOrigin + '/' }
 type Frame = Pick<View, 'measureInWindow'>
@@ -49,7 +50,8 @@ export function WebStageRenderer({
   full,
   rackVisible,
   scrolling,
-}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean}) {
+  onRackPan,
+}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void}) {
   const host = useRef<View>(null),
     web = useRef<WebView>(null)
   const appearance=useAppTheme()
@@ -182,6 +184,11 @@ export function WebStageRenderer({
           }
           if (!event || typeof event !== 'object' || Array.isArray(event)) return
           if(event.type==='viewport'){if(event.revision===viewportRevision)setReadyViewport(viewportRevision);return}
+          if(event.type==='rack-pan'){
+            const pan=parseRackPanEvent(event)
+            if(pan&&(pan.phase==='end'||(!full&&!waiting&&!paused&&rackVisible&&active&&focused&&readyViewport===viewportRevision)))onRackPan(pan)
+            return
+          }
           if (event.type === 'complete' && session && event.session === session) {
             complete()
             return

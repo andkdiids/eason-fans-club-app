@@ -1,8 +1,7 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { View, StyleSheet, type StyleProp, type ViewStyle, useWindowDimensions } from 'react-native'
-import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { WebStageRenderer, type WebStageProps } from './WebStage'
-import { moveRackWithScroll, rackPlacement, type RackGeometry as Geometry, type RackRect as Rect } from '@/src/lib/angel-stage-layout'
+import { moveRackWithScroll, rackPlacement, type RackGeometry as Geometry, type RackRect as Rect, type RackPanEvent } from '@/src/lib/angel-stage-layout'
 
 type Entry = { id:symbol; props:WebStageProps; anchor:RefObject<View|null> }
 type Slot = { register:(entry:Entry)=>void; clear:(id:symbol)=>void; refresh:()=>void }
@@ -81,26 +80,27 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  // Freeze the draw anchor instead of moving the user's list or following residual momentum.
  const placement=geometry?rackPlacement(geometry,full,geometry.frozen):null
  const {outer,inner,viewport,visible}=placement??{}
- // The overlay is a sibling of FlatList, so an Android WebView cannot bubble
- // vertical motion to it. Claim just vertical pans; horizontal browsing and
- // taps still belong to the WebView. No synthetic fling or draw-time scroll.
- const dragEnabled=!!visible&&!full&&!entry?.props.paused
- const dragStart=useRef<number|null>(null)
- const startRackPan=useCallback(()=>{dragStart.current=scrollOffset.current;setRackDragging(true)},[])
- const updateRackPan=useCallback((event:{translationY:number})=>{if(dragStart.current!==null)onRackDrag(dragStart.current,event.translationY)},[onRackDrag])
- const finishRackPan=useCallback(()=>{dragStart.current=null;setRackDragging(false)},[])
- const rackPan=useMemo(()=>Gesture.Pan().enabled(dragEnabled).maxPointers(1)
-  .activeOffsetY([-10,10]).failOffsetX([-12,12]).runOnJS(true)
-  // Gesture.Pan registers these JS callbacks; refs are accessed only after an input event.
-  // eslint-disable-next-line react-hooks/refs -- Native gesture registration does not invoke callbacks during render.
-  .onStart(startRackPan).onUpdate(updateRackPan).onFinalize(finishRackPan),[dragEnabled,startRackPan,updateRackPan,finishRackPan])
+ // The bundled document owns touch routing. Its trusted, bounded vertical
+ // translation uses screen coordinates; native recognizers can be cancelled
+ // by a WebView child on some viewport sizes. Only the list is repositioned.
+ const activeRackPan=useRef<{id:number;start:number}|null>(null)
+ const rackPan=useCallback((event:RackPanEvent)=>{
+  if(event.phase==='begin'){
+   activeRackPan.current={id:event.id,start:scrollOffset.current};setRackDragging(true);return
+  }
+  const pan=activeRackPan.current
+  if(!pan||pan.id!==event.id)return
+  if(event.phase==='end'){activeRackPan.current=null;setRackDragging(false);return}
+  onRackDrag(pan.start,event.translation)
+ },[onRackDrag])
+ useEffect(()=>{if(full||!visible||entry?.props.paused){activeRackPan.current=null;setRackDragging(false)}},[full,visible,entry?.props.paused])
  return <View ref={root} collapsable={false} style={[{flex:1},style]} onLayout={refresh}>
   <SlotContext.Provider value={slot}>{children}</SlotContext.Provider>
-  {entry&&outer&&inner&&viewport?<GestureDetector gesture={rackPan}><View collapsable={false} pointerEvents={full?'auto':'box-none'} style={[styles.layer,{left:outer.x,top:outer.y,width:outer.width,height:outer.height},!full&&!visible&&{opacity:0},!full&&{borderRadius:9}]}>
+  {entry&&outer&&inner&&viewport?<View collapsable={false} pointerEvents={full?'auto':'box-none'} style={[styles.layer,{left:outer.x,top:outer.y,width:outer.width,height:outer.height},!full&&!visible&&{opacity:0},!full&&{borderRadius:9}]}>
    <View pointerEvents={full||visible?'auto':'none'} collapsable={false} style={{position:'absolute',left:inner.x,top:inner.y,width:inner.width,height:inner.height,overflow:'hidden'}}>
-    <WebStageRenderer key={entry.props.scopeKey} {...entry.props} viewport={viewport} full={full} rackVisible={!!visible||full} scrolling={(scrolling||rackDragging)&&!full}/>
+    <WebStageRenderer key={entry.props.scopeKey} {...entry.props} viewport={viewport} full={full} rackVisible={!!visible||full} scrolling={(scrolling||rackDragging)&&!full} onRackPan={rackPan}/>
    </View>
-  </View></GestureDetector>:null}
+  </View>:null}
  </View>
 })
 

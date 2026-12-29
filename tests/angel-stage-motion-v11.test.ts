@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { moveRackWithScroll, rackPlacement, rackDragOffset } from '../src/lib/angel-stage-layout'
+import { moveRackWithScroll, rackPlacement, rackDragOffset, parseRackPanEvent } from '../src/lib/angel-stage-layout'
 import { rackOrbitAngle, rackOrbitPose, type RackPose } from '../src/lib/angel-rack-orbit'
 
 const root={x:0,y:0,width:390,height:780}
@@ -40,6 +40,13 @@ test('manual vertical rack translation drives only bounded native list offset',(
   assert.equal(rackDragOffset(0,-100,0),0)
   assert.equal(rackDragOffset(0,NaN,380),null)
   assert.equal(rackDragOffset(0,10,-1),null)
+})
+test('rack bridge rejects invalid phases, identifiers, and unbounded translations',()=>{
+  const e={type:'rack-pan',phase:'move',id:7,translation:-120}
+  assert.deepEqual(parseRackPanEvent(e),e)
+  for(const value of [null,[],{...e,phase:'draw'},{...e,id:-1},{...e,id:1.1},{...e,translation:Infinity},{...e,translation:4097},{...e,phase:'begin'}])assert.equal(parseRackPanEvent(value),null)
+  assert.ok(parseRackPanEvent({...e,phase:'begin',translation:0}))
+  assert.ok(parseRackPanEvent({...e,phase:'end',translation:0}))
 })
 const idle:RackPose={x:0,y:0,z:0,pitch:-10,yaw:0,roll:0,layer:90,depth:0,sign:0}
 test('actual rack spin angle makes exactly one forward revolution with no reversals',()=>{

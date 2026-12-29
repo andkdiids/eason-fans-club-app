@@ -5,6 +5,47 @@ const css=new Proxy({}, {get:(_,key)=>key})
 const audio={}
 const cdStyles=css
 const send=event=>window.ReactNativeWebView?.postMessage(JSON.stringify(event))
+// Only the offline native renderer forwards vertical rack gestures. Use screen
+// coordinates so moving the host while a finger is down cannot amplify travel.
+let activeTouch=null,panSerial=0,rackPanAllowed=false,suppressRackClickUntil=0
+const rackTarget=target=>target instanceof Element&&!!target.closest('.rackPaint,.navigation')
+const endRackPan=()=>{
+ if(activeTouch?.axis==='y'){
+   send({type:'rack-pan',phase:'end',id:activeTouch.id,translation:0})
+   suppressRackClickUntil=performance.now()+350
+ }
+ activeTouch=null
+}
+window.addEventListener('touchstart',event=>{
+ if(activeTouch)endRackPan()
+ if(!rackPanAllowed||event.touches.length!==1||!rackTarget(event.target))return
+ suppressRackClickUntil=0
+ const t=event.touches[0]
+ activeTouch={id:++panSerial,identifier:t.identifier,x:t.screenX,y:t.screenY,axis:null,last:0}
+},{capture:true,passive:true})
+window.addEventListener('touchmove',event=>{
+ const state=activeTouch
+ if(!state)return
+ if(!rackPanAllowed||event.touches.length!==1){endRackPan();return}
+ const t=Array.from(event.touches).find(touch=>touch.identifier===state.identifier)
+ if(!t){endRackPan();return}
+ const dx=t.screenX-state.x,dy=t.screenY-state.y
+ if(!state.axis&&Math.max(Math.abs(dx),Math.abs(dy))>8){
+   state.axis=Math.abs(dx)>Math.abs(dy)*1.17?'x':'y'
+   if(state.axis==='y')send({type:'rack-pan',phase:'begin',id:state.id,translation:0})
+ }
+ if(state.axis!=='y')return
+ if(event.cancelable)event.preventDefault()
+ const translation=Math.max(-4096,Math.min(4096,dy))
+ if(Number.isFinite(translation)&&translation!==state.last){
+   state.last=translation
+   send({type:'rack-pan',phase:'move',id:state.id,translation})
+ }
+},{capture:true,passive:false})
+window.addEventListener('touchend',endRackPan,{capture:true,passive:true})
+window.addEventListener('touchcancel',endRackPan,{capture:true,passive:true})
+window.addEventListener('blur',endRackPan)
+window.addEventListener('click',event=>{if(rackTarget(event.target)&&performance.now()<suppressRackClickUntil){event.preventDefault();event.stopImmediatePropagation()}},true)
 const toImageVariantUrl=source=>source
 function Image({fill,unoptimized,src,...rest}){
   return <img {...rest} style={fill?{position:'absolute',inset:0,width:'100%',height:'100%',...rest.style}:rest.style} src={src?.startsWith('/')?'https://ecfc.fans'+src:src}/>
@@ -62,6 +103,8 @@ function Surface({state}){
 let currentSession
 window.present=state=>{
   if(currentSession!==state.session) motionAssets.clear()
+  rackPanAllowed=!state.full&&!state.waiting&&!state.paused
+  if(!rackPanAllowed)endRackPan()
   document.documentElement.dataset.full=state.full?'true':'false'
   document.documentElement.dataset.theme=state.dark?'dark':'light'
   if(state.viewport){
