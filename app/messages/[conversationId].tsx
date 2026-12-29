@@ -130,7 +130,7 @@ export default function DirectMessageScreen() {
       <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="返回会话列表" onPress={goBack} style={styles.headerBack}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
         {profileRoute ? <Pressable accessibilityRole="button" onPress={() => router.push(profileRoute)} style={styles.peerHeader}>
-          <Avatar label={peerName} uri={peerAvatar} size={30} />
+          <Avatar uid={peerUid} label={peerName} uri={peerAvatar} size={30} />
           <Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>{peerName}</Text>
         </Pressable> : <Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>{peerName}</Text>}
         <View style={styles.headerBack} />
@@ -161,7 +161,7 @@ export default function DirectMessageScreen() {
           const pending = item.outgoing === 'sending'
           const failed = item.outgoing === 'failed'
           return <View style={[styles.messageLine, own ? styles.messageLineOwn : styles.messageLinePeer]}>
-            {!own ? <Avatar label={peerName} uri={peerAvatar} size={28} /> : null}
+            {!own ? <Avatar uid={peerUid} label={peerName} uri={peerAvatar} size={28} /> : null}
             <Pressable
               accessibilityRole={failed ? 'button' : undefined}
               accessibilityLabel={failed ? '发送失败，点击重试' : undefined}
@@ -176,7 +176,7 @@ export default function DirectMessageScreen() {
               <Text style={[styles.messageText, { color: theme.colors.text }]}>{messageText(item)}</Text>
               {failed ? <Text style={[styles.failedHint, { color: theme.colors.danger }]}>发送失败，点击重试</Text> : null}
             </Pressable>
-            {own ? <Avatar label={user?.nickname || '我'} uri={user?.avatarUrl} size={28} /> : null}
+            {own ? <Avatar uid={user?.uid} label={user?.nickname || '我'} uri={user?.avatarUrl} size={28} /> : null}
           </View>
         }}
       /> : null}

@@ -182,7 +182,7 @@ export default function UserConnectionsScreen() {
                 onPress={() => { if (route) router.push(route) }}
                 style={[styles.personRow, { borderBottomColor: theme.colors.border }]}
               >
-                <Avatar uri={item.avatarUrl} label={displayName} size={44} />
+                <Avatar uid={item.uid} uri={item.avatarUrl} label={displayName} size={44} />
                 <View style={styles.personText}>
                   <Text numberOfLines={1} style={[styles.personName, { color: theme.colors.text }]}>{displayName}</Text>
                   <Text style={[styles.personUid, { color: theme.colors.textMuted }]}>UID {formatPublicUid(item.uid)}</Text>

@@ -174,3 +174,9 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 - Public baseline verified on both official domains: Beta.51/code64, min19, forceUpdate=false. Source merges #71 11f1b843 (ranking), #72 db97ba0 (daily share and scroll), #73 89ab6e04 (rack). Version/package metadata only; formal publication pending.
 - Real isolated rack scroll: 597/597 reliable video frames, relative drift 0px, actual scroll 110/113px; separate five/ten draw receipts and return confirmed exact synthetic costs/counts. Real isolated daily share HTTP and both-screen navigation passed; compact ranking six layout combinations and direct archive catalog confirmed.
 - Same-AVD performance A/B/A P95 69/81/85ms, jank 36.67/50.12/56.36%; variability prevents claiming consistent improvement or 60FPS. Actual physical phone smoothness/visual acceptance pending owner. Clean isolated main process completed; formal signed APK install/start and final HEAD CI/build pending. Metadata 33 tests and TypeScript passed; do not prematurely publish.
+
+## Android avatar frames — independent draft (2026-12-30)
+
+- Native collection, official offer and creator-market browsing; confirmed equipment, paid/series confirmation, account-scoped stored purchase intent and same-key receipt recovery. Uses existing Web transactional rules; no local balance or ownership mutation.
+- Batched public equipped-frame display and original PNG layers, non-square source geometry, enlarged animated PNG preview and reduced-motion handling. Native built-in particle/mask effects parity, creator authoring and revenue surfaces remain pending; no claim of complete release.
+- New authenticated Web routes are independently staged; actual cross-account MySQL/HTTP, purchase/series concurrency, emulator UI and official signed release are required before publication.

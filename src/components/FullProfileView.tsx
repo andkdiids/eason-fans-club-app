@@ -306,7 +306,7 @@ export function ProfileHero({
       <View style={styles.heroIdentityBlock}>
         <View style={styles.identityRow}>
           <View style={[styles.avatarFrame, { borderColor: hasCover ? theme.colors.mediaOverlayMuted : theme.colors.border }]}>
-            <Avatar uri={profile.avatarUrl} label={displayName} size={58} />
+            <Avatar uid={profile.uid} uri={profile.avatarUrl} label={displayName} size={58} />
           </View>
           <View style={[styles.identityText, styles.identityTextLowered]} testID="profile-identity-text">
             <Text accessibilityRole="header" numberOfLines={1} style={[styles.identityName, textShadow, { color: nameColor }]}>{displayName}</Text>
