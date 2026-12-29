@@ -6,6 +6,7 @@ import React from 'react'
 import Renderer, { act } from 'react-test-renderer'
 import ts from 'typescript'
 import * as liveMedia from '../src/lib/live-media'
+import * as postCover from '../src/lib/post-cover'
 
 const source = readFileSync(new URL('../src/components/LiveMedia.tsx', import.meta.url), 'utf8')
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText
@@ -51,6 +52,7 @@ test('native media component preserves cover, controls playback, and releases it
     '@/src/api/client': { apiClient: { getAccessToken: () => 'test-token', getProtectedMediaHeaders: () => ({ 'X-Test': 'client' }) } },
     '@/src/auth/AuthProvider': { useAuth: () => ({ sessionGeneration }) },
     '@/src/lib/live-media': liveMedia,
+    '@/src/lib/post-cover': postCover,
     '@/src/lib/media-url': { resolveMediaUrl: (value: string) => value },
   }
   const module = { exports: {} as { LiveMedia: React.ComponentType<Record<string, unknown>>; stopLiveMedia: () => void } }
@@ -66,7 +68,11 @@ test('native media component preserves cover, controls playback, and releases it
   const button = (label: string) => tree.root.findAllByType('button' as React.ElementType).find(node => node.props.accessibilityLabel === label)!
   const coverSource = tree.root.findByType('image' as React.ElementType).props.source
   assert.ok(Array.isArray(coverSource), 'Android forwards protected image headers only from an array source')
-  assert.ok(coverSource[0].uri.endsWith(`/${id}/cover`))
+  const coverUrl = new URL(coverSource[0].uri)
+  assert.equal(coverUrl.pathname, `/api/media/live-photo/${id}/cover`)
+  assert.ok(coverUrl.searchParams.get('ecfcNativeCoverScope'))
+  assert.equal(coverUrl.href.includes('test-token'), false)
+  assert.equal(coverSource[0].cache, 'reload')
   assert.equal(coverSource[0].headers.Authorization, 'Bearer test-token')
   assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
 
@@ -100,6 +106,11 @@ test('native media component preserves cover, controls playback, and releases it
   assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 1)
   sessionGeneration++
   await act(async () => tree.update(React.createElement(module.exports.LiveMedia, props)))
+  const nextCover = tree.root.findByType('image' as React.ElementType).props.source[0]
+  const nextCoverUrl = new URL(nextCover.uri)
+  assert.equal(nextCoverUrl.pathname, coverUrl.pathname)
+  assert.notEqual(nextCoverUrl.searchParams.get('ecfcNativeCoverScope'), coverUrl.searchParams.get('ecfcNativeCoverScope'))
+  assert.equal(nextCover.headers.Authorization, 'Bearer test-token')
   assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
   assert.equal(changes.at(-1), false)
   assert.ok(released >= 4, 'each stopped player is released by the owning hook')

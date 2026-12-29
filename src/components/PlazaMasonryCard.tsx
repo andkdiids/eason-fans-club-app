@@ -5,7 +5,9 @@ import { Avatar } from '@/src/components/Avatar'
 import { LiveMedia } from '@/src/components/LiveMedia'
 import { livePhotoId } from '@/src/lib/live-media'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
-import { resolveMediaUrl } from '@/src/lib/media-url'
+import { apiClient } from '@/src/api/client'
+import { useAuth } from '@/src/auth/AuthProvider'
+import { postMediaCover, protectedPostCover, scopedPostCoverSource, staticPostCover } from '@/src/lib/post-cover'
 import { plazaPostImageAspectRatio, plazaTextCardCopy, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
 import { formatServerDate } from '@/src/lib/date'
 import { profileRouteForUid } from '@/src/lib/user-identity'
@@ -15,19 +17,31 @@ import { useAppTheme } from '@/src/theme'
 /** Extra display fields already returned by the discovery API; this does not change its contract. */
 export type PlazaDisplayPost = PostSummary & {
   contentImages?: string[]
-  cover?: { url: string; videoUrl?: string | null; width?: number | null; height?: number | null } | null
+  cover?: { url: string; candidates?: string[]; videoUrl?: string | null; width?: number | null; height?: number | null } | null
   media?: { id: string; type?: string; url: string; videoUrl?: string | null; thumbnail?: string | null; width?: number | null; height?: number | null; sortOrder?: number }[]
   sticker?: { url: string; type?: string } | null
 }
 
+function plazaPostCoverCandidates(post: PlazaDisplayPost) {
+  const cover = staticPostCover(post.cover?.url)
+  if (cover) {
+    const identity = protectedPostCover(cover)
+    return [...new Set([cover, ...(post.cover?.candidates || []).map(staticPostCover).filter((url): url is string => {
+      if (!url) return false
+      const reference = protectedPostCover(url)
+      return !reference || !identity || (reference.id === identity.id && reference.kind === identity.kind)
+    })])]
+  }
+  const inline = staticPostCover(post.contentImages?.[0])
+  if (inline) return [inline]
+  const first = post.media?.map(row => postMediaCover(row)).find(row => row.candidates.length)
+  if (first) return first.candidates
+  const sticker = staticPostCover(post.sticker?.url || post.stickerUrl)
+  return sticker ? [sticker] : []
+}
+
 export function plazaPostCover(post: PlazaDisplayPost) {
-  return post.cover?.url
-    || post.contentImages?.[0]
-    || post.media?.find((media) => media.type === 'image')?.thumbnail
-    || post.media?.find((media) => media.type === 'image')?.url
-    || post.sticker?.url
-    || post.stickerUrl
-    || null
+  return plazaPostCoverCandidates(post)[0] || null
 }
 
 export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWidth, onPress, onLike, likePending = false, onLayoutHeight }: {
@@ -40,10 +54,13 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
 }) {
   const theme = useAppTheme()
   const router = useRouter()
-  const [imageFailed, setImageFailed] = useState(false)
-  const rawCover = plazaPostCover(post)
-  const imageUri = resolveMediaUrl(rawCover)
-  const hasMedia = Boolean(imageUri)
+  const { sessionGeneration } = useAuth()
+  const [coverIndex, setCoverIndex] = useState(0)
+  const candidates = plazaPostCoverCandidates(post)
+  const rawCover = candidates[coverIndex] || null
+  const source = scopedPostCoverSource(rawCover, sessionGeneration, apiClient.getAccessToken(), apiClient.getProtectedMediaHeaders())
+  const hasMedia = candidates.length > 0
+  const imageFailed = !source
   const displayName = post.author.displayName?.trim() || post.author.nickname
   const ratio = plazaPostImageAspectRatio(post)
   const textAreaHeight = plazaTextContentAreaHeight(columnWidth)
@@ -52,8 +69,8 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
   const topicRewards = [topicActivity?.rewardPoints ? `${topicActivity.rewardPoints} 挂号费` : null, (topicActivity?.rewardBadgeCount || topicActivity?.rewardBadgeIds?.length) ? `${topicActivity.rewardBadgeCount || topicActivity.rewardBadgeIds?.length} 枚勋章` : null].filter(Boolean).join(' · ')
 
   useEffect(() => {
-    setImageFailed(false)
-  }, [post.id, rawCover])
+    setCoverIndex(0)
+  }, [post.id, post.cover?.url, sessionGeneration])
 
   return <View
     onLayout={(event) => onLayoutHeight?.(event.nativeEvent.layout.height)}
@@ -72,11 +89,12 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
         </View>
       ) : (
         <View style={[styles.imageFrame, { aspectRatio: ratio, backgroundColor: theme.colors.surfaceMuted }]}>
-          {livePhotoId(rawCover) ? <LiveMedia cover={rawCover!} video={post.cover?.videoUrl} onOpen={onPress} style={StyleSheet.absoluteFill} /> : <Image
+          {livePhotoId(rawCover) ? <LiveMedia key={sessionGeneration + ':' + rawCover} cover={rawCover!} video={post.cover?.videoUrl} onOpen={onPress} onCoverError={() => setCoverIndex(current => current === coverIndex ? current + 1 : current)} style={StyleSheet.absoluteFill} /> : <Image
             accessibilityLabel="帖子图片"
-            source={{ uri: imageUri as string }}
+            key={sessionGeneration + ':' + rawCover}
+            source={source ? [source] : undefined}
             resizeMode="cover"
-            onError={() => setImageFailed(true)}
+            onError={() => setCoverIndex(current => current === coverIndex ? current + 1 : current)}
             style={styles.image}
           />}
         </View>

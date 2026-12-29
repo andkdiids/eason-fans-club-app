@@ -6,6 +6,7 @@ import { apiClient } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { livePhotoId, livePhotoUrl } from '@/src/lib/live-media'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { scopedPostCoverSource } from '@/src/lib/post-cover'
 
 const listeners = new Set<() => void>()
 
@@ -45,13 +46,14 @@ function Clip({ uri, headers, muted, onEnd, onError }: {
     onFirstFrameRender={() => setFirstFrame(true)} style={[StyleSheet.absoluteFill, { opacity: firstFrame ? 1 : 0 }]} />
 }
 
-export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress, onPlaybackEnd, onPlaybackChange, onSize, active = true }: {
+export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress, onPlaybackEnd, onCoverError, onPlaybackChange, onSize, active = true }: {
   cover: string
   video?: string | null
   style?: StyleProp<ViewStyle>
   imageStyle?: StyleProp<ImageStyle>
   onOpen?: () => void
   onPlaybackEnd?: () => void
+  onCoverError?: () => void
   onPlaybackChange?: (playing: boolean) => void
   active?: boolean
   onSize?: (width: number, height: number) => void
@@ -71,6 +73,7 @@ export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress
   const videoUri = id ? livePhotoUrl(id, 'video') : null
   const token = id ? apiClient.getAccessToken() : null
   const headers = id ? { ...apiClient.getProtectedMediaHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } : undefined
+  const coverSource = scopedPostCoverSource(imageUri, sessionGeneration, token, id ? apiClient.getProtectedMediaHeaders() : {})
   const stop = useCallback(() => { setPlaying(false); callbacks.current.onPlaybackChange?.(false) }, [])
   const mutedRef = useRef(muted)
   useLayoutEffect(() => { mutedRef.current = muted }, [muted])
@@ -91,7 +94,7 @@ export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress
   useFocusEffect(useCallback(() => () => stop(), [stop]))
   useEffect(() => { if (!active) stop() }, [active, stop])
   useEffect(() => { stop() }, [sessionGeneration, stop])
-  useEffect(() => { stop(); setImageFailed(false); setVideoFailed(false) }, [cover, video, stop])
+  useEffect(() => { stop(); setImageFailed(false); setVideoFailed(false) }, [cover, video, sessionGeneration, stop])
 
   const play = () => {
     if (!videoUri || !active) return
@@ -103,8 +106,8 @@ export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress
 
   return <View style={[styles.frame, style]}>
     {/* Android's native Image forwards request headers from an array source. */}
-    {imageUri && !imageFailed ? <Image source={[{ uri: imageUri, headers }]} resizeMode="contain"
-      accessibilityLabel="帖子图片" onError={() => setImageFailed(true)}
+    {coverSource && !imageFailed ? <Image key={sessionGeneration + ':' + coverSource.uri} source={[coverSource]} resizeMode="contain"
+      accessibilityLabel="帖子图片" onError={() => { setImageFailed(true); onCoverError?.() }}
       onLoad={({ nativeEvent: { source } }) => { if (source.width > 0 && source.height > 0) onSize?.(source.width, source.height) }}
       style={[StyleSheet.absoluteFill, imageStyle]} /> :
       <View style={styles.fallback}><Text style={styles.message}>图片加载失败</Text></View>}
