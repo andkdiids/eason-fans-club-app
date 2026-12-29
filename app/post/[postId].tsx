@@ -260,6 +260,7 @@ export default function PostDetailScreen() {
   const submitReply = async () => {
     const text = content.trim()
     const draft=voiceDraftRef.current
+    const apiGeneration=apiClient.getSessionGeneration()
     if ((!draft&&text.length<2)||sending||voiceRecordingBusy||voiceSendLock.current||!post) return
     const identity=voiceOwnerRef.current
     if(draft&&(draft.ownerKey!==identity||!voicePermission?.seconds)){setErrorMessage('語音權限已變更，請重新確認');return}
@@ -270,7 +271,7 @@ export default function PostDetailScreen() {
     try {
       const parentId = replyingTo ? replyingTo.parentId || replyingTo.id : undefined
       let voiceResourceId:string|undefined
-      if(draft){const file=new File(draft.uri);if(!file.exists||file.size<=0)throw Error('錄音草稿已失效');const uploaded=await voiceCommentApi.upload(post.id,draft.requestKey,await file.arrayBuffer(),draft.effect);if(voiceOwnerRef.current!==identity)return;voiceResourceId=uploaded.resourceId}
+      if(draft){const file=new File(draft.uri);if(!file.exists||file.size<=0)throw Error('錄音草稿已失效');const bytes=await file.arrayBuffer();if(voiceOwnerRef.current!==identity||apiGeneration!==apiClient.getSessionGeneration())return;const uploaded=await voiceCommentApi.upload(post.id,draft.requestKey,bytes,draft.effect);if(voiceOwnerRef.current!==identity||apiGeneration!==apiClient.getSessionGeneration())return;voiceResourceId=uploaded.resourceId}
       await repliesApi.create(post.id, text, parentId,voiceResourceId)
       if(voiceOwnerRef.current!==identity)return
       discardVoiceDraft(draft);updateVoiceDraft(null);setVoiceOpen(false)

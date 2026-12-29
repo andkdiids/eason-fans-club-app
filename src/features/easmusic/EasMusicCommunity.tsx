@@ -6,7 +6,7 @@ import { Screen } from '@/src/components/Screen'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { ErrorView } from '@/src/components/ErrorView'
 import { EmptyView } from '@/src/components/EmptyView'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 import {
@@ -161,6 +161,8 @@ export function EasMusicLivePhotosSection({ attendanceId }: { attendanceId: stri
   const ticketCount = photos.filter((photo) => photo.category === 'TICKET').length; const liveCount = photos.filter((photo) => photo.category === 'LIVE').length
   const room = getMyLivePhotoCapacity(category, ticketCount, liveCount)
   const choosePhotos = async () => {
+    const generation = apiClient.getSessionGeneration()
+    const isCurrent = () => generation === apiClient.getSessionGeneration()
     if (!room || busy) return
     let result: ImagePicker.ImagePickerResult
     try {
@@ -169,7 +171,7 @@ export function EasMusicLivePhotosSection({ attendanceId }: { attendanceId: stri
       setError('无法打开照片，请检查相册权限后重试。')
       return
     }
-    if (result.canceled || !result.assets.length) return
+    if (!isCurrent() || result.canceled || !result.assets.length) return
     const selected = result.assets.slice(0, room).map((asset) => {
       const uploadType = getLivePhotoUploadType(asset.mimeType, asset.fileName, asset.uri)
       return uploadType ? {
@@ -180,7 +182,7 @@ export function EasMusicLivePhotosSection({ attendanceId }: { attendanceId: stri
     })
     if (selected.some((asset) => !asset)) { setError('请选择 JPEG、PNG、WebP 或 AVIF 格式的照片。'); return }
     setBusy(true); setError(null)
-    try { await easMusicApi.uploadLivePhotos(attendanceId, category, watermark, selected.filter((asset): asset is NonNullable<typeof asset> => asset !== null)); await refresh() }
+    try { await easMusicApi.uploadLivePhotos(attendanceId, category, watermark, selected.filter((asset): asset is NonNullable<typeof asset> => asset !== null)); if (isCurrent()) await refresh() }
     catch (cause) { setError(getUserFacingErrorMessage(cause, '照片上传未完成，请稍后重试。')) }
     finally { setBusy(false) }
   }

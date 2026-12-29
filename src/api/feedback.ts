@@ -73,6 +73,7 @@ export function postMobileFeedbackImageUpload(body: FormData, client: Pick<ApiCl
 }
 
 export async function uploadMobileFeedbackImage(uri: string, filename: string, mimeType: string) {
+  const generation = apiClient.getSessionGeneration()
   // Keep Expo's native image modules off the API module's import path. This
   // allows non-native callers (tests, web fallback) to load feedback helpers.
   const { File } = await import('expo-file-system')
@@ -102,6 +103,7 @@ export async function uploadMobileFeedbackImage(uri: string, filename: string, m
   // Use the same native File multipart path as the already-working post image
   // upload. Expo File supports Android content:// picker URIs.
   body.append('file', preparedFile as unknown as Blob, prepared.name)
+  if (generation !== apiClient.getSessionGeneration()) throw new ApiError(0, 'STALE_AUTH_SESSION', '账号已切换，请重新选择图片')
   return postMobileFeedbackImageUpload(body)
 }
 
