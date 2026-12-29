@@ -169,3 +169,8 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 - Real isolated MySQL HTTP workflow 52535904328 verified native Bearer middleware and route, two accounts, lost committed response, concurrent duplicate and exactly one ledger award per account; official mobile PR 72 merged db97ba0.
 
 - Exact 28a1218 renderer synthetic QA: 233+364=597 reliable frame templates, relative drift peak/P95 0px across 110/113px native scroll; 5-draw receipt verified with 35 fee, balance 19965. Ten-draw and final performance remain pending; no formal release.
+
+### Android Beta.52 / code65 candidate (2026-12-29)
+- Public baseline verified on both official domains: Beta.51/code64, min19, forceUpdate=false. Source merges #71 11f1b843 (ranking), #72 db97ba0 (daily share and scroll), #73 89ab6e04 (rack). Version/package metadata only; formal publication pending.
+- Real isolated rack scroll: 597/597 reliable video frames, relative drift 0px, actual scroll 110/113px; separate five/ten draw receipts and return confirmed exact synthetic costs/counts. Real isolated daily share HTTP and both-screen navigation passed; compact ranking six layout combinations and direct archive catalog confirmed.
+- Same-AVD performance A/B/A P95 69/81/85ms, jank 36.67/50.12/56.36%; variability prevents claiming consistent improvement or 60FPS. Actual physical phone smoothness/visual acceptance pending owner. Clean isolated main process completed; formal signed APK install/start and final HEAD CI/build pending. Metadata 33 tests and TypeScript passed; do not prematurely publish.
