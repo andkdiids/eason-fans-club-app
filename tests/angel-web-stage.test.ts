@@ -90,9 +90,15 @@ test('draw optics uses one full-viewport canvas outside the clipped rack and 3D 
   assert.match(stageHTML,/\.rackPaint \{[^}]*overflow:hidden;/)
 })
 
-test('native WebView never resizes or changes its document coordinate origin during draw',()=>{
-  assert.match(host,/const inner=geometry&&outer\?\{x:-outer.x,y:-outer.y,width:geometry.root.width,height:geometry.root.height\}/)
-  assert.match(host,/left:displayRack.x,top:displayRack.y/)
-  assert.match(host,/intersection\(intersection\(rack,geometry.list\),geometry.root\)/)
+test('native stage keeps its size, follows native scroll without delayed HTML translation, and freezes full draw',()=>{
+  const layout=readFileSync('src/lib/angel-stage-layout.ts','utf8')
+  const screen=readFileSync('src/components/AngelGiftScreen.tsx','utf8')
+  assert.ok(layout.includes('x: rack.x - outer.x, y: rack.y - outer.y'))
+  assert.ok(layout.includes('full ? fullRack : { ...rack, x: 0, y: 0 }'))
+  assert.ok(host.includes('moveRackWithScroll(old,delta)'))
+  assert.ok(host.includes('frozen:isFull?rackPlacement(old,true).fullRack:undefined'))
+  assert.ok(screen.includes('stageHost.current?.scroll(contentOffset.y)'))
+  assert.ok(!screen.includes('stageList.current?.scrollToOffset'))
+  assert.ok(bridge.includes('readyViewport===viewportRevision?1:0'))
   assert.equal(host.match(/<WebStageRenderer\b/g)?.length,1)
 })

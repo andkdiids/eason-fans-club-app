@@ -154,7 +154,7 @@ export function AngelGiftScreen() {
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement } = event.nativeEvent
     checkDock({ scroll: contentOffset.y })
-    stageHost.current?.refresh()
+    stageHost.current?.scroll(contentOffset.y)
     const bounds = poolBounds.current
     const visible = contentOffset.y < bounds.y + bounds.height && contentOffset.y + layoutMeasurement.height > bounds.y
     if (visible !== poolVisibility.current) { poolVisibility.current = visible; setPoolVisible(visible) }
@@ -394,7 +394,6 @@ export function AngelGiftScreen() {
     drawResultRef.current = null
     skipRequested.current = false
     readiness.current = { result: false, image: false, charge: false }
-    if (campaign.cdShelf) stageList.current?.scrollToOffset({offset:Math.max(0,dock.current.campaignTop-8),animated:true})
     if (count === 1 && !campaign.cdShelf) dispatchReveal('START')
     setDrawing(true)
     setActionError(null)

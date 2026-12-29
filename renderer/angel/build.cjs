@@ -25,8 +25,9 @@ const source = [
   read('receipt.tsx.source'),
   read('draw-optics.ts.source').replace('__DRAW_DISC_OPTICS__', 'data:image/webp;base64,' + fs.readFileSync(path.resolve('renderer/angel/draw-disc-optics.webp')).toString('base64')),
 
+  fs.readFileSync(path.resolve('src/lib/angel-rack-orbit.ts'),'utf8'),
   part(430)
-    .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ empty, title')
+    .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ empty, scrolling = false, title')
     .replace('const canvas = useRef<HTMLCanvasElement>(null)', 'const canvas = useRef<HTMLCanvasElement>(null); const drawOpticsCanvas = useRef<HTMLCanvasElement>(null)')
     .replace('<div className={css.chamber} ref={camera}>', '<div className={css.rackPaint}><div className={css.chamber} ref={camera}>')
     .replace('<div className={css.lens} ref={lens} />', '</div><div className={css.lens} ref={lens} /><canvas className={css.drawDiscPlane} ref={drawOpticsCanvas} aria-hidden="true" />')
