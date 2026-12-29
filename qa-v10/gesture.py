@@ -49,11 +49,13 @@ def visual_return_offset(before_path, after_path, bounds, limit=80, require_stat
     width,height=before.size
     points=[]
     for x1,y1,x2,y2 in bounds:
-        assert 0<=x1<x2<=width and limit<=y1<y2<=height-limit, 'unsafe button bounds'
+        assert 0<=x1<x2<=width and 0<=y1<y2<=height, 'unsafe button bounds'
         assert x2-x1>=40 and y2-y1>=30, 'button template too small'
         points.extend((x,y,a[x,y]) for y in range(y1+6,y2-6,2) for x in range(x1+6,x2-6,2))
     candidates=[]
-    for delta in range(-limit,limit+1):
+    min_delta=max(-limit,-min(p[1] for p in points))
+    max_delta=min(limit,height-1-max(p[1] for p in points))
+    for delta in range(min_delta,max_delta+1):
         total=0
         for x,y,rgb in points:
             current=b[x,y+delta]
