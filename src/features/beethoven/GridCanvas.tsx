@@ -2,6 +2,9 @@ import { Canvas, Picture, useImage } from '@shopify/react-native-skia'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PanResponder, StyleSheet, View, type LayoutChangeEvent, type PanResponderGestureState, type GestureResponderEvent } from 'react-native'
 import { resolveMediaUrl } from '@/src/lib/media-url'
+import { Paths } from 'expo-file-system'
+import { useBeethovenSession } from './session'
+import { ownedStudioReferenceUri } from './core/studio-ownership'
 import { buildPatternPicture, buildViewportPicture, patternCellSize } from './core/renderer'
 import { getCellIndex } from './core/canvas-coordinates'
 import type { BeadProjectData } from './core/types'
@@ -36,9 +39,10 @@ export function GridCanvas({ data, tool, onStrokeStart, onCell, onStrokeEnd }: {
   onCell: (index: number, tool: 'brush' | 'eraser' | 'fill') => void
   onStrokeEnd: (cancelled: boolean) => void
 }) {
+  const {ownerId}=useBeethovenSession()
   const pattern = data.pattern
   const reference = data.layers.layers.find((layer) => layer.kind === 'reference-image')
-  const referenceUri = reference?.imageUrl ? resolveMediaUrl(reference.imageUrl) : null
+  const referenceUri = reference?.imageUrl ? (ownedStudioReferenceUri(reference.imageUrl,Paths.document.uri,ownerId)?reference.imageUrl:resolveMediaUrl(reference.imageUrl)) : null
   const referenceImage = useImage(referenceUri)
   const [layout, setLayout] = useState({ width: 0, height: 0 })
   const [zoom, setZoom] = useState(1)
