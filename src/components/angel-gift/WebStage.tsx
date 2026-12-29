@@ -9,6 +9,7 @@ import { motionAsset, type Disc, type Shelf } from '@/src/lib/angel-cd'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 
 import { stageOrigin, trustedStageMessage } from '@/src/lib/angel-stage-origin'
+import { parseRackPanEvent, type RackPanEvent } from '@/src/lib/angel-stage-layout'
 
 const documentSource = { html: stageHTML, baseUrl: stageOrigin + '/' }
 type Frame = Pick<View, 'measureInWindow'>
@@ -48,7 +49,9 @@ export function WebStageRenderer({
   viewport,
   full,
   rackVisible,
-}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean}) {
+  scrolling,
+  onRackPan,
+}: WebStageProps & {viewport:WebStageViewport;full:boolean;rackVisible:boolean;scrolling:boolean;onRackPan:(event:RackPanEvent)=>void}) {
   const host = useRef<View>(null),
     web = useRef<WebView>(null)
   const appearance=useAppTheme()
@@ -62,6 +65,8 @@ export function WebStageRenderer({
   const [active, setActive] = useState(AppState.currentState === 'active')
   const [ready, setReady] = useState(0)
   const [failed, setFailed] = useState(false)
+  const [readyViewport,setReadyViewport]=useState<string|null>(null)
+  const viewportRevision=JSON.stringify([ready,full,viewport.left,viewport.top,viewport.width,viewport.height,viewport.viewWidth,viewport.viewHeight])
   const failedReceipt=useRef('')
   const session = draws?.map((d) => d.id).join('/') || ''
   const payload = JSON.stringify({
@@ -99,7 +104,7 @@ export function WebStageRenderer({
       isHiddenBadge: d.isHiddenBadge,
     })),
     receipt: draws?.map(d=>({id:d.id,drawAt:d.drawAt,drawCost:d.drawCost,prizeName:d.prizeName,prizeType:d.prizeType,isNewBadge:d.isNewBadge,isDuplicate:d.isDuplicate,rewardAmount:d.rewardAmount,balanceAfter:d.balanceAfter,badge:d.badge?.serial?{serial:d.badge.serial}:null})),
-    duplicateTotal,duplicateRequired,viewport,full,dark:appearance.isDark,
+    duplicateTotal,duplicateRequired,viewport,full,scrolling,dark:appearance.isDark,
     borrowedId: borrowed,
     empty,
     waiting,
@@ -112,9 +117,9 @@ export function WebStageRenderer({
   }, [])
   useEffect(() => {
     if (ready) web.current?.injectJavaScript(
-      `document.documentElement.style.setProperty('--phone-vw','${viewport.phoneWidth / 100}px');window.present(${payload});true;`,
+      `document.documentElement.style.setProperty('--phone-vw','${viewport.phoneWidth / 100}px');window.present(${payload});requestAnimationFrame(()=>requestAnimationFrame(()=>window.ReactNativeWebView?.postMessage(JSON.stringify({type:"viewport",revision:${JSON.stringify(viewportRevision)}}))));true;`,
     )
-  }, [payload, ready, viewport.phoneWidth])
+  }, [payload, ready, viewport.phoneWidth, viewportRevision])
   useEffect(() => {
     if (!ready || !draws) return
     let live = true
@@ -153,7 +158,7 @@ export function WebStageRenderer({
       <WebView
         ref={web}
         source={documentSource}
-        style={{ backgroundColor: 'transparent' }}
+        style={{ backgroundColor: 'transparent',opacity:readyViewport===viewportRevision?1:0 }}
         scrollEnabled={false}
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={(r) => r.url === documentSource.baseUrl || r.url === 'about:blank'}
@@ -178,6 +183,12 @@ export function WebStageRenderer({
             return
           }
           if (!event || typeof event !== 'object' || Array.isArray(event)) return
+          if(event.type==='viewport'){if(event.revision===viewportRevision)setReadyViewport(viewportRevision);return}
+          if(event.type==='rack-pan'){
+            const pan=parseRackPanEvent(event)
+            if(pan&&(pan.phase==='end'||(!full&&!waiting&&!paused&&rackVisible&&active&&focused&&readyViewport===viewportRevision)))onRackPan(pan)
+            return
+          }
           if (event.type === 'complete' && session && event.session === session) {
             complete()
             return

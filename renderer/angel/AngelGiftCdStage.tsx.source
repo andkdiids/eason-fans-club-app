@@ -560,7 +560,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
   const complete = useRef(onComplete)
   complete.current = onComplete
   const pointer = useRef<{ id: number; x: number; y: number; start: number; last: number; stamp: number; velocity: number; stepPx: number; axis?: 'x' | 'y' } | null>(null)
-  const timeline = useRef({ key: '', elapsed: 0, step: '', completed: false, tick: 0 })
+  const timeline = useRef({ key: '', elapsed: 0, step: '', completed: false, tick: 0, startCursor: 0 })
   const key = draw?.map((entry) => entry.id).join('/') || ''
   const { hidden, tier } = cdRevealStyle(draw)
   const timing = useMemo(() => cdTiming(theme, tier), [theme, tier])
@@ -610,7 +610,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
   }, [])
 
   useEffect(() => {
-    timeline.current = { key, elapsed: 0, step: '', completed: false, tick: 0 }
+    timeline.current = { key, elapsed: 0, step: '', completed: false, tick: 0, startCursor: position.current }
     setBatch(false)
     setSolo(false)
     setVisibleDraw(false)
@@ -657,7 +657,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
       const seconds = t.elapsed
       const resultReady = active && seconds >= timing.end
       let cursor = goal.current
-      let drawDim = 0, charge = 0, ink = 0, lift = 0, hinge = 0, shown = 0, flutter = 0
+      let drawDim = 0, charge = 0, ink = 0, lift = 0, hinge = 0, shown = 0
       let step = pointer.current?.axis === 'x' ? 'BROWSING' : 'IDLE'
       if (active) {
         const rad = theme.tiers[tier].intensity
@@ -676,8 +676,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
         charge = (light * .68 + opening * .23) * (1 - clamp(eject) * .37)
         ink = Math.max(colorReady * rad, goldWait * .20)
         drawDim = (separation * .36 + extraction * .16) * (1 - ink * .42)
-        flutter = acceleration * (1 - extraction) * Math.sin(seconds * (16 + acceleration * 19))
-        if (max > 0) cursor = clamp(goal.current + flutter * Math.min(1.45, max), 0, max)
+        cursor = t.startCursor
         if (seconds < timing.flip) step = 'ACCELERATING'
         else if (seconds < timing.flip + .15) step = 'SELECTING'
         else if (seconds < timing.extraction) step = 'EXTRACTING'
@@ -705,6 +704,9 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
           if (draw && draw.length > 1) setBatch(true)
           else complete.current()
         }
+      } else if (scrolling) {
+        cursor = position.current; goal.current = cursor; nextIdle = 0
+        transportStyle?.setProperty('--progress', '0')
       } else if (visible && foreground && !reduced && ordered.length > 1 && !waiting && !paused && !focusLock && !pointer.current && !deckDragging.current && now >= manualUntil.current) {
         if (!nextIdle) nextIdle = now + theme.idleInterval
         transportStyle?.setProperty('--progress', String(clamp(1 - (nextIdle - now) / theme.idleInterval)))
@@ -725,31 +727,29 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
       if (rounded !== indexRef.current) { indexRef.current = rounded; setIndex(rounded) }
 
       const separation = active ? lift : 0
-      const drift = reduced || Math.abs(cursor - position.current) < .04 ? 0 : Math.sin((now - initial) / 4200) * .7
+      const drift = reduced || scrolling || active || Math.abs(cursor - position.current) < .04 ? 0 : Math.sin((now - initial) / 4200) * .7
       nodes.forEach((node) => {
         const i = Number(node.dataset.cdIndex)
         const offset = i - position.current
         const depth = Math.abs(offset)
         const sign = Math.sign(offset)
         const spread = 18 + separation * 8
-        const x = sign * (depth * 31 + Math.min(1, depth) * spread)
-        const y = -Math.min(depth, 4) * (8 + separation * 2)
-        const z = -depth * 41
-        const rotateY = sign * Math.min(56, depth * 24 + separation * 17)
-        const pitch = -10 - Math.min(depth, 4) * 6 - (active ? 12 * flutter : 0)
-        // No redundant DOM writes while the shelf is stationary; particles and input remain display-rate.
-        const poseKey = [offset, separation, pitch + drift].join(":")
+        const idle = {x:sign*(depth*31+Math.min(1,depth)*spread),y:-Math.min(depth,4)*(8+separation*2),z:-depth*41,
+          yaw:sign*Math.min(56,depth*24+separation*17),pitch:-10-Math.min(depth,4)*6+drift,
+          roll:sign*Math.min(depth,4)*-3,layer:90-Math.round(depth*13),depth,sign}
+        const pose=active&&!reduced?rackOrbitPose(seconds/timing.flip,i,t.startCursor,Math.min(16,ordered.length),idle):idle
+        const {x,y,z,pitch,yaw,roll,layer,depth:lightDepth,sign:lightSign}=pose
+        const poseKey=[x,y,z,pitch,yaw,roll,layer,separation].join(":")
         if (previousRackPose.get(node) === poseKey) return
         previousRackPose.set(node,poseKey)
-        node.style.transform = `translate3d(calc(${x}% * var(--rack-spread)), ${y}%, ${z}px) rotateX(${pitch + drift}deg) rotateY(${rotateY}deg) rotateZ(${sign * Math.min(depth, 4) * -3}deg)`
-        const layer = String(90 - Math.round(depth * 13))
-        if (node.style.zIndex !== layer) node.style.zIndex = layer
-        // Opacity and filters on the case itself flatten its 3D descendants.
-        // Apply lighting to the individual faces, not to their shared 3D parent.
-        node.style.setProperty('--case-opacity', String(clamp(1 - depth * .075) * (1 - separation * .48)))
-        node.style.setProperty('--case-brightness', String(Math.max(.64, 1 - depth * .105)))
-        node.style.setProperty('--shadow-width', String(1 + Math.abs(Math.sin(rotateY * Math.PI / 180)) * .28))
-        node.style.setProperty('--shadow-shift', `${sign * depth * 1.4}%`)
+        node.style.transform = `translate3d(calc(${x}% * var(--rack-spread)), ${y}%, ${z}px) rotateX(${pitch}deg) rotateY(${yaw}deg) rotateZ(${roll}deg)`
+        const layerIndex=String(Math.round(layer))
+        if (node.style.zIndex !== layerIndex) node.style.zIndex = layerIndex
+        // Keep 3D parent unfiltered, lighting on faces only.
+        node.style.setProperty('--case-opacity', String(clamp(1 - lightDepth * .075) * (1 - separation * .48)))
+        node.style.setProperty('--case-brightness', String(Math.max(.64, 1 - lightDepth * .105)))
+        node.style.setProperty('--shadow-width', String(1 + Math.abs(Math.sin(yaw * Math.PI / 180)) * .28))
+        node.style.setProperty('--shadow-shift', `${lightSign * lightDepth * 1.4}%`)
       })
       cam?.setProperty('--push', String(1 + lift * .12))
       cam?.setProperty('--shade', String(drawDim))
@@ -774,7 +774,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
     }
     if (!active || visible || reduced) renderSafely(initial)
     return () => cancelAnimationFrame(frame)
-  }, [audio, draw, focusLock, foreground, key, max, ordered, paused, reduced, reducedIndex, sound, theme, tier, timing, visible, waiting])
+  }, [audio, draw, focusLock, foreground, key, max, ordered, paused, reduced, reducedIndex, sound, theme, tier, timing, visible, waiting, scrolling])
 
   function go(value: number) {
     if (key || waiting || paused || ordered.length < 2) return
@@ -829,8 +829,9 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
   const current = ordered[index]
   const radius = Math.floor(theme.density / 2) + 1
   const material = theme.material
-  const rangeStart = Math.max(0, index - radius)
-  const displayed = ordered.slice(rangeStart, index + radius + 1)
+  const count=key?Math.min(16,ordered.length):radius*2+1
+  const rangeStart = key?Math.max(0,Math.min(index-Math.floor(count/2),ordered.length-count)):Math.max(0,index-radius)
+  const displayed = ordered.slice(rangeStart,key?rangeStart+count:index+radius+1)
   const stageStyle = { '--light': theme.light, '--background': theme.background, '--accent': theme.accent, '--brightness': theme.brightness, '--cover-size': theme.coverSize, '--tier': theme.tiers[tier].color } as CSSProperties
   const drawRunning = Boolean(key)
   const showControls = !drawRunning && !waiting && !paused
