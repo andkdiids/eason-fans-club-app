@@ -18,6 +18,7 @@ export function HomeHeroCarousel({
 }) {
   const listRef = useRef<FlatList<HomeHeroSlide>>(null)
   const pageRef = useRef(0)
+  const userDragging = useRef(false)
   const [page, setPage] = useState(0)
   const [width, setWidth] = useState(0)
   const slidesKey = slides.map((slide) => slide.imageUrl).join('\u0000')
@@ -43,10 +44,14 @@ export function HomeHeroCarousel({
   useFocusEffect(useCallback(() => {
     if (slides.length <= 1 || width <= 0) return
     const timer = setInterval(() => {
+      if (userDragging.current || !listRef.current) return
       const nextPage = (pageRef.current + 1) % slides.length
-      listRef.current?.scrollToOffset({ offset: width * nextPage, animated: true })
+      // Android programmatic scrolling may not emit a momentum-end event.
+      pageRef.current = nextPage
+      setPage(nextPage)
+      listRef.current.scrollToOffset({ offset: width * nextPage, animated: true })
     }, WEB_HERO_AUTOPLAY_MS)
-    return () => clearInterval(timer)
+    return () => { clearInterval(timer); userDragging.current = false }
   }, [slides.length, width]))
 
   return <View onLayout={measure} style={styles.frame} testID="home-brand-banner">
@@ -71,6 +76,8 @@ export function HomeHeroCarousel({
           removeClippedSubviews
           keyExtractor={(item, index) => `${item.imageUrl}:${index}`}
           getItemLayout={(_, index) => ({ length: width, offset: width * index, index })}
+          onScrollBeginDrag={() => { userDragging.current = true }}
+          onScrollEndDrag={(event) => { userDragging.current = false; onPageSettled(event) }}
           onMomentumScrollEnd={onPageSettled}
           renderItem={({ item, index }) => <Image
             source={{ uri: item.imageUrl, cache: 'force-cache' }}

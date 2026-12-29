@@ -258,10 +258,12 @@ export default function EventCenterDetailScreen() {
   return <Screen edges={['top']}>
     <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text numberOfLines={1} style={[styles.headerTitle, { color: theme.colors.text }]}>活动详情</Text><GlobalShareButton target={{ kind: 'activity', activityId: activity.id, title: activity.title, description: activity.subtitle || activity.description, date: dateRange(activity.startsAt, activity.endsAt), location: activity.locationName || activity.locationAddress || activity.onlineUrl, imageUrl: activity.bannerUrl || activity.coverUrl, statusLabel: activity.displayStatus }} accessibilityLabel="分享活动" /></View>
     <ScrollView contentContainerStyle={styles.content}>
-      <RemoteImage uri={activity.bannerUrl || activity.coverUrl} label={activity.title} style={styles.banner} />
-      <Text style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text>
+      <RemoteImage uri={activity.bannerUrl || activity.coverUrl} label={activity.title} resizeMode="contain" style={[styles.banner, { backgroundColor: theme.colors.surfaceMuted }]} />
+      <View style={styles.titleLine}>
+        <Text style={[styles.title, { color: theme.colors.text }]}>{activity.title}</Text>
+        <Text style={[styles.status, { color: theme.colors.accent }]}>{({ UPCOMING: '即将开始', ONGOING: '进行中', ENDED: '已结束', CANCELLED: '已取消' } as Record<string, string>)[activity.displayStatus || activity.status] || activity.displayStatus || activity.status}</Text>
+      </View>
       {activity.subtitle ? <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>{activity.subtitle}</Text> : null}
-      <Text style={[styles.status, { color: theme.colors.accent }]}>{activity.displayStatus || activity.status}</Text>
       <Text style={[styles.body, { color: theme.colors.text }]}>{activity.description || '暂无活动介绍'}</Text>
       <View style={[styles.info, { borderColor: theme.colors.border }]}>
         <Info label="活动时间" value={dateRange(activity.startsAt, activity.endsAt)} color={theme.colors.text} muted={theme.colors.textMuted} />
@@ -364,18 +366,19 @@ const styles = StyleSheet.create({
   header: { minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
   back: { width: 64, minHeight: 44, justifyContent: 'center' },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700' },
-  content: { padding: 16, gap: 12 },
-  banner: { width: '100%', aspectRatio: 1.9, borderRadius: 8 },
-  title: { fontSize: 22, fontWeight: '700', lineHeight: 29 },
+  content: { padding: 12, gap: 8 },
+  banner: { width: '100%', aspectRatio: 2.2, borderRadius: 7 },
+  titleLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  title: { flex: 1, minWidth: 0, fontSize: 18, fontWeight: '700', lineHeight: 24 },
   subtitle: { fontSize: 15, lineHeight: 22 },
   status: { fontSize: 13, fontWeight: '700' },
   body: { fontSize: 14, lineHeight: 22 },
-  info: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 8, marginTop: 4 },
-  infoRow: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 5 },
+  info: { borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 4, marginTop: 2 },
+  infoRow: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 3 },
   infoLabel: { width: 76, fontSize: 12 },
   infoValue: { flex: 1, fontSize: 13, lineHeight: 19 },
   linkedMaterialBlock: { gap: 8, paddingVertical: 8 },
-  registration: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 14, gap: 8 },
+  registration: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 10, gap: 6 },
   linkedMaterialNotice: { gap: 8, paddingTop: 6 },
   qrCard: { alignItems: 'center', gap: 10, padding: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, marginTop: 6 },
   modalBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: 'rgba(0,0,0,0.45)' },
