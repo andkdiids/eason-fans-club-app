@@ -187,3 +187,8 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 ## Native notification voice direct reply (independent draft, 2026-12-30)
 - Accepts only the server-projected enabled personal post-comment target; no inferred links or mutations for other notification categories. Reuses actual voice recorder, permission and upload idempotency, text rules, account fence and existing reply API.
 - The compact composer does not mark a row read when opened; after confirmed reply it marks only that row and reorders it. Voice retry retains the original request key; ambiguous text result is not automatically retried. Critical-operation popup suppression and draft cleanup are retained. Targeted tests and full typecheck/lint required; actual device/voice and integrated release pending.
+
+## Integrated Beta.53 / code66 release candidate (2026-12-30)
+- Core Native PR #80 merged at 1749910d3060d4a1863305d5879ffe1b44c2ed9c; tree exactly matches reviewed 8ac300f1c3b9e13ed22826daf4a936f4278f992a. Mobile checks 1055 pass, 31 expected skips, 0 failures. Includes scoped upload session fencing, avatar frame collection/official offers/market/revenue, hidden badge progress, direct notification voice reply and account-bound creator project drafts.
+- Required Web dependencies #695 and #696 deployed and observed; #696 901s dual-domain health/version/download and 1428 observed Nginx requests without 5xx. Production purchase/draft mutation was not performed on a personal account; isolated real HTTP/MySQL tests passed.
+- Prepare metadata for 1.0.0-beta.53 / Android code66. Official final-HEAD build, formal existing signature, APK hash/full download, install/start and public Version API CAS are pending. Avatar frame authoring, real-device UX and additional visual fixes remain independent.
