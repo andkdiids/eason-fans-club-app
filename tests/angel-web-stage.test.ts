@@ -7,8 +7,11 @@ import { parseShelf } from '../src/lib/angel-cd'
 
 const room = readFileSync('src/components/angel-gift/DiscRoom.tsx', 'utf8')
 const bridge = readFileSync('src/components/angel-gift/WebStage.tsx', 'utf8')
+const host = readFileSync('src/components/angel-gift/WebStageHost.tsx', 'utf8')
 test('one in-place stage and no second draw rack in the receipt modal', () => {
-  assert.equal(room.match(/<WebStage\b/g)?.length, 1)
+  assert.equal(room.match(/<WebStageAnchor\b/g)?.length, 1)
+  assert.equal(host.match(/<WebStageRenderer\b/g)?.length, 1)
+  assert.match(host, /key=\{entry.props.scopeKey\}/)
   assert.doesNotMatch(room, /DrawRack/)
   assert.match(room, /draws=\{draws\}/)
   assert.match(room, /discInDeck\(item, deck.loaded\)/)
@@ -58,7 +61,7 @@ test('accept Android WebMessageListener origin and exact local document only', (
 
 test('shelf lengths resolve against the phone viewport, not inset WebView width', () => {
   assert.ok(stageHTML.includes('calc(45.5 * var(--phone-vw, 1vw))'))
-  assert.ok(bridge.includes('width / 100'))
+  assert.ok(bridge.includes('viewport.phoneWidth / 100'))
 })
 
 test('reviewed foil stencils are byte-identical local PNGs, never relative network requests', () => {
@@ -68,4 +71,28 @@ test('reviewed foil stencils are byte-identical local PNGs, never relative netwo
   }
   assert.ok(!stageHTML.includes('/badge-foil/'))
   assert.ok(stageHTML.includes('transparent 0 39%,#000 42%,#000 96%,transparent'))
+})
+
+test('draw optics uses one full-viewport canvas outside the clipped rack and 3D jewel', () => {
+  const texture=readFileSync('renderer/angel/draw-disc-optics.webp')
+  assert.ok(stageHTML.includes('data:image/webp;base64,'+texture.toString('base64')))
+  const plane=stageHTML.match(/\.drawDiscPlane\s*\{[^}]+\}/)?.[0]??''
+  assert.match(plane,/inset:0;width:100%;height:100%/)
+  assert.doesNotMatch(plane,/transform|mask|contain/)
+  const painter=readFileSync('renderer/angel/draw-optics.ts.source','utf8')
+  assert.match(painter,/ctx\.rotate\(spin/)
+  assert.match(painter,/ctx\.drawImage\(drawOpticalTexture/)
+  assert.match(painter,/ctx\.clearRect\(0,0,width,height\)/)
+  const builder=readFileSync('renderer/angel/build.cjs','utf8')
+  assert.match(builder,/<canvas className=\{css.drawDiscPlane\} ref=\{drawOpticsCanvas\}/)
+  assert.match(builder,/<div className=\{css.rackPaint\}><div className=\{css.chamber\}/)
+  assert.match(stageHTML,/\.stage \{position:absolute;margin:0;inset:0;width:100%;height:100%;[^}]*contain:none;/)
+  assert.match(stageHTML,/\.rackPaint \{[^}]*overflow:hidden;/)
+})
+
+test('native WebView never resizes or changes its document coordinate origin during draw',()=>{
+  assert.match(host,/const inner=geometry&&outer\?\{x:-outer.x,y:-outer.y,width:geometry.root.width,height:geometry.root.height\}/)
+  assert.match(host,/left:displayRack.x,top:displayRack.y/)
+  assert.match(host,/intersection\(intersection\(rack,geometry.list\),geometry.root\)/)
+  assert.equal(host.match(/<WebStageRenderer\b/g)?.length,1)
 })

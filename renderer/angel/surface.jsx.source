@@ -1,6 +1,9 @@
+import {createPortal} from 'react-dom'
+import {useCallback} from 'react'
 import {createRoot} from 'react-dom/client'
 const css=new Proxy({}, {get:(_,key)=>key})
 const audio={}
+const cdStyles=css
 const send=event=>window.ReactNativeWebView?.postMessage(JSON.stringify(event))
 const toImageVariantUrl=source=>source
 function Image({fill,unoptimized,src,...rest}){
@@ -20,7 +23,7 @@ function useBadgeMuseumMotion(id){
 }
 const root=createRoot(document.getElementById('root'))
 function Surface({state}){
- const {theme,prizes,draw,borrowedId,session,...props}=state
+ const {theme,prizes,draw,borrowedId,session,receipt,duplicateTotal,duplicateRequired,...props}=state
  const visual=useMemo(()=>readCdVisual({theme}).theme,[JSON.stringify(theme)])
  const ordered=useMemo(()=>prizes,[JSON.stringify(prizes)])
  const results=useMemo(()=>draw,[JSON.stringify(draw)])
@@ -36,14 +39,40 @@ function Surface({state}){
    observer.observe(document.getElementById('root'),{subtree:true,attributes:true,attributeFilter:['data-active']})
    return ()=>observer.disconnect()
  },[state.empty,ordered])
- return <AngelGiftCdStage {...props} theme={visual} prizes={ordered} draw={results} audio={audio} sound={false} borrowedId={borrowedId}
+ const cdDraw=results, reducedMotion=props.reduced
+ const [finished,finish]=useState(null)
+ const showing=!!session && finished===session
+ /* portal */
+ const promote=()=>{
+   const rect=awardHost?.getBoundingClientRect()
+   previousAward.current=awardId&&rect&&rect.width>0?{id:awardId,rect}:null
+   finish(session)
+ }
+ const close=()=>send({type:'complete',session})
+ return <><AngelGiftCdStage {...props} theme={visual} prizes={ordered} draw={showing?null:results} paused={props.paused||showing} attachAward={awardHost?attachStageAward:undefined} audio={audio} sound={false} borrowedId={borrowedId}
    onDetails={({prize,origin})=>send({type:'inspect',id:prize.id,rect:origin})}
-   onComplete={()=>send({type:'complete',session})}/>
+   onComplete={promote}/>
+ {awardHost&&awardId&&cdDraw?.[0]?createPortal(<CdPrizeArt prize={cdDraw[0]} play/>,awardHost,awardId):null}
+ {showing&&cdDraw&&receipt?createPortal(<ResultModal key={session} draws={receipt} cdDraws={cdDraw} theme={visual} themeTitle={props.title}
+    duplicateTotal={duplicateTotal} duplicateRequired={duplicateRequired} reduced={reducedMotion}
+    fromStage={!!awardId&&previousAward.current?.id===awardId} attachAward={awardHost?attachReceiptAward:undefined}
+    onClose={close} onContinue={close}/>,document.body):null}
+ </>
 }
 let currentSession
 window.present=state=>{
   if(currentSession!==state.session) motionAssets.clear()
+  document.documentElement.dataset.full=state.full?'true':'false'
+  document.documentElement.dataset.theme=state.dark?'dark':'light'
+  if(state.viewport){
+   const v=state.viewport
+   for(const [name,value] of Object.entries(v))document.documentElement.style.setProperty('--rack-'+name,value+'px')
+   const nominal=Math.max(125,Math.min(196,v.phoneWidth*.31))
+   const target=Math.min(310,v.phoneWidth*.70,v.viewHeight*.50)
+   document.documentElement.style.setProperty('--rack-full-scale',String(Math.max(1.16,target/nominal)))
+  }
   currentSession=state.session
   root.render(<Surface state={state}/>)
 }
+window.dismissReceipt=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
 window.motion=(id,url,session)=>{if(!session||session!==currentSession)return;motionAssets.set(id,url);window.dispatchEvent(new Event('motion:'+id))}

@@ -1,5 +1,5 @@
 import { createDeckGate } from '@/src/lib/angel-transport'
-import { WebStage } from './WebStage'
+import { WebStageAnchor } from './WebStageHost'
 import Reanimated, {
   useAnimatedStyle,
   useSharedValue,
@@ -1511,7 +1511,7 @@ export function DeckHost({ children, avoid, hidden }: { hidden:boolean; children
   return (
     <DeckSlot.Provider value={setPanel}>
       <AvoidActions.Provider value={avoid}>{children}</AvoidActions.Provider>
-      <View pointerEvents={hidden?'none':'box-none'} style={[StyleSheet.absoluteFill,hidden&&{opacity:0}]}>{panel}</View>
+      <View pointerEvents={hidden?'none':'box-none'} style={[StyleSheet.absoluteFill,{zIndex:25},hidden&&{opacity:0}]}>{panel}</View>
     </DeckSlot.Provider>
   )
 }
@@ -1681,6 +1681,10 @@ type RoomProps = {
   waiting:boolean
   draws:AngelGiftDraw[]|null
   complete:()=>void
+  failure:()=>void
+  scopeKey:string
+  duplicateTotal:number
+  duplicateRequired:number|null
   campaignId: string
   shelf?: Shelf | null
   reduced: boolean
@@ -1692,7 +1696,7 @@ export function DiscRoom(props: RoomProps) {
   if (!props.shelf) return <>{props.children}</>
   return <Room {...props} shelf={props.shelf} />
 }
-function Room({ draws, complete, title, waiting, campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
+function Room({ draws, complete, failure, scopeKey, duplicateTotal, duplicateRequired, title, waiting, campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
   const discs = shelf.prizes
   const [cabinetId, setCabinetId] = useState<string>()
   const [dragging, setDragging] = useState(false)
@@ -1748,7 +1752,7 @@ function Room({ draws, complete, title, waiting, campaignId, shelf, reduced, chi
   return (
     <>
       <View style={[styles.room,{backgroundColor:shelf.background}]}>
-        <WebStage shelf={shelf} title={title} reduced={reduced} waiting={waiting} paused={!!blocked||!!disc||expanded||dragging}
+        <WebStageAnchor scopeKey={scopeKey} duplicateTotal={duplicateTotal} duplicateRequired={duplicateRequired} failure={failure} shelf={shelf} title={title} reduced={reduced} waiting={waiting} paused={!!blocked||!!disc||expanded||dragging}
           borrowed={anchored?selected:undefined} empty={discs.find(absent)?.id}
           home={(item,frame)=>{if(frame)homes.current.set(item,frame);else homes.current.delete(item)}}
           draws={draws} complete={complete} inspect={openFrom}/>
