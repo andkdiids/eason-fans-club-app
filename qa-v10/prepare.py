@@ -2,7 +2,7 @@
 import os, json, pathlib, shutil, zlib, struct, base64, math
 root=pathlib.Path.cwd()
 assert os.environ.get("GITHUB_ACTIONS")=="true"
-assert os.environ.get("GITHUB_REF_NAME")=="qa/angel-v11-scroll-orbit"
+assert os.environ.get("GITHUB_REF_NAME")=="qa/angel-v11-pan-final"
 assert os.environ.get("EXPO_PUBLIC_API_BASE_URL")=="http://127.0.0.1:9"
 assert json.loads((root/"app.json").read_text())["expo"]["android"]["package"]=="fans.ecfc.app"
 # No real account, signed API, balance, or production endpoint. Only the fixture route.
