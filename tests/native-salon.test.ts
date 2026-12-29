@@ -76,3 +76,10 @@ test('native routes, explicit permission original fetch, and session/publishing 
  assert.match(source('src/features/salon/editor.tsx'),/submission\.current\?\.fingerprint!==fingerprint/)
  assert.match(source('src/features/salon/detail.tsx'),/canShareSalon\(post\)/)
 })
+
+test('salon detail keeps the composer above the keyboard with a flexible scroll list',()=>{
+ const detail=readFileSync('src/features/salon/detail.tsx','utf8')
+ assert.match(detail,/KeyboardAvoidingView style=\{\{flex:1\}\} behavior=\{Platform\.OS==="ios"\?"padding":"height"\}/)
+ assert.match(detail,/<FlatList style=\{\{flex:1\}\} data=\{comments\}/)
+ assert.match(detail,/onPress=\{send\}\/><\/View><\/View><\/KeyboardAvoidingView>/)
+})

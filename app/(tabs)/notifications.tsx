@@ -95,7 +95,7 @@ function NotificationFeed() {
       if(!active.current)return
       if(readDone.current.has(key))return
       readDone.current.add(key);readEpoch.current++
-      setItems(current=>settleDirectReplyRead(current,key))
+      setItems(current=>unreadNotificationOrder(settleDirectReplyRead(current,key)))
       setUnreadCount(value=>Math.max(0,value-1))
     }finally{readPending.current.delete(key)}
   },[])
@@ -152,7 +152,7 @@ function NotificationFeed() {
           const accent=item.isRead?theme.colors.border:theme.colors.accent
           return <View testID={`notification-row-${item.id}`} style={[styles.item, { backgroundColor:item.isRead?theme.colors.background:theme.colors.accentSoft,borderBottomColor:theme.colors.border,borderLeftColor:item.isRead?'transparent':theme.colors.accent }]}>
             <Pressable disabled={!!replying} accessibilityLabel={copy.actorLabel} onPress={event=>openNotification(item,event.timeStamp)} style={styles.avatarArea}>
-              {copy.system?<Image source={require('../../assets/images/icon.png')} accessibilityLabel="医务部" resizeMode="cover" style={styles.systemLogo}/>:<Avatar uid={item.actorUid} label={copy.actorLabel} size={36} uri={item.actorAvatarUrl}/>}
+              {copy.system?<MedicalDepartmentAvatar/>:<Avatar uid={item.actorUid} label={copy.actorLabel} size={36} uri={item.actorAvatarUrl}/>}
             </Pressable>
             <View style={styles.itemBody}>
               <Pressable accessibilityRole="button" disabled={!!replying} onPress={event=>openNotification(item,event.timeStamp)} style={({pressed})=>[styles.message,{opacity:pressed?0.78:1}]}>
@@ -179,6 +179,14 @@ function NotificationFeed() {
       </KeyboardAvoidingView>
       <NotificationPermissionDialog visible={permissionDialogVisible} onDone={()=>setPermissionDialogVisible(false)} />
     </Screen>
+}
+function MedicalDepartmentAvatar(){
+  const theme=useAppTheme()
+  const [loaded,setLoaded]=useState(false)
+  return <View accessibilityLabel="医务部" style={[styles.systemLogo,{backgroundColor:theme.colors.accentSoft,alignItems:'center',justifyContent:'center',overflow:'hidden'}]}>
+    {!loaded?<Text numberOfLines={1} style={{fontSize:9,fontWeight:'700',color:theme.colors.accent}}>医务部</Text>:null}
+    <Image source={require('../../assets/images/icon.png')} accessibilityIgnoresInvertColors resizeMode="cover" onLoad={()=>setLoaded(true)} onError={()=>setLoaded(false)} style={[StyleSheet.absoluteFill,{opacity:loaded?1:0}]}/>
+  </View>
 }
 const styles = StyleSheet.create({
   flex:{flex:1},list:{paddingBottom:20},emptyList:{flexGrow:1,paddingBottom:20},

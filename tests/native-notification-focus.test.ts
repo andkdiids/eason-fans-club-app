@@ -134,3 +134,8 @@ test('actual notification feed presses native deep-link, marks after confirmatio
  assert.equal(find('NotificationDirectReply').length,0)
  assert.doesNotMatch(texts(),/实际回复内容/)
 })
+
+test('acknowledging an already-read row still normalizes unread-first order',()=>{
+ const rows=[notice({id:'first',isRead:true}),notice({id:'unread',isRead:false}),notice({id:'older',isRead:true})]
+ assert.deepEqual(unreadNotificationOrder(settleDirectReplyRead(rows,'personal:first')).map(row=>row.id),['unread','first','older'])
+})
