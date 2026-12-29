@@ -577,7 +577,7 @@ function CreatePostOwner() {
       let abandoned = false
       let cleanedAssetId: string | undefined
       const discard = (id?: string) => {
-        if (id && id !== cleanedAssetId && generation === sessionGenerationRef.current) {
+        if (id && id !== cleanedAssetId && apiGeneration === apiClient.getSessionGeneration() && generation === sessionGenerationRef.current) {
           cleanedAssetId = id
           void livePhotoApi.cancel(id).catch(() => undefined)
         }

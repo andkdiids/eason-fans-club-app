@@ -14,7 +14,8 @@ const body = ts.transpileModule(source.slice(start,end) + '\nmodule.exports = up
 type NativeFixtureAttachment={id:string;uri:string;name:string;type:string;state:string;live?:unknown;remoteUrl?:string}
 const notice='未能讀取實況效果，已自動轉為普通圖片。'
 
-function fixture(status: 'READY'|'FAILED'|'TIMEOUT') {
+function fixture(status: 'READY'|'FAILED'|'TIMEOUT'|'SWITCH') {
+  let apiGeneration = 1
   const live = { requestId:'native-case', videoUri:'cache/clip.mp4', extracted:{coverUri:'cache/cover.heic',videoUri:'cache/clip.mp4'} }
   const input = { id:'p0',uri:'cache/cover.heic', name:'cover.heic',type:'image/heic',state:'ready',live }
   let rows:NativeFixtureAttachment[]=[input, {id:'other',uri:'cache/normal.jpg',name:'normal.jpg',type:'image/jpeg',state:'ready'}]
@@ -24,6 +25,7 @@ function fixture(status: 'READY'|'FAILED'|'TIMEOUT') {
   class FormData { append(_field:string, file:File) {staticFiles.push(file.uri)} }
   runInNewContext(body,{
     module, File, FormData,
+    apiClient:{getSessionGeneration:()=>apiGeneration},
     removedAttachments:{current:new Set()}, uploadingAttachments:{current:new Set()},
     mounted:{current:true},sessionGenerationRef:{current:1},staticLiveNoticeShown:{current:false},
     setAttachments:(fn:(before:NativeFixtureAttachment[])=>NativeFixtureAttachment[])=>{rows=fn(rows)},
@@ -34,7 +36,7 @@ function fixture(status: 'READY'|'FAILED'|'TIMEOUT') {
     prepareLivePhotoCover:async()=>({uri:'cache/normalized.jpg',temporaryUris:['cache/normalized.jpg']}),
     getUserFacingErrorMessage:(error:Error)=>error.message,
     livePhotoApi:{
-      upload:async()=>({asset:{id:'live-id'}}),
+      upload:async()=>{if(status==='SWITCH')apiGeneration++;return {asset:{id:'live-id'}}},
       waitUntilReady:async()=>{if(status!=='READY')throw new Error(status);return {id:'live-id'}},
       cancel:async(id:string)=>cancelled.push(id),
     },
@@ -67,4 +69,14 @@ test('native publisher keeps healthy Live Photos and publishes their marker with
   assert.ok(rows[0].live)
   assert.deepEqual(cancelled,[])
   assert.deepEqual(staticFiles,[])
+})
+
+test('native publisher refuses a late Live Photo result after an account switch without using the new session for cleanup or fallback', async () => {
+  const f=fixture('SWITCH')
+  await assert.rejects(f.upload(f.input), /Upload cancelled/)
+  const { rows,cancelled,staticFiles,notices }=f.result()
+  assert.equal(rows[0].remoteUrl,undefined)
+  assert.deepEqual(cancelled,[])
+  assert.deepEqual(staticFiles,[])
+  assert.deepEqual(notices,[])
 })
