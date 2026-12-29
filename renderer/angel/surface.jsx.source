@@ -5,34 +5,39 @@ const css=new Proxy({}, {get:(_,key)=>key})
 const audio={}
 const cdStyles=css
 const send=event=>window.ReactNativeWebView?.postMessage(JSON.stringify(event))
-// Only the offline native renderer forwards vertical rack gestures. Use screen
-// coordinates so moving the host while a finger is down cannot amplify travel.
-let activeTouch=null,panSerial=0,rackPanAllowed=false,suppressRackClickUntil=0
+// The offline stage already handles horizontal swipes using Pointer Events.
+// Route vertical swipes at that same event layer. Do not depend on the separate
+// TouchEvent stream (which Android WebView can cancel during a pointer drag).
+let activePointer=null,panSerial=0,rackPanAllowed=false,suppressRackClickUntil=0
 const rackTarget=target=>target instanceof Element&&!!target.closest('.rackPaint,.navigation')
-const endRackPan=()=>{
- if(activeTouch?.axis==='y'){
-   send({type:'rack-pan',phase:'end',id:activeTouch.id,translation:0})
+const endRackPan=event=>{
+ if(event&&activePointer&&event.pointerId!==activePointer.pointerId)return
+ if(activePointer?.axis==='y'){
+   send({type:'rack-pan',phase:'end',id:activePointer.id,translation:0})
    suppressRackClickUntil=performance.now()+350
  }
- activeTouch=null
+ activePointer=null
 }
-window.addEventListener('touchstart',event=>{
- if(activeTouch)endRackPan()
- if(!rackPanAllowed||event.touches.length!==1||!rackTarget(event.target))return
+window.addEventListener('pointerdown',event=>{
+ if(!event.isPrimary||event.button!==0||!rackPanAllowed||!rackTarget(event.target))return
+ if(activePointer)endRackPan()
  suppressRackClickUntil=0
- const t=event.touches[0]
- activeTouch={id:++panSerial,identifier:t.identifier,x:t.screenX,y:t.screenY,axis:null,last:0}
-},{capture:true,passive:true})
-window.addEventListener('touchmove',event=>{
- const state=activeTouch
- if(!state)return
- if(!rackPanAllowed||event.touches.length!==1){endRackPan();return}
- const t=Array.from(event.touches).find(touch=>touch.identifier===state.identifier)
- if(!t){endRackPan();return}
- const dx=t.screenX-state.x,dy=t.screenY-state.y
+ const target=event.target.closest('.rackPaint,.navigation')
+ activePointer={id:++panSerial,pointerId:event.pointerId,target,x:event.screenX,y:event.screenY,axis:null,last:0}
+},true)
+window.addEventListener('pointermove',event=>{
+ const state=activePointer
+ if(!state||state.pointerId!==event.pointerId)return
+ if(!rackPanAllowed){endRackPan();return}
+ const dx=event.screenX-state.x,dy=event.screenY-state.y
  if(!state.axis&&Math.max(Math.abs(dx),Math.abs(dy))>8){
    state.axis=Math.abs(dx)>Math.abs(dy)*1.17?'x':'y'
-   if(state.axis==='y')send({type:'rack-pan',phase:'begin',id:state.id,translation:0})
+   if(state.axis==='y'){
+     // The held pointer survives moving the native overlay; horizontal capture
+     // remains entirely the original stage's implementation.
+     try{state.target.setPointerCapture(event.pointerId)}catch{/* defensive */}
+     send({type:'rack-pan',phase:'begin',id:state.id,translation:0})
+   }
  }
  if(state.axis!=='y')return
  if(event.cancelable)event.preventDefault()
@@ -41,10 +46,10 @@ window.addEventListener('touchmove',event=>{
    state.last=translation
    send({type:'rack-pan',phase:'move',id:state.id,translation})
  }
-},{capture:true,passive:false})
-window.addEventListener('touchend',endRackPan,{capture:true,passive:true})
-window.addEventListener('touchcancel',endRackPan,{capture:true,passive:true})
-window.addEventListener('blur',endRackPan)
+},true)
+window.addEventListener('pointerup',endRackPan,true)
+window.addEventListener('pointercancel',endRackPan,true)
+window.addEventListener('blur',()=>endRackPan())
 window.addEventListener('click',event=>{if(rackTarget(event.target)&&performance.now()<suppressRackClickUntil){event.preventDefault();event.stopImmediatePropagation()}},true)
 const toImageVariantUrl=source=>source
 function Image({fill,unoptimized,src,...rest}){
