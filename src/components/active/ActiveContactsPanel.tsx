@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import * as Crypto from 'expo-crypto'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { completePostShareTask, type PostShareTask } from '@/src/lib/post-share-task'
 import { directMessagesApi } from '@/src/api/direct-messages'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -20,9 +21,10 @@ type ActiveContactsPanelProps = {
   active: boolean
   shareText?: string | null
   shareTitle?: string
+  shareTask?: PostShareTask | null
 }
 
-export function ActiveContactsPanel({ active, shareText, shareTitle = '分享内容' }: ActiveContactsPanelProps) {
+export function ActiveContactsPanel({ active, shareText, shareTitle = '分享内容', shareTask }: ActiveContactsPanelProps) {
   const theme = useAppTheme()
   const router = useRouter()
   const { status } = useAuth()
@@ -101,6 +103,8 @@ export function ActiveContactsPanel({ active, shareText, shareTitle = '分享内
 
   const openPrivateMessage = useCallback(async (friend: Friend) => {
     if (openingMessageRef.current) return
+    // A stale share route cannot send or credit a previous account's content.
+    if (shareTask && apiClient.getSessionGeneration() !== shareTask.generation) { router.back(); return }
     openingMessageRef.current = true
     setOpeningMessageFor(friend.id)
     try {
@@ -114,7 +118,10 @@ export function ActiveContactsPanel({ active, shareText, shareTitle = '分享内
           clientMessageId = Crypto.randomUUID()
           shareMessageIds.current.set(conversationId, clientMessageId)
         }
+        if (shareTask && apiClient.getSessionGeneration() !== shareTask.generation) return
         await directMessagesApi.sendText(conversationId, shareText, clientMessageId)
+        await completePostShareTask(shareTask ?? null)
+        if (shareTask && apiClient.getSessionGeneration() !== shareTask.generation) return
       }
       router.push({ pathname: '/messages/[conversationId]', params: {
         conversationId,
@@ -134,7 +141,7 @@ export function ActiveContactsPanel({ active, shareText, shareTitle = '分享内
       openingMessageRef.current = false
       setOpeningMessageFor(null)
     }
-  }, [router, shareText])
+  }, [router, shareText, shareTask])
 
   const moveToGroup = async (groupId: string | null) => {
     if (!groupTarget || groupBusy) return

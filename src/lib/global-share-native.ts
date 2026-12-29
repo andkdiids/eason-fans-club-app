@@ -1,4 +1,5 @@
 import { Platform, Share } from 'react-native'
+import { capturePostShareTask, completePostShareTask } from '@/src/lib/post-share-task'
 import * as Sharing from 'expo-sharing'
 import * as Clipboard from 'expo-clipboard'
 import { requireNativeModule } from 'expo-modules-core'
@@ -33,38 +34,47 @@ export async function openGlobalShareMenu(request: GlobalShareMenuRequest) {
 
 /** Used when a render/capture fails and the user chooses the accessible text-link fallback. */
 export async function shareGlobalText(target: GlobalShareTarget, source: ShareSource = 'app') {
+  const task = capturePostShareTask(target)
   const payload = buildGlobalSharePayload(target, source)
-  await Share.share({ title: payload.title, message: payload.message }, { dialogTitle: payload.title })
+  const result = await Share.share({ title: payload.title, message: payload.message }, { dialogTitle: payload.title })
+  if (result.action === Share.sharedAction) await completePostShareTask(task)
 }
 
 /** Text-only link sharing: Android receives ACTION_SEND text/plain with no image stream. */
 export async function shareGlobalLink(target: GlobalShareTarget) {
+  const task = capturePostShareTask(target)
   const link = buildGlobalShareLinkPayload(target)
   if (!link) throw new Error('此内容暂时没有可公开访问的网页链接。')
   if (Platform.OS === 'android') {
     const module = requireNativeModule<AndroidShareModule>('EcfcGlobalShare')
-    await module.shareTextLink(link.title, link.message)
+    // The Web contract counts successful native share-panel dispatch, not opening our in-app menu.
+    if (await module.shareTextLink(link.title, link.message)) await completePostShareTask(task)
     return
   }
-  await Share.share({ title: link.title, message: link.message }, { dialogTitle: link.title })
+  const result = await Share.share({ title: link.title, message: link.message }, { dialogTitle: link.title })
+  if (result.action === Share.sharedAction) await completePostShareTask(task)
 }
 
 export async function copyGlobalShareLink(target: GlobalShareTarget) {
+  const task = capturePostShareTask(target)
   const link = buildGlobalShareLinkPayload(target)
   if (!link) throw new Error('此内容暂时没有可公开访问的网页链接。')
-  await Clipboard.setStringAsync(link.canonicalUrl)
+  const copied = await Clipboard.setStringAsync(link.canonicalUrl)
+  if (copied) await completePostShareTask(task)
 }
 
 /** Share a locally rendered card. Android uses ACTION_SEND with a FileProvider URI and text. */
 export async function shareGlobalImage(uri: string, target: GlobalShareTarget, source: ShareSource = 'app') {
+  const task = capturePostShareTask(target)
   const payload = buildGlobalSharePayload(target, source)
   if (Platform.OS === 'android') {
     const module = requireNativeModule<AndroidShareModule>('EcfcGlobalShare')
-    await module.shareImage(uri, payload.title, payload.message)
+    if (await module.shareImage(uri, payload.title, payload.message)) await completePostShareTask(task)
     return
   }
   if (!(await Sharing.isAvailableAsync())) throw new Error('当前设备暂不支持分享文件。')
   await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: payload.title, UTI: 'public.png' })
+  await completePostShareTask(task)
 }
 
 /** Share entry points are routed through one card generator mounted at the app root. */
