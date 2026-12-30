@@ -60,6 +60,7 @@ export type Status = {
   enabled: boolean
   optedOut: boolean
   balance: number
+  heldBalance?: number
   remaining: number
   received: number
   attempts: number
@@ -108,7 +109,7 @@ const authenticated = { authenticated: true } as const
 export const SHUN_LETTER_MAX_LENGTH = 60
 
 export const shunMasterApi = {
-  status: () => apiClient.get<Status>(base + '/status', authenticated),
+  status: () => apiClient.get<Status>(base + '/status?view=web-v5', authenticated),
   records: ({ side, range, dateKey, cursor, windowAt, record }: {
     side: 'in' | 'out'
     range: ShunRange

@@ -1,24 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import Animated, { ReduceMotion, ZoomIn } from 'react-native-reanimated'
 import { Avatar } from '@/src/components/Avatar'
 import { shunMasterApi, type AttackCode, type ShunBox, type ShunFriend, type ShunHistoryRow, type ShunItemAction, type ShunItemCode } from '@/src/api/shun-master'
 import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { formatPublicUid } from '@/src/lib/user-identity'
+import { useAppTheme, type AppTheme } from '@/src/theme'
+import Svg, { Path } from 'react-native-svg'
 
-const gold = '#e6c27d'
-const ink = '#cdbd9c'
 const attackCodes: readonly string[] = ['TARGET_FRIEND', 'DOUBLE_AMOUNT', 'EXTRA_SUSPECT']
-const itemSymbols: Record<ShunItemCode, string> = {
-  EXTRA_ATTEMPT: '+', FRIEND_GIFT: '◇', TARGET_FRIEND: '◎', DOUBLE_AMOUNT: '×2',
-  EXTRA_SUSPECT: '☷', REVENGE: '↶', RETRY_CAPTURE: '↻',
+const itemIcons: Record<ShunItemCode, string> = {
+  EXTRA_ATTEMPT: 'M4 12h16m-6-6 6 6-6 6M4 7v10',
+  FRIEND_GIFT: 'M3 9h18v4H3zM5 13v8h14v-8M12 9v12m0-12C3 9 6 2 9 5l3 4c9 0 6-7 3-4z',
+  EXTRA_SUSPECT: 'M12 3v18M3 12h18M6 6l12 12M6 18 18 6m-6 1a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',
+  REVENGE: 'M20 5v7h-7m7 0-4-4a7 7 0 1 0 2 8',
+  TARGET_FRIEND: 'M12 2v4m0 12v4M2 12h4m12 0h4M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm0 5v4m-2-2h4',
+  DOUBLE_AMOUNT: 'M3 6h18v12H3zM3 10h18m-13 5h3m3 0h2',
+  RETRY_CAPTURE: 'M5 9a8 8 0 1 1 1 9M4 4v6h6m2-3v5l4 2',
+}
+function ItemIcon({ code, color }: { code: ShunItemCode; color: string }) {
+  return <Svg width={21} height={21} viewBox="0 0 24 24"><Path d={itemIcons[code] ?? 'M12 3l9 9-9 9-9-9z'} stroke={color} strokeWidth={1.65} fill="none" strokeLinecap="round" strokeLinejoin="round" /></Svg>
 }
 
 function Check({ checked }: { checked: boolean }) {
-  return <View style={[styles.check, checked && styles.checkSelected]}><Text style={{ color: checked ? '#211a11' : gold, fontWeight: '900', fontSize: 14 }}>{checked ? '✓' : ''}</Text></View>
+  const { colors } = useAppTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
+  return <View style={[styles.check, checked && styles.checkSelected]}><Text style={{ color: checked ? colors.surface : colors.accent, fontWeight: '900', fontSize: 14 }}>{checked ? '✓' : ''}</Text></View>
 }
 
 function BoxButton({ title, onPress, disabled = false }: { title: string; onPress: () => void; disabled?: boolean }) {
+  const { colors } = useAppTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.button, disabled && styles.disabled]}>
     <Text style={styles.accent}>{title}</Text>
   </Pressable>
@@ -46,7 +58,12 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
   const [query, setQuery] = useState('')
   const [guideOpen, setGuideOpen] = useState(false)
   const { height } = useWindowDimensions()
-  const compact = mode === 'attack'
+  const { colors } = useAppTheme()
+  const styles = useMemo(() => createStyles(colors), [colors])
+  const gold = colors.accent
+  const ink = colors.textMuted
+  const [confirmation, setConfirmation] = useState<{ title: string; message: string; action: () => void }>()
+  const close = () => { if (busy) return; if (confirmation) setConfirmation(undefined); else onClose() }
   const [target, setTarget] = useState<ShunFriend>()
   const [friends, setFriends] = useState<ShunFriend[]>([])
   const [history, setHistory] = useState<ShunHistoryRow[]>([])
@@ -101,7 +118,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
   const inStock = selectedItems.length === selected.length && selectedItems.every(item => item.enabled && item.available + item.pending > 0)
   const canSubmit = canTake && inStock && (selected.length === 0 || Boolean(combo))
   const confirm = (title: string, message: string, action: () => void) =>
-    Alert.alert(title, message, [{ text: '取消', style: 'cancel' }, { text: '确认', onPress: action }])
+    setConfirmation({ title, message, action })
   const action = (title: string, onPress: () => void, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled}
     onPress={onPress} style={[styles.button, (busy || disabled) && styles.disabled]}><Text style={styles.accent}>{title}</Text></Pressable>
   const settle = () => {
@@ -112,13 +129,13 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
       () => onAttack(selected, selected.includes('TARGET_FRIEND') ? target?.id : undefined))
   }
 
-  return <Modal transparent={compact} animationType={compact ? 'fade' : 'slide'} onRequestClose={busy ? undefined : onClose}>
-    <View style={compact ? styles.overlay : styles.fullscreen}>
-    {compact ? <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="关闭道具选择" disabled={busy} onPress={onClose} /> : null}
-    <View style={[styles.page, compact && { ...styles.popup, maxHeight: height * 0.80 }]}>
+  return <Modal transparent animationType="fade" onRequestClose={close}>
+    <View style={styles.overlay}>
+    <Pressable style={StyleSheet.absoluteFill} accessibilityLabel="关闭道具选择" disabled={busy} onPress={close} />
+    <View style={[styles.page, styles.popup, { maxHeight: height * 0.77 }]}>
       <View style={styles.header}>
         <Text style={styles.title}>{tab === 'history' ? '道具记录' : tab === 'friends' ? '任我顺 · 选择好友' : tab === 'attack' ? '顺取道具组合' : '百宝箱'}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="关闭百宝箱" disabled={busy} onPress={onClose} style={styles.close}><Text style={styles.title}>×</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭百宝箱" disabled={busy} onPress={close} style={styles.close}><Text style={styles.title}>×</Text></Pressable>
       </View>
       {error || loadError ? <Text accessibilityRole="alert" style={styles.error}>{error || loadError}</Text> : null}
       {feedback ? <Animated.Text entering={ZoomIn.duration(220).reduceMotion(ReduceMotion.System)} accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Animated.Text> : null}
@@ -128,7 +145,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
       {tab === 'friends' ? <>
         <TextInput accessibilityLabel="搜索好友" placeholder="昵称、UID、好友 ID 或备注" placeholderTextColor={ink} value={query}
           onChangeText={value => { generation.current++; setCursor(null); setQuery(value); setFriends([]); setTarget(undefined) }} maxLength={50} style={styles.search} autoCorrect={false} />
-        <FlatList style={compact ? { maxHeight: height * 0.42, flexGrow: 0 } : undefined} data={friends} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
+        <FlatList style={{ maxHeight: height * 0.42, flexGrow: 0, flexShrink: 1 }} data={friends} keyExtractor={row => row.id} keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={gold} />}
           ListEmptyComponent={!loading ? <Text style={styles.copy}>没有符合条件的好友。对方可能已达到今天的被顺取额度，或不满足当前顺取条件。</Text> : null}
           renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityState={{ selected: target?.id === item.id }} onPress={() => setTarget(item)} style={styles.friend}>
@@ -141,7 +158,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
         {action('确认目标并顺取', settle, !target || !canSubmit)}
         {action('返回道具组合', () => setTab('attack'))}
       </> : tab === 'history' ? <>
-        <FlatList data={history} keyExtractor={row => row.id}
+        <FlatList style={{ maxHeight: height * 0.59, flexGrow: 0, flexShrink: 1 }} data={history} keyExtractor={row => row.id}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={gold} />}
           ListEmptyComponent={!loading ? <Text style={styles.copy}>暂无道具记录</Text> : null}
           renderItem={({ item }) => <View style={styles.card}>
@@ -154,7 +171,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
           ListFooterComponent={cursor ? <BoxButton title="加载更多" disabled={loading || busy} onPress={() => void load(cursor)} />
             : loadError ? <BoxButton title="重试" disabled={loading || busy} onPress={() => void load()} /> : null} />
         {action('返回百宝箱', () => setTab('items'))}
-      </> : <ScrollView style={compact ? { flexGrow: 0, flexShrink: 1 } : undefined} contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading}
+      </> : <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading}
         onRefresh={() => { setLoading(true); void onRefresh().finally(() => setLoading(false)) }} tintColor={gold} />}>
         {tab === 'attack' ? <>
           <Pressable accessibilityRole="checkbox" accessibilityLabel="不使用道具" accessibilityState={{ checked: selected.length === 0, disabled: busy }}
@@ -168,7 +185,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
               disabled={busy || (!checked && (!item.enabled || item.available + item.pending < 1))}
               onPress={() => { if (code === 'TARGET_FRIEND') setTarget(undefined); setSelected(previous => previous.includes(code) ? previous.filter(value => value !== code) : [...previous, code]) }}
               style={[styles.optionRow, checked && styles.optionSelected]}>
-              <Check checked={checked} /><View style={styles.fill}>
+              <Check checked={checked} /><ItemIcon code={code} color={gold} /><View style={styles.fill}>
                 <Text style={styles.accent}>{item.name} · 可用 {item.available}{item.pending ? ' · 已预备 ' + item.pending : ''}</Text>
                 <Text style={styles.copy}>{item.description}</Text>
               </View>
@@ -192,7 +209,7 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
           </View> : null}
           {!box ? action('重试加载库存', () => void onRefresh()) : null}
           {items.map(item => <View key={item.code} style={styles.card}>
-            <View style={styles.headingRow}><View style={styles.itemSymbol}><Text style={styles.accent}>{itemSymbols[item.code] || '◇'}</Text></View>
+            <View style={styles.headingRow}><View style={styles.itemSymbol}><ItemIcon code={item.code} color={gold} /></View>
               <View style={styles.fill}><Text style={styles.accent}>{item.name} · {item.rarity}</Text>
                 <Text style={styles.copy}>可用 {item.available}{item.pending ? ' · 已预备 ' + item.pending : ''}{item.enabled ? '' : ' · 暂未开放'}</Text></View>
             </View>
@@ -208,34 +225,36 @@ export function ShunTreasureBox({ box, mode, busy, error, feedback, canTake, ret
           {box?.enabled ? action('道具记录', () => setTab('history')) : null}
         </>}
       </ScrollView>}
+      {confirmation ? <View style={styles.confirmOverlay}><Pressable style={StyleSheet.absoluteFill} accessibilityLabel="取消确认" onPress={() => setConfirmation(undefined)} /><View style={styles.confirmCard}><Text style={styles.title}>{confirmation.title}</Text><Text style={styles.copy}>{confirmation.message}</Text><View style={styles.actions}>{action('取消', () => setConfirmation(undefined))}{action('确认', () => { const pending = confirmation; setConfirmation(undefined); pending.action() })}</View></View></View> : null}
     </View></View>
   </Modal>
 }
 
-const styles = StyleSheet.create({
-  fullscreen: { flex: 1 },
-  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 18, backgroundColor: 'rgba(0,0,0,0.52)' },
-  page: { flex: 1, backgroundColor: '#211a11', paddingTop: 40, paddingBottom: 16, paddingHorizontal: 12 },
-  popup: { flex: 0, width: '100%', maxWidth: 400, borderRadius: 14, borderColor: '#8e6c38', borderWidth: 1, paddingTop: 8, paddingBottom: 12, paddingHorizontal: 12 },
-  optionRow: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 9, padding: 9, borderRadius: 8, borderWidth: 1, borderColor: '#6c512e' },
-  optionSelected: { borderColor: gold, backgroundColor: '#332819' },
-  check: { width: 21, height: 21, borderRadius: 5, borderWidth: 1, borderColor: gold, alignItems: 'center', justifyContent: 'center' },
-  checkSelected: { backgroundColor: gold },
+function createStyles(colors: AppTheme['colors']) { return StyleSheet.create({
+  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 18, backgroundColor: colors.overlay },
+  page: { backgroundColor: colors.surface, paddingBottom: 10, paddingHorizontal: 12, overflow: 'hidden' },
+  popup: { flex: 0, width: '100%', maxWidth: 420, borderRadius: 14, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, paddingTop: 4, paddingBottom: 10, paddingHorizontal: 12 },
+  confirmOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', padding: 12, backgroundColor: colors.overlay },
+  confirmCard: { backgroundColor: colors.surface, padding: 14, gap: 10, borderRadius: 12, width: '100%', borderColor: colors.border, borderWidth: 1 },
+  optionRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 9, padding: 9, borderRadius: 8, borderWidth: 1, borderColor: colors.border },
+  optionSelected: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  check: { width: 21, height: 21, borderRadius: 5, borderWidth: 1, borderColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  checkSelected: { backgroundColor: colors.accent },
   headingRow: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'space-between' },
-  itemSymbol: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#8e6c38', borderRadius: 8 },
+  itemSymbol: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 20, fontWeight: '700', color: gold },
-  list: { gap: 6, paddingBottom: 8 },
-  accent: { fontSize: 14, fontWeight: '600', color: gold },
-  copy: { color: ink, lineHeight: 18, fontSize: 12 },
-  error: { color: '#ffb2a3', marginBottom: 8 },
-  feedback: { color: gold, fontSize: 17, paddingVertical: 8, textAlign: 'center' },
-  button: { alignSelf: 'center', paddingHorizontal: 12, minHeight: 42, justifyContent: 'center', borderRadius: 8, borderColor: '#8e6c38', borderWidth: 1, marginVertical: 2 },
+  title: { fontSize: 17, fontWeight: '700', color: colors.text },
+  list: { gap: 5, paddingBottom: 6 },
+  accent: { fontSize: 13, fontWeight: '600', color: colors.text },
+  copy: { color: colors.textMuted, lineHeight: 16, fontSize: 12 },
+  error: { color: colors.danger, marginBottom: 5 },
+  feedback: { color: colors.success, fontSize: 14, paddingVertical: 5, textAlign: 'center' },
+  button: { alignSelf: 'center', paddingHorizontal: 12, minHeight: 38, justifyContent: 'center', borderRadius: 8, borderColor: colors.border, borderWidth: 1, marginVertical: 2 },
   disabled: { opacity: 0.48 },
-  card: { borderRadius: 9, borderColor: '#6c512e', borderWidth: 1, padding: 9, gap: 4, marginBottom: 1 },
-  search: { borderColor: '#8e6c38', borderWidth: 1, borderRadius: 12, color: gold, paddingHorizontal: 12, minHeight: 44, marginBottom: 8 },
+  card: { borderRadius: 8, borderColor: colors.border, backgroundColor: colors.surfaceMuted, borderWidth: StyleSheet.hairlineWidth, padding: 8, gap: 3, marginBottom: 1 },
+  search: { borderColor: colors.border, borderWidth: 1, borderRadius: 12, color: colors.text, paddingHorizontal: 12, minHeight: 44, marginBottom: 8 },
   friend: { flexDirection: 'row', gap: 10, alignItems: 'center', padding: 10 },
-  fill: { flex: 1 },
-})
+  fill: { flex: 1, minWidth: 0 },
+}) }
