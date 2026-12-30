@@ -156,7 +156,9 @@ test('collection management is persistent API-backed and add-to-collection only 
     'PATCH /api/posts/post-1/profile-group {"groupId":null,"expectedGroupId":"g1"} auth=true',
   ])
   assert.match(postDetail, /post\.author\.id === user\?\.id/)
-  assert.match(postDetail, /accessibilityLabel="加入合集"/)
+  assert.match(postDetail, /testID="post-detail-menu-trigger"/)
+  assert.match(postDetail, /canAddToCollection \? <MenuAction label="加入合集"/)
+  assert.doesNotMatch(postDetail, /accessibilityLabel="加入合集"/)
   assert.match(postDetail, /postsApi\.setFavorite\(post\.id, !Boolean\(post\.favoritedByMe\)\)/)
   assert.match(collectionActions, /createPostCollection\(trimmed\)/)
   assert.match(collectionActions, /addPostToCollection\(response\.group\.id, postId\)/)
