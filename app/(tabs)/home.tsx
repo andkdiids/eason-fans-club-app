@@ -1,6 +1,6 @@
 import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import Svg, { Circle, Path } from 'react-native-svg'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
@@ -14,6 +14,8 @@ import { canLoadAuthenticatedData } from '@/src/auth/lifecycle'
 import { ErrorView } from '@/src/components/ErrorView'
 import { AppHeader } from '@/src/components/AppHeader'
 import { Avatar } from '@/src/components/Avatar'
+import { AccountSwitcherSheet } from '@/src/components/AccountSwitcherSheet'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useEcenterCenter } from '@/src/components/EcenterSheet'
 import { HomeHeroCarousel } from '@/src/components/HomeHeroCarousel'
 import { Screen } from '@/src/components/Screen'
@@ -75,9 +77,13 @@ export default function HomeScreen() {
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
   const [points, setPoints] = useState<PointsToday | null>(null)
+  const [accountMenu, setAccountMenu] = useState(false)
+  const [accountSwitcher, setAccountSwitcher] = useState(false)
+  const safeInsets = useSafeAreaInsets()
+  useEffect(() => { setAccountMenu(false); setAccountSwitcher(false) }, [user?.id])
   const [checkinPending, setCheckinPending] = useState(false)
   const [prescriptionPending, setPrescriptionPending] = useState(false)
-  useNativePopupBlocker(checkinPending||prescriptionPending)
+  useNativePopupBlocker(checkinPending||prescriptionPending||accountMenu||accountSwitcher)
   const [checkinError, setCheckinError] = useState<string | null>(null)
   const [prescriptionError, setPrescriptionError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -88,6 +94,8 @@ export default function HomeScreen() {
     setHomeFocused(true)
     return () => {
       setHomeFocused(false)
+      setAccountMenu(false)
+      setAccountSwitcher(false)
       dismissEcenter()
     }
   }, [dismissEcenter, setHomeFocused]))
@@ -298,7 +306,7 @@ export default function HomeScreen() {
             >
               <Animated.View style={[styles.themeIconSlot, themeButtonFeedbackStyle]}><ThemeToggleGlyph isDark={theme.isDark} color={theme.colors.textMuted} /></Animated.View>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`打开${identity.nickname}的个人资料，${identity.uidLabel}`} onPress={() => router.push('/profile')} style={styles.headerAvatar} testID="home-profile-link">
+            <Pressable accessibilityRole="button" accessibilityLabel={`打开${identity.nickname}的个人资料，${identity.uidLabel}`} accessibilityState={{ expanded: accountMenu }} onPress={() => setAccountMenu(true)} style={styles.headerAvatar} testID="home-profile-link">
               <Avatar uid={user?.uid} uri={identity.avatarUrl} label={identity.nickname} size={32} />
               <View style={styles.headerIdentityCopy}>
                 <Text numberOfLines={1} style={[styles.headerNickname, { color: theme.colors.text }]} testID="home-user-nickname">{identity.nickname}</Text>
@@ -345,17 +353,33 @@ export default function HomeScreen() {
 
       {errorMessage ? <View style={styles.error}><Text style={[styles.errorText, { color: theme.colors.danger }]}>{errorMessage}</Text><Pressable onPress={() => void load(true)}><Text style={[styles.retry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
     </ScrollView>
+    <Modal visible={accountMenu} transparent statusBarTranslucent animationType="fade" onRequestClose={() => setAccountMenu(false)}>
+      <Pressable accessibilityLabel="关闭首页账号菜单" onPress={() => setAccountMenu(false)} style={[styles.accountScrim, { backgroundColor: theme.colors.modalScrim }]}>
+        <Pressable onPress={event => event.stopPropagation()} style={[styles.accountMenu, { top: safeInsets.top + 52, backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+          {[
+            { label: '个人主页', action: () => router.push('/profile') },
+            { label: '编辑资料', action: () => router.push('/profile-edit') },
+            { label: '切换账号', action: () => setAccountSwitcher(true) },
+            { label: '设置', action: () => router.push('/profile-settings') },
+          ].map((option,index) => <Pressable key={option.label} accessibilityRole="button" onPress={() => { setAccountMenu(false); option.action() }} style={[styles.accountMenuRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border }]}><Text style={{ color: theme.colors.text, fontWeight: '600' }}>{option.label}</Text></Pressable>)}
+        </Pressable>
+      </Pressable>
+    </Modal>
+    <AccountSwitcherSheet visible={accountSwitcher} onClose={() => setAccountSwitcher(false)} />
   </Screen>
 }
 
 const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 680, alignSelf: 'center', padding: 16, paddingBottom: 36 },
   header: { paddingTop: 4, paddingBottom: 12 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, flexShrink: 0 },
   headerActionButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   themeIconSlot: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
-  headerAvatar: { width: 114, minWidth: 96, height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', flexShrink: 1, gap: 7 },
-  headerIdentityCopy: { flex: 1, minWidth: 0, justifyContent: 'center' },
+  headerAvatar: { maxWidth: 116, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', flexShrink: 1, gap: 5 },
+  headerIdentityCopy: { flexShrink: 1, minWidth: 0, maxWidth: 79, justifyContent: 'center' },
+  accountScrim: { flex: 1 },
+  accountMenu: { position: 'absolute', right: 16, width: 148, borderWidth: 1, borderRadius: 8, overflow: 'hidden', elevation: 4 },
+  accountMenuRow: { minHeight: 45, paddingHorizontal: 15, justifyContent: 'center' },
   headerNickname: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   headerUid: { fontSize: 10, lineHeight: 13, marginTop: 1 },
   sectionHead: { marginTop: 19, marginBottom: 9, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },

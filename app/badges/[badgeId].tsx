@@ -82,12 +82,12 @@ export default function BadgeDetailScreen() {
 
   return (
     <Screen edges={['top']}>
-      <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>勋章详情</Text><View style={styles.topSpacer} /></View>
+      <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>勋章详情</Text>{badge.status === 'OBTAINED' && badge.visibility === 'PUBLIC' && user ? <GlobalShareButton paperPlane target={{ kind: 'badge', name: badge.name, rarityLabel: getBadgeRarityLabel(badge.rarity), uid: user.uid, ownerName: user.nickname, imageUrl: badge.imageUrl }} accessibilityLabel="分享我的勋章" /> : <View style={styles.topSpacer} />}</View>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={[styles.hero, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
           <BadgeDetailImage badge={badge} size={112} />
           <Text style={[styles.name, { color: theme.colors.text }]}>{badge.name}</Text>
-          {badge.status === 'OBTAINED' && badge.visibility === 'PUBLIC' && user ? <GlobalShareButton target={{ kind: 'badge', name: badge.name, rarityLabel: getBadgeRarityLabel(badge.rarity), uid: user.uid, ownerName: user.nickname, imageUrl: badge.imageUrl }} accessibilityLabel="分享公开勋章" /> : null}
+
           <Text style={[styles.status, { color: badge.status === 'OBTAINED' ? theme.colors.success : theme.colors.textMuted }]}>{badgeStatusLabel(badge)}</Text>
           {actionAvailable ? <Pressable accessibilityRole="button" disabled={pending} onPress={() => void toggleEquip()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: pending ? 0.55 : 1 }]}><Text style={styles.primaryText}>{pending ? '处理中…' : badge.isEquipped ? '取消佩戴' : '佩戴勋章'}</Text></Pressable> : badge.status === 'OBTAINED' && !badge.isWearable ? <Text style={[styles.unavailable, { color: theme.colors.textMuted }]}>此勋章不可佩戴</Text> : null}
         </View>

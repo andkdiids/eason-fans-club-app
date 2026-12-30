@@ -1,10 +1,13 @@
 import { useCallback, useState } from 'react'
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
+import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useReducedMotion } from 'react-native-reanimated'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
 import { badgeSeriesProgressUi } from '@/src/lib/badge-series-progress'
 import { getUserFacingErrorMessage } from '@/src/api/client'
-import { BadgeCard } from '@/src/components/BadgeCard'
+import { BadgeGalleryCard, OwnedBadgeViewer } from '@/src/components/angel-gift/BadgeMaterial'
+import { useAngelGiftMotion } from '@/src/components/angel-gift/useAngelGiftMotion'
+import { badgeGalleryDisplay } from '@/src/lib/badges'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
@@ -17,12 +20,17 @@ export default function BadgeSeriesScreen() {
   const router = useRouter()
   const { seriesId } = useLocalSearchParams<{ seriesId: string }>()
   const [data, setData] = useState<BadgeSeriesResponse | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const { width, fontScale } = useWindowDimensions()
+  const reduced = Boolean(useReducedMotion())
+  const motion = useAngelGiftMotion(false, reduced, Boolean(selectedId), Boolean(selectedId))
   const [loading, setLoading] = useState(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     if (!seriesId || Array.isArray(seriesId)) return
     setLoading(true)
+    setSelectedId(null)
     setErrorMessage(null)
     try {
       setData(await badgesApi.series(seriesId))
@@ -42,6 +50,10 @@ export default function BadgeSeriesScreen() {
   if (!data) return <Screen><ErrorView title="系列不可见" message="这个勋章系列不存在或当前账号无权查看。" onRetry={() => void load()} /></Screen>
 
   const progress = badgeSeriesProgressUi(data)
+  const columns = width >= 360 && fontScale < 1.2 ? 3 : 2
+  const cardWidth = Math.max(1, (Math.min(width, 680) - 32 - (columns - 1) * 8) / columns)
+  const selected = data.items.find(item => item.id === selectedId)
+  const selectedDisplay = selected ? badgeGalleryDisplay(selected) : null
   const header = (
     <View>
       <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>勋章系列</Text><View style={styles.topSpacer} /></View>
@@ -62,13 +74,21 @@ export default function BadgeSeriesScreen() {
       <FlatList
         contentContainerStyle={styles.list}
         data={data.items}
+        numColumns={columns}
+        key={'series-grid-' + columns}
+        columnWrapperStyle={{ gap: 8 }}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={header}
         ListEmptyComponent={<Text style={[styles.empty, { color: theme.colors.textMuted }]}>当前系列没有可见成员</Text>}
         ListFooterComponent={<View style={styles.footer}><Text style={[styles.footerText, { color: theme.colors.textMuted }]}>查看系列完成进度与成员可见范围。</Text></View>}
         ItemSeparatorComponent={() => <View style={{ height: 5 }} />}
-        renderItem={({ item }) => <BadgeCard compact badge={item} onPress={() => router.push({ pathname: '/badges/[badgeId]', params: { badgeId: item.id } })} />}
+        renderItem={({ item }) => {
+          const display = badgeGalleryDisplay(item)
+          return <BadgeGalleryCard badge={display.badge} width={cardWidth} compact={columns === 3} active={false} quality={2} clock={motion.clock} reduced={reduced} allowUnownedPress={!display.badge.isOwned && display.canOpenDetails} allowHiddenPress statusLabel={display.statusLabel} onPress={() => setSelectedId(item.id)} />
+        }}
       />
+      {selected && selectedDisplay ? <OwnedBadgeViewer badge={selectedDisplay.badge} reduced={reduced} enabled={motion.sensorActive} clock={motion.clock} statusLabel={selectedDisplay.statusLabel} description={selectedDisplay.description} onClose={() => setSelectedId(null)}
+        controls={selectedDisplay.canOpenDetails ? <Pressable accessibilityRole="button" accessibilityLabel="查看勋章详情" style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }} onPress={() => { setSelectedId(null); router.push({ pathname: '/badges/[badgeId]', params: { badgeId: selected.id } }) }}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>查看详情</Text></Pressable> : null} /> : null}
     </Screen>
   )
 }

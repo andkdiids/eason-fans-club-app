@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { appendPlazaPinnedPosts, orderPlazaPinnedPosts, plazaPinLabel, plazaPinRank, plazaPostPinned, refreshPlazaPinnedPosts } from '../src/lib/plaza-pinned'
+import { appendPlazaPinnedPosts, orderPlazaPinnedPosts, plazaPinLabel, plazaPinRank, plazaPinMasonryGroup, plazaPostPinned, refreshPlazaPinnedPosts } from '../src/lib/plaza-pinned'
 import { createMasonryBands, splitMasonryColumns } from '../src/lib/masonry'
 import { mergeRefreshedPlazaPosts, findMasonryScrollAnchor, resolveMasonryScrollAnchorOffset } from '../src/lib/plaza-refresh'
 
@@ -75,4 +75,14 @@ test('ordinary-only group keeps existing shortest-column layout and sequence',()
   assert.deepEqual(grouped,original)
   assert.deepEqual(createMasonryBands(grouped,p=>p.measured,p=>p.id,60,12,plazaPinRank),createMasonryBands(original,p=>p.measured,p=>p.id,60,12))
   assert.ok(posts.every(p=>!plazaPostPinned(p)))
+})
+
+test('manual and activity pin cards fill the same pin region without letting normal posts cross it',()=>{
+ const input=orderPlazaPinnedPosts([pin('p1',120,120),pin('p2',120,120),pin('p3',120,120),activity('event',120,120),normal('next',120,120)])
+ const columns=splitMasonryColumns(input,p=>p.estimate,10,plazaPinMasonryGroup)
+ const bands=createMasonryBands(columns,p=>p.measured,p=>p.id,500,10,plazaPinMasonryGroup)
+ const positions=bands.flatMap((band)=>band.placements.map(p=>({id:p.key,top:band.index*500+p.top,height:p.height})))
+ const p3=positions.find(p=>p.id==='p3')!,event=positions.find(p=>p.id==='event')!,next=positions.find(p=>p.id==='next')!
+ assert.equal(p3.top,event.top)
+ assert.ok(next.top>=Math.max(p3.top+p3.height,event.top+event.height)+10)
 })

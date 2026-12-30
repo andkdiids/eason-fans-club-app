@@ -89,7 +89,8 @@ test('angle wrap stays continuous, orientation changes remap tilt, and the badge
   assert.doesNotMatch(material, /rotateZ|Gesture\.Rotation|touchRotation|quaternion|matrix:/i)
   assert.match(material, /resolveBadgeTilt\(reference\.value, angles, orientation\)/)
   assert.match(material, /resolveBadgeDragTilt\(/)
-  assert.match(material, /Gesture\.Simultaneous\(pan, pinch, doubleTap\)/)
+  assert.match(material, /Gesture\.Simultaneous\(pan, pinch\)/)
+  assert.doesNotMatch(material, /Gesture\.Tap\(\)\.numberOfTaps\(2\)/)
 })
 
 test('sensor lifecycle pauses outside foreground, resumes with a fresh reference and removes both listeners', () => {

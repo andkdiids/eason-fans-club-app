@@ -12,6 +12,7 @@ import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
 import { useBadgeImageUri, useBadgeSkiaImage } from './useBadgeImage'
 import { usePublicBadgeMotion } from './usePublicBadgeMotion'
+import { resolveMediaUrl } from '@/src/lib/media-url'
 import { publicDirectBadgeGif } from '@/src/lib/badge-motion-poster'
 
 type ArtworkProps = {
@@ -90,8 +91,10 @@ function BadgeSparkles({ size, clock, rotateX, rotateY }: { size: number; clock?
 function GalleryBadgeArtwork({ id, imageUrl, size, accessibilityLabel, onReady, onLoadError }: ArtworkProps) {
   const { uri, error, retry, diskHit, bytes, elapsedMs } = useBadgeImageUri(imageUrl)
   const [nativeError, setNativeError] = useState(false)
+  const [directFallback, setDirectFallback] = useState(false)
+  const sourceUri = directFallback || error ? resolveMediaUrl(imageUrl) : uri
   const startedAt = useRef(0)
-  useEffect(() => { setNativeError(false) }, [uri])
+  useEffect(() => { setNativeError(false); setDirectFallback(false) }, [imageUrl, uri])
   useEffect(() => {
     if (uri || !imageUrl || error || nativeError) onReady?.()
     if (error || nativeError) onLoadError?.(new Error('Badge image could not be loaded.'))
@@ -99,11 +102,12 @@ function GalleryBadgeArtwork({ id, imageUrl, size, accessibilityLabel, onReady, 
   const retryImage = (event: { stopPropagation?: () => void }) => {
     event.stopPropagation?.()
     setNativeError(false)
+    setDirectFallback(false)
     retry()
   }
   return <View style={{ width: size, height: size }}>
-    {uri && !nativeError ? <Image
-      source={{ uri }}
+    {sourceUri && !nativeError ? <Image
+      source={{ uri: sourceUri }}
       style={StyleSheet.absoluteFill}
       resizeMode="contain"
       resizeMethod="resize"
@@ -111,7 +115,10 @@ function GalleryBadgeArtwork({ id, imageUrl, size, accessibilityLabel, onReady, 
       accessibilityLabel={accessibilityLabel || `${id} 勋章图案`}
       onLoadStart={() => { startedAt.current = performance.now() }}
       onLoad={() => { if (__DEV__) console.debug('[AngelGiftBadgeDisplay]', JSON.stringify({ cache: diskHit ? 'disk' : 'download', bytes, resolveMs: elapsedMs, displayMs: Math.round(performance.now() - startedAt.current) })) }}
-      onError={() => setNativeError(true)}
+      onError={() => {
+        if (!directFallback && !error && resolveMediaUrl(imageUrl) !== sourceUri) setDirectFallback(true)
+        else setNativeError(true)
+      }}
     /> : <View style={styles.placeholder}>
       <Text style={styles.placeholderGlyph}>✧</Text>
       {imageUrl && (error || nativeError) ? <>
@@ -124,7 +131,7 @@ function GalleryBadgeArtwork({ id, imageUrl, size, accessibilityLabel, onReady, 
 
 function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, reduced, active = true, motion = false, onReady, onLoadError, ...props }: ArtworkProps) {
   const { image, error, retry } = useBadgeSkiaImage(imageUrl, mode === 'reveal' ? 'result' : 'visible')
-  const allowMotion = owned && active && motion && !reduced && size > 1 && mode !== 'gallery'
+  const allowMotion = owned && active && motion && size > 1 && mode !== 'gallery'
   const direct = allowMotion ? publicDirectBadgeGif(imageUrl) : undefined
   const motionUri = usePublicBadgeMotion(id, allowMotion && !direct) ?? direct
   const [loadedMotion, setLoadedMotion] = useState<string>()
@@ -333,11 +340,8 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
   }).onEnd(() => {
     if (zoom.value <= 1.02) { zoom.value = withSpring(1); panX.value = withSpring(0); panY.value = withSpring(0) }
   })
-  const doubleTap = Gesture.Tap().numberOfTaps(2).requireExternalGestureToFail(closeTap).onEnd(() => {
-    if (zoom.value > 1.05) { zoom.value = withSpring(1); panX.value = withSpring(0); panY.value = withSpring(0) }
-    else zoom.value = withSpring(1.7)
-  })
-  const gestures = useMemo(() => Gesture.Simultaneous(pan, pinch, doubleTap), [doubleTap, pan, pinch])
+  // Double taps are not a zoom command on the collector card.
+  const gestures = useMemo(() => Gesture.Simultaneous(pan, pinch), [pan, pinch])
   const cardTransform = useAnimatedStyle(() => ({ transform: [
     { perspective: 1100 }, { translateX: panX.value }, { translateY: panY.value },
     { rotateX: `${rotateX.value}deg` }, { rotateY: `${rotateY.value}deg` }, { scale: zoom.value },

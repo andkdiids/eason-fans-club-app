@@ -15,6 +15,27 @@ const metrics: CacheMetrics = { diskHits: 0, downloads: 0, duplicateRequests: 0,
 const uriHashes = new Map<string, Promise<string>>()
 const pendingFiles = new Map<string, Promise<ResolvedBadgeImage>>()
 const fileUseOrder = new Map<string, number>()
+const retainedSources = new Map<string, number>()
+const sourceFiles = new Map<string, string>()
+const downloadingFiles = new Set<string>()
+
+/** A mounted native Image or pending Skia decode may still open its file. */
+export function retainBadgeImageSource(uri: string) {
+  retainedSources.set(uri, (retainedSources.get(uri) ?? 0) + 1)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const count = (retainedSources.get(uri) ?? 1) - 1
+    if (count > 0) retainedSources.set(uri, count)
+    else retainedSources.delete(uri)
+  }
+}
+function protectedFileUris() {
+  const protectedUris = new Set(downloadingFiles)
+  for (const source of retainedSources.keys()) { const file = sourceFiles.get(source); if (file) protectedUris.add(file) }
+  return protectedUris
+}
 const decodedImages = new AsyncResourceCache<SkImage>(8, 500)
 const downloadQueue: { priority: number; sequence: number; run: () => void }[] = []
 let activeDownloads = 0
@@ -64,13 +85,15 @@ async function pruneDiskCache(directory: Directory, keepUri: string) {
       const info = file.info()
       return { file, size: info.size ?? 0, used: fileUseOrder.get(file.uri) ?? info.modificationTime ?? 0 }
     }).filter((entry) => entry.size > 0)
+    const protectedUris = protectedFileUris()
     let totalBytes = entries.reduce((sum, entry) => sum + entry.size, 0)
     let totalFiles = entries.length
     for (const entry of entries.sort((left, right) => left.used - right.used)) {
       if (totalFiles <= MAX_DISK_FILES && totalBytes <= MAX_DISK_BYTES) break
-      if (entry.file.uri === keepUri) continue
+      if (entry.file.uri === keepUri || protectedUris.has(entry.file.uri)) continue
       entry.file.delete()
       fileUseOrder.delete(entry.file.uri)
+      for (const [source, file] of sourceFiles) if (file === entry.file.uri) sourceFiles.delete(source)
       totalFiles -= 1
       totalBytes -= entry.size
     }
@@ -82,7 +105,7 @@ async function pruneDiskCache(directory: Directory, keepUri: string) {
 export async function resolveBadgeImageUri(uri: string, priority: 'result' | 'visible' = 'visible', forceRefresh = false): Promise<ResolvedBadgeImage> {
   const startedAt = performance.now()
   if (!/^https:\/\//i.test(uri)) return { uri, bytes: 0, diskHit: true, elapsedMs: 0 }
-  if (forceRefresh) pendingFiles.delete(uri)
+  // Coalesce even a retry with an in-flight writer of the same file.
   const existing = pendingFiles.get(uri)
   if (existing) {
     metrics.duplicateRequests += 1
@@ -94,28 +117,30 @@ export async function resolveBadgeImageUri(uri: string, priority: 'result' | 'vi
     const directory = await cacheDirectory()
     const hash = await uriHash(uri)
     const file = new File(directory, `${hash}.png`)
+    sourceFiles.set(uri, file.uri)
     if (!forceRefresh && file.exists) {
       const info = file.info()
       if ((info.size ?? 0) > 0) {
         metrics.diskHits += 1
-        fileUseOrder.set(file.uri, ++queueSequence)
+        fileUseOrder.set(file.uri, Date.now())
         return { uri: file.uri, bytes: info.size ?? 0, diskHit: true, elapsedMs: Math.round(performance.now() - startedAt) }
       }
       try { file.delete() } catch { /* Retry a corrupt or partial cache file below. */ }
     }
 
     metrics.downloads += 1
+    downloadingFiles.add(file.uri)
     try {
       const downloaded = await File.downloadFileAsync(uri, file, { idempotent: true })
       const info = downloaded.info()
       if (!downloaded.exists || (info.size ?? 0) <= 0) throw new Error('Downloaded badge image is empty.')
-      fileUseOrder.set(downloaded.uri, ++queueSequence)
+      fileUseOrder.set(downloaded.uri, Date.now())
       await pruneDiskCache(directory, downloaded.uri)
       return { uri: downloaded.uri, bytes: info.size ?? 0, diskHit: false, elapsedMs: Math.round(performance.now() - startedAt) }
     } catch (error) {
       try { if (file.exists) file.delete() } catch { /* Leave the filesystem in control if it refuses cleanup. */ }
       throw error
-    }
+    } finally { downloadingFiles.delete(file.uri) }
   }).catch((error: unknown) => {
     metrics.failures += 1
     throw error
@@ -165,7 +190,10 @@ async function decodeBadgeImage(uri: string, priority: 'result' | 'visible', for
 export function acquireBadgeSkiaImage(uri: string, priority: 'result' | 'visible' = 'visible', forceRefresh = false) {
   const wasCached = decodedImages.has(uri)
   if (wasCached) metrics.decodeHits += 1
-  return decodedImages.acquire(uri, () => decodeBadgeImage(uri, priority, forceRefresh))
+  return decodedImages.acquire(uri, async () => {
+    const release = retainBadgeImageSource(uri)
+    try { return await decodeBadgeImage(uri, priority, forceRefresh) } finally { release() }
+  })
 }
 
 export function getAngelGiftImageCacheMetrics(): Readonly<CacheMetrics> {
@@ -177,5 +205,8 @@ export function resetAngelGiftImageCacheForTests() {
   uriHashes.clear()
   pendingFiles.clear()
   fileUseOrder.clear()
+  retainedSources.clear()
+  sourceFiles.clear()
+  downloadingFiles.clear()
   for (const key of Object.keys(metrics) as (keyof CacheMetrics)[]) metrics[key] = 0
 }
