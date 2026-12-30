@@ -1,2 +1,2 @@
-import { EasMusicRankingScreen } from '@/src/features/easmusic/screens'
-export default EasMusicRankingScreen
+import { RatingsScreen } from '@/src/features/ratings/screens'
+export default function LegacyPersonalRanking() { return <RatingsScreen initialPersonal /> }

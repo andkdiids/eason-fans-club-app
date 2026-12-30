@@ -182,6 +182,14 @@ export type PointsToday = {
 }
 
 export type PointsHistoryRange = 'all' | 'today' | 'yesterday' | 'week' | 'date'
+export type PointsHistoryCategory = 'all' | 'checkin' | 'prescription' | 'shun' | 'dailyActivity' | 'event' | 'packet' | 'creator' | 'pharmacy' | 'market' | 'growth' | 'leaderboard' | 'entertainment' | 'redemption' | 'system' | 'other'
+export type PointsHistorySource = Exclude<PointsHistoryCategory, 'all'>
+export type PointsHistoryAmounts = { count: number; income: number; expense: number; net: number }
+export type PointsHistoryBreakdown = {
+  asOf: string
+  total: PointsHistoryAmounts
+  sources: Array<PointsHistoryAmounts & { category: PointsHistorySource }>
+}
 
 export type PointsHistory = {
   currentBalance: number
@@ -190,7 +198,10 @@ export type PointsHistory = {
   pageSize: number
   total: number
   totalPages: number
+  summary: PointsHistoryBreakdown | null
+  snapshotAt: string | null
   filter: {
+    category: PointsHistoryCategory
     range: PointsHistoryRange
     dateKey: string | null
     timezone: string

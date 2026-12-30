@@ -10,6 +10,7 @@ import { publishAdminReviewDecision } from '@/src/lib/admin-review-events'
 import type { AdminReviewItem, AdminReviewPage, ReviewDecision, ReviewSourceType } from '@/src/lib/admin-review'
 import { POST_REVIEW_MAX_PENDING, createPostReviewQueue, mergePendingPosts, reviewErrorStatus, reviewItemKey, type ReviewRecord } from '@/src/lib/post-review-queue'
 import { PostReviewCard, postReviewImages } from '@/src/components/PostReviewCard'
+import { isPrivateReviewMediaCandidate } from '@/src/lib/private-review-media'
 import { useAppTheme } from '@/src/theme'
 import { InlineReviewHistory } from '@/src/components/InlineReviewHistory'
 
@@ -163,7 +164,7 @@ export function PostReviewDeck({ scope, onDenied, initial, initialActions, pager
   useEffect(() => {
     for (const item of items.slice(0, 3)) {
       const uri = postReviewImages(item)[0]
-      if (uri) void Image.prefetch(uri).catch(() => {})
+      if (uri && !isPrivateReviewMediaCandidate(uri)) void Image.prefetch(uri).catch(() => {})
     }
   }, [items])
 

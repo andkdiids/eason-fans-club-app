@@ -114,7 +114,7 @@ export default function ShunMasterScreen() {
 }
 
 function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
-  const { record, side: initialSide, letter: letterParam, captureLetter: captureLetterParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string; captureLetter?: string }>()
+  const { record, side: initialSide, letter: letterParam, captureLetter: captureLetterParam, items: itemsParam } = useLocalSearchParams<{ record?: string; side?: string; letter?: string; captureLetter?: string; items?: string }>()
   const theme = useAppTheme()
   const router = useRouter()
   const reducedMotion = useReducedMotion()
@@ -149,7 +149,7 @@ function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
   const locked = useRef(false)
   const [requestId, setRequestId] = useState<string | null>(null)
   const [box, setBox] = useState<ShunBox>()
-  const [boxMode, setBoxMode] = useState<'box' | 'attack'>()
+  const [boxMode, setBoxMode] = useState<'box' | 'attack' | undefined>(() => itemsParam === '1' ? 'box' : undefined)
   const [boxError, setBoxError] = useState('')
   const [boxFeedback, setBoxFeedback] = useState('')
   const inventorySequence = useRef(0)
@@ -818,7 +818,7 @@ function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
                 <Text style={[styles.cardTitle, { color: theme.colors.text }]}>{`调查 · ${capture.data.mode} 选一`}</Text>
                 <Text style={[styles.cardMeta, { color: theme.colors.textMuted }]}>候选人由系统随机给出，猜中即可追回挂号费。</Text>
                 {capture.data.candidates.map(person => (
-                  <PrimaryButton key={person.uid} title={person.nickname} candidateAvatar={{ uri: person.avatarUrl }} onPress={() => guess(person.uid)} disabled={busy} />
+                  <PrimaryButton key={person.uid} title={person.nickname} candidateAvatar={{ uid: person.uid, uri: person.avatarUrl }} onPress={() => guess(person.uid)} disabled={busy} />
                 ))}
                 {busy ? <ActivityIndicator color={theme.colors.accent} style={styles.inlineLoader} /> : null}
                 {error ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>{error}</Text> : null}
@@ -960,13 +960,13 @@ function Stat({ label, value }: { label: string; value?: number }) {
 }
 
 function PrimaryButton({ title, onPress, disabled = false, candidateAvatar }: {
-  title: string; onPress: () => void; disabled?: boolean; candidateAvatar?: { uri: string | null }
+  title: string; onPress: () => void; disabled?: boolean; candidateAvatar?: { uid: number; uri: string | null }
 }) {
   const theme = useAppTheme()
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: disabled ? 0.45 : pressed ? 0.8 : 1 }]}>
     {candidateAvatar ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <Avatar key={candidateAvatar.uri ?? title} uri={candidateAvatar.uri} label={title} size={30} />
+      <Avatar key={candidateAvatar.uid} uid={candidateAvatar.uid} uri={candidateAvatar.uri} label={title} size={30} />
       <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>
     </View> : <Text style={[styles.primaryText, { color: theme.colors.surface }]}>{title}</Text>}
   </Pressable>
@@ -993,18 +993,18 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  listContent: { padding: 16, paddingBottom: 48, gap: 12 },
-  header: { gap: 12 },
-  hero: { gap: 10 },
+  listContent: { padding: 12, paddingBottom: 36, gap: 8 },
+  header: { gap: 8 },
+  hero: { gap: 7 },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heroTitle: { fontSize: 26, fontWeight: '800', letterSpacing: -0.4 },
-  art: { height: 168 },
-  stats: { flexDirection: 'row', borderWidth: 1, borderRadius: 12, paddingVertical: 12 },
+  art: { height: 136 },
+  stats: { flexDirection: 'row', borderWidth: 1, borderRadius: 9, paddingVertical: 8 },
   stat: { flex: 1, alignItems: 'center', gap: 4 },
   statValue: { fontSize: 20, fontWeight: '800' },
   statLabel: { fontSize: 12 },
   notice: { fontSize: 13, lineHeight: 19 },
-  closedCard: { gap: 6, padding: 14, borderWidth: 1, borderRadius: 12 },
+  closedCard: { gap: 4, padding: 10, borderWidth: 1, borderRadius: 9 },
   closedTitle: { fontSize: 15, fontWeight: '800', lineHeight: 22 },
   closedHint: { fontSize: 14, lineHeight: 20 },
   closedMeta: { fontSize: 13, lineHeight: 19 },
@@ -1013,7 +1013,7 @@ const styles = StyleSheet.create({
   rulesToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, minHeight: 48 },
   rulesTitle: { fontSize: 15, fontWeight: '700' },
   rulesChevron: { fontSize: 13 },
-  rules: { gap: 10, paddingHorizontal: 4 },
+  rules: { gap: 6, paddingHorizontal: 4 },
   rulesText: { fontSize: 13, lineHeight: 20 },
   optOutArea: { borderTopWidth: 1, paddingTop: 14, marginTop: 4, gap: 6 },
   optOutLead: { fontSize: 14, fontWeight: '700' },
@@ -1022,7 +1022,7 @@ const styles = StyleSheet.create({
   badgeLink: { minHeight: 44, justifyContent: 'center' },
   badgeLinkText: { fontSize: 14, fontWeight: '700' },
   empty: { textAlign: 'center', fontSize: 14, paddingVertical: 24 },
-  row: { gap: 8, padding: 14, borderWidth: 1, borderRadius: 12 },
+  row: { gap: 5, padding: 10, borderWidth: 1, borderRadius: 9 },
   rowTitle: { fontSize: 16, fontWeight: '700' },
   rowMeta: { fontSize: 13 },
   modalRoot: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.35)' },

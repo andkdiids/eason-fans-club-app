@@ -106,6 +106,7 @@ export type PostReply = {
 }
 
 export type PostDetail = PostSummary & {
+  browsePermit?: string
   richContent?: RichTextContent | null
   boardId?: string
   canManagePosts?: boolean
@@ -144,6 +145,7 @@ export type PostDetailResponse = {
 export type PostReplyPageResponse = {
   replies: PostReply[]
   pinned: PostReply | null
+  focus?: { status: 'found'; id: string; rootId: string } | { status: 'unavailable' }
   page: number
   pageSize: number
   total: number

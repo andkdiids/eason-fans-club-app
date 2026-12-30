@@ -67,6 +67,7 @@ export type Claim = Award & {
   avatarUrl?: string | null
   createdAt: string
   isLucky?: boolean
+  isSelf?: boolean
 }
 export type Details = Omit<Packet, 'mine'> & {
   showClaims: boolean

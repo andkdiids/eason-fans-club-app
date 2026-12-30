@@ -1,8 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-import * as ImagePicker from 'expo-image-picker'
-import { File } from 'expo-file-system'
+import { pickAndUploadProfileImage } from '@/src/lib/profile-image-picker'
 import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { profileApi } from '@/src/api/profile'
@@ -39,6 +38,7 @@ function ProfileEditAccount() {
   const [uploading, setUploading] = useState<'avatar' | 'background' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const picking = useRef(false)
 
   const load = useCallback(async () => {
     if (!isCurrent()) return
@@ -68,32 +68,23 @@ function ProfileEditAccount() {
   }, [load]))
 
   const chooseImage = useCallback(async (kind: 'avatar' | 'background') => {
-    if (uploading || saving || !isCurrent()) return
-    const selection = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: kind === 'avatar' ? [1, 1] : [16, 9],
-      quality: 0.9,
-    })
-    if (!isCurrent() || selection.canceled || !selection.assets[0]) return
-    setUploading(kind)
-    setError(null)
-    setSaved(false)
+    if (uploading || saving || picking.current || !isCurrent()) return
+    picking.current = true
     try {
-      const asset = selection.assets[0]
-      const form = new FormData()
-      form.append('kind', kind)
-      form.append('file', new File(asset.uri), asset.fileName || `${kind}.jpg`)
-      if (!isCurrent()) return
-      const response = await profileApi.uploadProfileImage(form)
-      if (!isCurrent()) return
-      setProfile((current) => ({ ...current, [kind === 'avatar' ? 'avatarUrl' : 'backgroundUrl']: response.url }))
+      const url = await pickAndUploadProfileImage(kind, isCurrent, () => {
+        setUploading(kind)
+        setError(null)
+        setSaved(false)
+      })
+      if (!url || !isCurrent()) return
+      setProfile((current) => ({ ...current, [kind === 'avatar' ? 'avatarUrl' : 'backgroundUrl']: url }))
       setSaved(true)
     } catch (cause) {
       if (!isCurrent()) return
       setError(getUserFacingErrorMessage(cause, '图片上传失败，请重试。'))
     } finally {
-      setUploading(null)
+      picking.current = false
+      if (isCurrent()) setUploading(null)
     }
   }, [isCurrent, saving, uploading])
 

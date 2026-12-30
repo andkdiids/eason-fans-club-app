@@ -11,12 +11,14 @@ export type AppNotification = {
   link: string | null
   targetUrl: string | null
   actorName: string | null
+  actorRole?: string | null
   actorUid: number | null
   actorAvatarUrl: string | null
   isRead: boolean
   readAt: string | null
   createdAt: string
   replyPreview?: string | null
+  replySourceKind?: 'post' | 'daily-message' | 'profile-wall' | 'feedback' | null
   replyTarget?: { kind: string; resourceId: string; parentId: string } | null
   replyDisabledReason?: string | null
 }

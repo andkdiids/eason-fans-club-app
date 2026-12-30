@@ -135,7 +135,7 @@ export default function PrescriptionHistoryScreen() {
         <View style={[styles.emptyRecord, { borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceMuted }]}><View style={[styles.emptyLabel, { backgroundColor: theme.colors.accent }]} /></View>
         <Text style={[styles.emptyTitle, { color: theme.colors.text }]}>唱片架还空着</Text>
         <Text style={[styles.emptyText, { color: theme.colors.textMuted }]}>领取第一张每日处方，它就会留在这里。</Text>
-        {!appliedQuery && !appliedDate ? <Pressable onPress={() => router.push('/checkin')} style={[styles.emptyAction, { backgroundColor: theme.colors.accent }]}><Text style={styles.searchButtonText}>去领取今日处方</Text></Pressable> : null}
+        {!appliedQuery && !appliedDate ? <Pressable onPress={() => router.push('/daily-prescription')} style={[styles.emptyAction, { backgroundColor: theme.colors.accent }]}><Text style={styles.searchButtonText}>去领取今日处方</Text></Pressable> : null}
       </View> : null}
       ListFooterComponent={<View style={styles.footer}>{loadingMore ? <ActivityIndicator color={theme.colors.accent} /> : history?.pagination.hasNext ? <Text style={[styles.footerText, { color: theme.colors.textMuted }]}>继续向下，翻看更早的唱片</Text> : records.length ? <Text style={[styles.footerText, { color: theme.colors.textMuted }]}>已到唱片架底部</Text> : null}</View>}
     />

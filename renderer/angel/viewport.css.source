@@ -16,7 +16,11 @@ html,body,#root {width:100%;height:100%;margin:0;background:transparent}
 html[data-full='false'] .rackPaint,html[data-full='false'] .rackPaint *,html[data-full='false'] .navigation,html[data-full='false'] .navigation * {touch-action:none;}
 .rackPaint {position:absolute;left:var(--rack-left);top:var(--rack-top);width:var(--rack-width);height:var(--rack-height);overflow:hidden;border-radius:9px;background:#171215;box-shadow:0 12px 35px #1b101e24,inset 0 0 0 1px #ffdfad24;}
 .navigation {left:calc(var(--rack-left) + var(--rack-width) * .05);right:auto;width:calc(var(--rack-width) * .9);top:auto;bottom:calc(var(--rack-viewHeight) - var(--rack-top) - var(--rack-height) + 6px);}
-html[data-full='true'] body:has(.stage[data-drawing])::before {content:'';position:fixed;inset:0;pointer-events:none;background:#130e18bc;}
+/* The backdrop is transparent at handoff, then progressively shades the page.
+ * The original full reveal color is retained, without flashing it on frame one. */
+html[data-full='true'] body:has(.stage[data-drawing])::before {content:'';position:fixed;inset:0;pointer-events:none;background:#130e18bc;animation:drawBackdropIn .52s ease-out both;}
+@keyframes drawBackdropIn {from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){html[data-full='true'] body:has(.stage[data-drawing])::before{animation:none;}}
 .stage .lens,.stage .particles {left:var(--rack-left);top:var(--rack-top);right:auto;bottom:auto;width:var(--rack-width);height:var(--rack-height);}
 html[data-full='true'] .stage[data-drawing] .lens,
 html[data-full='true'] .stage[data-drawing] .particles {inset:0;width:100%;height:100%;}

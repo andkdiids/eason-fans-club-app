@@ -4,7 +4,7 @@ import { rackDragOffset } from '@/src/lib/angel-stage-layout'
 import { randomUUID } from 'expo-crypto'
 import * as SecureStore from 'expo-secure-store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Image, AppState, ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
+import { Image, AppState, ActivityIndicator, BackHandler, FlatList, Modal, Platform, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from 'react-native'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router'
@@ -134,7 +134,8 @@ export function AngelGiftScreen() {
   const revealVisible = shouldMountAngelGiftReveal(revealPhase)
   const overlayVisible = Boolean(selectedBadge) || revealVisible || Boolean(batchDraws)
   const animationVisible = Boolean(selectedBadge) || revealing
-  const motion = useAngelGiftMotion(drawing, Boolean(reducedMotion), overlayVisible || (!poolVisible && visibleIds.size === 0), animationVisible)
+  const cdDrawBusy=Boolean(page?.campaign?.cdShelf)&&(drawing||Boolean(batchDraws))
+  const motion = useAngelGiftMotion(drawing, Boolean(reducedMotion), overlayVisible || (!poolVisible && visibleIds.size === 0) || cdDrawBusy, animationVisible)
   const viewabilityConfig = useMemo(() => ({ itemVisiblePercentThreshold: 20, minimumViewTime: 100 }), [])
   const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken<AngelGiftVisibleBadge>[] }) => {
     const next = new Set(viewableItems.map((item) => item.item.id))
@@ -305,6 +306,10 @@ export function AngelGiftScreen() {
   const options = useMemo(() => themes(page), [page])
   const campaign = page?.campaign?.id === selectedCampaignId && options.some((option) => option.id === selectedCampaignId) ? page.campaign : null
   const preview = campaign?.status === 'SCHEDULED'
+  // Android RN Modal opens a separate Dialog window; dismissing it can blank the
+  // hardware-composited WebView rack while the actual request is still pending.
+  // The CD confirmation remains in this screen's native window instead.
+  const inlineCdConfirmation=Platform.OS==='android'&&Boolean(campaign?.cdShelf)
   const upcoming = page?.upcomingCampaign
   useEffect(() => {
     if (!upcoming?.startsAt) return
@@ -601,7 +606,7 @@ export function AngelGiftScreen() {
   return (
     <Screen>
       <WebStageHost ref={stageHost} viewportRef={stageViewport} onRackDrag={onRackDrag} style={[styles.container, { backgroundColor: theme.colors.background }]}>
-        <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
+        <View importantForAccessibility={inlineCdConfirmation&&drawConfirmation?'no-hide-descendants':'auto'} style={[styles.header, { borderBottomColor: theme.colors.border }]}>
           <Pressable accessibilityRole="button" accessibilityLabel="返回E院中心" onPress={() => router.back()} style={styles.backButton} hitSlop={8}>
             <Text style={[styles.backGlyph, { color: theme.colors.text }]}>‹</Text>
           </Pressable>
@@ -614,11 +619,11 @@ export function AngelGiftScreen() {
           </Pressable>
         </View>
 
-        <DeckHost hidden={!!campaign?.cdShelf && (drawing||!!batchDraws)} avoid={avoidDraw}>
-        <View ref={stageViewport} collapsable={false} style={{flex:1}} onLayout={()=>stageHost.current?.refresh()}>
+        <DeckHost hidden={!!campaign?.cdShelf && (drawing||!!batchDraws||Boolean(inlineCdConfirmation&&drawConfirmation))} avoid={avoidDraw}>
+        <View ref={stageViewport} collapsable={false} importantForAccessibility={inlineCdConfirmation&&drawConfirmation?'no-hide-descendants':'auto'} style={{flex:1}} onLayout={()=>stageHost.current?.refresh()}>
         <FlatList
           ref={stageList}
-          scrollEnabled={!campaign?.cdShelf||(!drawing&&!batchDraws)}
+          scrollEnabled={!campaign?.cdShelf||(!drawing&&!batchDraws&&!(inlineCdConfirmation&&drawConfirmation))}
           removeClippedSubviews={!campaign?.cdShelf}
           data={campaign?.cdShelf || preview ? [] : campaign?.collection.visibleBadges || []}
           keyExtractor={(badge) => badge.id}
@@ -771,8 +776,8 @@ export function AngelGiftScreen() {
         /> : null}
         {batchDraws && campaign?.cdShelf ? finishedStage!==batchDraws[0]?.id ? null : <DiscAwards draws={batchDraws} shelf={campaign.cdShelf} reduced={Boolean(reducedMotion)} close={closeCdReceipt} /> : batchDraws ? <AngelGiftBatchReveal draws={batchDraws} reduced={Boolean(reducedMotion)} onClose={() => { setBatchDraws(null); drawLock.current = false }} /> : null}
         {selectedBadge?.isOwned ? <OwnedBadgeViewer badge={selectedBadge} reduced={Boolean(reducedMotion)} enabled={motion.sensorActive} clock={motion.clock} onClose={() => setSelectedBadge(null)} /> : null}
-        {drawConfirmation ? <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={cancelRequestedDraw}>
-          <View style={[styles.confirmationScrim, { backgroundColor: theme.colors.modalScrim, paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }]}>
+        {drawConfirmation ? <DrawConfirmationLayer inline={inlineCdConfirmation} onRequestClose={cancelRequestedDraw}>
+          <View style={[styles.confirmationScrim, { backgroundColor: theme.colors.modalScrim, paddingTop: (inlineCdConfirmation?0:insets.top) + 16, paddingBottom: (inlineCdConfirmation?0:insets.bottom) + 16 }]}>
             <View accessibilityViewIsModal style={[styles.confirmationDialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
               <Text accessibilityRole="header" style={[styles.confirmationTitle, { color: theme.colors.text }]}>{drawConfirmation.title}</Text>
               <Text style={[styles.confirmationMessage, { color: theme.colors.textMuted }]}>{drawConfirmation.message}</Text>
@@ -791,7 +796,7 @@ export function AngelGiftScreen() {
               </View>
             </View>
           </View>
-        </Modal> : null}
+        </DrawConfirmationLayer> : null}
       </WebStageHost>
     </Screen>
   )
@@ -800,6 +805,16 @@ export function AngelGiftScreen() {
 function Stat({ label, value }: { label: string; value: string }) {
   const theme = useAppTheme()
   return <View style={styles.stat}><Text style={[styles.statValue, { color: theme.colors.text }]}>{value}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{label}</Text></View>
+}
+
+function DrawConfirmationLayer({inline,onRequestClose,children}:{inline:boolean;onRequestClose:()=>void;children:React.ReactNode}){
+  useEffect(()=>{
+    if(!inline)return
+    const back=BackHandler.addEventListener('hardwareBackPress',()=>{onRequestClose();return true})
+    return ()=>back.remove()
+  },[inline,onRequestClose])
+  if(inline)return <View accessibilityViewIsModal testID="angel-gift-inline-confirmation" style={styles.confirmationInline}>{children}</View>
+  return <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onRequestClose}>{children}</Modal>
 }
 
 function ActionButton({ title, onPress, disabled, loading, testID }: { title: string; onPress: () => void; disabled?: boolean; loading?: boolean; testID?: string }) {
@@ -867,6 +882,7 @@ const styles = StyleSheet.create({
   sectionHeading: { fontSize: 17, fontWeight: '700', marginBottom: 5 },
   resultTitle: { fontSize: 15, fontWeight: '700' },
   notice: { fontSize: 13, lineHeight: 19, marginTop: 3 },
+  confirmationInline:{position:'absolute',left:0,right:0,top:0,bottom:0,zIndex:40},
   confirmationScrim: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
   confirmationDialog: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 20, gap: 12, maxWidth: 480, width: '100%', alignSelf: 'center' },
   confirmationTitle: { fontSize: 18, fontWeight: '700' },

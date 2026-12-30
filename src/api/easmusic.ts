@@ -1,3 +1,4 @@
+import { appendNativeMultipartFile } from '@/src/lib/native-multipart'
 import { apiClient } from '@/src/api/client'
 
 export type EasMusicAlbum = {
@@ -107,7 +108,7 @@ export const easMusicApi = {
     const body = new FormData()
     body.append('category', category)
     body.append('watermark', watermark ? 'true' : 'false')
-    for (const image of images) body.append('files', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob)
+    for (const image of images) appendNativeMultipartFile(body, 'files', image.uri, image.name, image.type)
     return apiClient.post<{ attendanceId: string; addedCount: number; photos: EasMusicLivePhoto[] }>(`/api/music/live/attendance/${encodeURIComponent(attendanceId)}/photos`, body, { authenticated: true })
   },
   reorderLivePhoto: (attendanceId: string, photoId: string, direction: 'previous' | 'next') => apiClient.patch<{ attendanceId: string; photos: EasMusicLivePhoto[] }>(`/api/music/live/attendance/${encodeURIComponent(attendanceId)}/photos/${encodeURIComponent(photoId)}`, { direction }, { authenticated: true }),

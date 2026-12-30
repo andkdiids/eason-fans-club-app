@@ -1,7 +1,7 @@
 import { memo,useEffect,useState } from 'react'
 import { ActivityIndicator,FlatList,Image as FrameImage,Pressable,ScrollView,StyleSheet,Text,View,useWindowDimensions } from 'react-native'
 import { useLocalSearchParams,useRouter } from 'expo-router'
-import { angelGiftRankingApi,type RankingArchive,type RankingBoard,type RankingKind,type RankingPeriod,type RankingProgress,type RankingRow,type RankingMine,type ArchiveRecord,type RankingFrame } from '@/src/api/angel-gift-ranking'
+import { angelGiftRankingApi,type RankingArchive,type RankingBoard,type RankingKind,type RankingPeriod,type RankingProgress,type RankingRow,type RankingMine,type ArchiveRecord } from '@/src/api/angel-gift-ranking'
 import { Screen } from '@/src/components/Screen'
 import { Avatar } from '@/src/components/Avatar'
 import { resolveMediaUrl } from '@/src/lib/media-url'
@@ -45,11 +45,8 @@ function ArchiveCard({item}:{item:ArchiveRecord}){const theme=useAppTheme(),[ope
  ['首次集齊',item.completionOrdinal===null?(item.complete===false?'未集齊':'—'):item.completionOrdinal+'次'],['幸災樂禍',fmt(item.fortuneRank)],['黑面',fmt(item.blackRank)],['掛號費消耗',fmt(item.cost)],['免費執藥',fmt(item.freeDraws)],['單抽',fmt(item.singles)],['五連抽',fmt(item.fives)],['十連抽',fmt(item.tens)],['集齊後額外執藥',fmt(item.extraDraws)],['不同勳章',fmt(item.distinctBadges)],['重複勳章',fmt(item.repeatedBadgeDraws)],['首次執藥',dateTime(item.firstDrawAt)],['最近執藥',dateTime(item.lastDrawAt)],['首次集齊時間',dateTime(item.completedAt)]
  ].map(([title,value])=><Metric key={title} title={title} value={value}/>)}{item.syncing?<Label>新紀錄正在同步</Label>:item.historicalActual?<Label>歷史統計：首次集齊次數無法核驗，依實際執藥次數計算。</Label>:null}</View>:null}</View>}
 
-const RankAvatar=memo(function RankAvatar({person,frame,avatar,slot}:{person:RankingRow['user'];frame?:RankingFrame;avatar:number;slot:number}){
- const src=frame?resolveMediaUrl(frame.imageUrl):null
- const raw=frame?avatar/frame.avatarScale*frame.frameScale:avatar,size=Math.min(raw,slot),half=slot/2
- const left=frame?Math.max(0,Math.min(slot-size,half-size/2-size*frame.avatarOffsetX/100)):0,top=frame?Math.max(0,Math.min(slot-size,half-size/2-size*frame.avatarOffsetY/100)):0
- return <View style={{width:slot,height:slot,alignItems:'center',justifyContent:'center'}}><Avatar uri={person.avatarUrl} label={person.nickname} size={avatar}/>{src?<View pointerEvents="none" style={{position:'absolute',width:size,height:size,left,top}}><FrameImage accessible={false} source={{uri:src}} resizeMode="contain" style={{width:size,height:size}}/></View>:null}</View>
+const RankAvatar=memo(function RankAvatar({person,avatar,slot}:{person:RankingRow['user'];avatar:number;slot:number}){
+ return <View style={{width:slot,height:slot,alignItems:'center',justifyContent:'center'}}><Avatar uid={person.uid} uri={person.avatarUrl} label={person.nickname} size={avatar} frameCanvasSize={slot}/></View>
 })
 export default function RankingRoute(){
  const theme=useAppTheme(),router=useRouter(),params=useLocalSearchParams<{scope?:string;campaignId?:string}>(),{status:authStatus,user,sessionGeneration}=useAuth()
@@ -57,7 +54,6 @@ export default function RankingRoute(){
  const [scope,setScope]=useState<Scope>(params.scope==='archive'?'archive':'current'),[kind,setKind]=useState<RankingKind>('FORTUNE'),[campaignId,setCampaignId]=useState(params.campaignId??''),[periodState,setPeriodState]=useState<{owner:string;periods:RankingPeriod[]}|null>(null),[page,setPage]=useState(1),[refresh,setRefresh]=useState(0)
  const [state,setState]=useState<{key:string;board?:RankingBoard;archive?:RankingArchive;error?:string;catalogEmpty?:boolean}|null>(null)
  const [showRules,setShowRules]=useState(false)
- const [frameState,setFrameState]=useState<{key:string;frames:Record<string,RankingFrame>}|null>(null)
  const owner=authStatus==='authenticated'&&user?user.id+':'+sessionGeneration:''
  const periods=periodState?.owner===owner?periodState.periods:[]
  const key=owner+':'+scope+':'+kind+':'+campaignId+':'+page+':'+refresh
@@ -82,8 +78,6 @@ export default function RankingRoute(){
   return ()=>{active=false}
  },[owner,key,scope,kind,campaignId,page])
  const current=owner&&state?.key===key?state:null,board=current?.board,archive=current?.archive
- useEffect(()=>{if(!board||!owner)return;let active=true;const ids=[...new Set([...(board.my&&user?[user.uid]:[]),...board.rows.flatMap(row=>row.user.uid===null?[]:[row.user.uid])])];void Promise.all([angelGiftRankingApi.frames(ids.slice(0,100)),...(ids.length>100?[angelGiftRankingApi.frames(ids.slice(100))]:[])]).then(parts=>{if(active)setFrameState({key,frames:Object.assign({},...parts)})}).catch(()=>{});return()=>{active=false}},[board,owner,key,user])
- const frames=frameState?.key===key?frameState.frames:{}
  const changeScope=(s:Scope)=>{setScope(s);setPage(1);if(s==='current')setCampaignId(params.campaignId??'');if(s==='past'){const prior=firstPastRankingPeriod(periods);setCampaignId(prior?.id??'')}}
  const title=scope==='archive'?'我的執藥檔案':'執藥風雲榜'
  const accent=kind==='FORTUNE'?(theme.isDark?'#e4c17b':'#896423'):(theme.isDark?'#aebbc4':'#54626d')
@@ -125,7 +119,7 @@ export default function RankingRoute(){
    style={[styles.rankRow,fixedRow,{borderBottomColor:theme.colors.border,backgroundColor:own?theme.colors.accentSoft:theme.colors.surface}]}>
    <Text adjustsFontSizeToFit minimumFontScale={0.75} numberOfLines={1} style={[styles.rank,{width:columns.rank,color:accent,fontSize:item.rank!==null&&item.rank<=3?16:13}]}>{fmt(item.rank)}</Text>
    <View style={[styles.identity,{gap:columns.gap}]}>
-    <RankAvatar person={item.user} frame={item.user.uid===null?undefined:frames[String(item.user.uid)]} avatar={columns.avatar} slot={columns.slot}/>
+    <RankAvatar person={item.user} avatar={columns.avatar} slot={columns.slot}/>
     <View style={styles.identityText}>
      <Text numberOfLines={1} style={[styles.rowName,{color:theme.colors.text}]}>{item.user.nickname}</Text>
      {own?<Text numberOfLines={1} style={[styles.rowMeta,{color:theme.colors.textMuted}]}>我的排名{board?.my?.rank?'':' · '+rankText(board?.my??null)}</Text>:null}

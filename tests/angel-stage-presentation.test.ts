@@ -36,7 +36,7 @@ test('renderer trusts only bool controls from matching revision/session; full st
   assert.match(surface,/pendingControl.revision===revision&&pendingControl.control.session===state.session/)
   const controls=surface.slice(surface.indexOf('window.presentation='),surface.indexOf('window.dismissReceipt='))
   assert.doesNotMatch(controls,/motionAssets.clear|dataset.full|setProperty\('--rack-/)
-  assert.match(controls,/currentState=\{\.\.\.currentState,paused,scrolling\}/)
+  assert.match(controls,/currentState=\{\.\.\.currentState,paused,scrolling,waiting\}/)
   const bridge=readFileSync('src/components/angel-gift/WebStage.tsx','utf8')
   assert.match(bridge,/window.presentation\(\$\{controlPayload\},\$\{revision\},\$\{seq\}\)/)
   assert.match(bridge,/onLoadStart=\{\(\)=>\{sentPresentation.current=null/)

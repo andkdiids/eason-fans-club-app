@@ -52,10 +52,10 @@ export default function MaterialRedemptionsScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
       ListEmptyComponent={<View style={styles.state}><Text style={{ color: theme.colors.textMuted }}>目前没有可展示的兑换项目。</Text></View>}
       renderItem={({ item }) => <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/material-redemptions/[materialId]', params: { materialId: item.id } })} style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-        <RemoteImage uri={resolveMediaUrl(item.coverImageUrl)} label={item.title} style={styles.cover} />
+        <RemoteImage uri={resolveMediaUrl(item.coverImageUrl)} label={item.title} resizeMode="contain" style={[styles.cover, { backgroundColor: theme.colors.surfaceMuted }]} />
         <View style={styles.body}>
           <View style={styles.titleRow}><Text numberOfLines={2} style={[styles.title, { color: theme.colors.text }]}>{item.title}</Text><Text style={[styles.stateLabel, { color: item.state === 'ACTIVE' ? theme.colors.success : theme.colors.textMuted }]}>{item.stateLabel}</Text></View>
-          {item.description ? <Text numberOfLines={3} style={[styles.description, { color: theme.colors.textMuted }]}>{item.description}</Text> : null}
+          {item.description ? <Text numberOfLines={2} style={[styles.description, { color: theme.colors.textMuted }]}>{item.description}</Text> : null}
           <Text style={[styles.meta, { color: theme.colors.textMuted }]}>{item.isActivityBound ? '活动相关' : `${item.cost} 挂号费`}{` · 剩余 ${item.stockRemaining}`}</Text>
           <Text style={[styles.meta, { color: theme.colors.textMuted }]}>兑换截止：{item.exchangeEndAt ? formatServerDate(item.exchangeEndAt) : '以页面状态为准'}</Text>
         </View>
@@ -69,14 +69,14 @@ const styles = StyleSheet.create({
   headerSide: { minWidth: 64, minHeight: 44, justifyContent: 'center' },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '700' },
   list: { paddingBottom: 20 },
-  card: { marginHorizontal: 14, marginTop: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: 'hidden' },
-  cover: { width: '100%', aspectRatio: 1.8 },
-  body: { padding: 14, gap: 7 },
-  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  title: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '700' },
-  stateLabel: { fontSize: 12, paddingTop: 3 },
-  description: { fontSize: 13, lineHeight: 19 },
-  meta: { fontSize: 12, lineHeight: 18 },
+  card: { marginHorizontal: 10, marginTop: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', padding: 8, gap: 9 },
+  cover: { width: 96, height: 80, borderRadius: 5 },
+  body: { flex: 1, minWidth: 0, gap: 3 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 6, rowGap: 2 },
+  title: { flexBasis: '100%', fontSize: 14, lineHeight: 19, fontWeight: '700' },
+  stateLabel: { fontSize: 11, fontWeight: '600' },
+  description: { fontSize: 12, lineHeight: 17 },
+  meta: { fontSize: 11, lineHeight: 16 },
   state: { flex: 1, minHeight: 220, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
   inlineError: { paddingHorizontal: 16, paddingVertical: 10 },
 })

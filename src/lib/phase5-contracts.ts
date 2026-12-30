@@ -1,4 +1,5 @@
 import { ApiError } from '@/src/api/client'
+import { isPointsHistoryCategory, normalizePointsHistoryBreakdown, normalizePointsHistorySnapshot } from '@/src/lib/points-history-model'
 import type {
   CheckinDetail,
   CheckinHistory,
@@ -325,6 +326,7 @@ export function normalizePointsHistory(payload: unknown): PointsHistory {
   const safeRange: PointsHistoryRange = ['all', 'today', 'yesterday', 'week', 'date'].includes(range)
     ? range as PointsHistoryRange
     : 'all'
+  const snapshotAt = normalizePointsHistorySnapshot(root.snapshotAt)
   return {
     currentBalance: asNumber(root.currentBalance),
     records: asArray(root.records).flatMap((item) => {
@@ -335,7 +337,10 @@ export function normalizePointsHistory(payload: unknown): PointsHistory {
     pageSize: asNumber(root.pageSize, 20),
     total: asNumber(root.total),
     totalPages: asNumber(root.totalPages, 1),
+    snapshotAt,
+    summary: normalizePointsHistoryBreakdown(root.summary, snapshotAt),
     filter: {
+      category: isPointsHistoryCategory(filter.category) ? filter.category : 'all',
       range: safeRange,
       dateKey: asNullableString(filter.dateKey),
       timezone: asString(filter.timezone, 'Asia/Shanghai'),

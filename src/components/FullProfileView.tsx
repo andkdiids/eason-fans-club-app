@@ -236,6 +236,7 @@ export function ProfileHero({
   onScan,
   onFollowing,
   onFollowers,
+  onAvatarPress,
 }: {
   profile: ProfileUiData
   showBack: boolean
@@ -244,6 +245,7 @@ export function ProfileHero({
   onScan: () => void
   onFollowing: () => void
   onFollowers: () => void
+  onAvatarPress?: () => void
 }) {
   const theme = useAppTheme()
   const [backgroundFailed, setBackgroundFailed] = useState(false)
@@ -305,9 +307,12 @@ export function ProfileHero({
       </View>
       <View style={styles.heroIdentityBlock}>
         <View style={styles.identityRow}>
-          <View style={[styles.avatarFrame, { borderColor: hasCover ? theme.colors.mediaOverlayMuted : theme.colors.border }]}>
+          {onAvatarPress ? <Pressable accessibilityRole="button" accessibilityLabel="头像操作" onPress={onAvatarPress}
+            style={[styles.avatarFrame, { borderColor: hasCover ? theme.colors.mediaOverlayMuted : theme.colors.border }]} testID="profile-avatar-actions">
             <Avatar uid={profile.uid} uri={profile.avatarUrl} label={displayName} size={58} />
-          </View>
+          </Pressable> : <View style={[styles.avatarFrame, { borderColor: hasCover ? theme.colors.mediaOverlayMuted : theme.colors.border }]}>
+            <Avatar uid={profile.uid} uri={profile.avatarUrl} label={displayName} size={58} />
+          </View>}
           <View style={[styles.identityText, styles.identityTextLowered]} testID="profile-identity-text">
             <Text accessibilityRole="header" numberOfLines={1} style={[styles.identityName, textShadow, { color: nameColor }]}>{displayName}</Text>
             <Text style={[styles.identityUid, textShadow, { color: uidColor }]}>UID {formatPublicUid(profile.uid)}</Text>

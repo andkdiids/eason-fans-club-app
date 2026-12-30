@@ -36,7 +36,7 @@ const requiredMobileEcenterFeatures: readonly MobileEcenterFeature[] = [
   { featureKey: 'BADGE_MUSEUM', label: '勋章展览馆', href: '/badges', icon: 'archive', sortOrder: 17, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'RATINGS', label: '歌·颂', href: '/ratings', icon: 'chart', sortOrder: 8, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'ACTIVITY_CENTER', label: '活动中心', href: '/event-center', icon: 'calendar', sortOrder: 10, editable: false, hideable: false, isEnabled: true, showInCenter: true },
-  { featureKey: 'STICKERS', label: '表情包商店', href: '/stickers', icon: 'sticker', sortOrder: 19, editable: false, hideable: false, isEnabled: true, showInCenter: true },
+  { featureKey: 'STICKERS', label: '跳蚤市场', href: '/stickers', icon: 'sticker', sortOrder: 19, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'FEEDBACK', label: '反馈与更新', href: '/feedback-and-updates', icon: 'feedback', sortOrder: 21, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'TODAY', label: '今日', href: '/today', icon: 'archive', sortOrder: 4, editable: false, hideable: false, isEnabled: true, showInCenter: true },
   { featureKey: 'STUDIO', label: '贝多芬与我', href: '/studio', icon: 'palette', sortOrder: 11, editable: false, hideable: false, isEnabled: true, showInCenter: true },
@@ -54,7 +54,7 @@ export function includeRequiredMobileEcenterFeatures(features: readonly MobileEc
     featureKeys.add(canonicalKey)
     normalized.push(feature.featureKey === 'CANTONESE'
       ? { ...feature, label: '番茄酱牛腩面不吃辣', href: '/cantonese' }
-      : feature)
+      : canonicalKey === 'STICKERS' ? { ...feature, label: '跳蚤市场' } : feature)
   }
   return [...normalized, ...requiredMobileEcenterFeatures
     .filter((feature) => !featureKeys.has(feature.featureKey))
@@ -67,7 +67,7 @@ export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   SHUN_MASTER: '/shun-master',
   CLINIC: '/clinic',
   CHECKIN: '/checkin',
-  DAILY_PRESCRIPTION: '/checkin',
+  DAILY_PRESCRIPTION: '/daily-prescription',
   MATERIAL_REDEMPTIONS: '/material-redemptions',
   ANGEL_GIFT: '/angel-gift',
   CANTONESE: '/cantonese',
@@ -80,6 +80,9 @@ export const ECENTER_NATIVE_ROUTES: Readonly<Record<string, string>> = {
   ACTIVITY_CENTER: '/event-center',
   STICKERS: '/stickers',
   FEEDBACK: '/feedback-and-updates',
+  TODAY: '/today',
+  RATINGS: '/ratings',
+  SALON: '/salon',
 }
 
 export type EcenterEntryKind = 'native' | 'route-correction' | 'deferred' | 'admin-only'

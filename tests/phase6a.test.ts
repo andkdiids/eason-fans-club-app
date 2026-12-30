@@ -21,7 +21,7 @@ test('E院中心 classifies native, route-correction, deferred and admin entries
   assert.equal(ECENTER_NATIVE_ROUTES.ANGEL_GIFT, '/angel-gift')
   assert.equal(classifyEcenterFeature({ featureKey: 'ANYWHERE_DOOR', label: '随意门', href: '/anywhere-door' }), 'native')
   assert.equal(classifyEcenterFeature({ featureKey: 'ADMIN', label: '后台管理', href: '/admin', requiresAdmin: true }), 'admin-only')
-  assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/checkin')
+  assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/daily-prescription')
   assert.equal(ECENTER_NATIVE_ROUTES.CANTONESE, '/cantonese')
   assert.equal(ECENTER_NATIVE_ROUTES.ACTIVITY_CENTER, '/event-center')
   assert.equal(ECENTER_NATIVE_ROUTES.MATERIAL_REDEMPTIONS, '/material-redemptions')
@@ -44,8 +44,10 @@ test('E院中心 keeps every planned entry visible without inventing unsupported
   assert.equal(features.find((feature) => feature.featureKey === 'CANTONESE')?.label, '番茄酱牛腩面不吃辣')
   assert.equal(features.find((feature) => feature.featureKey === 'CANTONESE')?.editable, false)
   assert.equal(features.find((feature) => feature.featureKey === 'MATERIAL_REDEMPTIONS')?.label, '还有什么可以送给你')
-  assert.equal(classifyEcenterFeature(features.find((feature) => feature.featureKey === 'SALON')!), 'deferred')
-  assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'SALON')!), null)
+  for (const [key, route] of [['SALON','/salon'],['TODAY','/today'],['RATINGS','/ratings']] as const) {
+    assert.equal(classifyEcenterFeature(features.find((feature) => feature.featureKey === key)!), 'native')
+    assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === key)!), route)
+  }
   assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'CANTONESE')!), '/cantonese')
   assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'ANGEL_GIFT')!), '/angel-gift')
   assert.equal(getEcenterRoute(features.find((feature) => feature.featureKey === 'MATERIAL_REDEMPTIONS')!), '/material-redemptions')

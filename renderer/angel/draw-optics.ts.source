@@ -1,37 +1,44 @@
-/* Native-only renderer: draw optics in one viewport-sized canvas, outside
- * the clipped rack and the physical 3D jewel. Never rasterize a rotating
- * CSS image layer against the small rack's former damage/tile bounds. */
+/* Native-only renderer: retain full-resolution optics and draw only its
+ * previous/new dirty square. Viewport comes from the trusted native geometry;
+ * do not force a layout read after every animated style write. */
 const drawOpticalTexture = new window.Image()
 drawOpticalTexture.src = '__DRAW_DISC_OPTICS__'
+let drawOpticsViewport=null
+const opticsFrames=new WeakMap()
+function setDrawOpticsViewport(v) { drawOpticsViewport=v }
 function paintDrawOptics(surface, jewel, active, hinge, lift, spin, fade) {
-  if (!surface || (!active && !surface.__drawOpticsActive)) return
-  surface.__drawOpticsActive = active
-  const ctx = surface.getContext('2d')
-  if (!ctx) return
-  const width = surface.clientWidth, height = surface.clientHeight
-  if (!width || !height) return
-  const dpr = window.devicePixelRatio || 1
-  const pixelWidth = Math.round(width * dpr), pixelHeight = Math.round(height * dpr)
-  if (surface.width !== pixelWidth || surface.height !== pixelHeight) {
-    surface.width = pixelWidth
-    surface.height = pixelHeight
-  }
-  ctx.setTransform(dpr,0,0,dpr,0,0)
-  ctx.clearRect(0,0,width,height)
+  if (!surface) return
+  const previous = opticsFrames.get(surface)
   const alpha = Math.max(0, Math.min(1, (hinge - .28) * 5)) * lift * fade
-  if (!active || !jewel || alpha <= 0 || !drawOpticalTexture.complete || !drawOpticalTexture.naturalWidth) return
-  const bounds = jewel.getBoundingClientRect()
-  const own = surface.getBoundingClientRect()
-  const diameter = bounds.width * .76
-  const size = diameter * (1 + hinge * .15)
-  const x = bounds.left - own.left + bounds.width * .5
-  const y = bounds.top - own.top + bounds.height * .05 + diameter * (.5 - .22 * hinge)
+  const viewport=drawOpticsViewport
+  const drawable=active&&jewel&&alpha>0&&drawOpticalTexture.complete&&drawOpticalTexture.naturalWidth&&viewport
+  if(!drawable&&!previous?.dirty)return
+  const ctx = previous?.ctx || surface.getContext('2d')
+  if(!ctx)return
+  const dpr=window.devicePixelRatio||1
+  if(!viewport)return
+  const width=Math.round(viewport.viewWidth*dpr),height=Math.round(viewport.viewHeight*dpr)
+  if(width<=0||height<=0)return
+  let dirty=previous?.dirty
+  if(surface.width!==width||surface.height!==height||previous?.dpr!==dpr){
+    surface.width=width;surface.height=height
+    dirty=null
+    ctx.setTransform(dpr,0,0,dpr,0,0)
+    ctx.clearRect(0,0,width,height)
+  }
+  if(dirty)ctx.clearRect(dirty.left,dirty.top,dirty.size,dirty.size)
+  if(!drawable){opticsFrames.set(surface,{ctx,dpr,dirty:null});return}
+  const {x,y,size}=drawOpticsGeometry(viewport,lift,hinge)
+  // The rotation's axis-aligned bound includes √2*halfSize plus generous
+  // shadow blur padding, so no residual glow or pixels remain.
+  const radius=Math.ceil(size*Math.SQRT2/2+64+2)
   ctx.save()
-  ctx.globalAlpha = alpha
+  ctx.globalAlpha=alpha
   ctx.translate(x,y)
-  ctx.rotate(spin * Math.PI / 180)
-  ctx.shadowColor = '#eff3f980'
-  ctx.shadowBlur = 14 * dpr
-  ctx.drawImage(drawOpticalTexture,-size / 2,-size / 2,size,size)
+  ctx.rotate(spin*Math.PI/180)
+  ctx.shadowColor='#eff3f980'
+  ctx.shadowBlur=14*dpr
+  ctx.drawImage(drawOpticalTexture,-size/2,-size/2,size,size)
   ctx.restore()
+  opticsFrames.set(surface,{ctx,dpr,dirty:{left:x-radius,top:y-radius,size:radius*2}})
 }

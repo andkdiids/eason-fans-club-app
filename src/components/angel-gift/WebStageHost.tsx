@@ -1,12 +1,13 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { View, StyleSheet, type StyleProp, type ViewStyle, useWindowDimensions } from 'react-native'
 import { WebStageRenderer, type WebStageProps } from './WebStage'
+import { stageHandoffPresentation } from '@/src/lib/angel-stage-presentation'
 import { moveRackWithScroll, rackPlacement, rackUiTranslation, type RackGeometry as Geometry, type RackRect as Rect, type RackPanEvent } from '@/src/lib/angel-stage-layout'
 
 type Entry = { id:symbol; props:WebStageProps; anchor:RefObject<View|null> }
 type Slot = { register:(entry:Entry)=>void; clear:(id:symbol)=>void; refresh:()=>void; rackPan:(event:RackPanEvent)=>void; reportCursor:(scope:string,index:number)=>void }
 const SlotContext=createContext<Slot|null>(null)
-const PresentationContext=createContext({visible:false,scrolling:false,full:false,cursor:{scope:'',index:0}})
+const PresentationContext=createContext({visible:false,scrolling:false,full:false,fullVisible:false,idleCovered:false,cursor:{scope:'',index:0}})
 export type WebStageHostHandle={refresh:()=>void;scroll:(offset:number)=>void}
 const sameRect=(a:Rect,b:Rect)=>Math.abs(a.x-b.x)<.5&&Math.abs(a.y-b.y)<.5&&Math.abs(a.width-b.width)<.5&&Math.abs(a.height-b.height)<.5
 const relative=(r:Rect,root:Rect):Rect=>({x:r.x-root.x,y:r.y-root.y,width:r.width,height:r.height})
@@ -14,9 +15,9 @@ const sameProps=(a:WebStageProps,b:WebStageProps)=>Object.keys(a).length===Objec
 const valid=(r:Rect)=>[r.x,r.y,r.width,r.height].every(Number.isFinite)&&r.width>0&&r.height>0
 const rackHeight=(width:number)=>Math.max(251,Math.min(278,width*.72))
 
-/** In idle mode the rack is a real child of the native scroll content.
- * Only the committed reveal uses the full-screen host, replacing the idle
- * renderer. Both share a cursor; never render two active stage surfaces. */
+/** Keep the real scroll-content rack painted while a paused full-screen renderer
+ * initializes after request commitment. Only a committed, painted reveal can cover
+ * the rack. The idle renderer is retained (never animated during the handoff). */
 export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;viewportRef:RefObject<View|null>;onRackDrag:(start:number,translation:number)=>void;style?:StyleProp<ViewStyle>}>(function WebStageHost({children,viewportRef,onRackDrag,style},ref){
  const root=useRef<View>(null)
  const current=useRef<Entry|null>(null),frame=useRef<number|null>(null),epoch=useRef(0),sequence=useRef(0),lastApplied=useRef(0)
@@ -24,6 +25,12 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  const [scrolling,setScrolling]=useState(false),[rackDragging,setRackDragging]=useState(false)
  const scrollingActive=useRef(false),geometryRef=useRef<typeof geometry>(null),visibleRef=useRef(false)
  const [visible,setVisible]=useState(false)
+ const [fullPainted,setFullPainted]=useState<string|null>(null)
+ const [fullCovered,setFullCovered]=useState(false)
+ const onFullPaint=useCallback((scope:string,painted:boolean)=>{
+  const props=current.current?.props
+  if(props?.scopeKey===scope&&(props.waiting||props.draws?.length)){setFullPainted(painted?scope:null);if(!painted)setFullCovered(false)}
+ },[])
  const updateVisibility=useCallback((offset:number)=>{
   const g=geometryRef.current,props=current.current?.props
   const full=!!props&&(props.waiting||!!props.draws?.length)
@@ -82,24 +89,38 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
   register(next){
    const previous=current.current
    if(previous?.id===next.id&&sameProps(previous.props,next.props))return
-   if(previous?.id!==next.id){epoch.current++;setGeometry(null)}
+   if(previous?.id!==next.id){epoch.current++;setGeometry(null);setFullPainted(null);setFullCovered(false)}
    else {
     const wasFull=previous.props.waiting||!!previous.props.draws?.length
     const isFull=next.props.waiting||!!next.props.draws?.length
-    if(wasFull!==isFull)setGeometry(old=>old?{...old,frozen:isFull?rackPlacement(moveRackWithScroll(old,scrollOffset.current-old.measuredOffset),true).fullRack:undefined}:old)
+    if(wasFull!==isFull){setFullPainted(null);setFullCovered(false);setGeometry(old=>old?{...old,frozen:isFull?rackPlacement(moveRackWithScroll(old,scrollOffset.current-old.measuredOffset),true).fullRack:undefined}:old)}
    }
    current.current=next;setEntry(next);refresh()
   },
-  clear(id){if(current.current?.id!==id)return;epoch.current++;current.current=null;setEntry(null);setGeometry(null)},
+  clear(id){if(current.current?.id!==id)return;epoch.current++;current.current=null;setEntry(null);setGeometry(null);setFullPainted(null);setFullCovered(false)},
   refresh,
   rackPan(event){panDispatch.current(event)},
   reportCursor,
  }),[refresh,reportCursor])
  useEffect(()=>()=>{epoch.current++;if(frame.current!==null)cancelAnimationFrame(frame.current);if(scrollTimer.current!==null)clearTimeout(scrollTimer.current)},[])
- const full=!!entry&&(entry.props.waiting||!!entry.props.draws?.length)
+ const committed=Boolean(entry?.props.draws?.length)
+ const full=!!entry&&(entry.props.waiting||committed)
  // Freeze the draw anchor instead of moving the user's list or following residual momentum.
  const placement=geometry?rackPlacement(geometry,full,geometry.frozen):null
  const viewport=placement?.viewport
+ const fullVisible=stageHandoffPresentation({full,committed,geometry:Boolean(geometry&&viewport),paintedScope:fullPainted,scope:entry?.props.scopeKey}).fullVisible
+ // Even a transparent Android full-size WebView can invalidate the visible
+ // rack's hardware surface. Do not mount another WebView during network waiting;
+ // after commitment, initialize entirely outside its screen coordinates;
+ // once a committed document is ready, move it onscreen without simultaneously
+ // removing the previous real rack pixels from the native compositor.
+ useEffect(()=>{
+  if(!fullVisible){setFullCovered(false);return}
+  let second:number|null=null
+  const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>setFullCovered(true))})
+  return ()=>{cancelAnimationFrame(first);if(second!==null)cancelAnimationFrame(second)}
+ },[fullVisible])
+ const idleCovered=fullVisible&&fullCovered
  // These measurements only pause/resume offscreen rendering and align a later reveal.
  // The native scroll content owns every idle rack position, independently of JS.
  useLayoutEffect(()=>{geometryRef.current=geometry;updateVisibility(scrollOffset.current)},[geometry,full,updateVisibility])
@@ -135,11 +156,11 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  useLayoutEffect(()=>{panDispatch.current=rackPan},[rackPan])
  useEffect(()=>{if(full||!visible||entry?.props.paused){activeRackPan.current=null;cancelRackPanFrame();setRackDragging(false)}},[full,visible,entry?.props.paused,cancelRackPanFrame])
  useEffect(()=>()=>cancelRackPanFrame(),[cancelRackPanFrame])
- const presentation=useMemo(()=>({visible,scrolling:scrolling||rackDragging,full,cursor}),[visible,scrolling,rackDragging,full,cursor])
+ const presentation=useMemo(()=>({visible,scrolling:scrolling||rackDragging,full,fullVisible,idleCovered,cursor}),[visible,scrolling,rackDragging,full,fullVisible,idleCovered,cursor])
  return <View ref={root} collapsable={false} style={[{flex:1},style]} onLayout={refresh}>
   <SlotContext.Provider value={slot}><PresentationContext.Provider value={presentation}>{children}</PresentationContext.Provider></SlotContext.Provider>
-  {entry&&full&&geometry&&viewport?<View collapsable={false} style={[styles.layer,{left:0,top:0,width:geometry.root.width,height:geometry.root.height}]}>
-   <WebStageRenderer key={entry.props.scopeKey} {...entry.props} viewport={viewport} full rackVisible scrolling={false} onRackPan={rackPan} initialCursor={cursor.scope===entry.props.scopeKey?cursor.index:0} onCursor={reportCursor}/>
+  {entry&&committed&&geometry&&viewport?<View collapsable={false} pointerEvents={fullVisible?"auto":"none"} importantForAccessibility={fullVisible?"auto":"no-hide-descendants"} style={[styles.layer,{left:fullVisible?0:geometry.root.width+1,top:0,width:geometry.root.width,height:geometry.root.height,opacity:fullVisible?1:0}]}>
+   <WebStageRenderer key={entry.props.scopeKey} {...entry.props} viewport={viewport} full rackVisible scrolling={false} onRackPan={rackPan} onPaintReady={onFullPaint} initialCursor={cursor.scope===entry.props.scopeKey?cursor.index:0} onCursor={reportCursor}/>
   </View>:null}
  </View>
 })
@@ -156,7 +177,7 @@ export function WebStageAnchor(props:WebStageProps){
   if(rw>0&&rh>0)setSize(old=>old?.width===rw&&old.height===rh?old:{width:rw,height:rh})
   slot?.refresh()
  }} style={{height:rackHeight(width),width:'100%',overflow:'hidden',borderRadius:9}}>
-  {slot&&size&&!full&&!presentation.full?<WebStageRenderer key={props.scopeKey} {...props} viewport={{left:0,top:0,width:size.width,height:size.height,viewWidth:size.width,viewHeight:size.height,phoneWidth:width}} full={false} rackVisible={presentation.visible} scrolling={presentation.scrolling} onRackPan={slot.rackPan} initialCursor={presentation.cursor.scope===props.scopeKey?presentation.cursor.index:0} onCursor={slot.reportCursor}/>:null}
+  {slot&&size?<View pointerEvents={full||presentation.full?"none":"auto"} importantForAccessibility={presentation.fullVisible?"no-hide-descendants":"auto"} style={{flex:1,opacity:presentation.idleCovered?0:1}}><WebStageRenderer key={props.scopeKey} {...props} draws={null} waiting={full||presentation.full} paused={props.paused||full||presentation.full} viewport={{left:0,top:0,width:size.width,height:size.height,viewWidth:size.width,viewHeight:size.height,phoneWidth:width}} full={false} rackVisible={presentation.visible} scrolling={presentation.scrolling} onRackPan={slot.rackPan} initialCursor={presentation.cursor.scope===props.scopeKey?presentation.cursor.index:0} onCursor={slot.reportCursor}/></View>:null}
  </View>
 }
 const styles=StyleSheet.create({layer:{position:'absolute',overflow:'hidden',zIndex:20}})

@@ -30,6 +30,7 @@ export type ActiveQuickAccessKey = 'chat' | 'friends' | 'today' | 'new-life'
 export type ActiveTaskRoute =
   | '/'
   | '/checkin'
+  | '/daily-prescription'
   | '/entertainment'
   | '/create-post'
   | '/profile-edit'
@@ -37,12 +38,17 @@ export type ActiveTaskRoute =
   | '/event-center'
   | '/beethoven'
   | '/badges'
+  | '/ratings'
+  | '/ratings?view=personal&type=songs'
+  | '/ratings?view=personal&type=albums'
+  | '/salon/upload'
 
 export type ActiveTaskTab = 'index'
 
 export const TASK_NAVIGATION_ROUTE_ALLOWLIST: readonly ActiveTaskRoute[] = [
-  '/', '/checkin', '/entertainment', '/create-post', '/profile-edit',
+  '/', '/checkin', '/daily-prescription', '/entertainment', '/create-post', '/profile-edit',
   '/contacts', '/event-center', '/beethoven', '/badges',
+  '/ratings', '/ratings?view=personal&type=songs', '/ratings?view=personal&type=albums', '/salon/upload',
 ]
 
 const ECFC_WEB_ORIGIN = 'https://ecfc.fans'
@@ -87,7 +93,7 @@ const external = (actionHref: string, path: string): ActiveTaskDestination => ({
  */
 export const ACTIVE_TASK_DESTINATIONS: Readonly<Record<ActiveTaskCode, ActiveTaskDestination | null>> = {
   DAILY_CHECKIN: internal('/checkin', '/checkin'),
-  DAILY_PRESCRIPTION: internal('/games/daily-prescription', '/checkin'),
+  DAILY_PRESCRIPTION: internal('/games/daily-prescription', '/daily-prescription'),
   DAILY_GAME: internal('/games', '/entertainment'),
   // `/forum` is the Server task destination. On Mobile, select the existing
   // plaza tab directly; pushing `/` or `/(tabs)/index` from this nested tab
@@ -114,10 +120,10 @@ export const ACTIVE_TASK_DESTINATIONS: Readonly<Record<ActiveTaskCode, ActiveTas
   FIRST_RECEIVED_COMMENT: null,
   FIRST_FRIEND: internal('/friends', '/contacts'),
   FIRST_WALL_MESSAGE: internal('/friends', '/contacts'),
-  FIRST_EASMUSIC_RATING: external('/ratings', '/ratings'),
-  COMPLETE_TOP27: external('/ratings?view=personal&type=songs', '/ratings?view=personal&type=songs'),
-  COMPLETE_TOP10_ALBUM: external('/ratings?view=personal&type=albums', '/ratings?view=personal&type=albums'),
-  FIRST_SALON: external('/salon/upload', '/salon/upload'),
+  FIRST_EASMUSIC_RATING: internal('/ratings', '/ratings'),
+  COMPLETE_TOP27: internal('/ratings?view=personal&type=songs', '/ratings?view=personal&type=songs'),
+  COMPLETE_TOP10_ALBUM: internal('/ratings?view=personal&type=albums', '/ratings?view=personal&type=albums'),
+  FIRST_SALON: internal('/salon/upload', '/salon/upload'),
   FIRST_BEAD_PROJECT: internal('/studio/beads', '/beethoven'),
   FIRST_ACTIVITY_REGISTRATION: internal('/activities', '/event-center'),
   FIRST_ACTIVITY_ATTENDANCE: null,

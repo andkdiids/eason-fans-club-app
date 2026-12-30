@@ -38,6 +38,7 @@ import { publishPostDeleted, publishPostMutation, subscribePostMutations } from 
 import { canDeleteReplyAction, postActionVisibility } from '@/src/lib/post-action-policy'
 import { firstPostImageCandidates, isShareablePublishedPost } from '@/src/lib/global-share'
 import { publicAuthorUidFromRoute } from '@/src/lib/post-detail-navigation'
+import { findPostReplyRootIndex,postReplyFocusOffset,safePostReplyFocus } from '@/src/lib/post-notification-focus'
 import { postLikeErrorMessage } from '@/src/lib/post-like-error'
 import { richTextImageSources } from '@/src/lib/rich-content-editor'
 import type { PostDetail, PostReply } from '@/src/types/post'
@@ -69,24 +70,30 @@ function postRequestErrorMessage(error: unknown, fallback: string) {
   return getUserFacingErrorMessage(error, fallback)
 }
 
-function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManageReplies, deletingReplyId, canReviewTopicActivity, reviewing, onReview }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void; onDelete: (reply: PostReply) => void; currentUserId?: string; canManageReplies: boolean; deletingReplyId: string | null; canReviewTopicActivity: boolean; reviewing: boolean; onReview: (reply: PostReply, status: 'APPROVED' | 'REJECTED') => void }) {
+function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManageReplies, deletingReplyId, canReviewTopicActivity, reviewing, onReview, focusedId, onFocusNode, onFocusLayout }: { reply: PostReply; onReply: (reply: PostReply) => void; onLike: (reply: PostReply) => void; onDelete: (reply: PostReply) => void; currentUserId?: string; canManageReplies: boolean; deletingReplyId: string | null; canReviewTopicActivity: boolean; reviewing: boolean; onReview: (reply: PostReply, status: 'APPROVED' | 'REJECTED') => void; focusedId?: string; onFocusNode?: (node: View|null)=>void; onFocusLayout?:()=>void }) {
   const theme = useAppTheme()
   const router = useRouter()
   return (
-    <View style={[styles.comment, { borderColor: theme.colors.border }]}>
+    <View
+      ref={reply.id===focusedId?onFocusNode:undefined}
+      collapsable={reply.id!==focusedId}
+      onLayout={reply.id===focusedId?onFocusLayout:undefined}
+      testID={reply.id===focusedId?'post-notification-focus-target':undefined}
+      style={[styles.comment, { borderColor: theme.colors.border },reply.id===focusedId&&{backgroundColor:theme.colors.accentSoft,borderLeftWidth:3,borderLeftColor:theme.colors.accent}]}
+    >
       <View style={styles.commentHead}>
-        <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar uid={reply.author.uid} label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View></Pressable>
+        <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar uid={reply.author.uid} label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text numberOfLines={1} style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text numberOfLines={1} style={[styles.commentTime, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View></Pressable>
         {reply.isPinned ? <Text style={[styles.pinned, { color: theme.colors.accent }]}>置顶</Text> : null}
       </View>
-      <CommentContent content={reply.content} stickerUrl={reply.stickerUrl} />
+      <CommentContent key={currentUserId || 'guest'} content={reply.content} stickerUrl={reply.stickerUrl} />
       {reply.voice?<VoiceCommentPlayer voice={reply.voice} canReport={reply.author.id!==currentUserId}/>:null}
       <View style={styles.commentActions}>
         <Pressable onPress={() => onLike(reply)} style={styles.commentLike} accessibilityRole="button" accessibilityState={{ selected: Boolean(reply.liked) }}>
           <SymbolView name={{ ios: reply.liked ? 'heart.fill' : 'heart', android: reply.liked ? 'favorite' : 'favorite_border', web: reply.liked ? 'favorite' : 'favorite_border' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={reply.liked ? theme.colors.accent : theme.colors.textMuted} size={14} />
           <Text style={[styles.actionText, { color: theme.colors.textMuted }]}>{reply.likeCount || 0}</Text>
         </Pressable>
-        <Pressable onPress={() => onReply(reply)}><Text style={[styles.actionText, { color: theme.colors.textMuted }]}>回复</Text></Pressable>
-        {(reply.canDelete || canDeleteReplyAction(reply.author.id, currentUserId, canManageReplies)) ? <Pressable disabled={deletingReplyId === reply.id} onPress={() => onDelete(reply)}><Text style={[styles.actionText, { color: theme.colors.danger }]}>{deletingReplyId === reply.id ? '删除中…' : '删除'}</Text></Pressable> : null}
+        <Pressable accessibilityRole="button" style={styles.commentAction} onPress={() => onReply(reply)}><Text style={[styles.actionText, { color: theme.colors.textMuted }]}>回复</Text></Pressable>
+        {(reply.canDelete || canDeleteReplyAction(reply.author.id, currentUserId, canManageReplies)) ? <Pressable accessibilityRole="button" style={styles.commentAction} disabled={deletingReplyId === reply.id} onPress={() => onDelete(reply)}><Text style={[styles.actionText, { color: theme.colors.danger }]}>{deletingReplyId === reply.id ? '删除中…' : '删除'}</Text></Pressable> : null}
       </View>
       {reply.topicActivitySubmission ? <View style={styles.topicReviewRow}>
         <Text style={[styles.topicReviewStatus, { color: reply.topicActivitySubmission.status === 'APPROVED' ? theme.colors.success : reply.topicActivitySubmission.status === 'REJECTED' ? theme.colors.danger : theme.colors.textMuted }]}>{reply.topicActivitySubmission.status === 'APPROVED' ? '已通过' : reply.topicActivitySubmission.status === 'REJECTED' ? '未通过' : reply.topicActivitySubmission.status === 'WITHDRAWN' ? '已撤回' : '待审核'}</Text>
@@ -97,7 +104,7 @@ function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManage
         </> : null}
         {reply.topicActivitySubmission.status === 'REJECTED' && reply.topicActivitySubmission.rejectReason ? <Text style={[styles.topicReviewHint, { color: theme.colors.danger }]}>原因：{reply.topicActivitySubmission.rejectReason}</Text> : null}
       </View> : null}
-      {reply.replies?.length ? <View style={[styles.children, { borderLeftColor: theme.colors.border }]}>{reply.replies.map((child) => <CommentRow key={child.id} reply={child} onReply={onReply} onLike={onLike} onDelete={onDelete} currentUserId={currentUserId} canManageReplies={canManageReplies} deletingReplyId={deletingReplyId} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewing} onReview={onReview} />)}</View> : null}
+      {reply.replies?.length ? <View style={[styles.children, { borderLeftColor: theme.colors.border }]}>{reply.replies.map((child) => <CommentRow key={child.id} reply={child} onReply={onReply} onLike={onLike} onDelete={onDelete} currentUserId={currentUserId} canManageReplies={canManageReplies} deletingReplyId={deletingReplyId} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewing} onReview={onReview} focusedId={focusedId} onFocusNode={onFocusNode} onFocusLayout={onFocusLayout} />)}</View> : null}
     </View>
   )
 }
@@ -111,12 +118,16 @@ export default function PostDetailScreen() {
   const theme = useAppTheme()
   const insets = useSafeAreaInsets()
   const router = useRouter()
-  const { postId, authorUid: authorUidParam } = useLocalSearchParams<{ postId: string; authorUid?: string | string[] }>()
+  const { postId, authorUid: authorUidParam,focus:focusParam,comments:commentsParam } = useLocalSearchParams<{ postId: string; authorUid?: string | string[]; focus?:string; comments?:string }>()
+  const focusId=safePostReplyFocus(focusParam)
   const { status, authReady, user, sessionGeneration } = useAuth()
   const [post, setPost] = useState<PostDetail | null>(null)
   const [replies, setReplies] = useState<PostReply[]>([])
   const [pinned, setPinned] = useState<PostReply | null>(null)
   const [replyPage, setReplyPage] = useState(1)
+  const [replyStartPage,setReplyStartPage]=useState(1)
+  const [focusState,setFocusState]=useState<'idle'|'seeking'|'found'|'unavailable'|'failed'>('idle')
+  const [focusNotice,setFocusNotice]=useState('')
   const [replyHasMore, setReplyHasMore] = useState(false)
   const [replySort, setReplySort] = useState<ReplySort>('floor')
   const [topicReviewFilter, setTopicReviewFilter] = useState<TopicReviewFilter>('ALL')
@@ -155,52 +166,110 @@ export default function PostDetailScreen() {
   const favoriteMutationLock = useRef(false)
   const repliesListRef = useRef<FlatList<PostReply>>(null)
   const commentsAnchorY = useRef(0)
+  const focusOwner=voiceOwner+':'+(focusId||commentsParam||'')
+  const requestedFocus=useRef<string|null>(null),replyRequest=useRef(0),postRequest=useRef(0)
+  const viewportRef=useRef<View>(null),targetNode=useRef<View|null>(null),offsetY=useRef(0),contentHeight=useRef(0)
+  const focusTask=useRef<{index:number;owner:string;attempts:number}|null>(null),focusTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
+  const focusOwnerRef=useRef(focusOwner),commentsOpened=useRef<string|null>(null)
+  useLayoutEffect(()=>{
+    focusOwnerRef.current=focusOwner
+    return ()=>{focusOwnerRef.current='';focusTask.current=null;if(focusTimer.current)clearTimeout(focusTimer.current);focusTimer.current=null;replyRequest.current++;postRequest.current++}
+  },[focusOwner])
 
-  const loadReplies = useCallback(async (nextPage: number, replace: boolean, sort = replySort) => {
+  const cancelFocus=useCallback(()=>{
+    focusTask.current=null
+    if(focusTimer.current)clearTimeout(focusTimer.current)
+    focusTimer.current=null
+  },[])
+
+  const attemptFocus:()=>void=useCallback(function tryFocus(){
+    const task=focusTask.current
+    if(!task||task.owner!==focusOwnerRef.current)return
+    if(task.attempts++>=15){cancelFocus();setFocusNotice('已找到通知评论，请查看标亮处，或点击重新定位。');return}
+    if(focusTimer.current)clearTimeout(focusTimer.current)
+    const retry=()=>{if(focusTask.current===task)focusTimer.current=setTimeout(tryFocus,100)}
+    const node=targetNode.current,viewport=viewportRef.current
+    if(!node||!viewport){
+      repliesListRef.current?.scrollToIndex({index:task.index,animated:false,viewPosition:0})
+      retry();return
+    }
+    viewport.measureInWindow((_x,viewportY,_w,viewportHeight)=>{
+      node.measureInWindow((_a,targetY,_b,targetHeight)=>{
+        if(focusTask.current!==task||task.owner!==focusOwnerRef.current)return
+        const desired=postReplyFocusOffset({scroll:offsetY.current,viewportY,viewportHeight,targetY,targetHeight,contentHeight:contentHeight.current})
+        if(desired===null){retry();return}
+        if(Math.abs(desired-offsetY.current)<3&&targetY>=viewportY-3&&targetY<viewportY+viewportHeight-10){cancelFocus();setFocusNotice('');return}
+        repliesListRef.current?.scrollToOffset({offset:desired,animated:false})
+        retry()
+      })
+    })
+  },[cancelFocus])
+
+  const attachFocusNode=useCallback((node:View|null)=>{targetNode.current=node;if(node&&focusTask.current){if(focusTimer.current)clearTimeout(focusTimer.current);focusTimer.current=setTimeout(attemptFocus,60)}},[attemptFocus])
+  const focusLaidOut=useCallback(()=>{if(focusTask.current){if(focusTimer.current)clearTimeout(focusTimer.current);focusTimer.current=setTimeout(attemptFocus,60)}},[attemptFocus])
+
+  const loadReplies = useCallback(async (nextPage: number, replace: boolean, sort = replySort, requested?:string, prepend=false) => {
     if (!postId) return
+    const sequence=++replyRequest.current,owner=focusOwner,apiGeneration=apiClient.getSessionGeneration()
+    const current=()=>sequence===replyRequest.current&&focusOwnerRef.current===owner&&apiGeneration===apiClient.getSessionGeneration()
+    if(requested){cancelFocus();setFocusState('seeking');setFocusNotice('')}
     setLoadingReplies(true)
     try {
-      const response = await repliesApi.list(postId, { page: nextPage, sort, direction: sort === 'latest' ? 'desc' : 'asc', pageSize: 20, topicStatus: topicReviewFilter })
-      setPinned(response.pinned)
-      setReplies((current) => replace ? response.replies : [...current, ...response.replies.filter((item) => !current.some((existing) => existing.id === item.id))])
+      const response = await repliesApi.list(postId, { page: nextPage, sort, direction: sort === 'latest' ? 'desc' : 'asc', pageSize: 20, topicStatus: topicReviewFilter, ...(requested ? {focus:requested}: {}) })
+      if(!current())return
+      setPinned(previous=>!replace&&previous&&response.pinned?.id===previous.id&&focusId&&replyTreeContains(previous,focusId)?previous:response.pinned)
+      setReplies(existing => {
+        if(replace)return response.replies
+        const next=response.replies.filter(item=>!existing.some(prior=>prior.id===item.id))
+        return prepend?[...next,...existing]:[...existing,...next]
+      })
       setCanReviewTopicActivity(Boolean(response.topicActivity?.canReview))
-      setReplyPage(response.page)
-      setReplyHasMore(response.hasMore)
+      if(replace||prepend)setReplyStartPage(response.page)
+      if(!prepend){setReplyPage(response.page);setReplyHasMore(response.hasMore)}
+      if(requested){
+        const roots=response.pinned?[response.pinned,...response.replies]:response.replies
+        const rootIndex=findPostReplyRootIndex(roots,requested)
+        setFocusState(rootIndex>=0&&response.focus?.status==='found'&&response.focus.id===requested&&roots[rootIndex]?.id===response.focus.rootId?'found':response.focus?.status==='unavailable'?'unavailable':'failed')
+      }
     } catch (error) {
+      if(!current())return
       setErrorMessage(postRequestErrorMessage(error, '评论暂时无法加载'))
+      if(requested)setFocusState('failed')
     } finally {
-      setLoadingReplies(false)
+      if(current())setLoadingReplies(false)
     }
-  }, [postId, replySort, topicReviewFilter])
+  }, [cancelFocus, focusId, focusOwner, postId, replySort, topicReviewFilter])
 
   const load = useCallback(async (refresh = false) => {
     if (!postId) return
+    const sequence=++postRequest.current,owner=focusOwner,apiGeneration=apiClient.getSessionGeneration()
+    const current=()=>sequence===postRequest.current&&focusOwnerRef.current===owner&&apiGeneration===apiClient.getSessionGeneration()
+    const requested=focusId&&requestedFocus.current!==focusOwner?focusId:undefined
+    if(requested)requestedFocus.current=focusOwner
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setErrorMessage(null)
     setNotFound(false)
     try {
-      const [postResponse] = await Promise.all([postsApi.get(postId), loadReplies(1, true)])
+      const [postResponse] = await Promise.all([postsApi.get(postId), loadReplies(1,true,replySort,requested)])
+      if(!current())return
       setPost(postResponse.post)
+      if (postResponse.post.browsePermit) {
+        void profileApi.recordView('POST', postResponse.post.id, postResponse.post.browsePermit).catch(() => undefined)
+      }
     } catch (error) {
+      if(!current())return
+      if(requested)requestedFocus.current=null
       if (error instanceof ApiError && error.status === 404) setNotFound(true)
       else setErrorMessage(postRequestErrorMessage(error, '帖子暂时无法加载'))
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if(current()){setLoading(false);setRefreshing(false)}
     }
-  }, [loadReplies, postId])
+  }, [focusId,focusOwner,loadReplies,postId,replySort])
 
   useEffect(() => {
     if (status === 'authenticated') void load()
   }, [load, status])
-
-  useEffect(() => {
-    if (status !== 'authenticated' || !post?.id) return
-    // View history is best-effort and owner-private; it must never affect auth
-    // state or the otherwise working post detail experience.
-    void profileApi.recordView('POST', post.id).catch(() => undefined)
-  }, [post?.id, status])
 
   useEffect(() => subscribePostLikeSnapshots((changedPostId, snapshot) => {
     if (changedPostId === postId) setPost((current) => current ? { ...current, ...snapshot } : current)
@@ -213,6 +282,27 @@ export default function PostDetailScreen() {
   }), [load, postId])
 
   const commentRows = useMemo(() => pinned ? [pinned, ...replies] : replies, [pinned, replies])
+  const focusRootIndex=focusId?findPostReplyRootIndex(commentRows,focusId):-1
+  const focusedOnce=useRef<string|null>(null)
+  const beginFocus=useCallback(()=>{
+    if(focusRootIndex<0)return
+    cancelFocus()
+    focusTask.current={index:focusRootIndex,owner:focusOwner,attempts:0}
+    focusTimer.current=setTimeout(attemptFocus,100)
+  },[attemptFocus,cancelFocus,focusOwner,focusRootIndex])
+  useEffect(()=>{
+    if(loading||focusState!=='found'||focusRootIndex<0||focusedOnce.current===focusOwner)return
+    focusedOnce.current=focusOwner;beginFocus()
+  },[beginFocus,focusOwner,focusRootIndex,focusState,loading])
+  const retryFocus=()=>{
+    if(focusId){focusedOnce.current=null;void loadReplies(1,true,replySort,focusId)}
+  }
+  const showCommentsFromNotice=()=> {
+    if((commentsParam==='1'||focusState==='unavailable'||focusState==='failed')&&commentsOpened.current!==focusOwner){
+      commentsOpened.current=focusOwner
+      requestAnimationFrame(()=>repliesListRef.current?.scrollToOffset({offset:Math.max(0,commentsAnchorY.current),animated:false}))
+    }
+  }
   const postActions = post ? postActionVisibility({ viewerId: user?.id, authorId: post.author.id, canEdit: post.canEdit, canManagePosts: post.canManagePosts }) : null
   const authorPublicUid = post?.author.uid ?? publicAuthorUidFromRoute(authorUidParam)
   const authorProfileRoute = profileRouteForUid(authorPublicUid)
@@ -292,6 +382,7 @@ export default function PostDetailScreen() {
 
   const changeReplySort = (sort: ReplySort) => {
     if (sort === replySort) return
+    cancelFocus();setFocusState('idle');setFocusNotice('')
     setReplySort(sort)
   }
 
@@ -449,7 +540,8 @@ export default function PostDetailScreen() {
           onOpen={() => setViewerIndex(index)} style={[styles.mediaImage, { aspectRatio }]} />
       })}</View> : null}
       <View style={[styles.stats, { borderColor: theme.colors.border }]}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {post.replyCount}</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>浏览 {post.viewCount}</Text></View>
-      <View onLayout={(event) => { commentsAnchorY.current = event.nativeEvent.layout.y }} style={styles.replyHeader} testID="post-comments-anchor"><Text style={[styles.replyHeading, { color: theme.colors.text }]}>评论</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{post.replyCount} 条</Text></View>
+      <View onLayout={(event) => { commentsAnchorY.current = event.nativeEvent.layout.y;showCommentsFromNotice() }} style={styles.replyHeader} testID="post-comments-anchor"><Text style={[styles.replyHeading, { color: theme.colors.text }]}>评论</Text><Text style={[styles.meta, { color: theme.colors.textMuted }]}>{post.replyCount} 条</Text></View>
+      {focusState==='unavailable'?<Text style={[styles.meta,{color:theme.colors.textMuted}]}>该评论已被删除或暂不可查看。</Text>:focusState==='failed'?<Pressable accessibilityRole="button" onPress={retryFocus}><Text style={{color:theme.colors.accent,fontSize:13}}>暂时无法定位评论 · 重试</Text></Pressable>:focusNotice?<Pressable accessibilityRole="button" onPress={beginFocus}><Text style={{color:theme.colors.accent,fontSize:13}}>{focusNotice}</Text></Pressable>:null}
       <View style={styles.sortRow}>
         {([['floor', '楼层'], ['latest', '最新'], ['hot', '热门']] as const).map(([sort, label]) => (
           <Pressable key={sort} onPress={() => changeReplySort(sort)} style={[styles.sortChip, { borderColor: replySort === sort ? theme.colors.accent : theme.colors.border, backgroundColor: replySort === sort ? theme.colors.accentSoft : theme.colors.surface }]}>
@@ -472,21 +564,29 @@ export default function PostDetailScreen() {
     <VoicePlaybackProvider><Screen edges={['top']}>
       <View pointerEvents="box-none" style={[styles.topBar, { borderBottomColor: theme.colors.border }]} testID="post-detail-top-bar"><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text pointerEvents="none" style={[styles.topTitle, { color: theme.colors.text }]}>帖子详情</Text><View style={styles.topActions}>{post && isShareablePublishedPost(post.moderationStatus) ? <GlobalShareButton target={{ kind: 'post', postId: post.id, title: post.title, summary: post.contentPreview || post.content, authorName: post.author.displayName || post.author.nickname, authorAvatarUrl: authorAvatar(post), publishedAt: post.publishedAt || post.createdAt, imageUrl: firstPostImageCandidates(post.media)[0] || null, imageFallbackUrl: firstPostImageCandidates(post.media)[1] || null }} accessibilityLabel="分享帖子" /> : null}{postActions && (postActions.edit || postActions.delete || postActions.pin || postActions.feature) ? <Pressable accessibilityRole="button" accessibilityLabel="帖子操作" disabled={managementBusy} hitSlop={10} onPress={() => setPostMenuVisible(true)} style={styles.menuTrigger} testID="post-detail-menu-trigger"><Text style={{ color: theme.colors.text, fontSize: 22, lineHeight: 24 }}>···</Text></Pressable> : null}</View></View>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}>
+        <View ref={viewportRef} collapsable={false} style={styles.flex}>
         <FlatList
           ref={repliesListRef}
-          onScrollBeginDrag={stopLiveMedia}
+          onScrollBeginDrag={()=>{cancelFocus();stopLiveMedia()}}
+          onScroll={event=>{offsetY.current=event.nativeEvent.contentOffset.y}}
+          scrollEventThrottle={32}
+          onContentSizeChange={(_width,height)=>{contentHeight.current=height;focusLaidOut()}}
+          removeClippedSubviews={focusState==='found'?false:undefined}
+          maintainVisibleContentPosition={{minIndexForVisible:1}}
+          onScrollToIndexFailed={info=>{if(focusTask.current){repliesListRef.current?.scrollToOffset({offset:commentsAnchorY.current+info.averageItemLength*info.index,animated:false});focusLaidOut()}}}
           contentContainerStyle={commentRows.length ? styles.list : styles.emptyList}
           data={commentRows}
           keyExtractor={(item) => item.id}
-          ListHeaderComponent={header}
+          ListHeaderComponent={<>{header}{replyStartPage>1?<Pressable accessibilityRole="button" disabled={loadingReplies} onPress={()=>void loadReplies(replyStartPage-1,false,replySort,undefined,true)} style={{padding:12,alignItems:'center'}}><Text style={{color:theme.colors.accent,fontSize:13}}>加载更早评论</Text></Pressable>:null}</>}
           ListEmptyComponent={loadingReplies ? <ActivityIndicator color={theme.colors.accent} style={styles.emptySpinner} /> : <Text style={[styles.noComments, { color: theme.colors.textMuted }]}>还没有评论，来聊聊吧。</Text>}
           ListFooterComponent={loadingReplies && commentRows.length ? <ActivityIndicator color={theme.colors.accent} style={styles.footer} /> : null}
           onEndReached={() => { if (replyHasMore && !loadingReplies) void loadReplies(replyPage + 1, false) }}
           onEndReachedThreshold={0.4}
           onRefresh={() => void load(true)}
           refreshing={refreshing}
-          renderItem={({ item }) => <CommentRow reply={item} onReply={setReplyingTo} onLike={(reply) => { void toggleReplyLike(reply) }} onDelete={deleteReply} currentUserId={user?.id} canManageReplies={Boolean(post.canManageReplies)} deletingReplyId={deletingReplyId} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewingSubmissionId === item.topicActivitySubmission?.id} onReview={reviewTopicSubmission} />}
+          renderItem={({ item }) => <CommentRow reply={item} onReply={setReplyingTo} onLike={(reply) => { void toggleReplyLike(reply) }} onDelete={deleteReply} currentUserId={user?.id} canManageReplies={Boolean(post.canManageReplies)} deletingReplyId={deletingReplyId} canReviewTopicActivity={canReviewTopicActivity} reviewing={reviewingSubmissionId === item.topicActivitySubmission?.id} onReview={reviewTopicSubmission} focusedId={focusState==='found'?focusId:undefined} onFocusNode={attachFocusNode} onFocusLayout={focusLaidOut} />}
         />
+        </View>
         <View style={[styles.composer, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border, paddingBottom: Math.max(insets.bottom, 6) }]}>
           {replyingTo ? <View style={styles.replyingRow}><Text style={[styles.meta, { color: theme.colors.textMuted }]}>回复 {replyingTo.author.nickname}</Text><Pressable onPress={() => setReplyingTo(null)}><Text style={{ color: theme.colors.accent }}>取消</Text></Pressable></View> : null}
           {voiceOpen&&voicePermission?<VoiceCommentRecorder key={voiceOwner} permission={voicePermission} ownerKey={voiceOwner} draft={voiceDraft} onDraft={updateVoiceDraft} onClose={()=>setVoiceOpen(false)} onBusyChange={setVoiceRecordingBusy} disabled={sending}/>:null}
@@ -597,16 +697,18 @@ const styles = StyleSheet.create({
   emptySpinner: { paddingVertical: 24 },
   noComments: { paddingHorizontal: 16, paddingVertical: 18 },
   footer: { paddingVertical: 18 },
-  comment: { marginHorizontal: 16, paddingVertical: 13, borderTopWidth: 1 },
-  commentHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  commentIdentity: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  commentAuthor: { flex: 1 },
-  commentName: { fontSize: 13, fontWeight: '700' },
+  comment: { marginHorizontal: 12, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth },
+  commentHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  commentIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  commentAuthor: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  commentName: { flexShrink: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: '700' },
+  commentTime: { flexShrink: 0, fontSize: 11, lineHeight: 18 },
   pinned: { fontSize: 12, fontWeight: '700' },
-  commentActions: { flexDirection: 'row', gap: 18, marginTop: 8 },
-  actionText: { fontSize: 12 },
-  commentLike: { minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 },
-  children: { marginTop: 10, marginLeft: 16, paddingLeft: 10, borderLeftWidth: 1 },
+  commentActions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
+  actionText: { fontSize: 12, lineHeight: 18 },
+  commentAction: { minHeight: 36, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+  commentLike: { minHeight: 36, minWidth: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4 },
+  children: { marginTop: 2, marginLeft: 10, paddingLeft: 2, borderLeftWidth: StyleSheet.hairlineWidth },
   composer: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6, borderTopWidth: 1 },
   replyingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4, paddingBottom: 6 },
   actionBar: { width: '100%', height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 0 },

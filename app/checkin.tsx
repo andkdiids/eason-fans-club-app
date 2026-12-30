@@ -1,24 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { pointsApi } from '@/src/api/points'
-import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
-import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
-import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
-import { PrescriptionShareAction } from '@/src/components/PrescriptionShareAction'
-import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { Screen } from '@/src/components/Screen'
 import { CHECKIN_MOOD_OPTIONS, CHECKIN_QUICK_MOOD_EMOJIS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, truncateCustomMoodText, validateCustomMoodInput } from '@/src/lib/checkin-mood'
 import { CHECKIN_MESSAGE_MAX_LENGTH } from '@/src/lib/checkin-contract'
-import { isMutationRecoveryCandidate, checkinMutationCompleted, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
-import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types/phase5'
+import { isMutationRecoveryCandidate, checkinMutationCompleted } from '@/src/lib/mutation-recovery'
+import type { CheckinStatus, PointsToday } from '@/src/types/phase5'
 import { useAppTheme } from '@/src/theme'
+import { useNativePopupBlocker } from '@/src/lib/native-popup-priority'
 
 function errorMessage(error: unknown, fallback: string) {
   return getUserFacingErrorMessage(error, fallback)
@@ -27,20 +22,14 @@ function errorMessage(error: unknown, fallback: string) {
 export default function CheckinScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { width: screenWidth } = useWindowDimensions()
-  const prescriptionArtworkWidth = Math.max(0, Math.min(screenWidth - 72, 360))
-  const prescriptionArtworkHeight = prescriptionArtworkWidth / PRESCRIPTION_DESIGN_CANVAS.aspectRatio
-  const { status: authStatus, user } = useAuth()
+  const { status: authStatus } = useAuth()
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
-  const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
   const [balance, setBalance] = useState<PointsToday | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [checkinError, setCheckinError] = useState<string | null>(null)
-  const [prescriptionError, setPrescriptionError] = useState<string | null>(null)
   const [checkinPending, setCheckinPending] = useState(false)
-  const [prescriptionPending, setPrescriptionPending] = useState(false)
   const [selectedMoodKey, setSelectedMoodKey] = useState<string | null>(null)
   const [selectedMoodType, setSelectedMoodType] = useState<'PRESET' | 'CUSTOM' | null>(null)
   const [customMoodOpen, setCustomMoodOpen] = useState(false)
@@ -49,38 +38,48 @@ export default function CheckinScreen() {
   const [customMoodError, setCustomMoodError] = useState<string | null>(null)
   const [messageText, setMessageText] = useState('')
   const previousPresetMoodRef = useRef<string | null>(null)
+  const mutationLock = useRef(false)
+  const loadEpoch = useRef(0)
+  const mounted = useRef(false)
+  const [ownerGeneration] = useState(() => apiClient.getSessionGeneration())
+  const isCurrent = useCallback(() => mounted.current && apiClient.getSessionGeneration() === ownerGeneration, [ownerGeneration])
+  useNativePopupBlocker(checkinPending)
 
   const syncBalance = useCallback(async () => {
     try {
-      setBalance(await pointsApi.today())
+      if (!isCurrent()) return
+      const result = await pointsApi.today()
+      if (isCurrent()) setBalance(result)
     } catch {
-      // The check-in and prescription responses also contain the server balance.
+      // The confirmed check-in response contains the balance.
     }
-  }, [])
+  }, [isCurrent])
 
   const load = useCallback(async (refresh = false) => {
+    if (!isCurrent() || mutationLock.current) return
+    const epoch = ++loadEpoch.current
     if (refresh) setRefreshing(true)
     else setLoading(true)
     setLoadError(null)
-    const [checkinResult, prescriptionResult, balanceResult] = await Promise.allSettled([
+    const [checkinResult, balanceResult] = await Promise.allSettled([
       checkinApi.status(),
-      prescriptionApi.status(),
       pointsApi.today(),
     ])
+    if (epoch !== loadEpoch.current || !isCurrent()) return
     let failed = false
     if (checkinResult.status === 'fulfilled') setCheckin(checkinResult.value)
-    else failed = true
-    if (prescriptionResult.status === 'fulfilled') setPrescription(prescriptionResult.value)
     else failed = true
     if (balanceResult.status === 'fulfilled') setBalance(balanceResult.value)
     else failed = true
     setLoadError(failed ? '部分服务暂时无法加载，请稍后重试。' : null)
     setLoading(false)
     setRefreshing(false)
-  }, [])
+  }, [isCurrent])
 
   useEffect(() => {
+    mounted.current = true
     if (authStatus === 'authenticated') void load()
+    return () => { mounted.current = false; loadEpoch.current += 1 }
   }, [authStatus, load])
 
   useEffect(() => {
@@ -149,9 +148,11 @@ export default function CheckinScreen() {
   }
 
   const createCheckin = async () => {
-    if (checkinPending || checkin?.checkedToday) return
+    if (!isCurrent() || mutationLock.current || !checkin || checkin.checkedToday) return
     const customMood = checkin?.checkinMoodEnabled && selectedMoodType === 'CUSTOM' ? applyCustomMood() : null
     if (selectedMoodType === 'CUSTOM' && (!customMood || !customMood.ok)) return
+    mutationLock.current = true
+    loadEpoch.current += 1
     setCheckinPending(true)
     setCheckinError(null)
     try {
@@ -162,8 +163,14 @@ export default function CheckinScreen() {
         moodText: checkin?.checkinMoodEnabled && selectedMoodType === 'CUSTOM' && customMood?.ok ? customMood.text : null,
         message: messageText,
       })
-      const current = await checkinApi.status()
-      setCheckin(current.checkedToday ? current : result)
+      if (!isCurrent()) return
+      setCheckin(result)
+      setBalance(null)
+      try {
+        const current = await checkinApi.status()
+        if (isCurrent() && current.checkedToday) setCheckin(current)
+      } catch { /* the confirmed result remains visible */ }
+      if (!isCurrent()) return
       setSelectedMoodKey(null)
       setSelectedMoodType(null)
       setCustomMoodOpen(false)
@@ -173,85 +180,59 @@ export default function CheckinScreen() {
       await syncBalance()
     } catch (error) {
       let recovered = false
-      if (isMutationRecoveryCandidate(error)) {
+      if (isCurrent() && isMutationRecoveryCandidate(error)) {
         try {
           const current = await checkinApi.status()
+          if (!isCurrent()) return
           setCheckin(current)
           recovered = checkinMutationCompleted(current)
+          if (recovered) setBalance(null)
           if (recovered) await syncBalance()
         } catch {
           recovered = false
         }
       }
-      if (!recovered) setCheckinError(errorMessage(error, '挂号未完成，请重新加载状态后再试。'))
+      if (!recovered && isCurrent()) setCheckinError(errorMessage(error, '挂号未完成，请重新加载状态后再试。'))
     } finally {
-      setCheckinPending(false)
-    }
-  }
-
-  const drawPrescription = async () => {
-    if (prescriptionPending || prescription?.hasDrawn) return
-    setPrescriptionPending(true)
-    setPrescriptionError(null)
-    try {
-      const result = await prescriptionApi.draw()
-      setPrescription(result)
-      await syncBalance()
-    } catch (error) {
-      let recovered = false
-      if (isMutationRecoveryCandidate(error)) {
-        try {
-          const current = await prescriptionApi.status()
-          setPrescription(current)
-          recovered = prescriptionMutationCompleted(current)
-          if (recovered) await syncBalance()
-        } catch {
-          recovered = false
-        }
-      }
-      if (!recovered) setPrescriptionError(errorMessage(error, '今日处方未完成，请重新加载状态后再试。'))
-    } finally {
-      setPrescriptionPending(false)
+      mutationLock.current = false
+      if (isCurrent()) { setRefreshing(false); setLoading(false); setCheckinPending(false) }
     }
   }
 
   if (authStatus !== 'authenticated') return <LoadingView />
-  if (loading && !checkin && !prescription) return <LoadingView label="正在读取今日状态…" />
+  if (loading && !checkin) return <LoadingView label="正在读取挂号状态…" />
 
-  const currentBalance = balance?.currentBalance ?? checkin?.points ?? prescription?.totalPoints ?? null
+  const currentBalance = balance?.currentBalance ?? checkin?.points ?? null
   return (
     <Screen>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}
-      >
-        <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
-          <Text style={[styles.title, { color: theme.colors.text }]}>每日处方</Text>
-          <View style={styles.topSpacer} />
-        </View>
+      <View style={styles.topBar}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.topAction}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
+        <Text style={[styles.title, { color: theme.colors.text }]}>每日挂号</Text>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/checkin-history')} style={[styles.topAction, styles.topRight]}><Text style={[styles.back, { color: theme.colors.accent }]}>月历</Text></Pressable>
+      </View>
+      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}>
         {loadError ? <ErrorView message={loadError} onRetry={() => void load()} /> : null}
-
-        <View style={[styles.balanceCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>当前医保余额</Text>
-          {currentBalance === null ? <ActivityIndicator color={theme.colors.accent} /> : <Text style={[styles.balance, { color: theme.colors.text }]}>{currentBalance}</Text>}
-        </View>
-
+        <Pressable accessibilityRole="button" accessibilityLabel="查看医保余额流水" onPress={() => router.push('/points-history')} style={({ pressed }) => [styles.balanceCard, { backgroundColor: theme.colors.surfaceMuted, opacity: pressed ? 0.75 : 1 }]}>
+          <View style={styles.balanceMain}><Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>当前医保余额</Text><Text style={[styles.balance, { color: theme.colors.text }]}>{currentBalance ?? '—'}</Text></View>
+          <Text style={[styles.balanceIncome, { color: theme.colors.textMuted }]}>今日入账 {balance?.todayEarned ?? '—'}</Text>
+          <Text style={[styles.link, { color: theme.colors.accent }]}>全部记录 ›</Text>
+        </Pressable>
         <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日挂号</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{checkin?.todayValue || '今天'}</Text></View>
+          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>今日挂号</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{checkin?.todayValue || '今天'}</Text></View>
           {checkin ? <>
-            <Text style={[styles.status, { color: checkin.checkedToday ? theme.colors.success : theme.colors.text }]}>{checkin.checkedToday ? '今日已挂号' : '今日未挂号'}</Text>
-            {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{checkin.todayCheckIn.points}</Text> : null}
-            <Text style={[styles.detail, { color: theme.colors.textMuted }]}>连续记录：{checkin.currentStreak} 天 · 最长：{checkin.longestStreak} 天</Text>
-            {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日心情：{formatCheckinMood(checkin.todayCheckIn) || '无心情'}</Text> : null}
+            <View style={styles.statusRow}><Text style={[styles.status, { color: checkin.checkedToday ? theme.colors.success : theme.colors.text }]}>{checkin.checkedToday ? '✓ 今日已挂号' : '今日未挂号'}</Text>
+              {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.reward, { color: theme.colors.success }]}>+{checkin.todayCheckIn.points} 挂号费</Text> : null}</View>
+            <View style={[styles.streakRow, { backgroundColor: theme.colors.surfaceMuted }]}>
+              {[{ label: '连续挂号', value: checkin.currentStreak }, { label: '最长连续', value: checkin.longestStreak }, { label: '累计挂号', value: checkin.totalCheckIns }].map(metric => <View key={metric.label} style={styles.metric}><Text style={[styles.metricValue, { color: theme.colors.text }]}>{metric.value}<Text style={[styles.metricUnit, { color: theme.colors.textMuted }]}> 天</Text></Text><Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>{metric.label}</Text></View>)}
+            </View>
+            {checkin.checkedToday && checkin.todayCheckIn ? <View style={styles.statusRow}><Text style={[styles.messageLabel, { color: theme.colors.text }]}>今日心情</Text><Text style={[styles.detail, { color: theme.colors.textMuted }]}>{formatCheckinMood(checkin.todayCheckIn) || '无心情'}</Text></View> : null}
             {checkin.checkedToday && checkin.todayCheckIn ? <View style={[styles.completedMessage, { borderTopColor: theme.colors.border }]}>
               <Text style={[styles.messageLabel, { color: theme.colors.text }]}>今日留言</Text>
               <Text style={[styles.completedMessageValue, { color: theme.colors.textMuted }]}>{checkin.todayCheckIn.message?.trim() || '今天没有留下留言'}</Text>
             </View> : null}
             {!checkin.checkedToday ? <>
               {checkin.checkinMoodEnabled ? <View style={styles.moodSection}>
-              <Text style={[styles.moodTitle, { color: theme.colors.text }]}>选择今日心情</Text>
-              <Text style={[styles.moodHint, { color: theme.colors.textMuted }]}>可选择预设或自定义，也可以留空</Text>
+              <Text style={[styles.moodTitle, { color: theme.colors.text }]}>今日心情（选填）</Text>
               <View style={styles.moodGrid}>
                 {CHECKIN_MOOD_OPTIONS.map((option) => {
                   const selected = selectedMoodType === 'PRESET' && selectedMoodKey === option.key
@@ -278,7 +259,7 @@ export default function CheckinScreen() {
               </View>
               {customMoodOpen ? <View style={[styles.customMoodPanel, { backgroundColor: theme.colors.background, borderColor: theme.colors.border }]}>
                 <Text style={[styles.moodTitle, { color: theme.colors.text }]}>自定义心情</Text>
-                <Text style={[styles.moodHint, { color: theme.colors.textMuted }]}>输入一个 Web 允许的系统 Emoji，并填写 1～{CUSTOM_MOOD_MAX_GRAPHEMES} 个字</Text>
+                <Text style={[styles.moodHint, { color: theme.colors.textMuted }]}>选择一个表情，并填写 1～{CUSTOM_MOOD_MAX_GRAPHEMES} 个字</Text>
                 <View style={styles.quickEmojiRow}>
                   {CHECKIN_QUICK_MOOD_EMOJIS.map((emoji) => <Pressable key={emoji} accessibilityRole="button" accessibilityState={{ selected: customMoodEmoji === emoji }} onPress={() => { setCustomMoodEmoji(emoji); setCustomMoodError(null) }} style={[styles.emojiOption, { borderColor: customMoodEmoji === emoji ? theme.colors.accent : theme.colors.border, backgroundColor: customMoodEmoji === emoji ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={styles.emojiText}>{emoji}</Text></Pressable>)}
                 </View>
@@ -304,13 +285,13 @@ export default function CheckinScreen() {
                 <View style={styles.customMoodActions}><Pressable onPress={cancelCustomMood} style={[styles.secondaryButton, { borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.text }}>取消</Text></Pressable><Pressable onPress={applyCustomMood} style={[styles.secondaryButton, { borderColor: theme.colors.accent }]}><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>使用</Text></Pressable></View>
               </View> : null}
             </View> : null}
-            <Text style={[styles.messageLabel, { color: theme.colors.text }]}>今日留言</Text>
+            <Text style={[styles.messageLabel, { color: theme.colors.text, marginTop: 12 }]}>今日留言（选填）</Text>
             <TextInput
               value={messageText}
               onChangeText={(value) => { setMessageText(value.slice(0, CHECKIN_MESSAGE_MAX_LENGTH)); setCheckinError(null) }}
               maxLength={CHECKIN_MESSAGE_MAX_LENGTH}
               multiline
-              numberOfLines={4}
+              numberOfLines={3}
               placeholder="可以写一点今天的心情，也可以留空完成挂号。"
               placeholderTextColor={theme.colors.textMuted}
               style={[styles.messageInput, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.background }]}
@@ -322,35 +303,7 @@ export default function CheckinScreen() {
             </Pressable>
             </> : null}
           </> : <ErrorView message="挂号状态暂时无法加载" onRetry={() => void load()} />}
-          <Pressable onPress={() => router.push('/checkin-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历 →</Text></Pressable>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>每日处方</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{prescription?.todayDateKey || '今天'}</Text></View>
-          {prescription ? <>
-            <Text style={[styles.status, { color: prescription.hasDrawn ? theme.colors.success : theme.colors.text }]}>{prescription.hasDrawn ? '今日处方已领取' : '今日未领取处方'}</Text>
-            {prescription.draw?.lyric ? <>
-              <View style={{ width: prescriptionArtworkWidth, height: prescriptionArtworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 2, marginTop: 12 }}>
-                <PrescriptionArtwork draw={prescription.draw} width={prescriptionArtworkWidth} height={prescriptionArtworkHeight} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
-                <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
-                <PrescriptionShareAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
-              </View>
-            </> : <EmptyView message={prescription.hasDrawn ? '今日处方暂无歌词内容' : '领取后查看今日歌词'} />}
-            {prescription.hasDrawn && prescription.draw ? <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日获得挂号费：{prescription.draw.points} · 累计：{prescription.draw.totalPoints}</Text> : null}
-            {prescriptionError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}
-            <Pressable disabled={prescriptionPending || prescription.hasDrawn} onPress={() => void drawPrescription()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: prescriptionPending || prescription.hasDrawn ? 0.55 : 1 }]}>
-              {prescriptionPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{prescription.hasDrawn ? '今日已领取' : '获取今日处方'}</Text>}
-            </Pressable>
-          </> : <ErrorView message="处方状态暂时无法加载" onRetry={() => void load()} />}
-          <Pressable onPress={() => router.push('/prescription-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>我的处方唱片架 →</Text></Pressable>
-        </View>
-
-        <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>挂号费流水</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{balance?.dateKey || checkin?.todayValue || ''}</Text></View>
-          <Text style={[styles.detail, { color: theme.colors.textMuted }]}>今日收入：{balance?.todayEarned ?? '—'} · 当前余额：{balance?.currentBalance ?? currentBalance ?? '—'}</Text>
-          <Pressable onPress={() => router.push('/points-history')}><Text style={[styles.link, { color: theme.colors.accent }]}>查看余额流水 →</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/checkin-history')} style={[styles.historyLink, { borderTopColor: theme.colors.border }]}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历</Text><Text style={[styles.link, { color: theme.colors.accent }]}>›</Text></Pressable>
         </View>
       </ScrollView>
     </Screen>
@@ -358,47 +311,25 @@ export default function CheckinScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { paddingBottom: 30 },
-  topBar: { minHeight: 52, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  back: { fontSize: 15, fontWeight: '600' },
-  topSpacer: { width: 48 },
-  title: { fontSize: 18, fontWeight: '800' },
-  subtitle: { marginHorizontal: 16, marginBottom: 12, fontSize: 13, lineHeight: 20 },
-  balanceCard: { marginHorizontal: 16, marginBottom: 12, padding: 16, borderWidth: 1, borderRadius: 2 },
-  eyebrow: { fontSize: 12 },
-  balance: { marginTop: 5, fontSize: 29, fontWeight: '800' },
-  caption: { marginTop: 5, fontSize: 12 },
-  card: { marginHorizontal: 16, marginBottom: 12, padding: 16, borderWidth: 1, borderRadius: 2 },
-  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  cardTitle: { fontSize: 18, fontWeight: '800' },
-  serverDate: { fontSize: 12 },
-  status: { marginTop: 14, fontSize: 16, fontWeight: '700' },
-  detail: { marginTop: 8, fontSize: 13, lineHeight: 20 },
-  lyricBox: { marginTop: 12, padding: 12, borderRadius: 2 },
-  lyric: { fontSize: 16, lineHeight: 25 },
-  error: { marginTop: 10, fontSize: 13, lineHeight: 20 },
-  moodSection: { marginTop: 16 },
-  moodTitle: { fontSize: 15, fontWeight: '800' },
-  moodHint: { marginTop: 4, fontSize: 12 },
-  moodGrid: { marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  moodOption: { width: '31%', minHeight: 68, paddingHorizontal: 6, paddingVertical: 8, borderWidth: 1, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
-  customMoodOption: { width: '100%', minHeight: 68, paddingHorizontal: 6, paddingVertical: 8, borderWidth: 1, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
-  moodIcon: { fontSize: 24 },
-  moodLabel: { marginTop: 4, fontSize: 11, fontWeight: '700', textAlign: 'center' },
-  customMoodPanel: { marginTop: 10, padding: 12, borderWidth: 1, borderRadius: 2 },
-  quickEmojiRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 10 },
-  emojiOption: { width: 44, height: 44, borderWidth: 1, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
-  emojiText: { fontSize: 22 },
-  inputLabel: { marginTop: 8, fontSize: 12, fontWeight: '700' },
-  customMoodInput: { minHeight: 44, marginTop: 4, paddingHorizontal: 10, borderWidth: 1, borderRadius: 2, fontSize: 16 },
-  counter: { marginTop: 4, fontSize: 12, textAlign: 'right' },
-  customMoodActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 10 },
-  secondaryButton: { minHeight: 38, paddingHorizontal: 14, borderWidth: 1, borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
-  messageLabel: { marginTop: 16, fontSize: 15, fontWeight: '700' },
-  completedMessage: { marginTop: 14, paddingTop: 12, borderTopWidth: 1 },
-  completedMessageValue: { marginTop: 6, fontSize: 13, lineHeight: 20 },
-  messageInput: { minHeight: 96, marginTop: 8, padding: 10, borderWidth: 1, borderRadius: 2, fontSize: 15, textAlignVertical: 'top' },
-  primaryButton: { minHeight: 42, marginTop: 15, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 2 },
-  primaryText: { color: '#fff', fontWeight: '700' },
-  link: { marginTop: 14, fontSize: 13, fontWeight: '600' },
+  content: { paddingBottom: 24 },
+  topBar: { minHeight: 48, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  topAction: { minWidth: 56, minHeight: 44, justifyContent: 'center' },
+  topRight: { alignItems: 'flex-end' },
+  back: { fontSize: 14, fontWeight: '600' }, title: { fontSize: 18, fontWeight: '800' },
+  balanceCard: { marginHorizontal: 14, marginBottom: 10, paddingHorizontal: 12, paddingVertical: 11, borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  balanceMain: { flex: 1 }, eyebrow: { fontSize: 11 }, balance: { marginTop: 3, fontSize: 23, fontWeight: '800', fontVariant: ['tabular-nums'] }, balanceIncome: { fontSize: 11 },
+  card: { marginHorizontal: 14, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }, cardTitle: { fontSize: 16, fontWeight: '800' }, serverDate: { fontSize: 12 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 10 }, status: { fontSize: 15, fontWeight: '700' }, reward: { fontSize: 13, fontWeight: '700' }, detail: { fontSize: 12, lineHeight: 18, flexShrink: 1 },
+  streakRow: { flexDirection: 'row', paddingVertical: 10, borderRadius: 6, marginTop: 12 }, metric: { flex: 1, alignItems: 'center', gap: 3 }, metricValue: { fontSize: 21, fontWeight: '800', fontVariant: ['tabular-nums'] }, metricUnit: { fontSize: 11, fontWeight: '500' },
+  error: { marginTop: 8, fontSize: 13, lineHeight: 19 }, moodSection: { marginTop: 13 }, moodTitle: { fontSize: 14, fontWeight: '700' }, moodHint: { marginTop: 4, fontSize: 12 }, moodGrid: { marginTop: 8, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  moodOption: { width: '23%', minHeight: 54, paddingHorizontal: 3, paddingVertical: 5, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  customMoodOption: { width: '23%', minHeight: 54, paddingHorizontal: 3, paddingVertical: 5, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  moodIcon: { fontSize: 22 }, moodLabel: { marginTop: 3, fontSize: 11, fontWeight: '600', textAlign: 'center' }, customMoodPanel: { marginTop: 8, padding: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6 },
+  quickEmojiRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 8 }, emojiOption: { width: 42, height: 42, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, alignItems: 'center', justifyContent: 'center' }, emojiText: { fontSize: 21 },
+  inputLabel: { marginTop: 6, fontSize: 12, fontWeight: '700' }, customMoodInput: { minHeight: 42, marginTop: 4, paddingHorizontal: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, fontSize: 15 }, counter: { marginTop: 3, fontSize: 11, textAlign: 'right' },
+  customMoodActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }, secondaryButton: { minHeight: 42, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  messageLabel: { fontSize: 14, fontWeight: '700' }, completedMessage: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth }, completedMessageValue: { marginTop: 4, fontSize: 13, lineHeight: 20 }, messageInput: { minHeight: 72, marginTop: 7, padding: 9, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, fontSize: 14, textAlignVertical: 'top' },
+  primaryButton: { minHeight: 44, marginTop: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 7 }, primaryText: { color: '#fff', fontWeight: '700' },
+  historyLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 42, marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth }, link: { fontSize: 12, fontWeight: '600' },
 })

@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { useProfileAvatarActions } from '@/src/components/useProfileAvatarActions'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
 import { findPublicProfileByUid, profileMatchesTarget, profileTargetKey } from '@/src/lib/profile-target'
@@ -785,6 +786,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   }, [mutateRelationship, profile])
 
   const openPost = useCallback((postId: string) => router.push(postDetailRoute(postId, profile?.uid)), [profile?.uid, router])
+  const openSalon = useCallback((postId: string) => { if (/^[a-zA-Z0-9_-]{1,191}$/.test(postId)) router.push({ pathname: '/salon/[postId]', params: { postId } } as never) }, [router])
   const openConnections = useCallback((kind: 'followers' | 'following') => {
     if (!profile?.id) return
     router.push({ pathname: '/user-connections', params: { uid: formatPublicUid(uid), kind } })
@@ -872,6 +874,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     setMenuVisible(false)
     router.push('/profile-edit')
   }, [router])
+  const refreshAvatar = useCallback(() => { void loadProfile(true) }, [loadProfile])
+  const openAvatarActions = useProfileAvatarActions(isSelf && profileMatchesCurrentTarget, openProfileEdit, refreshAvatar)
   const openAccountSwitcher = useCallback(() => {
     setMenuVisible(false)
     setAccountSwitcherVisible(true)
@@ -947,7 +951,6 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       else if (current.status === 'error') rows.push({ key: 'error', message: current.error || '沙龙作品暂时无法加载。', contentId: 'salon' })
       else if (!current.tiles.length) rows.push({ key: 'empty', message: '还没有可公开显示的沙龙作品' })
       else {
-        rows.push({ key: 'inline-loading', message: '沙龙详情页暂未接入移动端，作品仅供预览。' })
         for (const row of profileGridRows(current.tiles, columns)) rows.push({ key: 'post-row', items: row, aspectRatio: profileWallRowAspectRatio(row) })
         if (current.hasMore || loadingMore) rows.push({ key: 'loading-more' })
       }
@@ -1070,7 +1073,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     if (item.key === 'post-row' && item.draft) {
       return <View style={sharedStyles.gridOuter}><View accessibilityLabel="作品档案墙，草稿在首位" style={sharedStyles.gridRow}><View style={sharedStyles.gridCell}><ProfileDraftGridTile draft={item.draft} aspectRatio={item.aspectRatio} onResume={() => router.push('/create-post')} /></View>{item.items.map((tile) => <View key={tile.postId} style={sharedStyles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={item.aspectRatio} onPress={() => openPost(tile.postId)} /></View>)}{item.items.length + 1 < columns ? Array.from({ length: columns - item.items.length - 1 }, (_, index) => <View key={`draft-empty-${index}`} style={sharedStyles.gridCell} />) : null}</View></View>
     }
-    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : () => Alert.alert('沙龙详情暂未开放', '此版本可查看真实沙龙封面，但移动端详情页尚未接入。')} shareSalon={workType === 'salon'} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
+    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : openSalon} shareSalon={workType === 'salon'} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
     if (item.key === 'empty') return <View style={sharedStyles.compactEmpty}><EmptyView message={item.message} /></View>
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}>{item.key === 'loading-more' ? <ActivityIndicator color={theme.colors.accent} size="small" /> : null}<Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void (item.groupId ? loadGroup(item.groupId, 1, false, item.groupOwnerUid ?? null) : loadContent(item.contentId))} /></View>
@@ -1101,7 +1104,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   return (
     <Screen edges={showBack ? ['top', 'bottom'] : ['top']}>
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
+        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onAvatarPress={isSelf && profileMatchesCurrentTarget ? openAvatarActions : undefined} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
         <View>
           <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} />
           {relationshipError ? <View style={sharedStyles.relationshipError}><Text style={[sharedStyles.relationshipErrorText, { color: theme.colors.textMuted }]}>{relationshipError}</Text><Pressable accessibilityRole="button" accessibilityLabel="重试加载关系" hitSlop={6} onPress={() => void loadSocial(profile)}><Text style={[sharedStyles.relationshipRetry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}

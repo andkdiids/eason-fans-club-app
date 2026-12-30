@@ -23,7 +23,7 @@ test('Active Syndrome keeps the Phase 6 tab and embeds chat and friends as nativ
   assert.match(tabsHeader, /key: 'friends'/)
   assert.match(messagesPanel, /useDirectMessages\(\)/)
   assert.match(messagesPanel, /refreshConversations\(\{ silent: hasItems \}\)/)
-  assert.match(contactsPanel, /phase4Api\.friends\(selectedGroup, requestedPage, 50\)/)
+  assert.match(contactsPanel, /phase4Api\.friendsDirectory\(selectedGroup\)/)
   assert.match(contactsPanel, /directMessagesApi\.openForUid\(friend\.uid\)/)
   assert.match(active, /notificationsApi\.unreadCount\(\)/)
   assert.doesNotMatch(active, /phase4Api\.friends\(\)/)
@@ -75,7 +75,7 @@ test('E院中心 uses a native three-column grid, semantic icons and the server 
 test('E院中心 keeps only real Mobile native routes actionable', () => {
   assert.match(phase6a, /CREATE_POST: '\/create-post'/)
   assert.match(phase6a, /CHECKIN: '\/checkin'/)
-  assert.match(phase6a, /DAILY_PRESCRIPTION: '\/checkin'/)
+  assert.match(phase6a, /DAILY_PRESCRIPTION: '\/daily-prescription'/)
   assert.match(phase6a, /CANTONESE: '\/cantonese'/)
   assert.match(phase6a, /BEETHOVEN: '\/beethoven'/)
   assert.match(phase6a, /BADGE_MUSEUM: '\/badges'/)

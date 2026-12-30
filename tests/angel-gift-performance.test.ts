@@ -78,7 +78,7 @@ test('sensor, drag, card and light use the same UI-thread pose without a fixed f
   assert.match(clock, /if \(!active\) return/)
   assert.match(screen, /const revealVisible = shouldMountAngelGiftReveal\(revealPhase\)/)
   assert.match(screen, /const animationVisible = Boolean\(selectedBadge\) \|\| revealing/)
-  assert.match(screen, /overlayVisible \|\| \(!poolVisible && visibleIds\.size === 0\), animationVisible/)
+  assert.match(screen, /overlayVisible \|\| \(!poolVisible && visibleIds\.size === 0\) \|\| cdDrawBusy, animationVisible/)
   assert.match(screen, /active=\{motion\.active && visibleIds\.has\(item\.id\)\}/)
   assert.match(screen, /\{revealVisible \? <AngelGiftReveal/)
 })

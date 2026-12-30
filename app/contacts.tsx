@@ -16,7 +16,7 @@ export default function ContactsScreen() {
   return <Screen edges={['top']}>
     <View style={styles.root}>
       <View style={styles.topBar}><Pressable onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.title, { color: theme.colors.text }]}>{shareText ? '选择好友' : '通讯录'}</Text><View style={styles.headerActions}>{shareText ? null : <><Pressable onPress={() => router.push('/messages')}><Text style={{ color: theme.colors.accent }}>私信</Text></Pressable><Pressable onPress={() => router.push('/friend-requests')}><Text style={{ color: theme.colors.accent }}>新的朋友</Text></Pressable></>}</View></View>
-      <ActiveContactsPanel active shareText={shareText} shareTitle={shareTitle} shareTask={shareTask} />
+      <ActiveContactsPanel active shareText={shareText} shareTitle={shareTitle} shareTask={shareTask} hideEntryLinks />
     </View>
   </Screen>
 }
