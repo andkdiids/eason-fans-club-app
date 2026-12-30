@@ -3,7 +3,7 @@ import { Image, StyleSheet, View } from 'react-native'
 import { useIsFocused } from 'expo-router'
 import { BadgeImage } from './BadgeImage'
 import { usePublicBadgeMotion } from './angel-gift/usePublicBadgeMotion'
-import { isBadgeMotionPoster } from '@/src/lib/badge-motion-poster'
+import { isBadgeMotionPoster, publicDirectBadgeGif } from '@/src/lib/badge-motion-poster'
 import type { Badge } from '@/src/types/badges'
 
 type StillBadge = Pick<Badge, 'imageUrl' | 'name'>
@@ -23,8 +23,10 @@ function MotionBadgeDisplay({ uri, badge, size }: { uri: string; badge: StillBad
 /** Opened detail only: preserve the original animation and do not guess paths. */
 export function BadgeDetailImage({ badge, size = 112 }: { badge: Badge; size?: number }) {
   const focused = useIsFocused()
-  const enabled = focused && badge.visibility === 'PUBLIC' && badge.status === 'OBTAINED' && badge.isEnabled && !badge.isGrayed && isBadgeMotionPoster(badge.imageUrl)
-  const uri = usePublicBadgeMotion(badge.id, enabled)
+  const canAnimate = focused && badge.visibility === 'PUBLIC' && badge.status === 'OBTAINED' && badge.isEnabled && !badge.isGrayed
+  const direct = canAnimate ? publicDirectBadgeGif(badge.imageUrl) : undefined
+  const enabled = canAnimate && !direct && isBadgeMotionPoster(badge.imageUrl)
+  const uri = usePublicBadgeMotion(badge.id, enabled) ?? direct
   const concealed = badge.status === 'HIDDEN' || (badge.visibility !== 'PUBLIC' && badge.status !== 'OBTAINED')
   const still = concealed ? { name: '未揭晓收藏款', imageUrl: null } : badge
   return uri ? <MotionBadgeDisplay key={uri} uri={uri} badge={still} size={size} /> : <BadgeImage badge={still} size={size} />

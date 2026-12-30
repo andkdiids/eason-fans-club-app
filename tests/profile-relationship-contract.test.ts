@@ -42,13 +42,11 @@ test('relationship response is parsed from the deployed JSON envelope', () => {
     counts: { followers: 12, following: 8 },
   }), 'MUTUAL')
 })
-test('self profile resolves locally and never calls the relationship endpoint', () => {
+test('self profile refreshes canonical server counts without permitting self messaging', () => {
   const screen = readFileSync('src/components/FullProfileV7View.tsx', 'utf8')
   const loadSocial = screen.slice(screen.indexOf('const loadSocial = useCallback'))
-  const selfBranch = loadSocial.indexOf('if (isSelf) {')
-  const relationshipRequest = loadSocial.indexOf('profileApi.relationship(targetProfile.id)')
-  assert.ok(selfBranch >= 0 && relationshipRequest > selfBranch)
-  const selfHandling = loadSocial.slice(selfBranch, relationshipRequest)
-  assert.match(selfHandling, /setRelationshipLoading\(false\)/)
-  assert.match(selfHandling, /relationshipState: 'SELF'/)
+  assert.match(loadSocial, /profileApi\.relationship\(targetProfile\.id\)/)
+  assert.match(loadSocial, /isSelf \? nextState === 'SELF'/)
+  assert.match(loadSocial, /relationshipState: 'SELF', canMessage: false/)
+  assert.match(loadSocial, /requestId !== socialRequestRef\.current/)
 })

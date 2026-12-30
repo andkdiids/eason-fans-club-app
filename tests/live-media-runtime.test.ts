@@ -114,4 +114,20 @@ test('native media component preserves cover, controls playback, and releases it
   assert.equal(tree.root.findAllByType('video' as React.ElementType).length, 0)
   assert.equal(changes.at(-1), false)
   assert.ok(released >= 4, 'each stopped player is released by the owning hook')
+  const videoId='f60d70fc-46b2-4a43-a609-cf0b347601ea'
+  const videoProps={cover:'/api/media/post-video/'+videoId+'/cover',video:'https://attacker.test/evil.mp4'}
+  await act(async()=>tree.update(React.createElement(module.exports.LiveMedia,videoProps)))
+  const ordinaryCover=tree.root.findByType('image' as React.ElementType).props.source[0]
+  assert.equal(ordinaryCover.headers.Authorization,'Bearer test-token')
+  assert.equal(tree.root.findAllByType('video' as React.ElementType).length,0)
+  await act(async()=>button('播放视频').props.onPress())
+  assert.ok(sourceUri.endsWith('/api/media/post-video/'+videoId+'/video'))
+  assert.equal(sourceHeaders?.Authorization,'Bearer test-token')
+  assert.equal(player.audioMixingMode,'doNotMix')
+  assert.equal(tree.root.findByType('video' as React.ElementType).props.nativeControls,true)
+  sessionGeneration++
+  await act(async()=>tree.update(React.createElement(module.exports.LiveMedia,videoProps)))
+  assert.equal(tree.root.findAllByType('video' as React.ElementType).length,0)
+  await act(async()=>tree.update(React.createElement(module.exports.LiveMedia,{cover:'https://attacker.test/api/media/post-video/'+videoId+'/cover',video:'/api/media/post-video/'+videoId+'/video'})))
+  assert.ok(!button('播放视频'))
 })

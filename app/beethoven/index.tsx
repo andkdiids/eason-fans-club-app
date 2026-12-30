@@ -13,6 +13,7 @@ import { readLocalBeethovenDraft, hasUnassignedLegacyBeethovenDraft, type LocalB
 import { beethovenProjectApi, type StudioProjectSummary } from '@/src/features/beethoven/core/project-api'
 import { normalizeBeadProjectData } from '@/src/features/beethoven/core/compat'
 import { StudioAction } from '@/src/features/beethoven/StudioCommunity'
+import Svg, { Circle, Path, Rect } from 'react-native-svg'
 
 function MiniPattern({ draft }: { draft: LocalBeethovenDraft }) {
   const theme = useAppTheme()
@@ -130,19 +131,33 @@ export default function BeethovenHomeScreen() {
           <Text style={[styles.back, { color: theme.colors.text }]}>‹</Text>
         </Pressable>
         <Text style={[styles.topTitle, { color: theme.colors.text }]}>贝多芬与我</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="创作头像框" onPress={() => { if (isCurrent()) router.push('/avatar-frame-editor') }} style={[styles.backButton, { alignItems: 'flex-end' }]}>
-          <Text style={{ color: theme.colors.accent, fontSize: 12, fontWeight: '600' }}>头像框</Text>
-        </Pressable>
+        <View style={styles.backButton} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={{flexDirection:"row",gap:8,flexWrap:"wrap",marginBottom:22}}><StudioAction label="创作广场" primary onPress={()=>router.push("/beethoven/gallery" as never)}/><StudioAction label="我的创作" onPress={()=>router.push("/beethoven/my" as never)}/><StudioAction label="我的收益" onPress={()=>router.push("/creator-revenue")}/><StudioAction label="表情包制作" onPress={()=>router.push("/beethoven/stickers" as never)}/></View>
-        <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>拼豆图纸</Text>
-        <Text style={[styles.headline, { color: theme.colors.text }]}>把喜欢的画面，{ '\n' }慢慢填满。</Text>
-        <Text style={[styles.intro, { color: theme.colors.textMuted }]}>从一张图片开始，生成可继续编辑的拼豆图纸。</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="开始创作，选择一张图片" onPress={() => void chooseImage()} style={({ pressed }) => [styles.startButton, { backgroundColor: theme.colors.accent, opacity: pressed ? 0.82 : 1 }]}>
-          <Text style={styles.startMark}>＋</Text>
-          <Text style={styles.startLabel}>开始创作</Text>
-        </Pressable>
+        <View style={styles.shortcuts}>
+          <StudioAction label="创作广场" primary onPress={()=>router.push("/beethoven/gallery" as never)}/>
+          <StudioAction label="我的创作" onPress={()=>router.push("/beethoven/my" as never)}/>
+          <StudioAction label="我的收益" onPress={()=>router.push("/creator-revenue")}/>
+        </View>
+        <View style={styles.creationHeader}>
+          <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>开始创作</Text>
+          <Text style={[styles.sectionNote, { color: theme.colors.textMuted }]}>选择作品类型</Text>
+        </View>
+        <View style={styles.creationGrid}>
+          {[
+            { title: '拼豆图纸', description: '转换与制作', type: 'beads', action: () => void chooseImage() },
+            { title: '头像框', description: '设计与投稿', type: 'frame', action: () => { if (isCurrent()) router.push('/avatar-frame-editor') } },
+            { title: '表情包', description: '制作与管理', type: 'sticker', action: () => { if (isCurrent()) router.push('/beethoven/stickers' as never) } },
+          ].map(option => <Pressable key={option.type} accessibilityRole="button" accessibilityLabel={option.title} onPress={option.action} style={({pressed})=>[styles.creationTile,{backgroundColor:theme.colors.surface,borderColor:theme.colors.border,opacity:pressed?0.76:1}]}>
+            <View style={[styles.creationIcon,{backgroundColor:theme.colors.accentSoft}]}>
+              <Svg width={25} height={25} viewBox="0 0 24 24" fill="none" stroke={theme.colors.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+                {option.type==='beads'?<>{[4,10,16].flatMap(x=>[4,10,16].map(y=><Rect key={x+':'+y} x={x} y={y} width={4} height={4} rx={0.6}/>))}</>:option.type==='frame'?<><Circle cx={12} cy={12} r={9}/><Circle cx={12} cy={10} r={3}/><Path d="M6.5 19c.5-3 2.4-4.5 5.5-4.5s5 1.5 5.5 4.5"/></>:<><Path d="M5 3h14a2 2 0 0 1 2 2v10l-6 6H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><Path d="M15 21v-6h6M8 9h.01M16 9h.01M8 13q4 4 8 0"/></>}
+              </Svg>
+            </View>
+            <Text style={[styles.creationName,{color:theme.colors.text}]} numberOfLines={1}>{option.title}</Text>
+            <Text style={[styles.creationSub,{color:theme.colors.textMuted}]} numberOfLines={1}>{option.description}</Text>
+          </Pressable>)}
+        </View>
 
         {draft ? (
           <Pressable accessibilityRole="button" accessibilityLabel={'继续编辑：' + draft.title} onPress={openLocal} style={[styles.resumeRow, { borderBottomColor: theme.colors.border }]}>
@@ -156,7 +171,7 @@ export default function BeethovenHomeScreen() {
         ) : null}
 
         <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>最近作品</Text>
+          <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>最近拼豆图纸</Text>
           {projects.length > 0 ? <Pressable onPress={()=>router.push("/beethoven/my" as never)}><Text style={[styles.sectionNote,{color:theme.colors.accent}]}>查看全部 ›</Text></Pressable> : null}
         </View>
         {loading ? <ActivityIndicator color={theme.colors.accent} style={styles.loading} /> : projects.length ? (
@@ -180,8 +195,14 @@ const styles = StyleSheet.create({
   backButton: { width: 44, height: 44, justifyContent: 'center' },
   back: { fontSize: 32, lineHeight: 36 },
   topTitle: { fontSize: 16, fontWeight: '700' },
-  content: { paddingHorizontal: 22, paddingTop: 28, paddingBottom: 36 },
-  eyebrow: { fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', marginBottom: 10 },
+  content: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24 },
+  shortcuts: { flexDirection: "row", gap: 7, flexWrap: "wrap", marginBottom: 18 },
+  creationHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginBottom: 9 },
+  creationGrid: { flexDirection: "row", gap: 8 },
+  creationTile: { flex: 1, minWidth: 0, minHeight: 102, borderWidth: 1, borderRadius: 9, padding: 9, justifyContent: "center", alignItems: "center", gap: 3 },
+  creationIcon: { width: 38, height: 38, borderRadius: 9, alignItems: "center", justifyContent: "center", marginBottom: 3 },
+  creationName: { fontSize: 13, fontWeight: "700" },
+  creationSub: { fontSize: 10 },
   headline: { fontSize: 29, lineHeight: 38, fontWeight: '600', letterSpacing: -0.4 },
   intro: { fontSize: 14, lineHeight: 21, marginTop: 10, maxWidth: 310 },
   startButton: { marginTop: 24, height: 52, paddingHorizontal: 19, alignSelf: 'flex-start', flexDirection: 'row', gap: 9, alignItems: 'center', justifyContent: 'center', borderRadius: 6 },

@@ -235,12 +235,15 @@ function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
 
   const refresh = useCallback(async () => {
     const current = ++statusSequence.current
+    const session = apiClient.getSessionGeneration()
+    const valid = () => current === statusSequence.current && session === apiClient.getSessionGeneration()
     try {
       const next = await shunMasterApi.status()
-      if (current === statusSequence.current) setStatus(next)
+      if (!valid()) return undefined
+      setStatus(next)
       return next
     } catch (cause) {
-      if (current === statusSequence.current) { setStatus(undefined); fail(cause) }
+      if (valid()) { setStatus(undefined); fail(cause) }
       return undefined
     }
   }, [fail])
@@ -603,6 +606,7 @@ function ShunMasterAccountScreen({ accountId }: { accountId?: string }) {
               <Stat label="今日剩余" value={status?.remaining} />
               <Stat label="今日被顺" value={status?.received} />
             </View>
+            {status && (status.heldBalance ?? 0) > 0 ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>冻结 {status.heldBalance} · 总资产 {status.balance + (status.heldBalance ?? 0)}</Text> : null}
             {status?.optedOut ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>你已永久退出顺大师，无法重新加入。</Text> : null}
             {status && !status.enabled && !status.optedOut ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>顺大师暂未开放，敬请期待。</Text> : null}
             {closed && openHours ? (

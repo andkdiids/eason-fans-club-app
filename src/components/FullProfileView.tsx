@@ -25,6 +25,7 @@ import { phase4Api, profileFromRecord } from '@/src/api/phase4'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
+import { ProfileFriendRemarkAction } from '@/src/components/ProfileFriendRemarkAction'
 import { BadgeImage } from '@/src/components/BadgeImage'
 import { LiveMedia, stopLiveMedia } from '@/src/components/LiveMedia'
 import { livePhotoId } from '@/src/lib/live-media'
@@ -350,6 +351,7 @@ export function ProfileRelationActions({
   onFollow,
   onUnfollow,
   onMessage,
+  remarkTarget,
 }: {
   state: ProfileRelationState | undefined
   loading: boolean
@@ -357,12 +359,14 @@ export function ProfileRelationActions({
   onFollow: () => void
   onUnfollow: () => void
   onMessage?: () => void
+  remarkTarget?: { uid:number; userId:string }
 }) {
   const theme = useAppTheme()
   if (!state || state === 'SELF' || state === 'BLOCKED') return null
   const presentation = profileRelationPresentation(state)
   const action = state === 'NONE' || state === 'FOLLOWED_BY' ? onFollow : onUnfollow
   const label = presentation.primaryLabel
+  const compact = state === 'MUTUAL' && Boolean(remarkTarget)
   if (!label) return null
 
   return (
@@ -374,15 +378,16 @@ export function ProfileRelationActions({
         disabled={loading}
         hitSlop={6}
         onPress={action}
-        style={[styles.relationButton, { borderColor: state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.border, opacity: loading ? 0.55 : 1 }]}
+        style={[styles.relationButton, compact && styles.relationButtonCompact, { borderColor: state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.border, opacity: loading ? 0.55 : 1 }]}
       >
         {loading ? <ActivityIndicator color={theme.colors.accent} size="small" /> : <Text style={{ color: state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.text }}>{label}</Text>}
       </Pressable>
       {canMessage && onMessage ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="发送私信" disabled={loading} onPress={onMessage} style={[styles.relationButton, { borderColor: theme.colors.border, opacity: loading ? 0.55 : 1 }]} testID="profile-open-message">
+        <Pressable accessibilityRole="button" accessibilityLabel="发送私信" disabled={loading} onPress={onMessage} style={[styles.relationButton, compact && styles.relationButtonCompact, { borderColor: theme.colors.border, opacity: loading ? 0.55 : 1 }]} testID="profile-open-message">
           <Text style={{ color: theme.colors.text }}>私信</Text>
         </Pressable>
       ) : null}
+      {state === 'MUTUAL' && remarkTarget ? <ProfileFriendRemarkAction {...remarkTarget} disabled={loading}/> : null}
     </View>
   )
 }
@@ -1257,6 +1262,7 @@ export const styles = StyleSheet.create({
   heroBio: { marginTop: 14, fontSize: 13, lineHeight: 18, fontWeight: '500', transform: [{ translateY: 4 }] },
   relationActions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12 },
   relationButton: { minWidth: 112, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, paddingHorizontal: 16 },
+  relationButtonCompact: { flex:1, minWidth:0, paddingHorizontal:6 },
   messageUnavailable: { fontSize: 12 },
   relationshipError: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingBottom: 6, minHeight: 28 },
   relationshipErrorText: { fontSize: 12 },

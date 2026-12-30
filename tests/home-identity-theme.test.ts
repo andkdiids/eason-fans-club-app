@@ -53,5 +53,8 @@ test('home header displays AuthProvider identity beside the theme control withou
   assert.match(home, /testID="home-user-uid"/)
   assert.match(home, /numberOfLines=\{1\}[^\n]*headerNickname/)
   assert.match(home, /testID="home-theme-toggle"[\s\S]*testID="home-profile-link"/)
+  assert.match(home, /onPress=\{\(\) => setAccountMenu\(true\)\} style=\{styles.headerAvatar\}/)
+  assert.match(home, /accessibilityLabel="关闭首页账号菜单"/)
+  assert.match(home, /justifyContent: 'flex-end'.*gap: 5/)
   assert.doesNotMatch(home, /userApi\.(?:get|profile)\(/)
 })

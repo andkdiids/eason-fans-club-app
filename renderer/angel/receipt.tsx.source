@@ -81,7 +81,7 @@ function ResultModal({ draws, cdDraws, duplicateTotal, duplicateRequired, theme,
   const tierTint = hidden ? '#ebbe78' : theme.tiers[prize.rarity ?? 'white'].color
 
   return (
-    <div className={`angel-gift-modal-backdrop ${cdStyles.collectionBackdrop}`} role="presentation" data-from-stage={fromStage || undefined} data-sealing={sealing || undefined} data-deck-expanded={deckExpanded || undefined}
+    <div className={`angel-gift-modal-backdrop ${cdStyles.collectionBackdrop}`} role="presentation" data-from-stage={fromStage || undefined} data-reduced={reduced || undefined} data-sealing={sealing || undefined} data-deck-expanded={deckExpanded || undefined}
       onMouseDown={(event) => { if (event.target === event.currentTarget) finish() }}>
       <div ref={dialogRef} className={`angel-gift-result-modal ${cdStyles.collectionReceipt}`} data-collection-receipt="" data-batch={isBatch || undefined}
         data-rarity={activeTier} role="dialog" aria-modal="true" aria-labelledby="angel-gift-result-title" style={{ '--receipt-tier': tierTint } as CSSProperties}>

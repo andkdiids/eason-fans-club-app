@@ -123,7 +123,7 @@ test('Plaza text title and body come from different canonical DTO fields', () =>
   assert.equal(copy.body, '这是正文内容')
   assert.notEqual(copy.title, copy.body)
   const card = read('src/components/PlazaMasonryCard.tsx')
-  assert.match(card, /testID=\{`plaza-text-title-\$\{post\.id\}`\}>\{textCopy\.title\}/)
+  assert.match(card, /testID=\{`plaza-text-title-\$\{post\.id\}`\}>[\s\S]*?\{textCopy\.title\}/)
   assert.match(card, /testID=\{`plaza-text-body-\$\{post\.id\}`\}>\{textCopy\.body\}/)
   const textArea = card.indexOf('testID="plaza-text-content-area"')
   const titleRow = card.indexOf('testID={`plaza-title-container-${post.id}`}')

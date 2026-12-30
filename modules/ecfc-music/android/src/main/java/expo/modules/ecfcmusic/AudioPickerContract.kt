@@ -19,12 +19,12 @@ class AudioPickerContract : AppContextActivityResultContract<AudioPickerOptions,
       putExtra(
         Intent.EXTRA_MIME_TYPES,
         arrayOf(
-          "audio/mpeg",
-          "audio/flac",
-          "audio/mp4",
-          "audio/aac",
-          "audio/wav",
-          "audio/ogg"
+          "audio/mpeg", "audio/mp3", "audio/x-mp3",
+          "audio/flac", "audio/x-flac",
+          "audio/mp4", "audio/m4a", "audio/x-m4a",
+          "audio/aac", "audio/aacp", "audio/x-hx-aac-adts",
+          "audio/wav", "audio/x-wav", "audio/wave",
+          "audio/ogg", "application/ogg"
         )
       )
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)

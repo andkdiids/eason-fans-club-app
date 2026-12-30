@@ -94,7 +94,7 @@ function extractHeicMotion(asset: ImagePickerAsset, head: Uint8Array, size: numb
 
 export type SelectedPostMedia = {
   asset: ImagePickerAsset
-  kind: 'image' | 'live-photo'
+  kind: 'image' | 'live-photo' | 'video'
   size: number
   video?: ImagePickerAsset
   extracted?: { coverUri: string; videoUri: string }
@@ -118,7 +118,7 @@ export function classifyPostSelection(assets: ImagePickerAsset[]) {
     const item = classified[index]
     if (!header) { unreadable++; continue }
     if (item.kind === 'video') {
-      if (!classified.some(candidate => candidate.pairedVideoIndex === index)) unsupported++
+      if (!classified.some(candidate => candidate.pairedVideoIndex === index)) media.push({asset,kind:'video',size:header.size,requestId:randomUUID()})
       continue
     }
     if (item.kind === 'unsupported') { unsupported++; continue }

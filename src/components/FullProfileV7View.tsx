@@ -16,7 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
-import { useProfileAvatarActions } from '@/src/components/useProfileAvatarActions'
+import { useProfileAvatarActions, type ProfileAvatarAction } from '@/src/components/useProfileAvatarActions'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
 import { findPublicProfileByUid, profileMatchesTarget, profileTargetKey } from '@/src/lib/profile-target'
@@ -172,6 +172,19 @@ function useProfileOverlayBackHandler(onClose: () => void) {
     })
     return () => subscription.remove()
   }, [onClose])
+}
+
+function ProfileAvatarActionsOverlay({ actions, onClose }: { actions: ProfileAvatarAction[]; onClose: () => void }) {
+  const theme = useAppTheme()
+  useProfileOverlayBackHandler(onClose)
+  return <Pressable accessibilityLabel="关闭头像操作" onPress={onClose} style={[v7Styles.qrScrim, { backgroundColor: theme.colors.modalScrim }]} testID="profile-avatar-actions-overlay">
+    <Pressable onPress={event => event.stopPropagation()} style={[v7Styles.qrActionSheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+      <Text accessibilityRole="header" style={[v7Styles.qrSheetTitle, { color: theme.colors.text }]}>头像</Text>
+      {actions.map(action => <Pressable key={action.text} accessibilityRole="button" accessibilityLabel={action.text} onPress={() => { onClose(); action.onPress?.() }} style={[v7Styles.qrAction, { borderTopColor: theme.colors.border }]}>
+        <Text style={[v7Styles.qrActionTitle, { color: action.onPress ? theme.colors.text : theme.colors.accent }]}>{action.text}</Text>
+      </Pressable>)}
+    </Pressable>
+  </Pressable>
 }
 
 function ProfileQrActionsOverlay({ isSelf, onMyQr, onScan, onClose }: { isSelf: boolean; onMyQr: () => void; onScan: () => void; onClose: () => void }) {
@@ -481,19 +494,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const loadSocial = useCallback(async (targetProfile: ProfileUiData) => {
     const requestId = ++socialRequestRef.current
     setRelationshipError(null)
-    if (isSelf) {
-      setRelationshipLoading(false)
-      setProfile((current) => current
-        ? { ...current, relationshipState: 'SELF', canMessage: false }
-        : current)
-      return true
-    }
     if (!targetProfile.id) {
       if (__DEV__) console.warn('[ProfileRelationship]', { method: 'GET', endpoint: '/api/users/:userId/relationship', errorCategory: 'API_CONTRACT_ERROR', responseShape: 'missing internal user id' })
       setRelationshipError('关系信息暂时无法加载。')
       setRelationshipLoading(false)
       setProfile((current) => current && current.id === targetProfile.id
-        ? { ...current, relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false }
+        ? isSelf ? { ...current, relationshipState: 'SELF', canMessage: false } : { ...current, relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false }
         : current)
       return false
     }
@@ -517,14 +523,14 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       }
       setRelationshipError('关系信息暂时无法加载。')
       setProfile((current) => current && current.id === targetProfile.id
-        ? { ...current, relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false }
+        ? isSelf ? { ...current, relationshipState: 'SELF', canMessage: false } : { ...current, relationshipState: undefined, followerCount: undefined, followingCount: undefined, canMessage: false }
         : current)
       setRelationshipLoading(false)
       return false
     }
     if (requestId !== socialRequestRef.current) return false
     const nextState = profileRelationStateFromResponse(response)
-    const ready = nextState !== null
+    const ready = nextState !== null && (isSelf ? nextState === 'SELF' : nextState !== 'SELF')
     if (!ready && __DEV__) {
       console.warn('[ProfileRelationship]', {
         method: 'GET',
@@ -541,8 +547,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (!current || current.id !== targetProfile.id) return current
       return {
         ...current,
-        relationshipState: ready ? nextState || undefined : undefined,
-        canMessage: ready && response.relationship?.canMessage === true,
+        relationshipState: isSelf ? 'SELF' : ready ? nextState || undefined : undefined,
+        canMessage: !isSelf && ready && response.relationship?.canMessage === true,
         followerCount: ready && typeof response.counts?.followers === 'number' ? response.counts.followers : undefined,
         followingCount: ready && typeof response.counts?.following === 'number' ? response.counts.following : undefined,
       }
@@ -574,8 +580,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       if (isSelf) next.relationshipState = 'SELF'
 
       if (asRefresh) {
-        next.followerCount = undefined
-        next.followingCount = undefined
+        if (!isSelf) {
+          next.followerCount = undefined
+          next.followingCount = undefined
+        }
         setProfile(next)
         void loadSocial(next)
         const currentView = profileRefreshViewRef.current
@@ -881,7 +889,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     router.push('/profile-edit')
   }, [router])
   const refreshAvatar = useCallback(() => { void loadProfile(true) }, [loadProfile])
-  const openAvatarActions = useProfileAvatarActions(isSelf && profileMatchesCurrentTarget, openProfileEdit, refreshAvatar)
+  const presentAvatarActions = useCallback((actions: ProfileAvatarAction[]) => {
+    setRootOverlay(<ProfileAvatarActionsOverlay actions={actions} onClose={closeQrOverlay} />)
+  }, [closeQrOverlay, setRootOverlay])
+  const openAvatarActions = useProfileAvatarActions(isSelf && profileMatchesCurrentTarget, openProfileEdit, refreshAvatar, presentAvatarActions)
   const openAccountSwitcher = useCallback(() => {
     setMenuVisible(false)
     setAccountSwitcherVisible(true)
@@ -1112,7 +1123,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
         <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onAvatarPress={isSelf && profileMatchesCurrentTarget ? openAvatarActions : undefined} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
         <View>
-          <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} />
+          <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} remarkTarget={{uid:profile.uid,userId:profile.id}} />
           {relationshipError ? <View style={sharedStyles.relationshipError}><Text style={[sharedStyles.relationshipErrorText, { color: theme.colors.textMuted }]}>{relationshipError}</Text><Pressable accessibilityRole="button" accessibilityLabel="重试加载关系" hitSlop={6} onPress={() => void loadSocial(profile)}><Text style={[sharedStyles.relationshipRetry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
         </View>
         <ProfileTabs isSelf={isSelf} activeTab={activeTab} progress={pagerX} pageWidth={pagerWidth} onSelect={selectTopTab} />

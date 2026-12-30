@@ -93,8 +93,11 @@ test('draft save/version and idempotent post receipt preserve exact identity and
   assert.deepEqual(compatible.calls[0].args[2], { authenticated: true, headers: { 'X-Post-Create-Key': key, 'X-Post-Draft-Id': singleton.id, 'X-Post-Draft-Version': '4', 'X-Post-Draft-Updated-At': now } })
 })
 
-test('unsupported video, mixed ordering, private visibility and sticker drafts are not silently edited', () => {
+test('validated mixed video ordering is editable but malformed, private, and sticker drafts fail closed', () => {
   assert.equal(compatibleNativeDraft(legacy), true)
+  const validVideo='12345678-1234-4234-8234-123456789abc'
+  assert.equal(compatibleNativeDraft({...legacy,imageUrls:['a'],videoAssetIds:[validVideo],mediaOrder:{version:1,kinds:'VI'}}),true)
+  assert.equal(compatibleNativeDraft({...legacy,imageUrls:['a'],videoAssetIds:[validVideo],mediaOrder:{version:1,kinds:'VV'}}),false)
   for (const changes of [{videoAssetIds:['x']}, {mediaOrder:['x']}, {pendingSticker:{id:'x'}}, {publishSettings:{visibility:'PRIVATE', mode:'IMMEDIATE', scheduledLocal:''}}]) {
     assert.equal(compatibleNativeDraft({ ...legacy, ...changes }), false)
   }

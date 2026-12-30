@@ -7,7 +7,7 @@ import React from 'react'
 import ts from 'typescript'
 import * as badges from '../src/lib/badges'
 import * as progress from '../src/lib/badge-series-progress'
-import { isBadgeMotionPoster } from '../src/lib/badge-motion-poster'
+import { isBadgeMotionPoster, publicDirectBadgeGif } from '../src/lib/badge-motion-poster'
 import type { Badge } from '../src/types/badges'
 
 const require = createRequire(import.meta.url)
@@ -69,6 +69,10 @@ test('gallery user entry renders compact columns, safe series data, opens same v
   let tree!:Renderer
   await act(async()=>{tree=create(React.createElement(Screen));await Promise.resolve()})
   assert.equal(tree.root.findAllByType('FlatList')[0].props.numColumns,3)
+  assert.equal(tree.root.findAllByType('BadgeImage').length,0)
+  const initialExpand=tree.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='展开勋章系列')
+  assert.ok(initialExpand)
+  await act(()=>press(initialExpand!))
   const seriesRow=tree.root.findAllByType('Pressable').find(n=>String(n.props.accessibilityLabel||'').startsWith('合成系列'))
   assert.ok(seriesRow)
   assert.match(String(seriesRow.props.accessibilityLabel),/尚未集齊/)
@@ -100,7 +104,7 @@ test('actual detail component keeps still poster until motion load, falls back o
   const Detail=loadModule('src/components/BadgeDetailImage.tsx',{...modules,
     'expo-router':{useIsFocused:()=>focused}, './BadgeImage':{BadgeImage:'BadgeImage'},
     './angel-gift/usePublicBadgeMotion':{usePublicBadgeMotion:(id:string,enabled:boolean)=>{requests.push([id,enabled]);return enabled?gif:undefined}},
-    '@/src/lib/badge-motion-poster':{isBadgeMotionPoster}
+    '@/src/lib/badge-motion-poster':{isBadgeMotionPoster,publicDirectBadgeGif}
   }).BadgeDetailImage as React.ComponentType<{badge:Badge}>
   let tree!:Renderer
   await act(()=>{tree=create(React.createElement(Detail,{badge:badge()}))})
@@ -114,6 +118,10 @@ test('actual detail component keeps still poster until motion load, falls back o
   await act(()=>tree.update(React.createElement(Detail,{badge:badge({id:'hidden',visibility:'HIDDEN',status:'HIDDEN'})})))
   assert.equal(requests.at(-1)?.[1],false)
   assert.equal((tree.root.findAllByType('BadgeImage')[0].props.badge as {imageUrl:null}).imageUrl,null)
+  const legacy = badge({id:'legacy',imageUrl:'https://media.ecfc.fans/media/badges/2026/example.gif'})
+  await act(()=>tree.update(React.createElement(Detail,{badge:legacy})))
+  assert.equal(requests.at(-1)?.[1],false)
+  assert.equal((tree.root.findAllByType('Image')[0].props.source as {uri:string}).uri,legacy.imageUrl)
   focused=false
   await act(()=>tree.update(React.createElement(Detail,{badge:badge()})))
   assert.equal(requests.at(-1)?.[1],false)

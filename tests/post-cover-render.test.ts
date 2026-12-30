@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { postMediaCover, protectedPostCover, scopedPostCoverSource, staticPostCover } from '../src/lib/post-cover'
+import { ordinaryPostVideoUrl, postMediaCover, protectedPostCover, scopedPostCoverSource, staticPostCover } from '../src/lib/post-cover'
 import { profileTileFromPost } from '../src/lib/profile-view-model'
 
 const id = 'f60d70fc-46b2-4a43-a609-cf0b347601ea'
@@ -37,3 +37,6 @@ test('only the exact first-party cover receives native auth; scope differs on ac
   assert.deepEqual(scopedPostCoverSource('https://example.test/public.jpg', 4, 'fixture-B', {'X-Client':'native'}), {uri:'https://example.test/public.jpg'})
   assert.equal(scopedPostCoverSource('https://attacker.test' + video, 4, 'fixture-B', {}), null)
 })
+
+
+test('ordinary video derives the protected source exclusively from its first-party UUID cover',()=>{assert.equal(ordinaryPostVideoUrl(video,'https://ecfc.fans'),'https://ecfc.fans/api/media/post-video/'+id+'/video');assert.equal(ordinaryPostVideoUrl('https://attacker.test'+video,'https://ecfc.fans'),null);assert.equal(ordinaryPostVideoUrl(live,'https://ecfc.fans'),null);assert.equal(ordinaryPostVideoUrl('/api/media/post-video/y123456789/cover','https://ecfc.fans'),null)})

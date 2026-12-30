@@ -109,7 +109,9 @@ test('real masonry card puts one small outlined pin label to the left of title; 
       assert.ok(label)
       assert.equal(label.children[0],pinModel.plazaPinLabel(fixture))
       const first=title.findAllByType('Text')[0]
-      assert.equal(first.props.testID,label.props.testID)
+      assert.equal(first.props.testID,'plaza-text-title-'+fixture.id)
+      assert.equal(first.findAllByType('Text').find(n=>n.props.testID===label.props.testID),label)
+      assert.equal(first.props.numberOfLines,2)
       const style=label.props.style as Record<string,unknown>[]
       assert.equal(style[0].borderWidth,1)
       assert.equal(style[1].borderColor,theme.colors.accent)

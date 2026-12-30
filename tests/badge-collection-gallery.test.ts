@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { badgeGalleryDisplay, canEquipBadge } from '../src/lib/badges'
+import { badgeGalleryDisplay, canEquipBadge, sortBadgesByObtainedTime } from '../src/lib/badges'
 import type { Badge } from '../src/types/badges'
 
 function badge(overrides: Partial<Badge> = {}): Badge {
@@ -41,4 +41,10 @@ test('gallery uses same artwork viewer and only requests details after explicit 
   assert.match(gallery, /管理佩戴顺序/)
   assert.match(gallery, /detailRequest\.current === request/)
   assert.match(material, /detailsVisible && onDetailsBack \? onDetailsBack : onClose/)
+})
+
+test('acquisition-time order uses only obtained real timestamps, keeping hidden and unknown rows stable',()=> {
+ const entries=[badge({id:'secret',status:'HIDDEN',obtainedAt:'2027-01-01T00:00:00Z'}),badge({id:'old',status:'OBTAINED',obtainedAt:'2026-11-01T00:00:00Z'}),badge({id:'unknown',status:'OBTAINED',obtainedAt:null}),badge({id:'new',status:'OBTAINED',obtainedAt:'2026-12-01T00:00:00Z'})]
+ assert.deepEqual(sortBadgesByObtainedTime(entries).map(x=>x.id),['new','old','secret','unknown'])
+ assert.deepEqual(entries.map(x=>x.id),['secret','old','unknown','new'])
 })

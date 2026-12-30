@@ -2,12 +2,13 @@ import { ApiError, apiClient, type ApiClient } from '@/src/api/client'
 import { createKeyPattern, draftIdPattern, isoUtc, isVersion, readBatchSelection, readCloudDraft, readDraftPage, readLifecycleRow, record, type DraftIdentity } from '@/src/lib/post-draft-lifecycle'
 import type { CloudDraft } from '@/src/types/phase4'
 import type { RichTextContent } from '@/src/types/post'
+import type { ComposerMediaOrder } from '@/src/lib/native-composer-media'
 import type { PostExpiryType } from '@/src/lib/post-scheduling'
 
 const endpoint = '/api/posts/draft'
 const versionHeader = { 'X-Post-Draft-Lifecycle': '2' }
 type Client = Pick<ApiClient, 'get' | 'put' | 'request' | 'post'>
-export type DraftPayload = { boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls: string[];
+export type DraftPayload = { boardId: string; title: string; content: string; richContent: RichTextContent; imageUrls: string[]; videoAssetIds?: string[]; mediaOrder?: ComposerMediaOrder;
   expiryType?: PostExpiryType | null; publishSettings?: { visibility: 'PUBLIC'; mode: 'IMMEDIATE' | 'SCHEDULED'; scheduledLocal: string } }
 export type DraftCreatePayload = Omit<DraftPayload, 'publishSettings'> & {publishMode?: 'IMMEDIATE' | 'SCHEDULED'; scheduledPublishAt?: string}
 export type DraftPublishReceipt = { post: { id: string }; publicationStatus?: string; videoProcessingStatus?: 'PROCESSING' | 'FAILED'; message?: string }

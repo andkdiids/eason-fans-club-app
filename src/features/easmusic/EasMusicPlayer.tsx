@@ -129,9 +129,10 @@ function NativePlayerProvider({ children }: PropsWithChildren) {
     return { id: song.id, source: 'ONLINE', uri: source.uri, headers: source.headers ? { ...apiClient.getProtectedMediaHeaders(), ...source.headers } : undefined, title: song.title, artist: song.artist, album: song.album?.name, artwork: song.coverUrl, maxDuration: response.isFullPlayback ? undefined : 60 }
   }, [])
   const play = useCallback(async (song: EasMusicSong, queue?: EasMusicSong[]) => {
-    await voiceAudioCoordinator.startMusic('easmusic')
     const serial = ++generation.current
     const identity = ownerRef.current
+    await voiceAudioCoordinator.startMusic('easmusic')
+    if (serial !== generation.current || identity !== ownerRef.current || !mounted.current) return
     const items = queue?.length ? queue : [song]
     onlineSongs.current = items
     retryOnline.current = { song, queue: items }
@@ -174,8 +175,10 @@ function NativePlayerProvider({ children }: PropsWithChildren) {
     } finally { if (serial === generation.current && mounted.current) setPreparing(false) }
   }, [refresh, resolveOnline])
   const playLocal = useCallback(async (song: LocalMusicTrack, queue?: LocalMusicTrack[]) => {
+    const serial = ++generation.current; const identity = ownerRef.current
     await voiceAudioCoordinator.startMusic('easmusic')
-    const serial = ++generation.current; const identity = ownerRef.current; retryOnline.current = null; setPreparing(false); setError(null)
+    if (serial !== generation.current || identity !== ownerRef.current || !mounted.current) return
+    retryOnline.current = null; setPreparing(false); setError(null)
     try { await ready.current; if (!mounted.current || serial !== generation.current || identity !== ownerRef.current) return; const tracks = queue?.length ? queue : [song]; const nativeOwner = identity ?? (await requireMusicNative().getState()).ownerId ?? null; if (!mounted.current || serial !== generation.current || identity !== ownerRef.current) return; await requireMusicNative().playQueue(tracks, Math.max(0, tracks.findIndex(item => item.id === song.id)), nativeOwner); await refresh() }
     catch (cause) { setError(getUserFacingErrorMessage(cause, '本地文件不可用，请重新选择文件授权。')) }
   }, [refresh])
@@ -185,7 +188,14 @@ function NativePlayerProvider({ children }: PropsWithChildren) {
     current, queue: (state.queue || []).map(songFromNative), index: state.index, isPlaying: state.playing, isBuffering: state.buffering || preparing,
     currentTime: state.position, duration: state.duration, error: error || state.error, stats, syncError: state.rejectedEventCount ? `有 ${state.rejectedEventCount} 条与其他设备重叠的记录未重复计入，原记录已保留在本机。` : syncError, repeatMode: state.repeatMode, shuffle: state.shuffle,
     play, playLocal, toggle: () => { if (error && retryOnline.current) { void play(retryOnline.current.song, retryOnline.current.queue); return } if ((state.error || error) && active?.source === 'ONLINE') { const song = onlineSongs.current.find(item => item.id === active.id); if (song) { void play(song, onlineSongs.current); return } } void (state.playing?voiceAudioCoordinator.userMusicAction():voiceAudioCoordinator.startMusic('easmusic')).then(()=>command(state.playing ? 'pause' : 'resume')).then(() => refreshStats()) },
-    next: () => voiceAudioCoordinator.startMusic('easmusic').then(()=>command('next')), previous: () => voiceAudioCoordinator.startMusic('easmusic').then(()=>command('previous')), stop: () => { generation.current += 1; retryOnline.current = null; setPreparing(false); setError(null); void voiceAudioCoordinator.userMusicAction().then(()=>command('stop')).then(() => refreshStats()) },
+    next: () => voiceAudioCoordinator.startMusic('easmusic').then(()=>command('next')), previous: () => voiceAudioCoordinator.startMusic('easmusic').then(()=>command('previous')), stop: () => {
+      const serial = ++generation.current; const identity = ownerRef.current
+      retryOnline.current = null; setPreparing(false); setError(null)
+      voiceAudioCoordinator.cancelMusicResume('easmusic')
+      const stillCurrent = () => mounted.current && serial === generation.current && identity === ownerRef.current
+      void voiceAudioCoordinator.userMusicAction().catch(() => undefined)
+        .then(async () => { if (stillCurrent()) { await command('stop'); if (stillCurrent()) await refreshStats() } })
+    },
     seek: seconds => voiceAudioCoordinator.userMusicAction().then(()=>command('seek', Math.max(0, Math.min(state.duration, seconds)))), setRepeat: mode => command('repeat', mode), setShuffle: flag => command('shuffle', flag), refreshStats,
   }), [current, state, preparing, error, stats, syncError, play, playLocal, active, command, refreshStats])
   return <PlayerContext.Provider value={value}>{children}{error || state.error ? <View accessibilityLiveRegion="polite" style={{ position: 'absolute', bottom: 90, left: 12, right: 12, padding: 12, backgroundColor: '#153A51', borderWidth: 1, borderColor: '#93C5FD', zIndex: 100 }}><Text style={{ color: '#FFFFFF' }}>{error || state.error}</Text><Pressable accessibilityRole="button" onPress={() => { setError(null); void command('pause') }} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: '#BAE6FD' }}>暂停播放</Text></Pressable></View> : null}</PlayerContext.Provider>

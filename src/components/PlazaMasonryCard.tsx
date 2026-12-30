@@ -118,8 +118,10 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
       style={styles.titleRow}
       testID={`plaza-title-container-${post.id}`}
     >
-      {pinLabel ? <Text testID={`plaza-pin-label-${post.id}`} style={[styles.pinLabel, { color: theme.colors.accent, borderColor: theme.colors.accent }]}>{pinLabel}</Text> : null}
-      {textCopy.title ? <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>{textCopy.title}</Text> : null}
+      <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>
+        {pinLabel ? <Text testID={`plaza-pin-label-${post.id}`} style={[styles.pinLabel, { color: theme.colors.accent, borderColor: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}>{pinLabel}</Text> : null}
+        {pinLabel && textCopy.title ? ' ' : null}{textCopy.title}
+      </Text>
     </Pressable> : null}
     <View style={styles.footer} testID={`plaza-author-action-row-${post.id}`}>
       {post.isFeatured ? <Text style={[styles.statusMark, { color: theme.colors.accent }]}>精华</Text> : null}
@@ -151,7 +153,7 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   imageFallback: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   imageFallbackText: { fontSize: 11 },
-  titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 8, paddingBottom: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 8, paddingBottom: 1 },
   pinLabel: { flexShrink: 0, fontSize: 9, lineHeight: 13, fontWeight: '700', borderWidth: StyleSheet.hairlineWidth, borderRadius: 3, paddingHorizontal: 3, marginTop: 2, includeFontPadding: false },
   topicActivity: { marginHorizontal: 8, marginTop: 7, paddingHorizontal: 8, paddingVertical: 6, gap: 2, borderRadius: 5 },
   topicActivityLabel: { fontSize: 11, lineHeight: 15, fontWeight: '700' },

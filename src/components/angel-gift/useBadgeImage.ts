@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react'
+import { resolveMediaUrl } from '@/src/lib/media-url'
 import type { SkImage } from '@shopify/react-native-skia'
-import { acquireBadgeSkiaImage, resolveBadgeImageUri } from '@/src/lib/angel-gift-image-cache'
+import { acquireBadgeSkiaImage, resolveBadgeImageUri, retainBadgeImageSource } from '@/src/lib/angel-gift-image-cache'
 
 export function useBadgeImageUri(imageUrl: string | null, priority: 'result' | 'visible' = 'visible') {
   const [state, setState] = useState<{ uri: string | null; diskHit: boolean; bytes: number; elapsedMs: number; error: boolean; attempt: number }>({ uri: null, diskHit: false, bytes: 0, elapsedMs: 0, error: false, attempt: 0 })
   useEffect(() => {
     let active = true
     setState((current) => ({ uri: null, diskHit: false, bytes: 0, elapsedMs: 0, error: false, attempt: current.attempt }))
-    if (!imageUrl) return () => { active = false }
-    void resolveBadgeImageUri(imageUrl, priority, state.attempt > 0).then((result) => {
+    const source = resolveMediaUrl(imageUrl)
+    if (!source) return () => { active = false }
+    const release = retainBadgeImageSource(source)
+    void resolveBadgeImageUri(source, priority, state.attempt > 0).then((result) => {
       if (active) setState((current) => ({ ...current, uri: result.uri, diskHit: result.diskHit, bytes: result.bytes, elapsedMs: result.elapsedMs, error: false }))
     }).catch(() => {
       if (active) setState((current) => ({ ...current, uri: null, diskHit: false, bytes: 0, elapsedMs: 0, error: true }))
     })
-    return () => { active = false }
+    return () => { active = false; release() }
   }, [imageUrl, priority, state.attempt])
 
   const retry = () => setState((current) => ({ uri: null, diskHit: false, bytes: 0, elapsedMs: 0, error: false, attempt: current.attempt + 1 }))
@@ -30,9 +33,10 @@ export function useBadgeSkiaImage(imageUrl: string | null, priority: 'result' | 
     let release: (() => void) | null = null
     setImage(null)
     setError(false)
-    if (!imageUrl) return () => { active = false }
+    const source = resolveMediaUrl(imageUrl)
+    if (!source) return () => { active = false }
 
-    void acquireBadgeSkiaImage(imageUrl, priority, attempt > 0).then((lease) => {
+    void acquireBadgeSkiaImage(source, priority, attempt > 0).then((lease) => {
       release = lease.release
       if (active) setImage(lease.value)
       else lease.release()

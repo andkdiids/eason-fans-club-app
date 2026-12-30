@@ -40,10 +40,11 @@ test('card artwork and information share a stable local vertical layout with a f
   assert.doesNotMatch(styles.match(/viewerInformation: \{([^}]+)\}/)?.[1] ?? '', /position:\s*['"]absolute|transform|rotateX|rotateY|perspective/)
 })
 
-test('close is a warm, card-local 48dp target and wins taps over pan and double tap', () => {
+test('close is a warm, card-local 48dp target and wins taps over pan; double tap never zooms', () => {
   assert.match(motion, /const closeTap = useMemo\(\(\) => Gesture\.Tap\(\)\.maxDuration\(400\)\.onEnd\(\(\) => \{\s*scheduleOnRN\(onClose\)/)
   assert.match(motion, /Gesture\.Pan\(\)\.minDistance\(2\)\.requireExternalGestureToFail\(closeTap\)/)
-  assert.match(motion, /Gesture\.Tap\(\)\.numberOfTaps\(2\)\.requireExternalGestureToFail\(closeTap\)/)
+  assert.doesNotMatch(motion, /numberOfTaps\(2\)/)
+  assert.match(motion, /const pinch = Gesture\.Pinch\(\)/)
   assert.match(root, /accessibilityRole="button" accessibilityLabel="关闭勋章详情" onAccessibilityTap=\{onClose\} style=\{styles\.cardCloseButton\}/)
   const closeStyle = source.match(/cardCloseButton: \{([^}]+)\}/)?.[1] ?? ''
   assert.match(closeStyle, /position: 'absolute'/)

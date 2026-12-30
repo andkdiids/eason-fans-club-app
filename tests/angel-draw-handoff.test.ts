@@ -97,7 +97,7 @@ test('neutral pending orbit starts before storage or HTTP, loops and hands off a
  const stage=readFileSync('renderer/angel/AngelGiftCdStage.tsx.source','utf8')
  assert.match(host,/entry&&committed&&geometry&&viewport/) // no second surface while pending
  assert.match(host,/waiting=\{!fullVisible\} paused=\{!fullVisible\}/) // pre-paint committed renderer only draws neutral orbit
- assert.match(surface,/draw=\{showing\|\|props.waiting\?null:results\}/)
+ assert.match(surface,/draw=\{props.waiting\?null:results\} paused=\{props.paused\|\|showing\}/)
  assert.match(stage,/const pendingOrbit = !active && waiting && !reduced/)
  assert.match(stage,/\(active\|\|pendingOrbit\)&&!reduced\?rackOrbitPose/)
  assert.match(stage,/const resultReady = active && seconds >= timing.end/)

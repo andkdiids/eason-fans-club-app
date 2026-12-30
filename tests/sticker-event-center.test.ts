@@ -196,7 +196,7 @@ test('dedicated event center route leaves the topic activity route intact', () =
   const topicRoute = readFileSync(join(process.cwd(), 'app/activities/index.tsx'), 'utf8')
   const eventRoute = readFileSync(join(process.cwd(), 'app/event-center/index.tsx'), 'utf8')
   const eventDetail = readFileSync(join(process.cwd(), 'app/event-center/[activityId].tsx'), 'utf8')
-  const stickerRoute = readFileSync(join(process.cwd(), 'app/stickers/index.tsx'), 'utf8')
+  const stickerRoute = readFileSync(join(process.cwd(), 'src/components/StickerMarketPanel.tsx'), 'utf8')
   assert.match(topicRoute, /话题活动/)
   assert.match(eventRoute, /eventCenterApi\.list/)
   assert.match(eventRoute, /eventCenterApi\.mine/)

@@ -9,6 +9,9 @@ import { directMessagesApi } from '@/src/api/direct-messages'
 import { phase4Api } from '@/src/api/phase4'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
+import { SocialNotificationEntries } from '@/src/components/active/SocialNotificationEntries'
+import { ContactSessionCache } from '@/src/lib/contact-session-cache'
+import { subscribeFriendRemarkChange } from '@/src/lib/friend-remark-events'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { filterContactFriends, type ContactSortMode } from '@/src/lib/contact-search'
@@ -17,6 +20,7 @@ import { profileRouteForUid } from '@/src/lib/user-identity'
 import type { Friend } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
 
+const directoryCache=new ContactSessionCache<Awaited<ReturnType<typeof phase4Api.friendsDirectory>>>()
 const UNGROUPED_FRIEND_GROUP_ID = '__ungrouped__'
 type ContactGroup = { id: string; name: string; count?: number }
 type ActiveContactsPanelProps = {
@@ -33,20 +37,22 @@ type ActiveContactsPanelProps = {
 export function ActiveContactsPanel(props: ActiveContactsPanelProps) {
   const { status, user, sessionGeneration } = useAuth()
   if (status !== 'authenticated' || !user) return <View style={styles.root} testID="active-contacts-panel"><ErrorView title="需要登录" message="登录后才能查看通讯录。" /></View>
-  return <AuthenticatedContactsPanel key={user.id + ':' + sessionGeneration} {...props} />
+  return <AuthenticatedContactsPanel key={user.id + ':' + sessionGeneration} ownerKey={`${user.id}:${sessionGeneration}`} {...props} />
 }
 
-function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内容', shareTask, hideEntryLinks }: ActiveContactsPanelProps) {
+function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内容', shareTask,ownerKey }: ActiveContactsPanelProps & {ownerKey:string}) {
   const theme = useAppTheme()
   const router = useRouter()
-  const [friends, setFriends] = useState<Friend[]>([])
-  const [groups, setGroups] = useState<ContactGroup[]>([])
-  const [ungroupedCount, setUngroupedCount] = useState(0)
+  const [cacheScope]=useState(()=>`${ownerKey}:${apiClient.getSessionGeneration()}`)
+  const [initialDirectory]=useState(()=>directoryCache.get(cacheScope,null))
+  const [friends, setFriends] = useState<Friend[]>(initialDirectory?.friends??[])
+  const [groups, setGroups] = useState<ContactGroup[]>(initialDirectory?.groups??[])
+  const [ungroupedCount, setUngroupedCount] = useState(initialDirectory?.ungroupedCount??0)
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null)
   const [sortMode, setSortMode] = useState<ContactSortMode>('az')
   const [searchInput, setSearchInput] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!initialDirectory)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [groupTarget, setGroupTarget] = useState<Friend | null>(null)
@@ -57,7 +63,7 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
   const mounted = useRef(true)
   const openingMessageRef = useRef(false)
   const shareMessageIds = useRef(new Map<string, string>())
-  const hasLoadedRef = useRef(false)
+  const hasLoadedRef = useRef(Boolean(initialDirectory))
   const lastLoadedGroup = useRef<string | null>(null)
   const listRef = useRef<FlatList<ContactDirectoryRow<Friend>>>(null)
   const accountGeneration = useRef(apiClient.getSessionGeneration())
@@ -78,9 +84,9 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
     if (!isCurrent()) return
     if (refresh) setRefreshing(true)
     else if (!retain) {
-      setLoading(true)
-      setRefreshing(false)
-      setFriends([])
+      const cached=directoryCache.get(cacheScope,selectedGroup)
+      if(cached){setFriends(cached.friends);setGroups(cached.groups);setUngroupedCount(cached.ungroupedCount);setLoading(false)}
+      else{setLoading(true);setRefreshing(false);setFriends([])}
     }
     setErrorMessage(null)
     try {
@@ -89,6 +95,7 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
       const response = await phase4Api.friendsDirectory(selectedGroup)
       if (serial !== requestSerial.current || !isCurrent()) return
       if (!isCompleteContactDirectory(response)) throw new Error('通讯录未完整加载，请重试')
+      directoryCache.set(cacheScope,selectedGroup,response)
       hasLoadedRef.current = true
       lastLoadedGroup.current = selectedGroup
       setFriends(response.friends)
@@ -102,13 +109,20 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
         setRefreshing(false)
       }
     }
-  }, [selectedGroup, isCurrent])
+  }, [selectedGroup, isCurrent,cacheScope])
 
   useEffect(() => {
     if (!active) return
     // A previously loaded account keeps its visible list when switching tabs.
     void load(false, hasLoadedRef.current && lastLoadedGroup.current === selectedGroup)
   }, [active, load, selectedGroup])
+
+  useEffect(() => subscribeFriendRemarkChange(generation => {
+    if (generation!==accountGeneration.current || !isCurrent()) return
+    directoryCache.clear(cacheScope)
+    requestSerial.current += 1 // fence any earlier directory read
+    if (active) void load(false,true)
+  }), [active,cacheScope,isCurrent,load])
 
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
@@ -164,6 +178,7 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
       await phase4Api.setFriendGroup(groupTarget.id, groupId)
       if (!isCurrent()) return
       setGroupTarget(null)
+      directoryCache.clear(cacheScope)
       await load(true)
     } catch (error) {
       if (isCurrent()) setErrorMessage(getUserFacingErrorMessage(error, '好友分组更新失败'))
@@ -195,10 +210,7 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
 
   return <View style={styles.root} testID="active-contacts-panel">
     {shareText ? <Text numberOfLines={1} style={[styles.shareContext, { color: theme.colors.textMuted }]}>{`分享「${shareTitle}」给一位好友`}</Text> : null}
-    {!shareText && !hideEntryLinks ? <View style={styles.entryRow}>
-      <Pressable accessibilityRole="button" accessibilityLabel="新的朋友" onPress={() => router.push('/friend-requests')} style={styles.entryLink}><Text style={[styles.entryText, { color: theme.colors.accent }]}>新的朋友</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="私信" onPress={() => router.push('/messages')} style={styles.entryLink}><Text style={[styles.entryText, { color: theme.colors.accent }]}>私信</Text></Pressable>
-    </View> : null}
+    {!shareText?<SocialNotificationEntries active={active}/>:null}
     <View style={[styles.searchRow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
       <Text style={{ color: theme.colors.textMuted, fontSize: 18 }} accessibilityElementsHidden>⌕</Text>
       <TextInput accessibilityLabel="搜索好友" autoCapitalize="none" autoCorrect={false} onChangeText={setSearchInput} placeholder="搜索好友" placeholderTextColor={theme.colors.textMuted} returnKeyType="search" style={[styles.searchInput, { color: theme.colors.text }]} value={searchInput} />

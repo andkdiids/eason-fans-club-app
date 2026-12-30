@@ -30,9 +30,9 @@ export const repliesApi = {
     if (options.focus && /^[A-Za-z0-9_-]{1,191}$/.test(options.focus)) params.set('focus', options.focus)
     return apiClient.get<PostReplyPageResponse>(`/api/posts/${encodeURIComponent(postId)}/replies?${params.toString()}`, { authenticated: true })
   },
-  create: (postId: string, content: string, parentId?: string | null, voiceResourceId?: string, stickerId?: string) => apiClient.post<ReplyCreateResponse>(
+  create: (postId: string, content: string, parentId?: string | null, voiceResourceId?: string, stickerId?: string, imageUrls?: string[]) => apiClient.post<ReplyCreateResponse>(
     `/api/posts/${encodeURIComponent(postId)}/replies`,
-    { content, ...(parentId ? { parentId } : {}), ...(voiceResourceId ? {voiceResourceId} : {}), ...(stickerId ? { stickerId } : {}) },
+    { content, ...(parentId ? { parentId } : {}), ...(voiceResourceId ? {voiceResourceId} : {}), ...(stickerId ? { stickerId } : {}), ...(imageUrls?.length ? { imageUrls } : {}) },
     { authenticated: true },
   ),
   like: (replyId: string) => apiClient.post<LikeResponse>(`/api/replies/${encodeURIComponent(replyId)}/like`, undefined, { authenticated: true }),

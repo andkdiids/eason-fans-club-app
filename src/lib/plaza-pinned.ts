@@ -11,6 +11,9 @@ export function plazaPostPinned(post: PlazaPinnedState) {
   return plazaPinRank(post) < 3
 }
 
+/** Manual and activity pins share one masonry barrier. Sorting still keeps their priority. */
+export function plazaPinMasonryGroup(post: PlazaPinnedState) { return plazaPostPinned(post) ? 0 : 1 }
+
 export function plazaPinLabel(post: PlazaPinnedState): string | null {
   return post.isPinned === true ? '置顶' : post.activityPinned === true ? '活动置顶' : null
 }

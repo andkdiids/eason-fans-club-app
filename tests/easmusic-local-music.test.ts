@@ -45,3 +45,31 @@ test('Android player lifecycle is service-owned and account-bound; backgrounding
   assert.match(screen, /minHeight: 48/)
   assert.doesNotMatch(screen, /upload|multipart|FormData|deleteAsync/)
 })
+
+test('Android system picker exposes exactly the MIME formats accepted by the local importer, including provider WAV aliases',()=>{
+  const base='modules/ecfc-music/android/src/main/java/expo/modules/ecfcmusic/'
+  const picker=readFileSync(base+'AudioPickerContract.kt','utf8')
+  const importer=readFileSync(base+'MusicLibraryImporter.kt','utf8').split('private fun isAcceptedMime')[1].split('else -> false')[0]
+  const accepted=(value:string)=>[...new Set([...value.matchAll(/"((?:audio\/[^"*]+)|application\/ogg)"/g)].map(m=>m[1]))].sort()
+  assert.deepEqual(accepted(picker),accepted(importer))
+  assert.ok(accepted(picker).includes('audio/x-wav'))
+  assert.match(picker,/ACTION_OPEN_DOCUMENT/)
+  assert.match(picker,/FLAG_GRANT_PERSISTABLE_URI_PERMISSION/)
+})
+
+test('foreground startup is acknowledged before decoder preparation, with a teardown fence for next play',()=>{
+  const src=readFileSync('modules/ecfc-music/android/src/main/java/expo/modules/ecfcmusic/MusicPlaybackService.kt','utf8')
+  const create=src.slice(src.indexOf('override fun onCreate()'),src.indexOf('private fun promoteStartingService()'))
+  assert.ok(create.indexOf('promoteStartingService()')<create.indexOf('ExoPlayer.Builder'))
+  assert.ok(create.indexOf('promoteStartingService()')<create.indexOf('pendingOperations.toList()'))
+  assert.match(src,/ServiceCompat\.startForeground\(this, NOTIFICATION_ID, notification, ServiceInfo\.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK\)/)
+  assert.match(src,/if \(instance != null \|\| startRequested \|\| pendingOperations\.isEmpty\(\)\) false/)
+  assert.match(src,/if \(service != null && !service\.cleaned\) \{ service\.apply\(operation\)/)
+  const stop=src.slice(src.indexOf('private fun stopAndRelease('),src.indexOf('private fun dataSourceFactory('))
+  assert.doesNotMatch(stop,/instance = null/)
+  assert.ok(stop.indexOf('removeSession(mediaSession)')<stop.indexOf('player.release()'))
+  const destroy=src.slice(src.indexOf('override fun onDestroy()'),src.indexOf('private fun apply('))
+  assert.ok(destroy.indexOf('super.onDestroy()')<destroy.indexOf('instance = null'))
+  assert.ok(destroy.indexOf('instance = null')<destroy.indexOf('requestPendingStart(applicationContext)'))
+  assert.match(src,/instance\?\.takeUnless \{ it\.cleaned \}\?\.snapshotInternal\(\)/)
+})

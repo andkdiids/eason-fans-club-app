@@ -25,7 +25,7 @@ test('Active Syndrome keeps the Phase 6 tab and embeds chat and friends as nativ
   assert.match(messagesPanel, /refreshConversations\(\{ silent: hasItems \}\)/)
   assert.match(contactsPanel, /phase4Api\.friendsDirectory\(selectedGroup\)/)
   assert.match(contactsPanel, /directMessagesApi\.openForUid\(friend\.uid\)/)
-  assert.match(active, /notificationsApi\.unreadCount\(\)/)
+  assert.match(active, /notificationsApi\.unreadCount\('inbox'\)/)
   assert.doesNotMatch(active, /phase4Api\.friends\(\)/)
   assert.doesNotMatch(active, /通讯录.{0,30}quick|quick.{0,30}通讯录/)
   assert.doesNotMatch(active, /direct-conversations/)

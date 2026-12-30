@@ -11,7 +11,7 @@ import { BadgeImage } from '@/src/components/BadgeImage'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
-import { badgeGalleryDisplay, canEquipBadge, filterBadges, seriesPreviewBadge, swapBadgeIds, type BadgeFilter } from '@/src/lib/badges'
+import { badgeGalleryDisplay, canEquipBadge, filterBadges, sortBadgesByObtainedTime, seriesPreviewBadge, swapBadgeIds, type BadgeFilter } from '@/src/lib/badges'
 import { getBadgeRarityLabel } from '@/src/lib/angel-gift-material'
 import type { Badge, BadgeCollection, EquippedBadge } from '@/src/types/badges'
 import { useAppTheme } from '@/src/theme'
@@ -43,7 +43,7 @@ export default function BadgeCenterScreen() {
   const reduced = useReducedMotion()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showOrder, setShowOrder] = useState(false)
-  const [showSeries, setShowSeries] = useState(true)
+  const [showSeries, setShowSeries] = useState(false)
   const [detailsVisible, setDetailsVisible] = useState(false)
   const [detail, setDetail] = useState<Badge | null>(null)
   const [detailError, setDetailError] = useState<string | null>(null)
@@ -52,6 +52,7 @@ export default function BadgeCenterScreen() {
   const motion = useAngelGiftMotion(false, Boolean(reduced), Boolean(selectedId), Boolean(selectedId))
   const [collection, setCollection] = useState<BadgeCollection | null>(null)
   const [filter, setFilter] = useState<BadgeFilter>('ALL')
+  const [sortByObtained, setSortByObtained] = useState(false)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [pending, setPending] = useState(false)
@@ -112,7 +113,8 @@ export default function BadgeCenterScreen() {
   if (errorMessage && !collection) return <Screen><ErrorView message={errorMessage} onRetry={() => void load()} /></Screen>
   if (!collection) return <Screen><ErrorView message="勋章暂时无法加载" onRetry={() => void load()} /></Screen>
 
-  const items = filterBadges(collection.items, filter)
+  const filtered = filterBadges(collection.items, filter)
+  const items = sortByObtained ? sortBadgesByObtainedTime(filtered) : filtered
   const selected = collection.items.find((badge) => badge.id === selectedId) ?? null
   const selectedDisplay = selected ? badgeGalleryDisplay(selected) : null
   const galleryWidth = Math.min(windowWidth, 680)
@@ -157,7 +159,7 @@ export default function BadgeCenterScreen() {
           })}
         </View> : null}
       </> : null}
-      <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章列表</Text><Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>{items.length} 枚</Text></View>
+      <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章列表</Text><Pressable accessibilityRole="button" accessibilityState={{ selected: sortByObtained }} accessibilityLabel="切换获取时间排序" onPress={() => setSortByObtained(value => !value)} hitSlop={8}><Text style={[styles.sectionHint, { color: theme.colors.accent }]}>{sortByObtained ? '获取时间 ↓' : '默认排序'} · {items.length} 枚</Text></Pressable></View>
       <View style={styles.filterRow}>{filters.map((option) => <Pressable key={option.key} accessibilityRole="button" accessibilityState={{ selected: filter === option.key }} onPress={() => setFilter(option.key)} style={[styles.filter, { borderColor: filter === option.key ? theme.colors.accent : theme.colors.border, backgroundColor: filter === option.key ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: filter === option.key ? theme.colors.accent : theme.colors.textMuted, fontSize: 13, fontWeight: '600' }}>{option.label}</Text></Pressable>)}</View>
       {mutationError ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{mutationError}</Text> : null}
       {errorMessage ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}

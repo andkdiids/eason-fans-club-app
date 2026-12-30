@@ -57,12 +57,15 @@ test('actual feed component renders native localized media and like action',asyn
   assert.equal(h.calls.likes,1);assert.ok(button(view.root,'取消点赞'))
   await renderer.act(()=>view.unmount())
 })
-test('known placeholder author uses the owner-approved themed avatar',async()=>{
-  const h=harness(undefined,{...item,authorUsername:'mreasonchan'});let view!:ReturnType<typeof renderer.create>
-  await renderer.act(async()=>{view=renderer.create(React.createElement(h.DoorFeedScreen))})
-  assert.equal(view.root.findAllByType('Image').length,0)
-  assert.equal(view.root.findAllByType('Avatar')[0].props.label,'mreasonchan')
-  await renderer.act(()=>view.unmount())
+test('external author uses the server-resolved localized avatar; absent or foreign avatar falls back safely',async()=>{
+  for(const [url,expected] of [['/avatar.png','https://ecfc.fans/avatar.png'],[null,null],['https://untrusted.invalid/avatar.png',null]] as const){
+    const h=harness(undefined,{...item,authorUsername:'mreasonchan',authorAvatarUrl:url});let view!:ReturnType<typeof renderer.create>
+    await renderer.act(async()=>{view=renderer.create(React.createElement(h.DoorFeedScreen))})
+    const images=view.root.findAllByType('Image')
+    if(expected)assert.equal((images[0].props.source as {uri:string}).uri,expected)
+    else {assert.equal(images.length,0);assert.equal(view.root.findAllByType('Avatar')[0].props.label,'mreasonchan')}
+    await renderer.act(()=>view.unmount())
+  }
 })
 test('actual detail switches to independent comments and prevents double submit',async()=>{
   const h=harness();let view!:ReturnType<typeof renderer.create>

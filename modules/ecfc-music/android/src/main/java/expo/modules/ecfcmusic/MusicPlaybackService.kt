@@ -1,6 +1,12 @@
 package expo.modules.ecfcmusic
 
 import android.app.PendingIntent
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -41,12 +47,12 @@ class MusicPlaybackService : MediaSessionService() {
   private lateinit var tracker: PlaybackTracker
   private var queue: List<MusicTrack> = emptyList()
   private var lastError: String? = null
-  private var cleaned = false
+  @Volatile private var cleaned = false
   private val mainHandler = Handler(Looper.getMainLooper())
 
   private val noisyReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
-      if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+      if (!cleaned && intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
         if (::tracker.isInitialized) tracker.onPauseOrSeek()
         player.pause()
       }
@@ -88,8 +94,23 @@ class MusicPlaybackService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
     instance = this
-    database = MusicDatabase.get(applicationContext)
     stateStore = MusicStateStore.get(applicationContext)
+    // Every explicit startForegroundService must be acknowledged before
+    // player preparation, even if the initial queue was already cancelled.
+    val needsForeground = synchronized(lock) {
+      val requested = startRequested
+      startRequested = false
+      requested
+    }
+    if (needsForeground) {
+      try { promoteStartingService() } catch (error: RuntimeException) {
+        stateStore.playbackError = "PLAYBACK_SERVICE_START_FAILED"
+        synchronized(lock) { pendingOperations.clear() }
+        stopAndRelease("foreground-start-failed")
+        return
+      }
+    }
+    database = MusicDatabase.get(applicationContext)
     setMediaNotificationProvider(
       DefaultMediaNotificationProvider.Builder(this)
         .setChannelId(NOTIFICATION_CHANNEL_ID)
@@ -136,20 +157,33 @@ class MusicPlaybackService : MediaSessionService() {
     }
   }
 
+  private fun promoteStartingService() {
+    val manager = getSystemService(NotificationManager::class.java)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      manager.createNotificationChannel(NotificationChannel(NOTIFICATION_CHANNEL_ID, "EasMUSIC", NotificationManager.IMPORTANCE_LOW))
+    }
+    val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+      .setSmallIcon(android.R.drawable.ic_media_play)
+      .setContentTitle("EasMUSIC")
+      .setContentText("\u6b63\u5728\u51c6\u5907\u64ad\u653e")
+      .setOnlyAlertOnce(true).setOngoing(true).build()
+    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+  }
+
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     // Commands are delivered through the process-local queue. This service is
     // intentionally not sticky and never restores audio by itself.
-    super.onStartCommand(intent, flags, startId)
+    if (!cleaned) super.onStartCommand(intent, flags, startId)
     return START_NOT_STICKY
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-    if (!isAllowedController(controllerInfo)) return null
+    if (cleaned || !isAllowedController(controllerInfo)) return null
     return if (::mediaSession.isInitialized) mediaSession else null
   }
 
   override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-    super.onUpdateNotification(session, startInForegroundRequired)
+    if (!cleaned) super.onUpdateNotification(session, startInForegroundRequired)
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
@@ -160,6 +194,13 @@ class MusicPlaybackService : MediaSessionService() {
   override fun onDestroy() {
     stopAndRelease("destroy")
     super.onDestroy()
+    // A play submitted during teardown must wait for this service instance
+    // to finish; otherwise Android may deliver the new foreground start to
+    // an already-cleaned session.
+    if (instance === this) instance = null
+    if (instance == null) {
+      mainHandler.post { runCatching { requestPendingStart(applicationContext) } }
+    }
   }
 
   private fun apply(operation: Operation) {
@@ -171,8 +212,8 @@ class MusicPlaybackService : MediaSessionService() {
         is Operation.Command -> applyCommand(operation.command)
       }
     } catch (error: Exception) {
-      if (::tracker.isInitialized) tracker.onPauseOrSeek()
-      if (::player.isInitialized) player.pause()
+      if (!cleaned && ::tracker.isInitialized) tracker.onPauseOrSeek()
+      if (!cleaned && ::player.isInitialized) runCatching { player.pause() }
       lastError = error.message?.takeIf(String::isNotBlank) ?: "PLAYBACK_REQUEST_FAILED"
       stateStore.playbackError = lastError
     }
@@ -291,18 +332,26 @@ class MusicPlaybackService : MediaSessionService() {
   private fun stopAndRelease(reason: String) {
     if (cleaned) return
     cleaned = true
-    if (::tracker.isInitialized) tracker.stop()
-    if (::player.isInitialized) {
-      player.removeListener(playerListener)
-      player.stop()
-      player.release()
+    // No new controller/poll may acquire a session undergoing teardown.
+    // Finalize accounting while the player and its ownership are still valid.
+    if (::tracker.isInitialized) runCatching { tracker.stop() }.onFailure {
+      stateStore.playbackError = "STATS_STORAGE_ERROR"
     }
-    if (::mediaSession.isInitialized) mediaSession.release()
+    // Detach Media3 session/notification listeners before releasing their player.
+    if (::player.isInitialized) runCatching { player.removeListener(playerListener) }
+    if (::mediaSession.isInitialized) {
+      runCatching { removeSession(mediaSession) }
+      runCatching { mediaSession.release() }
+    }
+    if (::player.isInitialized) {
+      runCatching { player.stop() }
+      runCatching { player.release() }
+    }
+    queue = emptyList()
     runCatching { unregisterReceiver(noisyReceiver) }
-    stopForeground(STOP_FOREGROUND_REMOVE)
-    getSystemService(android.app.NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+    runCatching { getSystemService(android.app.NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
     stopSelf()
-    instance = null
   }
 
   private fun dataSourceFactory(): DefaultDataSource.Factory {
@@ -422,27 +471,41 @@ class MusicPlaybackService : MediaSessionService() {
     private val lock = Any()
     @Volatile private var instance: MusicPlaybackService? = null
     private val pendingOperations = ArrayDeque<Operation>()
+    private var startRequested = false
+
+    /** Called only on the main dispatcher, once for a queued cold start. */
+    private fun requestPendingStart(context: Context) {
+      val shouldStart = synchronized(lock) {
+        if (instance != null || startRequested || pendingOperations.isEmpty()) false
+        else { startRequested = true; true }
+      }
+      if (!shouldStart) return
+      try { ContextCompat.startForegroundService(context.applicationContext, Intent(context.applicationContext, MusicPlaybackService::class.java)) }
+      catch (error: RuntimeException) {
+        synchronized(lock) { startRequested = false; pendingOperations.clear() }
+        MusicStateStore.get(context).playbackError = "PLAYBACK_SERVICE_START_FAILED"
+        throw error
+      }
+    }
 
     suspend fun submit(context: Context, operation: Operation) {
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
         val store = MusicStateStore.get(context)
         require(store.ownerId == operation.expectedOwnerId) { "MUSIC_OWNER_CHANGED" }
         val service = instance
-        if (service != null) { service.apply(operation); return@withContext }
+        if (service != null && !service.cleaned) { service.apply(operation); return@withContext }
         if (operation !is Operation.PlayQueue) {
           if (operation is Operation.Command && operation.command["name"] in listOf("stop", "pause")) {
             synchronized(lock) { pendingOperations.clear() }
           }
           return@withContext
         }
-        synchronized(lock) { pendingOperations.addLast(operation) }
-        val intent = Intent(context.applicationContext, MusicPlaybackService::class.java)
-        try { ContextCompat.startForegroundService(context.applicationContext, intent) }
-        catch (error: RuntimeException) {
-          synchronized(lock) { pendingOperations.remove(operation) }
-          store.playbackError = "PLAYBACK_SERVICE_START_FAILED"
-          throw error
+        synchronized(lock) {
+          // The latest user-selected queue supersedes any still-pending start.
+          pendingOperations.clear()
+          pendingOperations.addLast(operation)
         }
+        requestPendingStart(context)
       }
     }
 
@@ -450,7 +513,7 @@ class MusicPlaybackService : MediaSessionService() {
       val normalized = ownerId?.trim()?.takeIf(String::isNotEmpty)
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
         val service = instance
-        if (service != null) service.changeIdentity(normalized)
+        if (service != null && !service.cleaned) service.changeIdentity(normalized)
         else {
           synchronized(lock) { pendingOperations.removeAll { it.expectedOwnerId != normalized } }
           MusicStateStore.get(context).setOwner(normalized)
@@ -460,16 +523,16 @@ class MusicPlaybackService : MediaSessionService() {
 
     suspend fun snapshot(context: Context): Map<String, Any?> =
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-        instance?.snapshotInternal() ?: MusicStateStore.get(context).baselineState()
+        instance?.takeUnless { it.cleaned }?.snapshotInternal() ?: MusicStateStore.get(context).baselineState()
       }
 
     suspend fun removeLocal(context: Context, id: String) {
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
-        instance?.removeLocalFromQueue(id)
+        instance?.takeUnless { it.cleaned }?.removeLocalFromQueue(id)
       }
     }
 
-    fun isAlive(): Boolean = instance != null
+    fun isAlive(): Boolean = instance?.cleaned == false
 
   }
 

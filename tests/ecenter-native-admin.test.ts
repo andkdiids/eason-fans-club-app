@@ -48,7 +48,7 @@ test('direct native admin route fails closed, checks fresh authenticated permiss
 
 test('Home focus owns sheet visibility and tab departure dismisses it without unmounting cached icons', () => {
   assert.match(home, /useFocusEffect\(useCallback\(\(\) => \{\s*setHomeFocused\(true\)/)
-  assert.match(home, /setHomeFocused\(false\)\s*dismissEcenter\(\)/)
+  assert.match(home, /setHomeFocused\(false\)\s*setAccountMenu\(false\)\s*setAccountSwitcher\(false\)\s*dismissEcenter\(\)/)
   assert.match(sheet, /const visible = homeFocused && isOpen/)
   assert.match(sheet, /pointerEvents=\{visible \? 'box-none' : 'none'\}/)
   assert.match(sheet, /!visible && styles\.inactive/)
