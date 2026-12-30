@@ -91,7 +91,7 @@ test('actual native post detail screen requests server focus page, measures inne
  assert.match(find('Text').map(node=>node.children.join('')).join('|'),/该评论已被删除或暂不可查看/)
  assert.ok(!find('View').some(node=>node.props.testID==='post-notification-focus-target'))
  // Reader sees a single paper-plane menu with only public-share; no owner/admin operations.
- const byLabel=(label:string)=>find('Pressable').find(node=>node.children.some(child=>typeof child!=='string'&&child.type==='Text'&&child.children.join('')===label))
+ const byLabel=(label:string)=>find('Pressable').find(node=>node.children.some(child=>typeof child!=='string'&&String(child.type)==='Text'&&child.children.join('')===label))
  const menuTrigger=find('Pressable').find(node=>node.props.testID==='post-detail-menu-trigger')
  assert.ok(menuTrigger);await act(async()=>menuTrigger.props.onPress())
  assert.ok(byLabel('分享帖子'));assert.equal(byLabel('编辑帖子'),undefined);assert.equal(byLabel('删除帖子'),undefined);assert.equal(byLabel('个人主页置顶'),undefined);assert.equal(byLabel('广场置顶'),undefined);assert.equal(byLabel('加入合集'),undefined)
