@@ -1123,7 +1123,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
         <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onAvatarPress={isSelf && profileMatchesCurrentTarget ? openAvatarActions : undefined} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
         <View>
-          <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} />
+          <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} remarkTarget={{uid:profile.uid,userId:profile.id}} />
           {relationshipError ? <View style={sharedStyles.relationshipError}><Text style={[sharedStyles.relationshipErrorText, { color: theme.colors.textMuted }]}>{relationshipError}</Text><Pressable accessibilityRole="button" accessibilityLabel="重试加载关系" hitSlop={6} onPress={() => void loadSocial(profile)}><Text style={[sharedStyles.relationshipRetry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
         </View>
         <ProfileTabs isSelf={isSelf} activeTab={activeTab} progress={pagerX} pageWidth={pagerWidth} onSelect={selectTopTab} />

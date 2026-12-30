@@ -224,3 +224,10 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 - Public Version APIs on both domains still report Beta.54 / code67, minimum19 and forceUpdate=false. Candidate Beta.55 / code68 is not yet published.
 - Integrates immediate neutral draw animation before authenticated receipt, verified GIF detail playback, compact market/event swipe, daily check-in messages and prescription distribution, media-first composer, profile collection return, Salon grid, Studio community/craft/export, game hub and museum, pinned plaza ordering and post action/comment controls.
 - Local integrated TypeScript and 71 scoped tests passed on feature candidate. Required final CI, signed APK, real middleware HTTP security and production deployment/observation remain required. Physical-device visual/FPS and owner experience are pending.
+
+## 2026-12-31 Beta.56 候选（尚未发布）
+
+- 正式双域 Version API 仍为 1.0.0-beta.55 / code68 / forceUpdate=false；候选递增至 Beta.56 / code69，包名保持 fans.ecfc.app。不得在 Web 视频接口与社交通知分区上线、最终 HEAD CI 和正式签名/安装/下载校验之前切换正式版本。
+- 整合用户反馈：新增普通视频发帖、好友私有备注和点赞/关注/评论三入口，通知直接回复键盘与表情图片，跳蚤市场同页横滑和紧凑卡片，勋章馆 GIF/主题修复，顺大师百宝箱、创作入口及主页关系修复。EasMusic 关闭崩溃已在离线模拟器复现并验证三次关闭/重新播放、换号与 WAV 导入；不等于最终包真机通过。
+- CD 执药结果不再擦除最后一帧回到待机，保持已提交结果并在同层缓入回执；实际隔离浏览器单抽/五连/十连和减弱动态偏好四例通过，Android 320×640 合成账户实际等待 6.662 秒期间先运转，最终新药入柜金额 20,000→19,993，进程持续存活。资金/奖励/幂等不变，真机 FPS 及最终视觉仍 PENDING_OWNER_ACCEPTANCE。
+- 尚缺最终合并 HEAD 完整检查、正式发布签名和安装/升级验证、正式 APK COS 读回与版本 CAS、15 分钟生产观察；Web 依赖 #718 及社交通知 scope 未上线前不能发布 Beta.56。
