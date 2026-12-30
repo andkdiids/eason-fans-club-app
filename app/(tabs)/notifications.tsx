@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { notificationsApi } from '@/src/api/notifications'
@@ -131,7 +131,7 @@ function NotificationFeed() {
   }
 
   return <Screen edges={['top']}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS==='ios'?'padding':undefined}>
+      <View style={styles.flex}>
       <FlatList
         contentContainerStyle={items.length ? styles.list : styles.emptyList}
         data={items}
@@ -176,7 +176,7 @@ function NotificationFeed() {
       />
       {replyAcknowledgement?<Text accessibilityLiveRegion="polite" style={{fontSize:12,color:theme.colors.success,paddingHorizontal:16,paddingBottom:6}}>{replyAcknowledgement}</Text>:null}
       {replying&&replyTarget&&replyKey?<NotificationDirectReply key={replyKey} target={replyTarget} label={replying.actorName||'院友'} ownerKey={replyKey} onCancel={()=>setReplying(null)} onSuccess={()=>{const item=replying;setReplying(null);setReplyAcknowledgement('回复成功');if(!item.isRead)void markRead(item).catch(()=>undefined)}}/>:null}
-      </KeyboardAvoidingView>
+      </View>
       <NotificationPermissionDialog visible={permissionDialogVisible} onDone={()=>setPermissionDialogVisible(false)} />
     </Screen>
 }
