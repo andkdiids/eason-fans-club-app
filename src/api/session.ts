@@ -3,6 +3,7 @@ export type RefreshAuthResponse = {
   accessTokenExpiresAt: string
   refreshToken: string
   refreshTokenExpiresAt: string
+  user?: import('@/src/types/user').UserSummary
 }
 
 export type AuthSessionBridge = {
