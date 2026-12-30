@@ -50,7 +50,7 @@ function fixture() {
   const modules: Record<string, unknown> = {
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': { ActivityIndicator:'ActivityIndicator', FlatList:'FlatList', Pressable:'Pressable', RefreshControl:'RefreshControl', ScrollView:'ScrollView',
-      StyleSheet:{create:(value:unknown)=>value,hairlineWidth:1}, Text:'Text', View:'View', Alert:{alert(){}} },
+      StyleSheet:{create:(value:unknown)=>value,hairlineWidth:1}, Text:'Text', View:'View', Alert:{alert(){}}, useWindowDimensions:()=>({width:360,height:800}) },
     'react-native-gesture-handler': { Gesture: { Pan: pan }, GestureDetector: 'GestureDetector' },
     '@/src/lib/horizontal-tab-swipe': { horizontalTabDestination },
     'expo-router': { useRouter: () => router, useFocusEffect: (cb: () => void | (() => void)) => React.useEffect(cb, [cb]) },
@@ -87,29 +87,21 @@ test('deliberate horizontal navigation does not wrap or handle short and diagona
   assert.equal(horizontalTabDestination(1,2,-90,0),1)
   for (const [x,y] of [[-47,0],[-90,65],[-20,130],[NaN,0],[-Infinity,0]]) assert.equal(horizontalTabDestination(0,2,x,y),0)
 })
-test('sticker entry keeps original compact row art, actual add and pagination, and native route replacement', async () => {
-  const f=fixture(), Screen=load('app/stickers/index.tsx',f.modules).default
-  let tree:ReturnType<typeof create>
-  await act(async()=>{tree=create(React.createElement(Screen))})
-  const root=tree!.root
-  await act(async()=>{const body=root.findAllByType('GestureDetector')[1];swipe(body,-160,100);swipe(body,-100,0,false);swipe(body,100)})
-  assert.equal(f.routes.length,0)
-  const list=root.findAllByType('FlatList')[0]
-  assert.equal(list.props.numColumns,undefined);assert.equal(list.props.data[0].id,'pack-a')
-  let row:ReturnType<typeof create>
-  await act(async()=>{row=create(list.props.renderItem({item:list.props.data[0]}))})
-  const art=row!.root.findAllByType('RemoteImage')[0]
-  assert.equal(art.props.uri,f.pack.coverUrl);assert.equal(art.props.resizeMode,'contain')
-  assert.equal(art.props.style[0].width,62);assert.equal(art.props.style[0].height,62)
-  const add=row!.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='添加 测试表情包 到表情库')!
-  assert.equal(add.props.style[0].minHeight,44)
-  await act(async()=>add.props.onPress())
-  assert.equal(f.requests.find(x=>x.kind==='add')?.id,'pack-a')
-  assert.equal(root.findAllByType('FlatList')[0].props.data[0].added,true)
-  await act(async()=>root.findAllByType('FlatList')[0].props.onEndReached())
-  assert.equal(f.requests.at(-1)?.page,2)
-  await act(async()=>swipe(root.findAllByType('GestureDetector')[1],-100))
-  assert.equal((f.routes[0] as {pathname:string}).pathname,'/avatar-frames')
+test('one native market pager retains two-column sticker data and switches both ways without routes or remount',async()=>{
+  const f=fixture();f.modules['@/src/components/StickerMarketPanel']=load('src/components/StickerMarketPanel.tsx',f.modules)
+  f.modules['@/src/components/AvatarFramesAccount']={AvatarFramesAccount:'FramePanel'}
+  const {MarketPager}=load('src/components/MarketStore.tsx',f.modules)
+  let tree:ReturnType<typeof create>;await act(async()=>{tree=create(React.createElement(MarketPager,{user:{id:'qa',uid:1,nickname:'QA',avatarUrl:null},initialIndex:0}))})
+  const root=tree!.root,pager=()=>root.findAllByType('ScrollView').find(n=>n.props.testID==='market-pager')!
+  assert.equal(pager().props.pagingEnabled,true);const list=root.findAllByType('FlatList')[0];assert.equal(list.props.numColumns,2);assert.equal(list.props.data[0].id,'pack-a');assert.equal(root.findAllByType('FramePanel').length,1)
+  let row:ReturnType<typeof create>;await act(async()=>{row=create(list.props.renderItem({item:list.props.data[0]}))})
+  const art=row!.root.findAllByType('RemoteImage')[0];assert.equal(art.props.uri,f.pack.coverUrl);assert.equal(art.props.resizeMode,'contain');assert.equal(art.props.style[0].width,46);assert.equal(art.props.style[0].height,46)
+  const add=row!.root.findAllByType('Pressable')[1];assert.equal(add.props.style[0].minHeight,44);await act(async()=>add.props.onPress());assert.equal(f.requests.find(x=>x.kind==='add')?.id,'pack-a');assert.equal(root.findAllByType('FlatList')[0].props.data[0].added,true)
+  await act(async()=>root.findAllByType('FlatList')[0].props.onEndReached());assert.equal(f.requests.at(-1)?.page,2)
+  const tab=()=>root.findAllByType('Pressable').find(n=>n.props.testID==='market-category-avatar-frames')!
+  await act(async()=>pager().props.onMomentumScrollEnd({nativeEvent:{contentOffset:{x:360}}}));assert.equal(tab().props.accessibilityState.selected,true);
+  await act(async()=>pager().props.onMomentumScrollEnd({nativeEvent:{contentOffset:{x:0}}}));assert.equal(tab().props.accessibilityState.selected,false);assert.equal(root.findAllByType('FlatList')[0].props.data[0].added,true)
+  await act(async()=>tab().props.onPress());assert.equal(tab().props.accessibilityState.selected,true);assert.equal(f.routes.length,0);assert.equal(f.requests.filter(x=>x.kind==='stickers'&&x.page===1).length,1)
   await act(async()=>{row!.unmount();tree!.unmount()})
 })
 test('activity entry swipe switches loaded list in both directions; vertical drag and pagination remain separate',async()=>{
@@ -129,26 +121,8 @@ test('activity entry swipe switches loaded list in both directions; vertical dra
   await act(async()=>tree!.unmount())
 })
 
-test('avatar market reverse swipe and click share the real route; disabled gesture is inert',async()=>{
-  const f=fixture()
-  const {MarketCategoryTabs,useMarketCategoryChange}=f.modules['@/src/components/MarketCategoryTabs'] as {
-    MarketCategoryTabs:React.ComponentType<{selected:'avatar-frames';enabled:boolean;onChange:(next:number)=>void}>
-    useMarketCategoryChange:(selected:'avatar-frames',enabled:boolean)=>(next:number)=>void
-  }
-  function Screen({enabled}:{enabled:boolean}){
-    const onChange=useMarketCategoryChange('avatar-frames',enabled)
-    return React.createElement(MarketCategoryTabs,{selected:'avatar-frames',enabled,onChange})
-  }
-  let tree:ReturnType<typeof create>
-  await act(async()=>{tree=create(React.createElement(Screen,{enabled:false}))})
-  await act(async()=>swipe(tree!.root.findAllByType('GestureDetector')[0],100))
-  assert.equal(f.routes.length,0)
-  await act(async()=>{tree!.unmount();tree=create(React.createElement(Screen,{enabled:true}))})
-  await act(async()=>swipe(tree!.root.findAllByType('GestureDetector')[0],100))
-  assert.deepEqual(f.routes,['/stickers'])
-  await act(async()=>tree!.unmount())
-  await act(async()=>{tree=create(React.createElement(Screen,{enabled:true}))})
-  await act(async()=>tree!.root.findAllByType('Pressable').find(n=>n.props.testID==='market-category-stickers')!.props.onPress())
-  assert.deepEqual(f.routes,['/stickers','/stickers'])
-  await act(async()=>tree!.unmount())
+test('category header reverse swipe invokes local selection; disabled gesture is inert',async()=>{
+  const f=fixture(),changes:number[]=[];const {MarketCategoryTabs}=f.modules['@/src/components/MarketCategoryTabs'] as {MarketCategoryTabs:React.ComponentType<{selected:'avatar-frames';enabled:boolean;onChange:(next:number)=>void}>};let tree:ReturnType<typeof create>
+  await act(async()=>{tree=create(React.createElement(MarketCategoryTabs,{selected:'avatar-frames',enabled:false,onChange:(n:number)=>changes.push(n)}))});await act(async()=>swipe(tree!.root.findAllByType('GestureDetector')[0],100));assert.equal(changes.length,0)
+  await act(async()=>{tree!.unmount();tree=create(React.createElement(MarketCategoryTabs,{selected:'avatar-frames',enabled:true,onChange:(n:number)=>changes.push(n)}))});await act(async()=>swipe(tree!.root.findAllByType('GestureDetector')[0],100));assert.deepEqual(changes,[0]);await act(async()=>tree!.root.findAllByType('Pressable').find(n=>n.props.testID==='market-category-stickers')!.props.onPress());assert.deepEqual(changes,[0,0]);assert.equal(f.routes.length,0);await act(async()=>tree!.unmount())
 })
