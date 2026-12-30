@@ -25,10 +25,10 @@ export const beethovenProjectApi = {
     '/api/studio/projects/' + encodeURIComponent(id),
     { authenticated: true },
   ),
-  save: (input: { projectId?: string; title: string; data: BeadProjectData; thumbnailUrl?: string }) =>
+  save: (input: { projectId?: string; title: string; description?: string | null; physicalCoverImage?: string | null; data: BeadProjectData; thumbnailUrl?: string }) =>
     apiClient.post<{ ok: boolean; project: StudioProject; previewSaved?: boolean }>(
       '/api/studio/projects',
-      { ...input, toolSlug: 'beads', description: null },
+      { ...input, toolSlug: 'beads' },
       { authenticated: true, timeoutMs: 30_000 },
     ),
 }

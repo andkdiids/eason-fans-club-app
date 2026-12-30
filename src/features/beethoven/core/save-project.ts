@@ -3,7 +3,7 @@ import { exportPatternThumbnailDataUrl, referenceLayerFromStack } from './render
 import { uploadReferenceToExistingUploader } from './reference-upload'
 import { requireStudioSession } from './studio-ownership'
 import type { BeadProjectData } from './types'
-export async function saveBeethovenProject(input:{projectId:string;ownerId:string|null;title:string;data:BeadProjectData;current:()=>boolean}){
+export async function saveBeethovenProject(input:{projectId:string;ownerId:string|null;title:string;description?:string|null;physicalCoverImage?:string|null;data:BeadProjectData;current:()=>boolean}){
  requireStudioSession(input.current)
  let data=input.data
  const reference=referenceLayerFromStack(data.layers)
@@ -13,7 +13,7 @@ export async function saveBeethovenProject(input:{projectId:string;ownerId:strin
  }
  let thumbnailUrl:string|undefined;try{thumbnailUrl=exportPatternThumbnailDataUrl(data.pattern)}catch{}
  requireStudioSession(input.current)
- const result=await beethovenProjectApi.save({projectId:input.projectId,title:input.title||'未命名作品',data,thumbnailUrl});requireStudioSession(input.current)
+ const result=await beethovenProjectApi.save({projectId:input.projectId,title:input.title||'未命名作品',description:input.description,physicalCoverImage:input.physicalCoverImage,data,thumbnailUrl});requireStudioSession(input.current)
  if(result.ok!==true||result.project?.id!==input.projectId)throw Error('云端保存结果尚未确认。')
  return {project:result.project,data}
 }

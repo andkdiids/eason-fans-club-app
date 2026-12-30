@@ -19,4 +19,10 @@
 - GET /api/users/:uid/studio-works（尊重原有 profile/privacy；公开三方作品）
 - GET /api/stickers/my?page=（**新增**本人投稿列表 {success:true,uploads,page,hasMore}）；POST /api/stickers/upload-pack；GET/PATCH /api/stickers/my/:packId；POST /:packId/stickers、/:packId/submit；DELETE /api/stickers/:stickerId。复用服务端现有审核状态、owner、禁止官方作品编辑机制。
 
-客户端合成专项不代替真实服务端、实际 Android UI 与个人生产账号验收。拼豆 PDF/实体封面制作、完整 Web 制作模式、分享海报及管理员所有专业工具不在本候选中实现；这些差异需明确保留为未完成，不能将全量 Web 功能逐项等同声明。无 Web/DB/生产改动、无版本号修改、无正式 APK。
+客户端合成专项不代替真实服务端、实际 Android UI 与个人生产账号验收。拼豆 PDF、实物成品封面、制作模式和分享海报已追加原生实现，详见下节；各平台实际全量视觉与文件兼容性仍待真机验证。无 Web/DB/生产改动、无版本号修改、无正式 APK。
+## 第二批：完整制作及分享能力
+- 制作进度与画笔编辑分离；按颜色、标记完成、撤销标记、平移/缩放及明确保存进度，不改原始图纸。完成的格子或非当前色号只在显示图层灰化，账号草稿保存真实 completed。
+- 完成预览可编辑名称、简介、选实物成品封面/清除，既有项目描述/封面不会在普通保存中被静默丢弃。封面需主动确认系公开素材，使用现有正式图片处理服务，不拿参考图充当封面。
+- 原创者预览可实际导出 PNG、带色号 JPG、中文材料清单和分板 PDF、实物与图纸组合 PNG。公开详情可切换实物/图纸并生成带正式作品 QR 的 PDF/JPG，使用现有正式公开分享海报接口，下载计数只在用户请求真正导出后提交。
+- 新增依赖既有 POST /api/uploads/studio-physical-cover（Bearer / exact method、8MB、所有者、正式 URL校验）和 GET /api/studio/projects/:id/share-card（仅公开通过作品、真实图片 PNG URL）。旧有项目写入 physicalCoverImage optional；缺省保留，null明确删除。客户端不携带任何凭证访问返回的公开图片 URL，且域名白名单。
+- 19 项合成专项通过。真实生成 58×31、1798 颗、35 色图纸，PDF 7 页 A4，360115 字节；Poppler 成功解析并渲染封面、材料页和首板，中文可读、所有材料分页、真实 QR。Windows 阅读器通过 SimSun 替代 STSong-Light，Android PDF 阅读器及 Skia 图像导出实际运行仍需完整构建/模拟器及真机验证。没有生产账号操作。

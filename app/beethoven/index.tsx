@@ -104,7 +104,7 @@ export default function BeethovenHomeScreen() {
 
   const openLocal = () => {
     if (!draft||!isCurrent()) return
-    const next: BeethovenSession = { id: draft.id, title: draft.title, data: draft.data, dirty: false, updatedAt: draft.updatedAt }
+    const next: BeethovenSession = { id: draft.id, title: draft.title, description:draft.description, physicalCoverImage:draft.physicalCoverImage, data: draft.data, dirty: false, updatedAt: draft.updatedAt }
     setSession(next)
     router.push('/beethoven/editor')
   }
@@ -116,7 +116,7 @@ export default function BeethovenHomeScreen() {
       if(!isCurrent()||response.project.id!==project.id||response.project.toolSlug!=='beads')return
       const data = normalizeBeadProjectData(response.project.data)
       if (!data) throw new Error('项目格式无法识别')
-      setSession({ id: response.project.id, title: response.project.title || '未命名作品', data, dirty: false, updatedAt: response.project.updatedAt })
+      setSession({ id: response.project.id, title: response.project.title || '未命名作品', description:response.project.description, physicalCoverImage:response.project.physicalCoverImage, data, dirty: false, updatedAt: response.project.updatedAt })
       router.push('/beethoven/editor')
     } catch (error) {
       Alert.alert('项目暂时无法打开', getUserFacingErrorMessage(error, '请检查网络后重试。'))

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { apiClient } from '@/src/api/client'
 import { randomUUID } from 'expo-crypto'
 import type { BeadProjectData } from './core/types'
-export type BeethovenSession = {id:string;title:string;data:BeadProjectData;dirty:boolean;updatedAt:string}
+export type BeethovenSession = {id:string;title:string;description?:string|null;physicalCoverImage?:string|null;data:BeadProjectData;dirty:boolean;updatedAt:string}
 type SessionContextValue = {ownerId:string|null;cacheScope:string;isCurrent:()=>boolean;session:BeethovenSession|null;setSession:Dispatch<SetStateAction<BeethovenSession|null>>}
 const SessionContext=createContext<SessionContextValue|null>(null)
 export function BeethovenProvider({children,ownerId}:PropsWithChildren<{ownerId:string|null}>){
