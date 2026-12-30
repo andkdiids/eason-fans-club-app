@@ -7,11 +7,12 @@ import { useAppTheme } from '@/src/theme'
 
 const FALLBACK_EMOJIS = ['😀','😂','🥰','😍','😭','🤔','😎','🙈','👍','👏','🙏','❤️','🎉','✨','🥺','😅','😢','😡','🤩','😘','🤣','😇','💙','🫶','🌹','🎵','😴','🤝']
 
-export function CommentStickerPicker({ onEmoji, onSticker, onClose, stickerDisabled, initialMode = 'emoji' }: {
+export function CommentStickerPicker({ onEmoji, onSticker, onClose, stickerDisabled, stickerDisabledReason, initialMode = 'emoji' }: {
   onEmoji: (emoji: string) => void
   onSticker: (sticker: StickerPreview) => void
   onClose: () => void
   stickerDisabled: boolean
+  stickerDisabledReason?: string
   initialMode?: 'emoji' | 'stickers'
 }) {
   const theme = useAppTheme()
@@ -42,7 +43,7 @@ export function CommentStickerPicker({ onEmoji, onSticker, onClose, stickerDisab
       <Pressable accessibilityRole="button" accessibilityLabel="关闭表情选择" onPress={onClose} style={[styles.tab, styles.close]}><Text style={{ color: theme.colors.textMuted }}>⌄</Text></Pressable>
     </View>
     {mode === 'emoji' ? <FlatList key="emoji" data={emojis} keyExtractor={(item, index) => item + index} numColumns={7} keyboardShouldPersistTaps="handled" style={styles.grid} renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={item} onPress={() => onEmoji(item)} style={styles.cell}><Text style={styles.emoji}>{item}</Text></Pressable>} /> : <>
-      {stickerDisabled ? <Text style={[styles.hint, { color: theme.colors.textMuted }]}>语音草稿不能同时添加表情包。</Text> : null}
+      {stickerDisabled ? <Text style={[styles.hint, { color: theme.colors.textMuted }]}>{stickerDisabledReason || '语音草稿不能同时添加表情包。'}</Text> : null}
       {failed ? <Pressable accessibilityRole="button" onPress={() => setAttempt(value => value + 1)} style={styles.hint}><Text style={{ color: theme.colors.accent }}>表情包加载失败 · 重试</Text></Pressable> : !data ? <ActivityIndicator color={theme.colors.accent} style={styles.hint} /> : !data.packs.length ? <Text style={[styles.hint, { color: theme.colors.textMuted }]}>还没有已添加的表情包，可在跳蚤市场添加。</Text> : <>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.packs} keyboardShouldPersistTaps="handled">
           {data.packs.map(pack => <Pressable key={pack.id} accessibilityRole="button" accessibilityState={{ selected: pack.id === packId }} onPress={() => setPackId(pack.id)} style={[styles.pack, { backgroundColor: pack.id === packId ? theme.colors.accentSoft : theme.colors.surfaceMuted }]}><Text numberOfLines={1} style={{ fontSize: 12, color: pack.id === packId ? theme.colors.accent : theme.colors.text }}>{pack.name}</Text></Pressable>)}

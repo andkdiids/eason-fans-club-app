@@ -1,6 +1,11 @@
 import {acquireNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { useCallback, useEffect, useMemo, useRef, useState , useLayoutEffect} from 'react'
 import { File } from 'expo-file-system'
+import * as ImagePicker from 'expo-image-picker'
+import { randomUUID } from 'expo-crypto'
+import { phase4Api } from '@/src/api/phase4'
+import { resolveImageFilename, resolveImageMimeType } from '@/src/lib/image-upload'
+import { commentMediaUrl } from '@/src/lib/comment-media'
 import {VoiceCommentRecorder,discardVoiceDraft,type VoiceDraft} from '@/src/components/VoiceCommentRecorder'
 import {VoiceCommentPlayer,VoicePlaybackProvider} from '@/src/components/VoiceCommentPlayer'
 import {voiceCommentApi,type VoicePermission} from '@/src/api/voice-comments'
@@ -46,6 +51,7 @@ import { richTextImageSources } from '@/src/lib/rich-content-editor'
 import type { PostDetail, PostReply } from '@/src/types/post'
 import { useAppTheme } from '@/src/theme'
 
+type CommentAttachment={id:string;owner:string;uri:string;name:string;state:'uploading'|'ready'|'failed';url?:string}
 const DETAIL_SEND_PATH = 'M22 2 9 15m13-13-7 20-6-7-7-6 20-7Z'
 const DETAIL_STAR_PATH = 'M12 2.75 14.9 8.6l6.45.94-4.68 4.56 1.1 6.43L12 17.5l-5.77 3.03 1.1-6.43-4.68-4.56 6.45-.94L12 2.75Z'
 const DETAIL_COMMENT_PATH = 'M20.25 11.5a7.75 7.75 0 0 1-7.75 7.75H6l-3.25 2v-6A7.75 7.75 0 1 1 20.25 11.5Z'
@@ -150,6 +156,11 @@ export default function PostDetailScreen() {
   const [content, setContent] = useState(() => getReplyDraft(voiceOwner))
   const [stickerChoice, setStickerChoice] = useState<{ owner: string; sticker: StickerPreview } | null>(null)
   const selectedSticker = stickerChoice?.owner === voiceOwner ? stickerChoice.sticker : null
+  const [commentImages,setCommentImages]=useState<CommentAttachment[]>([])
+  const images=commentImages.filter(item=>item.owner===voiceOwner)
+  const imagesRef=useRef(new Set<string>()),imagePickerLock=useRef<string|null>(null),commentMounted=useRef(true)
+  useEffect(()=>{commentMounted.current=true;return()=>{commentMounted.current=false;imagesRef.current.clear()}},[])
+  const imagesBlocked=images.some(item=>item.state!=='ready')
   const [pickerMode, setPickerMode] = useState<'emoji' | 'stickers' | null>(null)
   const commentSelection = useRef<{ start: number; end: number } | null>(null)
   const [composerExpanded, setComposerExpanded] = useState(false)
@@ -160,7 +171,7 @@ export default function PostDetailScreen() {
     if (voiceOwnerRef.current !== voiceOwner) {
       voiceOwnerRef.current = voiceOwner
       setPost(null); setReplies([]); setPinned(null); setLoading(true)
-      setContent(getReplyDraft(voiceOwner)); setStickerChoice(null); setPickerMode(null); setReplyingTo(null)
+      setContent(getReplyDraft(voiceOwner)); setStickerChoice(null); setCommentImages([]);imagesRef.current.clear();imagePickerLock.current=null;setPickerMode(null); setReplyingTo(null)
       setPostMenuVisible(false); setCollectionActionsVisible(false); setComposerExpanded(false); setManagementBusy(false); setSending(false)
       commentSelection.current = null
       voiceSendLock.current = null
@@ -176,7 +187,7 @@ export default function PostDetailScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [viewerIndex, setViewerIndex] = useState<number | null>(null)
-  const reminderBlocked=Boolean(composerExpanded||content.trim()||sending||replyingTo||viewerIndex!==null||postMenuVisible||managementBusy||collectionActionsVisible||deletingReplyId||reviewingSubmissionId||voiceOpen||voiceDraft||voiceRecordingBusy||selectedSticker||pickerMode)
+  const reminderBlocked=Boolean(composerExpanded||content.trim()||sending||replyingTo||viewerIndex!==null||postMenuVisible||managementBusy||collectionActionsVisible||deletingReplyId||reviewingSubmissionId||voiceOpen||voiceDraft||voiceRecordingBusy||selectedSticker||images.length||pickerMode)
   useFocusEffect(useCallback(()=>reminderBlocked?acquireNativePopupBlocker():undefined,[reminderBlocked]))
   const postLikeGuard = useRef(new PostLikeMutationGuard())
   const favoriteMutationLock = useRef(false)
@@ -376,18 +387,48 @@ export default function PostDetailScreen() {
   }
 
   const selectCommentSticker = (sticker: StickerPreview) => {
-    if (sending || voiceRecordingBusy || voiceDraftRef.current || voiceOpen || voiceOwnerRef.current !== voiceOwner) return
+    if (sending || voiceRecordingBusy || voiceDraftRef.current || voiceOpen || images.length || voiceOwnerRef.current !== voiceOwner) return
     setStickerChoice({ owner: voiceOwner, sticker })
     setPickerMode(null)
   }
+
+  const uploadCommentImage=async(item:CommentAttachment)=>{
+    const session=apiClient.getSessionGeneration()
+    const current=()=>commentMounted.current&&voiceOwnerRef.current===item.owner&&apiClient.getSessionGeneration()===session&&imagesRef.current.has(item.id)
+    if(!current())return
+    setCommentImages(rows=>rows.map(row=>row.id===item.id?{...row,state:'uploading'}:row))
+    try{
+      const file=new File(item.uri)
+      if(!file.exists||file.size<=0||file.size>20*1024*1024)throw Error('请选择不超过20MB的有效图片。')
+      const form=new FormData();form.append('file',file,item.name)
+      if(!current())return
+      const result=await phase4Api.uploadContentImage(form)
+      if(!current())return
+      if(!commentMediaUrl(result.url))throw Error('图片上传地址无效，请重试。')
+      setCommentImages(rows=>rows.map(row=>row.id===item.id?{...row,state:'ready',url:result.url}:row))
+    }catch(error){if(current()){setCommentImages(rows=>rows.map(row=>row.id===item.id?{...row,state:'failed'}:row));setErrorMessage(postRequestErrorMessage(error,'评论图片上传失败，请重试'))}}
+  }
+  const chooseCommentImages=async()=>{
+    if(sending||voiceRecordingBusy||voiceDraftRef.current||voiceOpen||selectedSticker||images.length>=9||imagePickerLock.current===voiceOwner)return
+    const owner=voiceOwner,session=apiClient.getSessionGeneration();imagePickerLock.current=owner
+    const current=()=>commentMounted.current&&voiceOwnerRef.current===owner&&apiClient.getSessionGeneration()===session
+    try{
+      Keyboard.dismiss();setPickerMode(null)
+      const selection=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsMultipleSelection:true,selectionLimit:9-images.length,quality:1,allowsEditing:false})
+      if(!current()||selection.canceled)return
+      const next:CommentAttachment[]=selection.assets.slice(0,9-images.length).filter(asset=>asset.type!=='video').map(asset=>({id:randomUUID(),owner,uri:asset.uri,name:resolveImageFilename(asset.fileName,asset.uri,resolveImageMimeType(asset.mimeType,asset.uri)),state:'uploading'}))
+      next.forEach(item=>imagesRef.current.add(item.id));setCommentImages(rows=>[...rows,...next]);for(const item of next){if(!current())break;await uploadCommentImage(item)}
+    }catch(error){if(current())setErrorMessage(postRequestErrorMessage(error,'无法添加评论图片'))}finally{if(imagePickerLock.current===owner)imagePickerLock.current=null}
+  }
+  const removeCommentImage=(id:string)=>{imagesRef.current.delete(id);setCommentImages(rows=>rows.filter(row=>row.id!==id))}
 
   const submitReply = async () => {
     const text = content.trim()
     const draft=voiceDraftRef.current
     const apiGeneration=apiClient.getSessionGeneration()
-    if ((!draft&&!selectedSticker&&text.length<2)||sending||voiceRecordingBusy||voiceSendLock.current===voiceOwner||!post||voiceOwnerRef.current!==voiceOwner) return
+    if ((!draft&&!selectedSticker&&!images.length&&text.length<2)||imagesBlocked||sending||voiceRecordingBusy||voiceSendLock.current===voiceOwner||!post||voiceOwnerRef.current!==voiceOwner) return
     const identity=voiceOwnerRef.current
-    if(draft&&selectedSticker){setErrorMessage('语音评论不能同时发送表情包');return}
+    if(draft&&(selectedSticker||images.length)||selectedSticker&&images.length){setErrorMessage('语音、图片和表情包不可同时添加');return}
     if(draft&&(draft.ownerKey!==identity||!voicePermission?.seconds)){setErrorMessage('語音權限已變更，請重新確認');return}
     if(draft&&replyingTo&&!voicePermission?.nestedReplyEnabled){setErrorMessage('目前未開放樓中樓語音');return}
     if(draft&&text&&!voicePermission?.textWithVoiceEnabled){setErrorMessage('目前不支持文字與語音組合');return}
@@ -397,11 +438,14 @@ export default function PostDetailScreen() {
       const parentId = replyingTo ? replyingTo.parentId || replyingTo.id : undefined
       let voiceResourceId:string|undefined
       if(draft){const file=new File(draft.uri);if(!file.exists||file.size<=0)throw Error('錄音草稿已失效');const bytes=await file.arrayBuffer();if(voiceOwnerRef.current!==identity||apiGeneration!==apiClient.getSessionGeneration())return;const uploaded=await voiceCommentApi.upload(post.id,draft.requestKey,bytes,draft.effect);if(voiceOwnerRef.current!==identity||apiGeneration!==apiClient.getSessionGeneration())return;voiceResourceId=uploaded.resourceId}
-      await repliesApi.create(post.id, text, parentId,voiceResourceId,selectedSticker?.id)
-      if(voiceOwnerRef.current!==identity)return
+      const urls=images.map(image=>image.url).filter((url):url is string=>typeof url==='string')
+      if(urls.length!==images.length)return
+      if(urls.length)await repliesApi.create(post.id, text, parentId,voiceResourceId,undefined,urls)
+      else await repliesApi.create(post.id, text, parentId,voiceResourceId,selectedSticker?.id)
+      if(!commentMounted.current||voiceOwnerRef.current!==identity||apiGeneration!==apiClient.getSessionGeneration())return
       discardVoiceDraft(draft);updateVoiceDraft(null);setVoiceOpen(false)
       setContent('')
-      setStickerChoice(null);setPickerMode(null);commentSelection.current=null
+      setStickerChoice(null);imagesRef.current.clear();setCommentImages([]);setPickerMode(null);commentSelection.current=null
       setComposerExpanded(false)
       Keyboard.dismiss()
       clearReplyDraft(identity)
@@ -666,22 +710,23 @@ export default function PostDetailScreen() {
               onChangeText={value => { setContent(value); setReplyDraft(voiceOwner, value) }} placeholder="说点什么..." placeholderTextColor={theme.colors.textMuted}
               style={[styles.expandedReplyInput, { color: theme.colors.text, backgroundColor: theme.colors.surfaceMuted }]} value={content} />
             {selectedSticker ? <View style={styles.selectedStickerRow}><Image source={{ uri: resolveMediaUrl(selectedSticker.url) || undefined }} resizeMode="contain" style={styles.selectedSticker} /><Text style={{ color: theme.colors.textMuted, flex: 1 }} numberOfLines={1}>{selectedSticker.name}</Text><Pressable accessibilityRole="button" accessibilityLabel="移除已选表情" onPress={() => setStickerChoice(null)} disabled={sending} style={styles.composerTool}><SymbolView name={{ ios: 'xmark.circle', android: 'cancel', web: 'cancel' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={theme.colors.textMuted} size={20} /></Pressable></View> : null}
+            {images.length?<View style={{flexDirection:'row',flexWrap:'wrap',gap:5}}>{images.map(item=><View key={item.id} style={{width:54,gap:2}}><Image source={{uri:item.url?resolveMediaUrl(item.url)||item.uri:item.uri}} resizeMode="cover" style={{height:48,width:48,borderRadius:5,backgroundColor:theme.colors.surfaceMuted}}/>{item.state==='uploading'?<ActivityIndicator size="small" color={theme.colors.accent}/>:item.state==='failed'?<Pressable accessibilityRole="button" accessibilityLabel="重试评论图片" onPress={()=>void uploadCommentImage(item)}><Text style={{fontSize:10,color:theme.colors.danger}}>重试</Text></Pressable>:null}<Pressable accessibilityRole="button" accessibilityLabel="移除评论图片" disabled={sending} onPress={()=>removeCommentImage(item.id)}><Text style={{color:theme.colors.textMuted,fontSize:12}}>移除</Text></Pressable></View>)}</View>:null}
             <View style={styles.composerTools}>
-              <Pressable testID="post-comment-emoji" accessibilityRole="button" accessibilityLabel="选择 Emoji" disabled={sending || voiceRecordingBusy} onPress={() => { Keyboard.dismiss(); setPickerMode(mode => mode === 'emoji' ? null : 'emoji') }} style={styles.composerTool}>
+              <Pressable testID="post-comment-emoji" accessibilityRole="button" accessibilityLabel="选择 Emoji 和表情包" disabled={sending || voiceRecordingBusy} onPress={() => { Keyboard.dismiss(); setPickerMode(mode => mode === 'emoji' ? null : 'emoji') }} style={styles.composerTool}>
                 <SymbolView name={{ ios: 'face.smiling', android: 'sentiment_satisfied', web: 'sentiment_satisfied' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={pickerMode === 'emoji' ? theme.colors.accent : theme.colors.textMuted} size={23} />
               </Pressable>
-              <Pressable testID="post-comment-stickers" accessibilityRole="button" accessibilityLabel="选择已添加表情包" disabled={sending || voiceRecordingBusy} onPress={() => { Keyboard.dismiss(); setPickerMode(mode => mode === 'stickers' ? null : 'stickers') }} style={styles.composerTool}>
-                <SymbolView name={{ ios: 'square.stack', android: 'collections', web: 'collections' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={pickerMode === 'stickers' ? theme.colors.accent : theme.colors.textMuted} size={23} />
+              <Pressable testID="post-comment-image" accessibilityRole="button" accessibilityLabel="添加评论图片" disabled={sending||voiceRecordingBusy||!!selectedSticker||!!voiceDraft||voiceOpen||images.length>=9} onPress={()=>void chooseCommentImages()} style={[styles.composerTool,{opacity:selectedSticker||voiceDraft||voiceOpen?0.4:1}]}>
+                <SymbolView name={{ ios: 'photo', android: 'image', web: 'image' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={theme.colors.textMuted} size={23} />
               </Pressable>
-              {voicePermission?.enabled ? <Pressable testID="post-comment-microphone" accessibilityRole="button" accessibilityLabel="語音評論" disabled={sending || voiceRecordingBusy || !!selectedSticker} onPress={() => { Keyboard.dismiss(); setPickerMode(null); setVoiceOpen(value => !value) }} style={[styles.composerTool, { opacity: selectedSticker ? 0.4 : 1 }]}>
+              {voicePermission?.enabled ? <Pressable testID="post-comment-microphone" accessibilityRole="button" accessibilityLabel="語音評論" disabled={sending || voiceRecordingBusy || !!selectedSticker || !!images.length} onPress={() => { Keyboard.dismiss(); setPickerMode(null); setVoiceOpen(value => !value) }} style={[styles.composerTool, { opacity: selectedSticker || images.length ? 0.4 : 1 }]}>
                 <SymbolView name={{ ios: 'mic', android: 'mic', web: 'mic' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={voiceOpen ? theme.colors.accent : theme.colors.textMuted} size={25} />
                 {!voicePermission.seconds ? <View style={styles.micLock}><SymbolView name={{ ios: 'lock.fill', android: 'lock', web: 'lock' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={theme.colors.accent} size={11} /></View> : null}
               </Pressable> : null}
               <View style={styles.composerSpacer} />
               <Pressable accessibilityRole="button" accessibilityLabel="收起评论输入框" disabled={sending || voiceRecordingBusy} onPress={() => { Keyboard.dismiss(); setPickerMode(null); setVoiceOpen(false); setComposerExpanded(false) }} style={styles.composerTool}><Text style={{ color: theme.colors.textMuted, fontSize: 13 }}>收起</Text></Pressable>
-              <Pressable accessibilityRole="button" testID="post-comment-send" disabled={sending || voiceRecordingBusy || (content.trim().length < 2 && !voiceDraft && !selectedSticker)} onPress={() => void submitReply()} style={[styles.sendReply, { backgroundColor: theme.colors.accent, opacity: sending || voiceRecordingBusy || (content.trim().length < 2 && !voiceDraft && !selectedSticker) ? 0.5 : 1 }]}><Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>{sending ? '发送中' : '发送'}</Text></Pressable>
+              <Pressable accessibilityRole="button" testID="post-comment-send" disabled={sending || voiceRecordingBusy || (imagesBlocked || content.trim().length < 2 && !voiceDraft && !selectedSticker && !images.length)} onPress={() => void submitReply()} style={[styles.sendReply, { backgroundColor: theme.colors.accent, opacity: sending || voiceRecordingBusy || (imagesBlocked || content.trim().length < 2 && !voiceDraft && !selectedSticker && !images.length) ? 0.5 : 1 }]}><Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>{sending ? '发送中' : '发送'}</Text></Pressable>
             </View>
-            {pickerMode ? <CommentStickerPicker key={voiceOwner + ':' + pickerMode} initialMode={pickerMode} onClose={() => setPickerMode(null)} onEmoji={insertCommentEmoji} onSticker={selectCommentSticker} stickerDisabled={Boolean(voiceDraft || voiceOpen || voiceRecordingBusy)} /> : null}
+            {pickerMode ? <CommentStickerPicker key={voiceOwner + ':' + pickerMode} initialMode={pickerMode} onClose={() => setPickerMode(null)} onEmoji={insertCommentEmoji} onSticker={selectCommentSticker} stickerDisabled={Boolean(voiceDraft || voiceOpen || voiceRecordingBusy || images.length)} stickerDisabledReason={images.length?'已添加图片，暂不能同时发送表情包。':undefined} /> : null}
           </View> : <View style={styles.actionBar} testID="post-detail-bottom-action-bar">
             <View style={[styles.replyTriggerArea, { backgroundColor: theme.colors.surfaceMuted }]}>
               <Pressable accessibilityRole="button" onPress={() => setComposerExpanded(true)} style={styles.replyTrigger} testID="post-detail-reply-trigger">

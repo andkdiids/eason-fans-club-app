@@ -14,7 +14,7 @@ test('actual native post detail screen requests server focus page, measures inne
  const code=ts.transpileModule(readFileSync('app/post/[postId].tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText
  const noop=()=>{},nothing=()=>null,emptySubscription=()=>noop
  const calls:{page:number;focus?:string}[]=[],offsets:number[]=[]
- const shareCalls:unknown[]=[],profilePinCalls:unknown[][]=[],replyCreateCalls:unknown[][]=[]
+ const shareCalls:unknown[]=[],profilePinCalls:unknown[][]=[],replyCreateCalls:unknown[][]=[],imageUploads:unknown[][]=[]
  let scrollY=0,backCount=0,unavailable=false
  const author={id:'qa-friend',uid:42,nickname:'合成好友',avatarUrl:null}
  const row=(id:string,replies:unknown[]=[])=>({id,content:id,createdAt:'2026-12-30T00:00:00Z',likeCount:0,author,replies})
@@ -36,7 +36,7 @@ test('actual native post detail screen requests server focus page, measures inne
   react:React,'react/jsx-runtime':await import('react/jsx-runtime'),
   'react-native':{ActivityIndicator:'ActivityIndicator',Alert:{alert:noop},FlatList,Image:'Image',Keyboard:{dismiss:noop},KeyboardAvoidingView:'KeyboardAvoidingView',Modal:'Modal',Platform:{OS:'android'},Pressable:'Pressable',StyleSheet:{create:(v:unknown)=>v,hairlineWidth:1,absoluteFill: {}},Text:'Text',TextInput:'TextInput',View},
   'expo-router':{useLocalSearchParams:()=>({postId:'post1',focus:'exact-notified-reply'}),useRouter:()=>({push:noop,back:()=>backCount++}),useFocusEffect:(effect:React.EffectCallback)=>React.useEffect(effect,[effect])},
-  'expo-file-system':{File:class{}},'expo-symbols':{SymbolView:'SymbolView'},'react-native-svg':{__esModule:true,default:'Svg',Path:'Path'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:24,left:0,right:0})},
+  'expo-file-system':{File:class{exists=true;size=42}},'expo-crypto':{randomUUID:()=>'fixture-image-id'},'expo-image-picker':{launchImageLibraryAsync:async()=>({canceled:false,assets:[{uri:'file:///fixture.webp',fileName:'fixture.webp',mimeType:'image/webp',type:'image'}]})},'@/src/api/phase4':{phase4Api:{uploadContentImage:async(form:{calls:unknown[][]})=>{imageUploads.push(...form.calls);return{url:'https://media.ecfc.fans/media/content/u/f/source.webp'}}}},'@/src/lib/image-upload':{resolveImageFilename:(name:string)=>name,resolveImageMimeType:()=>'image/webp'},'@/src/lib/comment-media':{commentMediaUrl:(url:string)=>url},'expo-symbols':{SymbolView:'SymbolView'},'react-native-svg':{__esModule:true,default:'Svg',Path:'Path'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:24,left:0,right:0})},
   '@/src/lib/native-popup-priority':{acquireNativePopupBlocker:()=>noop},
   '@/src/components/VoiceCommentRecorder':{VoiceCommentRecorder:nothing,discardVoiceDraft:noop},
   '@/src/components/VoiceCommentPlayer':{VoiceCommentPlayer:'VoiceCommentPlayer',VoicePlaybackProvider:({children}:React.PropsWithChildren)=>children},
@@ -65,7 +65,7 @@ test('actual native post detail screen requests server focus page, measures inne
   '@/src/theme':{useAppTheme:()=>({colors:{background:'#fff',surface:'#fff',surfaceMuted:'#eee',text:'#111',textMuted:'#666',border:'#ddd',accent:'#168',accentSoft:'#eef',danger:'#800',success:'#080'}})}
  }
  const mod={exports:{} as {default:React.ComponentType}}
- runInNewContext(code,{module:mod,exports:mod.exports,require:(id:string)=>modules[id],setTimeout,clearTimeout,requestAnimationFrame:(fn:()=>void)=>setTimeout(fn,0)})
+ runInNewContext(code,{module:mod,exports:mod.exports,require:(id:string)=>modules[id],FormData:class{calls:unknown[][]=[];append(...args:unknown[]){this.calls.push(args)}},setTimeout,clearTimeout,requestAnimationFrame:(fn:()=>void)=>setTimeout(fn,0)})
  let tree!:Renderer.ReactTestRenderer
  await act(async()=>{tree=Renderer.create(React.createElement(mod.exports.default));await Promise.resolve()})
  t.after(async()=>{await act(async()=>tree.unmount())})
@@ -122,11 +122,20 @@ test('actual native post detail screen requests server focus page, measures inne
  await act(async()=>picker().props.onEmoji('🙂'))
  assert.equal(find('TextInput').find(node=>node.props.accessibilityLabel==='评论内容')?.props.value,'甲🙂乙')
  await act(async()=>find('TextInput').find(node=>node.props.accessibilityLabel==='评论内容')!.props.onChangeText(''))
- await act(async()=>find('Pressable').find(node=>node.props.testID==='post-comment-stickers')!.props.onPress())
  await act(async()=>picker().props.onSticker({id:'owned-sticker',name:'合成表情',url:'/fixture.png',type:'STATIC',packId:'owned-pack'}))
  assert.equal(find('Pressable').find(node=>node.props.testID==='post-comment-microphone')?.props.disabled,true)
  await act(async()=>{find('Pressable').find(node=>node.props.testID==='post-comment-send')!.props.onPress();await Promise.resolve()})
  assert.deepEqual(replyCreateCalls,[['post1','',undefined,undefined,'owned-sticker']])
+ await act(async()=>find('Pressable').find(node=>node.props.testID==='post-detail-reply-trigger')!.props.onPress())
+ await act(async()=>{find('Pressable').find(node=>node.props.testID==='post-comment-image')!.props.onPress();await Promise.resolve()})
+ assert.equal(imageUploads.length,1);assert.equal(imageUploads[0][0],'file');assert.equal(imageUploads[0][2],'fixture.webp')
+ assert.equal(find('Pressable').find(node=>node.props.testID==='post-comment-microphone')?.props.disabled,true)
+ await act(async()=>find('Pressable').find(node=>node.props.testID==='post-comment-emoji')!.props.onPress())
+ assert.equal(picker().props.stickerDisabled,true)
+ await act(async()=>picker().props.onSticker({id:'blocked',name:'blocked',url:'/fixture.png',type:'STATIC',packId:'owned-pack'}))
+ await act(async()=>picker().props.onEmoji('😀'))
+ await act(async()=>{find('Pressable').find(node=>node.props.testID==='post-comment-send')!.props.onPress();await Promise.resolve()})
+ assert.equal(replyCreateCalls.length,2);assert.equal(replyCreateCalls[1][1],'😀');assert.equal(replyCreateCalls[1][4],undefined);assert.equal(JSON.stringify(replyCreateCalls[1][5]),JSON.stringify(['https://media.ecfc.fans/media/content/u/f/source.webp']))
 
  await act(async()=>tree.unmount())
  post.author.id='qa-friend';post.canProfilePin=false;post.canManagePosts=true;post.visibility='PUBLIC'
