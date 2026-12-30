@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ActivityIndicator, Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
-import { notificationsApi } from '@/src/api/notifications'
+import { notificationsApi,type NativeNotificationScope } from '@/src/api/notifications'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { NotificationDirectReply } from '@/src/components/NotificationDirectReply'
@@ -27,10 +27,10 @@ export default function NotificationsScreen() {
   const { status,user,sessionGeneration } = useAuth()
   if (status !== 'authenticated' || !user?.id) return <Screen><ErrorView title="需要登录" message="登录后即可查看通知。" /></Screen>
   // A session/key change retires every list mutation and composer together.
-  return <NotificationFeed key={user.id+':'+sessionGeneration} />
+  return <NotificationFeed key={user.id+':'+sessionGeneration+':inbox'} scope="inbox" />
 }
 
-function NotificationFeed() {
+export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope}) {
   const theme = useAppTheme()
   const router = useRouter()
   const { user,sessionGeneration } = useAuth()
@@ -54,10 +54,11 @@ function NotificationFeed() {
 
   useLayoutEffect(()=>{active.current=true;return()=>{active.current=false;requestSequence.current++;pageInFlight.current=false}},[])
   useEffect(() => {
+    if(scope!=='inbox')return
     void shouldPresentPermissionDialogOnce().then((shouldPresent) => {
       if (active.current && shouldPresent) setPermissionDialogVisible(true)
     })
-  }, [])
+  }, [scope])
 
   const load = useCallback(async (nextPage: number, replace: boolean) => {
     if (!active.current || !replace && pageInFlight.current) return
@@ -68,21 +69,21 @@ function NotificationFeed() {
     else setLoading(true)
     setErrorMessage(null)
     try {
-      const [response, unread] = await Promise.all([notificationsApi.list(nextPage), nextPage === 1 ? notificationsApi.unreadCount() : Promise.resolve(null)])
+      const response=await notificationsApi.list(nextPage,20,scope)
       if(!current())return
       const nextItems=(response.notifications || response.items || []).map(item=>readDone.current.has(notificationNavigationKey(item))?{...item,isRead:true}:item)
       setItems(existing=>unreadNotificationOrder(replace ? nextItems : [...existing,...nextItems.filter(item=>!existing.some(prior=>notificationNavigationKey(prior)===notificationNavigationKey(item)))]))
       setPage(response.page)
       setHasMore(response.hasMore)
       setLoaded(true)
-      if(version===readEpoch.current)setUnreadCount(unread?.count??response.unreadCount)
+      if(version===readEpoch.current)setUnreadCount(response.unreadCount)
     } catch (error) {
       if(!current())return
       setErrorMessage(error instanceof ApiError && error.status === 401 ? '通知暂时无法加载，请稍后重试。' : getUserFacingErrorMessage(error, '通知暂时无法加载'))
     } finally {
       if(current()){pageInFlight.current=false;setLoading(false);setRefreshing(false)}
     }
-  }, [])
+  }, [scope])
 
   useEffect(() => { void load(1,true) }, [load])
 
@@ -104,11 +105,11 @@ function NotificationFeed() {
     if(markAllPending.current||!active.current||replying)return
     markAllPending.current=true;setMarkingAll(true)
     try{
-      await notificationsApi.markAllRead()
+      const receipt=await notificationsApi.markAllRead(scope)
       if(!active.current)return
       readEpoch.current++;requestSequence.current++;pageInFlight.current=false;setLoading(false);setRefreshing(false)
-      for(const item of items)readDone.current.add(notificationNavigationKey(item))
-      setItems(current=>current.map(item=>({...item,isRead:true})));setUnreadCount(0)
+      readDone.current.clear() // older loads are invalidated; trust the fresh scoped server page
+      setItems(current=>current.map(item=>({...item,isRead:true})));setUnreadCount((scope==='inbox'||scope==='follow')&&typeof receipt?.unreadCount==='number'?Math.max(0,receipt.unreadCount):0);void load(1,true)
     }catch(error){if(active.current)setErrorMessage(getUserFacingErrorMessage(error,'标记已读失败'))}
     finally{markAllPending.current=false;if(active.current)setMarkingAll(false)}
   }
@@ -137,7 +138,7 @@ function NotificationFeed() {
         data={items}
         extraData={replyKey}
         keyExtractor={notificationNavigationKey}
-        ListHeaderComponent={<View style={[styles.header,{borderColor:theme.colors.border}]}><View style={styles.headerTitle}><Text style={[styles.title, { color: theme.colors.text }]}>通知</Text><Text style={[styles.subtitle, { color: unreadCount?theme.colors.accent:theme.colors.textMuted }]}>{unreadCount ? `${unreadCount} 条未读` : '已全部读完'}</Text></View>{unreadCount ? <Pressable accessibilityRole="button" disabled={!!replying||markingAll} onPress={()=>void markAll()} style={styles.headerAction}><Text style={[styles.markAll, { color: theme.colors.accent }]}>{markingAll?'处理中…':'全部已读'}</Text></Pressable> : null}</View>}
+        ListHeaderComponent={<View style={[styles.header,{borderColor:theme.colors.border}]}>{scope!=='inbox'?<Pressable accessibilityLabel="返回" accessibilityRole="button" onPress={()=>router.back()} style={styles.headerAction}><Text style={{color:theme.colors.accent}}>‹ 返回</Text></Pressable>:null}<View style={styles.headerTitle}><Text style={[styles.title, { color: theme.colors.text }]}>{scope==='inbox'?'通知':scope==='like'?'点赞':scope==='follow'?'关注':'评论'}</Text><Text style={[styles.subtitle, { color: unreadCount?theme.colors.accent:theme.colors.textMuted }]}>{unreadCount ? `${unreadCount} 条未读` : '已全部读完'}</Text></View>{unreadCount ? <Pressable accessibilityRole="button" disabled={!!replying||markingAll} onPress={()=>void markAll()} style={styles.headerAction}><Text style={[styles.markAll, { color: theme.colors.accent }]}>{markingAll?'处理中…':'全部已读'}</Text></Pressable> : null}</View>}
         ListEmptyComponent={!loaded&&!errorMessage ? <ActivityIndicator color={theme.colors.accent} style={styles.spinner} /> : errorMessage ? <ErrorView message={errorMessage} onRetry={() => void load(1,true)} /> : <EmptyView message="暂无通知" />}
         ListFooterComponent={loading&&items.length ? <ActivityIndicator color={theme.colors.accent} style={styles.footer} /> : errorMessage&&items.length ? <Pressable onPress={()=>void load(1,true)} accessibilityRole="button" style={styles.footer}><Text style={{color:theme.colors.danger,textAlign:'center'}}>{errorMessage} · 重试</Text></Pressable> : null}
         onEndReached={() => { if (hasMore && !loading && !replying) void load(page+1,false) }}

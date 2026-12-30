@@ -24,6 +24,7 @@ export type AppNotification = {
 }
 
 export type NotificationsResponse = {
+  nativeScope?: string
   notifications: AppNotification[]
   items: AppNotification[]
   unreadCount: number

@@ -67,7 +67,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
     setError(null)
     const [growthResult, unreadResult] = await Promise.allSettled([
       dataSource.getOverview(),
-      notificationsApi.unreadCount(),
+      notificationsApi.unreadCount('inbox'),
     ])
     if (serial !== requestSerial.current) return
     if (growthResult.status === 'fulfilled') setOverview(growthResult.value)
