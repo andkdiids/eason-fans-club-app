@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'react-native'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { profileApi, type ProfilePostCollection } from '@/src/api/profile'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
@@ -40,11 +40,13 @@ export function PostCollectionActions({ visible, postId, onClose }: Props) {
   }, [uid, visible])
 
   const addToGroup = async (groupId: string) => {
-    if (saving) return
+    if (saving || uid === null) return
+    const generation = apiClient.getSessionGeneration()
     setSaving(true)
     setError(null)
     try {
       await profileApi.addPostToCollection(groupId, postId)
+      if(generation !== apiClient.getSessionGeneration()) return
       onClose()
     } catch (cause) {
       setError(getUserFacingErrorMessage(cause, '暂时无法加入合集，请重试。'))
@@ -56,11 +58,14 @@ export function PostCollectionActions({ visible, postId, onClose }: Props) {
   const createAndAdd = async () => {
     const trimmed = name.trim()
     if (uid === null || !trimmed || saving) return
+    const generation = apiClient.getSessionGeneration()
     setSaving(true)
     setError(null)
     try {
       const response = await profileApi.createPostCollection(trimmed)
+      if(generation !== apiClient.getSessionGeneration()) return
       await profileApi.addPostToCollection(response.group.id, postId)
+      if(generation !== apiClient.getSessionGeneration()) return
       onClose()
     } catch (cause) {
       setError(getUserFacingErrorMessage(cause, '暂时无法创建合集，请重试。'))

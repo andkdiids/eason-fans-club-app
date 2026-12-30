@@ -65,6 +65,7 @@ export type PostSummary = {
   favoritedByMe?: boolean
   likedByMe?: boolean
   isPinned?: boolean
+  profilePinnedAt?: string | null
   activityPinned?: boolean
   isFeatured?: boolean
   activity?: {
@@ -110,12 +111,16 @@ export type PostDetail = PostSummary & {
   richContent?: RichTextContent | null
   boardId?: string
   canManagePosts?: boolean
+  canDelete?: boolean
+  canProfilePin?: boolean
   canManageReplies?: boolean
   canEdit?: boolean
   media: PostMedia[]
   replies: PostReply[]
   moderationStatus?: string
   publishedAt?: string | null
+  visibility?: string
+  publicationStatus?: string
 }
 
 export type EditablePostResponse = {

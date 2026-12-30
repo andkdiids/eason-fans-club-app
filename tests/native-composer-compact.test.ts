@@ -55,7 +55,7 @@ function composerFixture() {
 
 test('composer actual render has a persistent header publish action and media first; collapsed options remain selected after typing and reopening', async () => {
   const { Fixture, calls } = composerFixture()
-  let view: ReturnType<typeof create>
+  let view!: ReturnType<typeof create>
   await act(() => { view = create(React.createElement(Fixture)) })
   const find = (id: string) => view.root.findAll(node => node.props.testID === id)[0]
   const press = async (label: string) => {
@@ -86,7 +86,7 @@ test('composer actual render has a persistent header publish action and media fi
 
 test('saving disables header publish, ambiguous submission locks editing but allows result confirmation', async () => {
   const { Fixture } = composerFixture()
-  let saving: ReturnType<typeof create>, pending: ReturnType<typeof create>
+  let saving!: ReturnType<typeof create>, pending!: ReturnType<typeof create>
   await act(() => { saving = create(React.createElement(Fixture, { publishBlockedTest: true })); pending = create(React.createElement(Fixture, { submitPending: true })) })
   const button = (view: ReturnType<typeof create>, id: string) => view.root.findAll(node => node.props.testID === id)[0]
   assert.equal(button(saving!, 'native-composer-publish').props.disabled, true)

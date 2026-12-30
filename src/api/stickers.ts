@@ -64,7 +64,36 @@ function successRecord(payload: unknown): RecordValue {
   return value
 }
 
+export type OwnedStickerPicker = { packs: StickerLibraryPack[]; stickersByPack: Record<string, StickerPreview[]>; systemEmojis: string[] }
+
+/** The picker returns only added, currently usable packs; ignore public search/recent results. */
+export function normalizeOwnedStickerPicker(payload: unknown): OwnedStickerPicker {
+  const value = successRecord(payload)
+  if (!Array.isArray(value.packs)) throw contractError()
+  const raw = asRecord(value.stickersByPack) || {}
+  const packs: StickerLibraryPack[] = []
+  const stickersByPack: Record<string, StickerPreview[]> = Object.create(null)
+  for (const pack of value.packs) {
+    const row = asRecord(pack)
+    if (!row || typeof row.id !== 'string' || typeof row.name !== 'string' || Object.hasOwn(stickersByPack, row.id)) continue
+    const items = Array.isArray(raw[row.id]) ? raw[row.id] as unknown[] : []
+    const seen = new Set<string>()
+    const normalized: StickerPreview[] = []
+    for (const candidate of items) {
+      const sticker = asRecord(candidate)
+      if (!sticker || typeof sticker.id !== 'string' || typeof sticker.url !== 'string' || !sticker.url || sticker.packId !== row.id || seen.has(sticker.id)) continue
+      seen.add(sticker.id)
+      normalized.push({ id: sticker.id, url: sticker.url, name: typeof sticker.name === 'string' && sticker.name ? sticker.name : '表情', type: sticker.type === 'GIF' ? 'GIF' : 'STATIC', packId: row.id })
+    }
+    stickersByPack[row.id] = normalized
+    packs.push({ id: row.id, name: row.name, coverUrl: typeof row.coverUrl === 'string' ? row.coverUrl : null, iconUrl: typeof row.iconUrl === 'string' ? row.iconUrl : null, type: row.type === 'GIF' ? 'GIF' : 'STATIC', stickerCount: normalized.length })
+  }
+  const systemEmojis = Array.isArray(value.systemEmojis) ? [...new Set(value.systemEmojis.filter((item): item is string => typeof item === 'string' && item.length > 0 && item.length <= 32))] : []
+  return { packs, stickersByPack, systemEmojis }
+}
+
 export const stickersApi = {
+  picker: (client: ApiClient = apiClient) => client.get<OwnedStickerPicker>('/api/stickers/center?mode=picker', { authenticated: true }, normalizeOwnedStickerPicker),
   list: async (options: { sort?: StickerStoreSort; category?: string | null; page?: number; pageSize?: number } = {}, client: ApiClient = apiClient) => {
     const query = new URLSearchParams({ sort: options.sort || 'hot', page: String(options.page || 1), pageSize: String(options.pageSize || 24), withCategories: '1' })
     if (options.category) query.set('category', options.category)
