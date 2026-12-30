@@ -41,3 +41,15 @@ html[data-full='true'] .stage[data-drawing] .batchGrid[data-size='5'] {height:mi
 .stage[data-orbit] .album {will-change:transform;}
 .stage[data-orbit] .album > .front,.stage[data-orbit] .album::after,.stage[data-orbit] .jewelEdges > i {will-change:filter,opacity;}
 .drawDiscPlane {position:absolute;inset:0;width:100%;height:100%;z-index:13;pointer-events:none;}
+/* Keep the committed final stage underneath the receipt. Do not replace it with
+ * an idle rack at the exact frame the result enters. No geometry animation on
+ * the receipt itself: its shared single-award FLIP still measures real bounds. */
+html[data-full='true'] .collectionBackdrop:not([data-reduced]) .collectionReceipt {
+ animation:receiptArrival .36s cubic-bezier(.22,.7,.28,1) both;
+}
+@keyframes receiptArrival {from{opacity:0}to{opacity:1}}
+html[data-full='true'] .collectionBackdrop[data-reduced],
+html[data-full='true'] .collectionBackdrop[data-reduced] * {animation:none !important;}
+@media(prefers-reduced-motion:reduce){
+ html[data-full='true'] .collectionBackdrop,html[data-full='true'] .collectionBackdrop *{animation:none !important;}
+}
