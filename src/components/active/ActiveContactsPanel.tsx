@@ -11,6 +11,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
 import { SocialNotificationEntries } from '@/src/components/active/SocialNotificationEntries'
 import { ContactSessionCache } from '@/src/lib/contact-session-cache'
+import { subscribeFriendRemarkChange } from '@/src/lib/friend-remark-events'
 import { EmptyView } from '@/src/components/EmptyView'
 import { ErrorView } from '@/src/components/ErrorView'
 import { filterContactFriends, type ContactSortMode } from '@/src/lib/contact-search'
@@ -115,6 +116,13 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
     // A previously loaded account keeps its visible list when switching tabs.
     void load(false, hasLoadedRef.current && lastLoadedGroup.current === selectedGroup)
   }, [active, load, selectedGroup])
+
+  useEffect(() => subscribeFriendRemarkChange(generation => {
+    if (generation!==accountGeneration.current || !isCurrent()) return
+    directoryCache.clear(cacheScope)
+    requestSerial.current += 1 // fence any earlier directory read
+    if (active) void load(false,true)
+  }), [active,cacheScope,isCurrent,load])
 
   useEffect(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: false })

@@ -3,6 +3,7 @@ import {ActivityIndicator,KeyboardAvoidingView,Modal,Platform,Pressable,StyleShe
 import {apiClient,getUserFacingErrorMessage} from '@/src/api/client'
 import {readFriendRemark,saveFriendRemark,type RemarkTarget} from '@/src/api/friend-remark'
 import {useAuth} from '@/src/auth/AuthProvider'
+import {publishFriendRemarkChange} from '@/src/lib/friend-remark-events'
 import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import {useAppTheme} from '@/src/theme'
 
@@ -30,7 +31,7 @@ function RemarkEditor({target,disabled}:{target:RemarkTarget;disabled:boolean}){
   const save=async()=>{
     if(status!=='ready'||saving.current||generation!==apiClient.getSessionGeneration())return
     const ticket=++sequence.current;saving.current=true;setStatus('saving');setError('')
-    try{await saveFriendRemark(target,value);if(current(ticket)){setVisible(false);setValue('')}}
+    try{await saveFriendRemark(target,value);if(current(ticket)){publishFriendRemarkChange(generation);setVisible(false);setValue('')}}
     catch(cause){if(current(ticket)){setError(getUserFacingErrorMessage(cause,'备注保存失败，请重试'));setStatus('ready')}}
     finally{saving.current=false}
   }
