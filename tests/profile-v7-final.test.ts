@@ -133,7 +133,8 @@ test('history query API is owner-authenticated, paginated, category-aware, and s
   const client = { get: async (path: string) => { calls.push(path); return { items: [], pagination: { page: 1, pageSize: 24, hasMore: false }, supportedTypes: ['POST'] } } } as unknown as ApiClient
   const api = new ProfileApi(client)
   await api.viewHistory({ entityType: 'POST', query: '现场', page: 2 })
-  assert.deepEqual(calls, ['/api/profile/view-history?entityType=POST&q=%E7%8E%B0%E5%9C%BA&page=2'])
+  await api.viewHistory({ page: 1, includeUnavailable: true })
+  assert.deepEqual(calls, ['/api/profile/view-history?entityType=POST&q=%E7%8E%B0%E5%9C%BA&page=2','/api/profile/view-history?page=1&includeUnavailable=1'])
 })
 
 test('collection management is persistent API-backed and add-to-collection only appears when eligible', async () => {
