@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { isBadgeMotionPoster } from '../src/lib/badge-motion-poster'
+import { isBadgeMotionPoster, publicDirectBadgeGif } from '../src/lib/badge-motion-poster'
 import { badgeGalleryDisplay, seriesPreviewBadge } from '../src/lib/badges'
 import { badgeSeriesProgressUi } from '../src/lib/badge-series-progress'
 import type { Badge } from '../src/types/badges'
@@ -57,4 +57,10 @@ test('gallery uses compact responsive grid and server progress without inline GI
   assert.match(detail, /usePublicBadgeMotion\(badge.id, enabled\)/)
   assert.match(detail, /!ready \|\| failed \? <BadgeImage/)
   assert.match(detail, /onError=\{\(\) => setFailed\(true\)\}/)
+})
+
+test('legacy direct GIF fallback accepts only already exposed first-party badge paths', () => {
+  assert.equal(publicDirectBadgeGif('https://media.ecfc.fans/media/badges/2026/example.gif'),'https://media.ecfc.fans/media/badges/2026/example.gif')
+  assert.equal(publicDirectBadgeGif('/badges/example.gif'),'https://ecfc.fans/badges/example.gif')
+  for (const bad of ['https://external.invalid/badges/example.gif','https://media.ecfc.fans/media/badges/motion/id/display.gif','/badges/raw/id/original.gif','/badges/private/example.gif','/badge-gif/raw/original.gif','/badges/original.gif','/badges/test.gif?key=secret','//media.ecfc.fans/badges/test.gif',poster]) assert.equal(publicDirectBadgeGif(bad),undefined)
 })
