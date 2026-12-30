@@ -54,10 +54,11 @@ export type ProfileHistoryEntityType = 'POST' | 'SALON' | 'ASPIRIN' | 'BEETHOVEN
 export type ProfileHistoryItem = {
   id: string
   entityType: ProfileHistoryEntityType
-  entityId: string
+  entityId: string | null
   viewedAt: string
   title: string
   previewUrl: string | null
+  unavailable?: boolean
 }
 export type ProfileHistoryPage = {
   items: ProfileHistoryItem[]
@@ -193,11 +194,12 @@ export class ProfileApi {
     return this.client.post<{ ok: boolean }>('/api/profile/view-history', { entityType, entityId, ...(browsePermit ? { browsePermit } : {}) }, { authenticated: true })
   }
 
-  viewHistory(options: { entityType?: ProfileHistoryEntityType; query?: string; page?: number } = {}) {
+  viewHistory(options: { entityType?: ProfileHistoryEntityType; query?: string; page?: number; includeUnavailable?: boolean } = {}) {
     const params = new URLSearchParams()
     if (options.entityType) params.set('entityType', options.entityType)
     if (options.query?.trim()) params.set('q', options.query.trim())
     params.set('page', String(options.page || 1))
+    if (options.includeUnavailable) params.set('includeUnavailable', '1')
     return this.client.get<ProfileHistoryPage>(`/api/profile/view-history?${params.toString()}`, { authenticated: true })
   }
 

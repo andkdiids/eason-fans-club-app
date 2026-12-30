@@ -106,7 +106,7 @@ function AccountHistoryContent({ onClose, fullScreenOverlay = false }: HistoryPr
       setError(null)
     }
     try {
-      const response = await profileApi.viewHistory({ entityType: category === 'ALL' ? undefined : category, query, page: nextPage })
+      const response = await profileApi.viewHistory({ entityType: category === 'ALL' ? undefined : category, query, page: nextPage, includeUnavailable: true })
       if (currentRequest !== requestId.current) return
       setSupportedTypes(response.supportedTypes || ['POST'])
       setItems((current) => append ? [...current, ...response.items.filter((item) => !current.some((loaded) => loaded.id === item.id))] : response.items)
@@ -129,8 +129,15 @@ function AccountHistoryContent({ onClose, fullScreenOverlay = false }: HistoryPr
   }, [fetchPage])
 
   useEffect(() => subscribePostMutations((event) => {
-    if (event.type === 'deleted') setItems((current) => current.filter((item) => item.entityType !== 'POST' || item.entityId !== event.postId))
-  }), [])
+    if (event.type === 'deleted') {
+      setItems((current) => current.flatMap((item) => {
+        if (item.entityType !== 'POST' || item.entityId !== event.postId) return [item]
+        return query ? [] : [{ id: item.id, entityType: item.entityType, entityId: null, viewedAt: item.viewedAt, title: '原帖已不可查看', previewUrl: null, unavailable: true }]
+      }))
+      // Reconcile in-flight pages so a formerly visible title cannot reappear.
+      void fetchPage(1, false)
+    }
+  }), [fetchPage, query])
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -141,16 +148,18 @@ function AccountHistoryContent({ onClose, fullScreenOverlay = false }: HistoryPr
   }, [close])
 
   const renderItem = useCallback(({ item }: { item: ProfileHistoryItem }) => {
+    const canOpen = Boolean(item.entityId && !item.unavailable && (item.entityType === 'POST' || item.entityType === 'BEETHOVEN'))
     const open = () => {
+      if (!canOpen || !item.entityId) return
       if (item.entityType === 'BEETHOVEN') { pendingStudioId.current = item.entityId; close() } else if (item.entityType === 'POST') {
         pendingPostId.current = item.entityId
         close()
       }
     }
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`打开${historyTypeLabel(item.entityType)}：${item.title}`} disabled={item.entityType !== 'POST' && item.entityType !== 'BEETHOVEN'} onPress={open} style={{ flex: 1, margin: 4, minWidth: 0 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`打开${historyTypeLabel(item.entityType)}：${item.title}`} disabled={!canOpen} accessibilityState={{ disabled: !canOpen }} onPress={open} style={{ flex: 1, margin: 4, minWidth: 0 }}>
         <View style={{ aspectRatio: 0.88, overflow: 'hidden', borderRadius: 5, backgroundColor: theme.colors.surfaceMuted }}>
-          {item.previewUrl ? <ScopedPostCoverImage uri={item.previewUrl} resizeMode="cover" resizeMethod="resize" style={{ width: '100%', height: '100%' }} /> : <View style={{ flex: 1, justifyContent: 'center', padding: 12 }}><Text numberOfLines={5} style={{ color: theme.colors.text, fontSize: 13, lineHeight: 19 }}>{item.title}</Text></View>}
+          {!item.unavailable && item.previewUrl ? <ScopedPostCoverImage uri={item.previewUrl} resizeMode="cover" resizeMethod="resize" style={{ width: '100%', height: '100%' }} /> : <View style={{ flex: 1, justifyContent: 'center', padding: 12 }}><Text numberOfLines={5} style={{ color: theme.colors.text, fontSize: 13, lineHeight: 19 }}>{item.title}</Text></View>}
         </View>
         <View style={{ paddingHorizontal: 3, paddingTop: 5 }}>
           {item.entityType !== 'POST' ? <Text numberOfLines={1} style={{ color: theme.colors.accent, fontSize: 10, marginBottom: 2 }}>{historyTypeLabel(item.entityType)}</Text> : null}
