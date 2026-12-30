@@ -99,6 +99,7 @@ export function AngelGiftScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [drawing, setDrawing] = useState(false)
+  const [drawSpinStartedAt, setDrawSpinStartedAt] = useState(0)
   const [revealPhase, setRevealPhase] = useState<AngelGiftRevealPhase>('IDLE')
   const [selectedBadge, setSelectedBadge] = useState<AngelGiftVisibleBadge | null>(null)
   const [loadingHistory, setLoadingHistory] = useState(false)
@@ -252,6 +253,7 @@ export function AngelGiftScreen() {
     drawLock.current = false
     phaseRef.current = 'IDLE'
     setRevealPhase('IDLE')
+    setDrawSpinStartedAt(0)
     setDrawing(false)
     refreshAfterReveal.current = false
     pendingCdPage.current=null
@@ -392,7 +394,7 @@ export function AngelGiftScreen() {
     if(pending&&pending.userId===authUserRef.current&&pending.campaignId===selectedCampaignRef.current){
       setPage(pending.data);setHistory(pending.data.history);setHistoryPage(1);setHistoryHasMore(pending.data.historyHasMore)
     }
-    setBatchDraws(null);setFinishedStage(undefined);drawLock.current=false
+    setBatchDraws(null);setFinishedStage(undefined);setDrawSpinStartedAt(0);drawLock.current=false
     if(refreshAfterReveal.current){refreshAfterReveal.current=false;void load(true)}
   },[load,setBatchDraws])
   const submitDraw = useCallback(async (count: AngelGiftDrawCount = 1, recovery = false) => {
@@ -409,6 +411,8 @@ export function AngelGiftScreen() {
     skipRequested.current = false
     readiness.current = { result: false, image: false, charge: false }
     if (count === 1 && !campaign.cdShelf) dispatchReveal('START')
+    // Paint the already mounted CD rack while the durable request is confirmed.
+    if(campaign.cdShelf)setDrawSpinStartedAt(Date.now())
     setDrawing(true)
     setActionError(null)
     setDrawResult(null)
@@ -471,6 +475,7 @@ export function AngelGiftScreen() {
       }
       if (count === 1 && !campaign.cdShelf) dispatchReveal('FAILED')
       drawLock.current = false
+      setDrawSpinStartedAt(0)
       setDrawing(false)
     }
   }, [authUser, campaign, canDraw, dispatchReveal, load, page, pendingDraw, pendingError, pendingReady, setBatchDraws, startRevealWhenReady, switching])
@@ -674,7 +679,7 @@ export function AngelGiftScreen() {
                 />}
               </View>
 
-              <DiscRoom scopeKey={authUser?.id+':'+campaign.id} duplicateTotal={receiptTotals.total} duplicateRequired={receiptTotals.required} failure={()=>setFinishedStage(batchDraws?.[0]?.id)} shelf={campaign.cdShelf} title={campaign.title} waiting={drawing} draws={batchDraws && finishedStage!==batchDraws[0]?.id?batchDraws:null} complete={closeCdReceipt} blocked={drawing || switching || !!drawConfirmation || overlayVisible || drawConfirmationOpening} key={authUser?.id + campaign.id} campaignId={campaign.id} preview={preview} reduced={Boolean(reducedMotion)}>
+              <DiscRoom scopeKey={authUser?.id+':'+campaign.id} duplicateTotal={receiptTotals.total} duplicateRequired={receiptTotals.required} failure={()=>setFinishedStage(batchDraws?.[0]?.id)} shelf={campaign.cdShelf} title={campaign.title} waiting={drawing} drawSpinStartedAt={drawSpinStartedAt} draws={batchDraws && finishedStage!==batchDraws[0]?.id?batchDraws:null} complete={closeCdReceipt} blocked={drawing || switching || !!drawConfirmation || overlayVisible || drawConfirmationOpening} key={authUser?.id + campaign.id} campaignId={campaign.id} preview={preview} reduced={Boolean(reducedMotion)}>
               {preview ? <RankingEntries campaignId={campaign.id} blocked={switching}/> : null}
               {!preview && <>
               <View style={[styles.statsRow, { borderTopColor: theme.colors.border, borderBottomColor: theme.colors.border }]} onLayout={e => checkDock({ stats: e.nativeEvent.layout.y })} testID="angel-gift-balanced-stats">

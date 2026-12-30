@@ -37,4 +37,7 @@ html[data-full='true'] .stage[data-drawing] .flyingPrize {
 html[data-full='true'] .stage[data-drawing] .batch {inset:0;width:100%;height:100%;}
 html[data-full='true'] .stage[data-drawing] .batchGrid {height:min(100%,340px);}
 html[data-full='true'] .stage[data-drawing] .batchGrid[data-size='5'] {height:min(100%,168px);}
+/* Keep unchanged 3D artwork on compositor layers during the actual orbit. */
+.stage[data-orbit] .album {will-change:transform;}
+.stage[data-orbit] .album > .front,.stage[data-orbit] .album::after,.stage[data-orbit] .jewelEdges > i {will-change:filter,opacity;}
 .drawDiscPlane {position:absolute;inset:0;width:100%;height:100%;z-index:13;pointer-events:none;}

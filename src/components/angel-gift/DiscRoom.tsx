@@ -53,7 +53,9 @@ import { BadgeFoilOverlay } from './BadgeMaterial'
 import { createDiscGesture, discInDeck } from '@/src/lib/angel-cd'
 import { ApiError, apiClient } from '@/src/api/client'
 import { env } from '@/src/config/env'
-import { motionAsset, parseClip, type Disc, type Shelf } from '@/src/lib/angel-cd'
+import { parseClip, type Disc, type Shelf } from '@/src/lib/angel-cd'
+import { usePublicBadgeMotion } from './usePublicBadgeMotion'
+import { publicDirectBadgeGif } from '@/src/lib/badge-motion-poster'
 
 const brass = '#f5d9b9'
 const shadow = {
@@ -198,36 +200,18 @@ const Glaze = memo(function Glaze({ foil = false }: { foil?: boolean }) {
   )
 })
 const Medal = memo(function Medal({ disc, active, size }: { disc: Disc; active: boolean; size: number }) {
-  const [motion, setMotion] = useState<{ id: string; uri: string }>()
-  const id = active && disc.motion ? disc.badgeId : undefined
-  useEffect(() => {
-    if (!id || !/^[a-zA-Z0-9_-]{1,191}$/.test(id)) return
-    let present = true
-    void apiClient
-      .get<unknown>('/api/badges/' + id + '/motion', { authenticated: true, timeoutMs: 12000 })
-      .then((result) => {
-        const uri = motionAsset(result)
-        if (present && uri) setMotion({ id, uri })
-      })
-      .catch(() => {
-        if (present) setMotion(undefined)
-      })
-    return () => {
-      present = false
-    }
-  }, [id])
-  const artwork =
-    id && motion?.id === id ? (
-      <Image
-        accessibilityLabel={disc.title}
-        resizeMode="contain"
-        style={StyleSheet.absoluteFill}
-        source={{ uri: motion.uri }}
-        onError={() => setMotion(undefined)}
-      />
-    ) : (
-      <Art uri={disc.image} label={disc.title} />
-    )
+  const direct = active && !disc.hidden ? publicDirectBadgeGif(disc.image) : undefined
+  const motionUri = usePublicBadgeMotion(disc.badgeId, active && disc.motion === true && !disc.hidden && !direct) ?? direct
+  const [loaded, setLoaded] = useState<string>()
+  const [failed, setFailed] = useState<string>()
+  const uri = motionUri && motionUri !== failed ? motionUri : undefined
+  const ready = !!uri && loaded === uri
+  const artwork = <>
+    {!ready ? <Art uri={disc.image} label={disc.title} /> : null}
+    {uri ? <Image key={uri} accessibilityLabel={disc.title} resizeMode="contain"
+      style={[StyleSheet.absoluteFill, { opacity: ready ? 1 : 0 }]} source={{ uri }}
+      fadeDuration={0} onLoad={() => setLoaded(uri)} onError={() => setFailed(uri)} /> : null}
+  </>
   return (
     <View style={StyleSheet.absoluteFill}>
       {artwork}
@@ -1701,6 +1685,7 @@ export function DiscCabinet() {
 type RoomProps = {
   title:string
   waiting:boolean
+  drawSpinStartedAt:number
   draws:AngelGiftDraw[]|null
   complete:()=>void
   failure:()=>void
@@ -1718,7 +1703,7 @@ export function DiscRoom(props: RoomProps) {
   if (!props.shelf) return <>{props.children}</>
   return <Room {...props} shelf={props.shelf} />
 }
-function Room({ draws, complete, failure, scopeKey, duplicateTotal, duplicateRequired, title, waiting, campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
+function Room({ draws, complete, failure, scopeKey, duplicateTotal, duplicateRequired, title, waiting, drawSpinStartedAt, campaignId, shelf, reduced, children, preview, blocked }: RoomProps & { shelf: Shelf }) {
   const discs = shelf.prizes
   const [cabinetId, setCabinetId] = useState<string>()
   const [dragging, setDragging] = useState(false)
@@ -1774,7 +1759,7 @@ function Room({ draws, complete, failure, scopeKey, duplicateTotal, duplicateReq
   return (
     <>
       <View style={[styles.room,{backgroundColor:shelf.background}]}>
-        <WebStageAnchor scopeKey={scopeKey} duplicateTotal={duplicateTotal} duplicateRequired={duplicateRequired} failure={failure} shelf={shelf} title={title} reduced={reduced} waiting={waiting} paused={!!blocked||!!disc||expanded||dragging}
+        <WebStageAnchor scopeKey={scopeKey} duplicateTotal={duplicateTotal} duplicateRequired={duplicateRequired} failure={failure} shelf={shelf} title={title} reduced={reduced} waiting={waiting} drawSpinStartedAt={drawSpinStartedAt} paused={!!blocked||!!disc||expanded||dragging}
           borrowed={anchored?selected:undefined} empty={discs.find(absent)?.id}
           home={(item,frame)=>{if(frame)homes.current.set(item,frame);else homes.current.delete(item)}}
           draws={draws} complete={complete} inspect={openFrom}/>

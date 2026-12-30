@@ -610,14 +610,14 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
   }, [])
 
   useEffect(() => {
-    timeline.current = { key, elapsed: 0, step: '', completed: false, tick: 0, startCursor: position.current }
+    timeline.current = { key, elapsed: key && !reduced ? pendingRackOrbitElapsed(drawSpinStartedAt,Date.now(),timing.flip) : 0, step: '', completed: false, tick: 0, startCursor: position.current }
     setBatch(false)
     setSolo(false)
     setVisibleDraw(false)
     soloRef.current = false
     setMoment(key ? 'ACCELERATING' : 'RESTORING')
     if (key && reduced) complete.current()
-  }, [key, reduced])
+  }, [key, reduced, drawSpinStartedAt, timing.flip])
 
   useEffect(() => {
     if (!key || visible || reduced) return
@@ -637,6 +637,10 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
     let nextIdle = 0
     const initial = performance.now()
     const nodes = slots.current
+    // CSS rack spread is invariant for this render epoch. Resolve it once, not
+    // through calc(var()) on each 3D card transform every animation frame.
+    const track = stage.current?.querySelector('.track')
+    const rackSpread = Number(track ? getComputedStyle(track).getPropertyValue('--rack-spread') : 1.2) || 1.2
     const previousRackPose = new WeakMap<HTMLButtonElement, string>()
     const transportStyle = transport.current?.style
     const styles = lens.current?.style
@@ -646,6 +650,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
     const a = award.current?.style
     const t = timeline.current
     const active = Boolean(key)
+    const pendingOrbit = !active && waiting && !reduced
     let idleSign = goal.current >= max ? -1 : 1
     function render(now: number) {
       const elapsed = before > 0 ? Math.max(0, (now - before) / 1000) : .016
@@ -654,7 +659,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
       // Time-based reveals remain the same length on slower WebKit/GPU paths.
       // The effect resets its local clock when visibility changes, so hidden time never advances it.
       if (active && !t.completed) t.elapsed += Math.min(.23, elapsed)
-      const seconds = t.elapsed
+      const seconds = pendingOrbit ? pendingRackOrbitElapsed(drawSpinStartedAt,Date.now(),timing.flip) : t.elapsed
       const resultReady = active && seconds >= timing.end
       let cursor = goal.current
       let drawDim = 0, charge = 0, ink = 0, lift = 0, hinge = 0, shown = 0
@@ -704,6 +709,12 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
           if (draw && draw.length > 1) setBatch(true)
           else complete.current()
         }
+      } else if (pendingOrbit) {
+        // No winner, tier colour or reward art exists in this phase.
+        step = 'ACCELERATING'
+        cursor = t.startCursor
+        nextIdle = 0
+        transportStyle?.setProperty('--progress', String(clamp(seconds / timing.flip)))
       } else if (scrolling) {
         cursor = position.current; goal.current = cursor; nextIdle = 0
         transportStyle?.setProperty('--progress', '0')
@@ -727,7 +738,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
       if (rounded !== indexRef.current) { indexRef.current = rounded; setIndex(rounded) }
 
       const separation = active ? lift : 0
-      const drift = reduced || scrolling || active || Math.abs(cursor - position.current) < .04 ? 0 : Math.sin((now - initial) / 4200) * .7
+      const drift = reduced || scrolling || active || pendingOrbit || Math.abs(cursor - position.current) < .04 ? 0 : Math.sin((now - initial) / 4200) * .7
       nodes.forEach((node) => {
         const i = Number(node.dataset.cdIndex)
         const offset = i - position.current
@@ -737,19 +748,19 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
         const idle = {x:sign*(depth*31+Math.min(1,depth)*spread),y:-Math.min(depth,4)*(8+separation*2),z:-depth*41,
           yaw:sign*Math.min(56,depth*24+separation*17),pitch:-10-Math.min(depth,4)*6+drift,
           roll:sign*Math.min(depth,4)*-3,layer:90-Math.round(depth*13),depth,sign}
-        const pose=active&&!reduced?rackOrbitPose(seconds/timing.flip,i,t.startCursor,Math.min(16,ordered.length),idle):idle
+        const pose=(active||pendingOrbit)&&!reduced?rackOrbitPose(seconds/timing.flip,i,t.startCursor,Math.min(16,ordered.length),idle):idle
         const {x,y,z,pitch,yaw,roll,layer,depth:lightDepth,sign:lightSign}=pose
         const poseKey=[x,y,z,pitch,yaw,roll,layer,separation].join(":")
         if (previousRackPose.get(node) === poseKey) return
         previousRackPose.set(node,poseKey)
-        node.style.transform = `translate3d(calc(${x}% * var(--rack-spread)), ${y}%, ${z}px) rotateX(${pitch}deg) rotateY(${yaw}deg) rotateZ(${roll}deg)`
+        node.style.transform = `translate3d(${(x*rackSpread).toFixed(2)}%, ${y.toFixed(2)}%, ${z.toFixed(2)}px) rotateX(${pitch.toFixed(2)}deg) rotateY(${yaw.toFixed(2)}deg) rotateZ(${roll.toFixed(2)}deg)`
         const layerIndex=String(Math.round(layer))
         if (node.style.zIndex !== layerIndex) node.style.zIndex = layerIndex
         // Keep 3D parent unfiltered, lighting on faces only.
         node.style.setProperty('--case-opacity', String(clamp(1 - lightDepth * .075) * (1 - separation * .48)))
         node.style.setProperty('--case-brightness', String(Math.max(.64, 1 - lightDepth * .105)))
         node.style.setProperty('--shadow-width', String(1 + Math.abs(Math.sin(yaw * Math.PI / 180)) * .28))
-        node.style.setProperty('--shadow-shift', `${lightSign * lightDepth * 1.4}%`)
+        node.style.setProperty('--shadow-shift', `${(lightSign * lightDepth * 1.4).toFixed(2)}%`)
       })
       cam?.setProperty('--push', String(1 + lift * .12))
       cam?.setProperty('--shade', String(drawDim))
@@ -774,7 +785,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
     }
     if (!active || visible || reduced) renderSafely(initial)
     return () => cancelAnimationFrame(frame)
-  }, [audio, draw, focusLock, foreground, key, max, ordered, paused, reduced, reducedIndex, sound, theme, tier, timing, visible, waiting, scrolling])
+  }, [audio, draw, focusLock, foreground, key, max, ordered, paused, reduced, reducedIndex, sound, theme, tier, timing, visible, waiting, scrolling, drawSpinStartedAt])
 
   function go(value: number) {
     if (key || waiting || paused || ordered.length < 2) return
@@ -835,7 +846,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
   const stageStyle = { '--light': theme.light, '--background': theme.background, '--accent': theme.accent, '--brightness': theme.brightness, '--cover-size': theme.coverSize, '--tier': theme.tiers[tier].color } as CSSProperties
   const drawRunning = Boolean(key)
   const showControls = !drawRunning && !waiting && !paused
-  return <section ref={stage} className={css.stage} style={stageStyle} aria-label="天使的礼物 CD 收藏架" data-stage={moment} data-material={material} data-animate={visible && !reduced && !paused} data-hidden-draw={hidden || undefined} data-drawing={drawRunning || undefined}>
+  return <section ref={stage} className={css.stage} style={stageStyle} aria-label="天使的礼物 CD 收藏架" data-stage={moment} data-material={material} data-animate={visible && !reduced && !paused} data-hidden-draw={hidden || undefined} data-drawing={drawRunning || undefined} data-orbit={waiting || drawRunning || undefined}>
     <div className={css.chamber} ref={camera}>
       {theme.backgroundImage ? <Image className={css.chamberImage} src={theme.backgroundImage} alt="" fill sizes="(max-width: 650px) 100vw, 680px" unoptimized /> : null}
       <div className={css.arch} />
@@ -893,8 +904,8 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
     <div ref={transport} className={css.navigation} data-quiet={!showControls || undefined} data-auto={showControls && visible && foreground && !reduced && ordered.length > 1}>
       <button type="button" onClick={() => go(index - 1)} disabled={!showControls || index <= 0} aria-label="上一张 CD"><Arrow /></button>
       <div className={css.readout}>
-        <span className={css.label}>{drawRunning ? '正在揭晓礼物' : waiting ? '正在确认执药结果' : theme.label || title}</span>
-        <strong>{drawRunning ? '收藏正在揭晓' : waiting ? '请稍候' : (current?.type === 'BADGE' ? '本期收藏' : current?.title) || '天使的礼物'}</strong>
+        <span className={css.label}>{drawRunning ? '正在揭晓礼物' : waiting ? '正在执药' : theme.label || title}</span>
+        <strong>{drawRunning ? '收藏正在揭晓' : waiting ? '唱片正在转动' : (current?.type === 'BADGE' ? '本期收藏' : current?.title) || '天使的礼物'}</strong>
         <span className={css.count}>{ordered.length ? `${pad(index + 1)} / ${pad(ordered.length)}` : '—'} <i /> {drawRunning ? '请稍候' : reduced || ordered.length < 2 ? '点按开盒' : '自动翻阅 · 点按开盒'}</span>
         {!reduced && ordered.length > 1 ? <span aria-hidden="true" className={css.progressRail}><i /></span> : null}
       </div>

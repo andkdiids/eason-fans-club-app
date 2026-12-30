@@ -11,10 +11,12 @@ import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { useAppTheme } from '@/src/theme'
 import { CollectorCardSurface } from './CollectorCardSurface'
 import { useBadgeImageUri, useBadgeSkiaImage } from './useBadgeImage'
+import { usePublicBadgeMotion } from './usePublicBadgeMotion'
+import { publicDirectBadgeGif } from '@/src/lib/badge-motion-poster'
 
 type ArtworkProps = {
   id: string; imageUrl: string | null; rarity: string; size: number; owned?: boolean
-  mode: 'gallery' | 'viewer' | 'reveal'; reduced: boolean; active?: boolean
+  mode: 'gallery' | 'viewer' | 'reveal'; reduced: boolean; active?: boolean; motion?: boolean
   clock?: SharedValue<number>; rotateX?: SharedValue<number>; rotateY?: SharedValue<number>
   revealProgress?: SharedValue<number>
   accessibilityLabel?: string
@@ -120,8 +122,15 @@ function GalleryBadgeArtwork({ id, imageUrl, size, accessibilityLabel, onReady, 
   </View>
 }
 
-function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, reduced, active = true, onReady, onLoadError, ...props }: ArtworkProps) {
+function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, reduced, active = true, motion = false, onReady, onLoadError, ...props }: ArtworkProps) {
   const { image, error, retry } = useBadgeSkiaImage(imageUrl, mode === 'reveal' ? 'result' : 'visible')
+  const allowMotion = owned && active && motion && !reduced && size > 1 && mode !== 'gallery'
+  const direct = allowMotion ? publicDirectBadgeGif(imageUrl) : undefined
+  const motionUri = usePublicBadgeMotion(id, allowMotion && !direct) ?? direct
+  const [loadedMotion, setLoadedMotion] = useState<string>()
+  const [failedMotion, setFailedMotion] = useState<string>()
+  const currentMotion = motionUri && motionUri !== failedMotion ? motionUri : undefined
+  const motionReady = !!currentMotion && loadedMotion === currentMotion
   const auraColors = useMemo(() => {
     const specular = badgeFoilStyle(id, rarity, true).specular
     return [specular + '58', specular + '20', '#FFF8E800']
@@ -131,6 +140,7 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
     if (error) onLoadError?.(new Error('Badge image could not be loaded.'))
   }, [error, image, imageUrl, onLoadError, onReady])
   const actualOpacity = useDerivedValue(() => props.revealProgress ? Math.max(0, Math.min(1, (props.revealProgress.value - 0.28) / 0.24)) : 1)
+  const motionOverlayStyle = useAnimatedStyle(() => ({ opacity: motionReady ? actualOpacity.value : 0 }))
   const silhouetteOpacity = useDerivedValue(() => props.revealProgress ? 1 - Math.max(0, Math.min(1, (props.revealProgress.value - 0.18) / 0.32)) : 0)
   const auraOpacity = useDerivedValue(() => 0.1 + badgeTiltGlowIntensity(props.rotateX?.value ?? 0, props.rotateY?.value ?? 0) * 0.36)
   return <View style={{ width: size, height: size }}>
@@ -143,7 +153,7 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
           <ColorMatrix matrix={SILHOUETTE_MATRIX} />
         </SkiaImage>
       </SkiaGroup> : null}
-      <SkiaGroup opacity={actualOpacity}>
+      <SkiaGroup opacity={motionReady ? 0 : actualOpacity}>
         <SkiaImage image={image} x={0} y={0} width={size} height={size} fit="contain">
           {!owned ? <ColorMatrix matrix={UNOWNED_BADGE_COLOR_MATRIX} /> : null}
         </SkiaImage>
@@ -153,6 +163,8 @@ function SkiaBadgeArtwork({ id, imageUrl, rarity, size, owned = true, mode, redu
       <Text style={styles.placeholderGlyph}>✧</Text>
       {error ? <Pressable accessibilityRole="button" accessibilityLabel="重新加载勋章图片" onPress={retry} style={styles.imageRetry}><Text style={styles.imageRetryText}>重试</Text></Pressable> : null}
     </View>}
+    {currentMotion ? <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, motionOverlayStyle]}><Image key={currentMotion} source={{ uri: currentMotion }} style={StyleSheet.absoluteFill} resizeMode="contain" fadeDuration={0} accessibilityIgnoresInvertColors onLoad={() => setLoadedMotion(currentMotion)} onError={() => setFailedMotion(currentMotion)} /></Animated.View> : null}
+    {motionReady && image && owned && active ? <Canvas style={StyleSheet.absoluteFill} pointerEvents="none"><SkiaGroup opacity={actualOpacity}><Specular id={id} rarity={rarity} size={size} mode={mode} clock={props.clock} rotateX={props.rotateX} rotateY={props.rotateY} revealProgress={props.revealProgress} reduced={reduced} image={image} /></SkiaGroup></Canvas> : null}
     {image && mode === 'viewer' && owned ? <BadgeSparkles size={size} clock={props.clock} rotateX={props.rotateX} rotateY={props.rotateY} /> : null}
   </View>
 }
@@ -170,22 +182,22 @@ export function BadgeArtwork(props: ArtworkProps) {
   return props.mode === 'gallery' && props.owned !== false ? <GalleryBadgeArtwork {...props} /> : <SkiaBadgeArtwork {...props} active={props.owned === false ? false : props.active} />
 }
 
-export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, allowUnownedPress = false, allowHiddenPress = false, statusLabel, description, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; allowUnownedPress?: boolean; allowHiddenPress?: boolean; statusLabel?: string; description?: string | null; onPress: (badge: AngelGiftVisibleBadge) => void }) {
+export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, allowUnownedPress = false, allowHiddenPress = false, statusLabel, description, compact = false, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; allowUnownedPress?: boolean; allowHiddenPress?: boolean; statusLabel?: string; description?: string | null; compact?: boolean; onPress: (badge: AngelGiftVisibleBadge) => void }) {
   const theme = useAppTheme()
-  const height = width * 1.24
-  const artworkSize = width * 0.78
+  const height = compact ? Math.max(120, width * 1.30) : width * 1.24
+  const artworkSize = width * (compact ? 0.64 : 0.78)
   const hiddenUnowned = badge.isHidden && !badge.isOwned
   const canPress = badge.isOwned || (allowUnownedPress && !hiddenUnowned) || (allowHiddenPress && hiddenUnowned)
   const label = hiddenUnowned ? '未揭晓收藏款' : badge.name
   const rarityLabel = getBadgeRarityLabel(badge.rarity)
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canPress }} accessibilityLabel={`${badge.isOwned ? '已拥有' : '尚未收集'} ${label}，${rarityLabel}`} disabled={!canPress} onPress={() => onPress(badge)} style={({ pressed }) => [{ width, height }, pressed && styles.galleryPressed]}>
     <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned={badge.isOwned} variant="compact" width={width} height={height} active={badge.isOwned && active && quality < 2} reduced={reduced} clock={clock}>
-      <View style={styles.galleryContent}>
+      <View style={[styles.galleryContent, compact && { paddingVertical: 3 }]}>
         <BadgeArtwork id={badge.id} imageUrl={hiddenUnowned ? null : badge.imageUrl} rarity={badge.rarity} size={artworkSize} owned={badge.isOwned} mode="gallery" clock={clock} active={active && quality < 2} reduced={reduced} />
-        <Text style={[styles.cardName, { color: badge.isOwned ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={1}>{label}</Text>
+        <Text style={[styles.cardName, compact && { fontSize: 12, paddingHorizontal: 3 }, { color: badge.isOwned ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={1}>{label}</Text>
         <Text style={[styles.cardRarity, { color: theme.colors.textMuted }]}>{rarityLabel}</Text>
         {statusLabel && !hiddenUnowned ? <Text style={[styles.cardStatus, { color: badge.isOwned ? theme.colors.success : theme.colors.textMuted }]} numberOfLines={1}>{statusLabel}</Text> : null}
-        {description && !hiddenUnowned ? <Text style={[styles.cardDescription, { color: theme.colors.textMuted }]} numberOfLines={1}>{description}</Text> : null}
+        {description && !compact && !hiddenUnowned ? <Text style={[styles.cardDescription, { color: theme.colors.textMuted }]} numberOfLines={1}>{description}</Text> : null}
       </View>
     </CollectorCardSurface>
   </Pressable>
@@ -343,7 +355,7 @@ const MotionBadge = memo(function MotionBadge({ badge, size, width, enabled, red
         <View style={[styles.viewerStack, controls ? { paddingBottom: 108 } : null]} pointerEvents="none">
           <View style={[styles.viewerArtwork, { width: size, height: size }]}>
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, badgeArtworkMotion]}>
-              <BadgeArtwork id={badge.id} imageUrl={badge.isHidden && !badge.isOwned ? null : badge.imageUrl} rarity={badge.rarity} size={size} owned={badge.isOwned} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
+              <BadgeArtwork id={badge.id} imageUrl={badge.isHidden && !badge.isOwned ? null : badge.imageUrl} rarity={badge.rarity} size={size} owned={badge.isOwned} motion={!badge.isHidden && (badge.motion === true || !!publicDirectBadgeGif(badge.imageUrl))} mode="viewer" clock={clock} rotateX={rotateX} rotateY={rotateY} active reduced={reduced} />
             </Animated.View>
           </View>
           <View style={styles.viewerInformation}>

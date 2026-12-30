@@ -14,7 +14,7 @@ test('idle rack stays in scroll content through cold draw handoff without two ac
   assert.match(host, /entry&&committed&&geometry&&viewport\?<View/)
   assert.match(host, /slot&&size\?<View/)
   assert.match(host, /opacity:presentation.idleCovered\?0:1/)
-  assert.match(host, /draws=\{null\} waiting=\{full\|\|presentation.full\} paused=\{props.paused\|\|full\|\|presentation.full\}/)
+  assert.match(host, /draws=\{null\} waiting=\{full\|\|presentation.full\} paused=\{presentation.idleCovered\|\|\(!full&&!presentation.full&&props.paused\)\}/)
   assert.match(host, /initialCursor=\{presentation.cursor.scope===props.scopeKey\?presentation.cursor.index:0\}/)
   assert.match(host, /key=\{entry.props.scopeKey\}/)
   assert.doesNotMatch(room, /DrawRack/)
