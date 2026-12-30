@@ -18,10 +18,10 @@ test('avatar action menu is owner-only and refuses old-account or duplicate pick
   '@/src/api/client':{apiClient:{getSessionGeneration:()=>generation},getUserFacingErrorMessage:()=> 'fixture'},
   '@/src/lib/profile-image-picker':{pickAndUploadProfileImage:(_kind:string,current:()=>boolean)=>{picks++;return new Promise<string>(resolve=>pending.push({resolve,current}))}},
  } as Record<string,unknown>
- const module={exports:{} as {useProfileAvatarActions:(enabled:boolean,onEdit:()=>void,onRefresh:()=>void)=>()=>void}}
+ const module={exports:{} as {useProfileAvatarActions:(enabled:boolean,onEdit:()=>void,onRefresh:()=>void,present:(actions:{text:string;onPress?:()=>void}[])=>void)=>()=>void}}
  runInNewContext(compiled,{module,exports:module.exports,require:(name:string)=>modules[name]})
  let open!:()=>void
- const Hook=({enabled}:{enabled:boolean})=>{open=module.exports.useProfileAvatarActions(enabled,()=>{edits++},()=>{refreshes++});return null}
+ const Hook=({enabled}:{enabled:boolean})=>{open=module.exports.useProfileAvatarActions(enabled,()=>{edits++},()=>{refreshes++},buttons=>alerts.push({title:'头像',buttons}));return null}
  let tree!:Renderer.ReactTestRenderer
  await act(async()=>{tree=Renderer.create(React.createElement(Hook,{enabled:false}))})
  t.after(async()=>{await act(async()=>tree.unmount())})

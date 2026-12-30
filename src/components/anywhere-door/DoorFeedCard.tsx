@@ -11,9 +11,9 @@ import { DoorIcon, type DoorIconName } from './DoorIcons'
 import { DoorInlineComments } from './DoorInlineComments'
 
 export function DoorHeader({ post }: { post: DoorPost }) {
-  // The configured mreasonchan image is the known blue placeholder. The owner
-  // chose the existing themed default until an authorized real photo is ready.
-  const { colors } = useAppTheme(), original = post.authorUsername.toLowerCase() === 'mreasonchan' ? null : doorMediaUrl(post.authorAvatarUrl, env.apiBaseUrl)
+  // Web resolves the authorized source/manual override. Do not silently
+  // suppress valid localized avatars based on the external author username.
+  const { colors } = useAppTheme(), original = doorMediaUrl(post.authorAvatarUrl, env.apiBaseUrl)
   const variant = original?.replace(/\/source\.[a-z0-9]+(?=\?|$)/i, '/avatar-md.webp'), [failed, setFailed] = useState(0)
   useEffect(() => setFailed(0), [original])
   const uri = failed === 0 ? variant : failed === 1 ? original : null

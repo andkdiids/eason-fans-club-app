@@ -183,7 +183,9 @@ export function BadgeArtwork(props: ArtworkProps) {
 }
 
 export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, active, quality, clock, reduced, allowUnownedPress = false, allowHiddenPress = false, statusLabel, description, compact = false, onPress }: { badge: AngelGiftVisibleBadge; width: number; active: boolean; quality: number; clock: SharedValue<number>; reduced: boolean; allowUnownedPress?: boolean; allowHiddenPress?: boolean; statusLabel?: string; description?: string | null; compact?: boolean; onPress: (badge: AngelGiftVisibleBadge) => void }) {
-  const theme = useAppTheme()
+  // CollectorCardSurface uses its own light paper/foil stock in either theme.
+  // Its text must contrast against that material, not the surrounding page.
+  const cardText = '#262B2C', cardMuted = '#4B5050', cardSuccess = '#176843'
   const height = compact ? Math.max(120, width * 1.30) : width * 1.24
   const artworkSize = width * (compact ? 0.64 : 0.78)
   const hiddenUnowned = badge.isHidden && !badge.isOwned
@@ -194,10 +196,10 @@ export const BadgeGalleryCard = memo(function BadgeGalleryCard({ badge, width, a
     <CollectorCardSurface id={badge.id} rarity={badge.rarity} owned={badge.isOwned} variant="compact" width={width} height={height} active={badge.isOwned && active && quality < 2} reduced={reduced} clock={clock}>
       <View style={[styles.galleryContent, compact && { paddingVertical: 3 }]}>
         <BadgeArtwork id={badge.id} imageUrl={hiddenUnowned ? null : badge.imageUrl} rarity={badge.rarity} size={artworkSize} owned={badge.isOwned} mode="gallery" clock={clock} active={active && quality < 2} reduced={reduced} />
-        <Text style={[styles.cardName, compact && { fontSize: 12, paddingHorizontal: 3 }, { color: badge.isOwned ? theme.colors.text : theme.colors.textMuted }]} numberOfLines={1}>{label}</Text>
-        <Text style={[styles.cardRarity, { color: theme.colors.textMuted }]}>{rarityLabel}</Text>
-        {statusLabel && !hiddenUnowned ? <Text style={[styles.cardStatus, { color: badge.isOwned ? theme.colors.success : theme.colors.textMuted }]} numberOfLines={1}>{statusLabel}</Text> : null}
-        {description && !compact && !hiddenUnowned ? <Text style={[styles.cardDescription, { color: theme.colors.textMuted }]} numberOfLines={1}>{description}</Text> : null}
+        <Text style={[styles.cardName, compact && { fontSize: 12, paddingHorizontal: 3 }, { color: badge.isOwned ? cardText : cardMuted }]} numberOfLines={1}>{label}</Text>
+        <Text style={[styles.cardRarity, { color: cardMuted }]}>{rarityLabel}</Text>
+        {statusLabel && !hiddenUnowned ? <Text style={[styles.cardStatus, { color: badge.isOwned ? cardSuccess : cardMuted }]} numberOfLines={1}>{statusLabel}</Text> : null}
+        {description && !compact && !hiddenUnowned ? <Text style={[styles.cardDescription, { color: cardMuted }]} numberOfLines={1}>{description}</Text> : null}
       </View>
     </CollectorCardSurface>
   </Pressable>

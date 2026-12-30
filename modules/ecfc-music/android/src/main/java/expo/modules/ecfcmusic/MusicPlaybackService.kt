@@ -46,7 +46,7 @@ class MusicPlaybackService : MediaSessionService() {
 
   private val noisyReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
-      if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+      if (!cleaned && intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
         if (::tracker.isInitialized) tracker.onPauseOrSeek()
         player.pause()
       }
@@ -144,12 +144,12 @@ class MusicPlaybackService : MediaSessionService() {
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-    if (!isAllowedController(controllerInfo)) return null
+    if (cleaned || !isAllowedController(controllerInfo)) return null
     return if (::mediaSession.isInitialized) mediaSession else null
   }
 
   override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-    super.onUpdateNotification(session, startInForegroundRequired)
+    if (!cleaned) super.onUpdateNotification(session, startInForegroundRequired)
   }
 
   override fun onTaskRemoved(rootIntent: Intent?) {
@@ -171,8 +171,8 @@ class MusicPlaybackService : MediaSessionService() {
         is Operation.Command -> applyCommand(operation.command)
       }
     } catch (error: Exception) {
-      if (::tracker.isInitialized) tracker.onPauseOrSeek()
-      if (::player.isInitialized) player.pause()
+      if (!cleaned && ::tracker.isInitialized) tracker.onPauseOrSeek()
+      if (!cleaned && ::player.isInitialized) runCatching { player.pause() }
       lastError = error.message?.takeIf(String::isNotBlank) ?: "PLAYBACK_REQUEST_FAILED"
       stateStore.playbackError = lastError
     }
@@ -291,18 +291,27 @@ class MusicPlaybackService : MediaSessionService() {
   private fun stopAndRelease(reason: String) {
     if (cleaned) return
     cleaned = true
-    if (::tracker.isInitialized) tracker.stop()
-    if (::player.isInitialized) {
-      player.removeListener(playerListener)
-      player.stop()
-      player.release()
+    // No new controller/poll may acquire a session undergoing teardown.
+    // Finalize accounting while the player and its ownership are still valid.
+    if (instance === this) instance = null
+    if (::tracker.isInitialized) runCatching { tracker.stop() }.onFailure {
+      stateStore.playbackError = "STATS_STORAGE_ERROR"
     }
-    if (::mediaSession.isInitialized) mediaSession.release()
+    // Detach Media3 session/notification listeners before releasing their player.
+    if (::player.isInitialized) runCatching { player.removeListener(playerListener) }
+    if (::mediaSession.isInitialized) {
+      runCatching { removeSession(mediaSession) }
+      runCatching { mediaSession.release() }
+    }
+    if (::player.isInitialized) {
+      runCatching { player.stop() }
+      runCatching { player.release() }
+    }
+    queue = emptyList()
     runCatching { unregisterReceiver(noisyReceiver) }
-    stopForeground(STOP_FOREGROUND_REMOVE)
-    getSystemService(android.app.NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+    runCatching { getSystemService(android.app.NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
     stopSelf()
-    instance = null
   }
 
   private fun dataSourceFactory(): DefaultDataSource.Factory {

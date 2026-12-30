@@ -11,6 +11,16 @@ export function filterBadges(items: Badge[], filter: BadgeFilter) {
   return items.filter((badge) => badge.status === 'NOT_OBTAINED' || badge.status === 'HIDDEN')
 }
 
+/** Only confirmed owned timestamps participate; unowned/hidden rows retain server order. */
+export function sortBadgesByObtainedTime(items: Badge[]) {
+  const stamp = (badge: Badge) => badge.status === 'OBTAINED' && badge.obtainedAt ? Date.parse(badge.obtainedAt) : NaN
+  return [...items].sort((a,b) => {
+    const left = stamp(a), right = stamp(b)
+    if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : 0
+    return Number.isFinite(right) ? right-left : -1
+  })
+}
+
 /** This is display gating only; ownership and wearable policy remain server-controlled. */
 export function canEquipBadge(badge: Badge) {
   return badge.status === 'OBTAINED' && badge.isWearable && badge.isEnabled && !badge.isGrayed

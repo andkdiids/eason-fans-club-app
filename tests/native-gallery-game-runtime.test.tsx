@@ -69,6 +69,10 @@ test('gallery user entry renders compact columns, safe series data, opens same v
   let tree!:Renderer
   await act(async()=>{tree=create(React.createElement(Screen));await Promise.resolve()})
   assert.equal(tree.root.findAllByType('FlatList')[0].props.numColumns,3)
+  assert.equal(tree.root.findAllByType('BadgeImage').length,0)
+  const initialExpand=tree.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='展开勋章系列')
+  assert.ok(initialExpand)
+  await act(()=>press(initialExpand!))
   const seriesRow=tree.root.findAllByType('Pressable').find(n=>String(n.props.accessibilityLabel||'').startsWith('合成系列'))
   assert.ok(seriesRow)
   assert.match(String(seriesRow.props.accessibilityLabel),/尚未集齊/)

@@ -3,14 +3,14 @@ export type MasonryPlacement<T> = { key: string; item: T; column: 0 | 1; top: nu
 export type MasonryBand<T> = { key: string; index: number; height: number; placements: MasonryPlacement<T>[] }
 
 /** Estimates wrapped lines for mixed CJK/Latin text without measuring on scroll. */
-export function estimateMasonryTextLines(text: string, columnWidth: number, fontSize: number, maxLines: number) {
+export function estimateMasonryTextLines(text: string, columnWidth: number, fontSize: number, maxLines: number, firstLineOccupiedWidth = 0) {
   if (!text) return 0
   const width = Math.max(1, columnWidth)
   const units = Array.from(text).reduce((total, character) => {
     const codePoint = character.codePointAt(0) || 0
     return total + (codePoint > 0xff ? 1 : 0.55)
   }, 0)
-  return Math.min(maxLines, Math.max(1, Math.ceil((units * fontSize) / width)))
+  return Math.min(maxLines, Math.max(1, Math.ceil((units * fontSize + Math.max(0, firstLineOccupiedWidth)) / width)))
 }
 
 /** Stable display-only shortest-column placement; source records remain unchanged. */

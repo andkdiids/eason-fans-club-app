@@ -46,7 +46,7 @@ function estimatedCardHeight(post: PlazaDisplayPost, columnWidth: number) {
   const mediaHeight = columnWidth / (hasImage ? plazaPostImageAspectRatio(post) : PLAZA_NORMAL_MEDIA_ASPECT_RATIO)
   const pinLabel = plazaPinLabel(post)
   const pinWidth = pinLabel ? (pinLabel.length * 9 + 14) : 0
-  const titleLines = textCopy.title ? estimateMasonryTextLines(textCopy.title, Math.max(1, columnWidth - 18 - pinWidth), 14, 2) : pinLabel ? 1 : 0
+  const titleLines = textCopy.title ? estimateMasonryTextLines(textCopy.title, Math.max(1, columnWidth - 18), 14, 2, pinWidth) : pinLabel ? 1 : 0
   const topicActivityHeight = post.activity?.type === 'TOPIC_ACTIVITY' ? 45 : 0
   return mediaHeight + topicActivityHeight + (titleLines ? 8 + titleLines * 19 : 0) + 47
 }

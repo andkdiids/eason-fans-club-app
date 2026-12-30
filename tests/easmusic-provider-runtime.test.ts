@@ -23,7 +23,7 @@ function harness() {
     setIdentity: async (owner: string | null) => { owners.push(owner); if (state.ownerId !== owner) state = { ...state, ownerId: owner, trackId: null, queue: [], playing: false } },
     playQueue: async (tracks: any[], index: number) => { queues.push(tracks); state = { ...state, queue: tracks, index, trackId: tracks[index].id, playing: true } },
     updateQueue: async (tracks: any[], index: number) => { state = { ...state, queue: tracks, index } },
-    command: async (command: any) => { commands.push(command); if (command.name === 'pause' || command.name === 'stop') state.playing = false; if (command.name === 'resume') state.playing = true; if (command.name === 'seek') state.position = command.value; if (command.name === 'repeat') state.repeatMode = command.value; if (command.name === 'shuffle') state.shuffle = command.value },
+    command: async (command: any) => { commands.push(command); if (command.name === 'pause' || command.name === 'stop') state.playing = false; if(command.name==='stop')state={...state,trackId:null,queue:[],index:-1,buffering:false}; if (command.name === 'resume') state.playing = true; if (command.name === 'seek') state.position = command.value; if (command.name === 'repeat') state.repeatMode = command.value; if (command.name === 'shuffle') state.shuffle = command.value },
     getState: async () => ({ ...state }), getPendingEvents: async () => [], ackEvents: async () => undefined,
   }
   const apiClient = { getAccessToken: () => 'account-token', getProtectedMediaHeaders: () => ({ 'X-ECFC-Client': 'android' }), get: async (url: string) => {
@@ -140,5 +140,15 @@ test('real Android provider and voice coordinator pause and resume only the same
   const afterSwitch=h.commands.length
   await h.renderer.act(async()=>{await h.coordinator.release(lease)})
   assert.equal(h.commands.length,afterSwitch,'old voice preview cannot resume the previous account')
+  await h.unmount()
+})
+
+test('closing music while metadata is pending cancels the old play and repeated clear leaves the mini-player empty', async () => {
+  const h=harness();await h.mount();h.delayMetadata()
+  let pending:Promise<void>|undefined
+  await h.renderer.act(async()=>{pending=h.player.play(song);await Promise.resolve()})
+  await h.renderer.act(async()=>{h.player.stop();h.player.stop();await Promise.resolve()})
+  await h.renderer.act(async()=>{h.metadataReady();await pending})
+  assert.equal(h.queues.length,0);assert.equal(h.player.current,null);assert.equal(h.player.isPlaying,false)
   await h.unmount()
 })
