@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
 import { getUserFacingErrorMessage } from '@/src/api/client'
-import { BadgeImage } from '@/src/components/BadgeImage'
+import { BadgeDetailImage } from '@/src/components/BadgeDetailImage'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
@@ -85,7 +85,7 @@ export default function BadgeDetailScreen() {
       <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>勋章详情</Text><View style={styles.topSpacer} /></View>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={[styles.hero, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <BadgeImage badge={badge} size={112} />
+          <BadgeDetailImage badge={badge} size={112} />
           <Text style={[styles.name, { color: theme.colors.text }]}>{badge.name}</Text>
           {badge.status === 'OBTAINED' && badge.visibility === 'PUBLIC' && user ? <GlobalShareButton target={{ kind: 'badge', name: badge.name, rarityLabel: getBadgeRarityLabel(badge.rarity), uid: user.uid, ownerName: user.nickname, imageUrl: badge.imageUrl }} accessibilityLabel="分享公开勋章" /> : null}
           <Text style={[styles.status, { color: badge.status === 'OBTAINED' ? theme.colors.success : theme.colors.textMuted }]}>{badgeStatusLabel(badge)}</Text>

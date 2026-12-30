@@ -66,8 +66,8 @@ export default function BadgeSeriesScreen() {
         ListHeaderComponent={header}
         ListEmptyComponent={<Text style={[styles.empty, { color: theme.colors.textMuted }]}>当前系列没有可见成员</Text>}
         ListFooterComponent={<View style={styles.footer}><Text style={[styles.footerText, { color: theme.colors.textMuted }]}>查看系列完成进度与成员可见范围。</Text></View>}
-        ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-        renderItem={({ item }) => <BadgeCard badge={item} onPress={() => router.push({ pathname: '/badges/[badgeId]', params: { badgeId: item.id } })} />}
+        ItemSeparatorComponent={() => <View style={{ height: 5 }} />}
+        renderItem={({ item }) => <BadgeCard compact badge={item} onPress={() => router.push({ pathname: '/badges/[badgeId]', params: { badgeId: item.id } })} />}
       />
     </Screen>
   )
@@ -79,20 +79,20 @@ const styles = StyleSheet.create({
   back: { fontSize: 15, fontWeight: '600' },
   topTitle: { fontSize: 17, fontWeight: '800' },
   topSpacer: { width: 48 },
-  hero: { padding: 18, borderWidth: 1, borderRadius: 4 },
-  name: { fontSize: 23, fontWeight: '800' },
-  description: { marginTop: 6, fontSize: 14, lineHeight: 22 },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 16 },
+  hero: { padding: 12, borderWidth: 1, borderRadius: 8 },
+  name: { fontSize: 19, fontWeight: '800' },
+  description: { marginTop: 4, fontSize: 12, lineHeight: 17 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 },
   stat: { fontSize: 13, fontWeight: '800' },
-  progressTrack: { height: 8, overflow: 'hidden', marginTop: 12, borderRadius: 4 },
+  progressTrack: { height: 4, overflow: 'hidden', marginTop: 7, borderRadius: 2 },
   progressFill: { height: '100%', borderRadius: 4 },
-  reward: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, padding: 12, borderWidth: 1, borderRadius: 4 },
+  reward: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 7, padding: 8, borderWidth: 1, borderRadius: 7 },
   rewardCopy: { flex: 1 },
   rewardLabel: { fontSize: 12, fontWeight: '800' },
   rewardName: { marginTop: 3, fontSize: 15, fontWeight: '800' },
   rewardStatus: { marginTop: 3, fontSize: 12 },
   inlineError: { marginTop: 10, fontSize: 13 },
-  sectionTitle: { marginTop: 20, marginBottom: 9, fontSize: 17, fontWeight: '800' },
+  sectionTitle: { marginTop: 12, marginBottom: 6, fontSize: 16, fontWeight: '800' },
   empty: { paddingVertical: 28, textAlign: 'center', fontSize: 13 },
   footer: { paddingVertical: 16 },
   footerText: { textAlign: 'center', fontSize: 12 },

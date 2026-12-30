@@ -1,5 +1,6 @@
 import type { Badge, BadgeProgress } from '@/src/types/badges'
 import type { AngelGiftVisibleBadge } from '@/src/types/angel-gift'
+import { isBadgeMotionPoster } from './badge-motion-poster'
 
 export type BadgeFilter = 'ALL' | 'OWNED' | 'UNOWNED'
 
@@ -52,6 +53,7 @@ export function badgeGalleryDisplay(badge: Badge): BadgeGalleryDisplay {
       id: badge.id,
       name: concealed ? '未揭晓收藏款' : badge.name,
       imageUrl: concealed ? null : badge.imageUrl,
+      ...(badge.visibility === 'PUBLIC' && badge.isEnabled && !badge.isGrayed && isBadgeMotionPoster(badge.imageUrl) ? { motion: true } : {}),
       rarity: badge.rarity,
       isHidden,
       isOwned,
@@ -61,4 +63,12 @@ export function badgeGalleryDisplay(badge: Badge): BadgeGalleryDisplay {
     description: concealed ? null : badge.description,
     canOpenDetails: isOwned || !isHidden,
   }
+}
+
+/** Series thumbnails are chosen only from public, already returned artwork.
+ * No additional fetch, hidden-name leakage, or fabricated progress.
+ */
+export function seriesPreviewBadge(items: readonly Badge[], seriesId: string): Badge | undefined {
+  const candidates = items.filter((badge) => badge.series?.id === seriesId && badge.visibility === 'PUBLIC' && badge.status !== 'HIDDEN' && badge.imageUrl)
+  return candidates.find((badge) => badge.status === 'OBTAINED') ?? candidates[0]
 }
