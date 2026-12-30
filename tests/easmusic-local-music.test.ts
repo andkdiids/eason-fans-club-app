@@ -45,3 +45,14 @@ test('Android player lifecycle is service-owned and account-bound; backgrounding
   assert.match(screen, /minHeight: 48/)
   assert.doesNotMatch(screen, /upload|multipart|FormData|deleteAsync/)
 })
+
+test('Android system picker exposes exactly the MIME formats accepted by the local importer, including provider WAV aliases',()=>{
+  const base='modules/ecfc-music/android/src/main/java/expo/modules/ecfcmusic/'
+  const picker=readFileSync(base+'AudioPickerContract.kt','utf8')
+  const importer=readFileSync(base+'MusicLibraryImporter.kt','utf8').split('private fun isAcceptedMime')[1].split('else -> false')[0]
+  const accepted=(value:string)=>[...new Set([...value.matchAll(/"((?:audio\/[^"*]+)|application\/ogg)"/g)].map(m=>m[1]))].sort()
+  assert.deepEqual(accepted(picker),accepted(importer))
+  assert.ok(accepted(picker).includes('audio/x-wav'))
+  assert.match(picker,/ACTION_OPEN_DOCUMENT/)
+  assert.match(picker,/FLAG_GRANT_PERSISTABLE_URI_PERMISSION/)
+})
