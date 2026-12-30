@@ -7,6 +7,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { Screen } from '@/src/components/Screen'
+import { HorizontalTabSwipe } from '@/src/components/HorizontalTabSwipe'
 import { formatServerDate } from '@/src/lib/date'
 import { isTopicActivityType, mergeRegistrationPages, topicActivityPostPath } from '@/src/lib/event-center-rules'
 import { useAppTheme } from '@/src/theme'
@@ -105,19 +106,23 @@ export default function EventCenterScreen() {
     router.push({ pathname: '/event-center/[activityId]', params: { activityId: activity.id } })
   }
   const needsLogin = mode === 'mine' && status === 'unauthenticated'
+  const tabIndex = mode === 'all' ? 0 : 1
+  const changeMode = useCallback((next: number) => setMode(next === 0 ? 'all' : 'mine'), [])
   const header = <View>
     <View style={[styles.header, { borderBottomColor: theme.colors.border }]}><Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.back}><Text style={{ color: theme.colors.accent }}>‹ 返回</Text></Pressable><Text style={[styles.headerTitle, { color: theme.colors.text }]}>活动中心</Text><View style={styles.back} /></View>
-    <View style={styles.tabs}>{([['all', '活动'], ['mine', '我的报名']] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: mode === key }} onPress={() => setMode(key)} style={[styles.tab, { borderBottomColor: mode === key ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: mode === key ? theme.colors.accent : theme.colors.textMuted, fontWeight: '600' }}>{label}</Text></Pressable>)}</View>
+    <HorizontalTabSwipe index={tabIndex} count={2} onChange={changeMode}><View style={styles.tabs}>{([['all', '活动'], ['mine', '我的报名']] as const).map(([key, label]) => <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: mode === key }} onPress={() => setMode(key)} style={[styles.tab, { borderBottomColor: mode === key ? theme.colors.accent : theme.colors.border }]}><Text style={{ color: mode === key ? theme.colors.accent : theme.colors.textMuted, fontWeight: '600' }}>{label}</Text></Pressable>)}</View></HorizontalTabSwipe>
     {mode === 'all' ? <View style={styles.filters}>{FILTERS.map(([key, label]) => <Pressable key={key} accessibilityRole="button" accessibilityState={{ selected: filter === key }} onPress={() => setFilter(key)} style={[styles.filter, { backgroundColor: filter === key ? theme.colors.accentSoft : 'transparent' }]}><Text style={{ color: filter === key ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}</View> : null}
     {error ? <View><Text accessibilityRole="alert" style={[styles.inlineError, { color: theme.colors.danger }]}>{error}</Text>{mode === 'mine' && hasMore && list.length > 0 ? <Pressable accessibilityRole="button" disabled={loadingMore} onPress={() => void load(page + 1)} style={{ paddingHorizontal: 16, paddingBottom: 10 }}><Text style={{ color: theme.colors.accent }}>重试未完成的记录</Text></Pressable> : null}</View> : null}
   </View>
 
-  if (needsLogin) return <Screen edges={['top']}><>{header}<View style={styles.center}><Text style={{ color: theme.colors.textMuted }}>登录后查看自己的报名记录</Text><Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={{ color: theme.colors.surface, fontWeight: '700' }}>去登录</Text></Pressable></View></></Screen>
-  if (loading && !list.length) return <Screen edges={['top']}><>{header}<View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取活动…</Text></View></></Screen>
-  if (error && !list.length && !hasMore) return <Screen edges={['top']}><>{header}<ErrorView message={error} onRetry={() => void load(1, true)} /></></Screen>
-
   return <Screen edges={['top']}>
-    <FlatList
+    {header}
+    <HorizontalTabSwipe index={tabIndex} count={2} onChange={changeMode} style={styles.viewport}>
+    {needsLogin ? <View style={styles.center}><Text style={{ color: theme.colors.textMuted }}>登录后查看自己的报名记录</Text><Pressable accessibilityRole="button" onPress={() => router.push('/(auth)/login')} style={[styles.action, { backgroundColor: theme.colors.accent }]}><Text style={{ color: theme.colors.surface, fontWeight: '700' }}>去登录</Text></Pressable></View>
+    : loading && !list.length ? <View style={styles.center}><ActivityIndicator color={theme.colors.accent} /><Text style={{ color: theme.colors.textMuted }}>正在读取活动…</Text></View>
+    : error && !list.length && !hasMore ? <ErrorView message={error} onRetry={() => void load(1, true)} />
+    : <FlatList
+      key={`${mode}:${filter}`}
       data={list}
       keyExtractor={(item) => item.kind === 'activity'
         ? `activity:${item.activity.id}`
@@ -125,7 +130,6 @@ export default function EventCenterScreen() {
           ? `registration:${item.value.registration.id}`
           : `topic-participation:${item.value.activity.id}`}
       contentContainerStyle={styles.list}
-      ListHeaderComponent={header}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(1, true)} tintColor={theme.colors.accent} />}
       onEndReached={() => { if (!loading && !refreshing && !loadingMore && hasMore) void load(page + 1) }}
       onEndReachedThreshold={0.4}
@@ -146,7 +150,8 @@ export default function EventCenterScreen() {
           </View>
         </Pressable>
       }}
-    />
+    />}
+    </HorizontalTabSwipe>
   </Screen>
 }
 
@@ -159,6 +164,7 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', paddingHorizontal: 10, paddingVertical: 6, gap: 4 },
   filter: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 6 },
   inlineError: { paddingHorizontal: 16, paddingVertical: 10, fontSize: 12 },
+  viewport: { flex: 1 },
   list: { paddingBottom: 16 },
   card: { marginHorizontal: 10, marginTop: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden', flexDirection: 'row', alignItems: 'center', padding: 8, gap: 9 },
   cover: { width: 94, height: 74, borderRadius: 5 },

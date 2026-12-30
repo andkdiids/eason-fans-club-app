@@ -75,7 +75,7 @@ test('market category buttons point directly to the native actual avatar-frame m
   assert.match(tabs,/router\.replace\(\{pathname:'\/avatar-frames',params:\{market:'1'\}\}\)/)
   const stickers=read('app/stickers/index.tsx')
   assert.match(stickers,/<MarketCategoryTabs selected="stickers"/)
-  assert.match(stickers,/\{marketHeader\}\s*\{loading/)
+  assert.match(stickers,/\{marketHeader\}\s*\{header\}\s*<HorizontalTabSwipe[^>]*>\s*\{loading/)
   assert.match(stickers,/stickersApi\.list/)
   assert.match(stickers,/stickersApi\.add/)
   const frames=read('app/avatar-frames.tsx')
