@@ -710,7 +710,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const selectWorkType = useCallback((type: ProfileWorkTypeId) => {
     setWorkType(type)
     setSelectedPostCollection(null)
+    // '帖子' is a navigation target, not just the selected work type. Re-selecting
+    // it from a collection or favorites returns directly to the published wall.
+    setPublicGroupOwnerUid(null)
+    setPublicFavoritesOpen(false)
     if (type === 'posts') {
+      setPostSection('published')
       if (content.published.status === 'idle' || content.published.status === 'error') void loadContent('published')
       if (isSelf && (content.drafts.status === 'idle' || content.drafts.status === 'error')) void loadContent('drafts')
     } else if (type === 'salon' && (content.salon.status === 'idle' || content.salon.status === 'error')) {
@@ -1073,7 +1078,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     if (item.key === 'post-row' && item.draft) {
       return <View style={sharedStyles.gridOuter}><View accessibilityLabel="作品档案墙，草稿在首位" style={sharedStyles.gridRow}><View style={sharedStyles.gridCell}><ProfileDraftGridTile draft={item.draft} aspectRatio={item.aspectRatio} onResume={() => router.push('/create-post')} /></View>{item.items.map((tile) => <View key={tile.postId} style={sharedStyles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={item.aspectRatio} onPress={() => openPost(tile.postId)} /></View>)}{item.items.length + 1 < columns ? Array.from({ length: columns - item.items.length - 1 }, (_, index) => <View key={`draft-empty-${index}`} style={sharedStyles.gridCell} />) : null}</View></View>
     }
-    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : openSalon} shareSalon={workType === 'salon'} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
+    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : openSalon} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
     if (item.key === 'empty') return <View style={sharedStyles.compactEmpty}><EmptyView message={item.message} /></View>
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}>{item.key === 'loading-more' ? <ActivityIndicator color={theme.colors.accent} size="small" /> : null}<Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void (item.groupId ? loadGroup(item.groupId, 1, false, item.groupOwnerUid ?? null) : loadContent(item.contentId))} /></View>
