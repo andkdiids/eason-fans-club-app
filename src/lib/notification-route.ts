@@ -13,7 +13,7 @@ export type NotificationRouteResolution = {
     | { pathname: '/shun-master'; params: { record: string; side: 'in' | 'out'; letter?: '1'; captureLetter?: '1' } }
     | { pathname: '/shun-master'; params: { items: '1' } }
     | { pathname: '/notification-web-target'; params: { target: string } }
-    | '/checkin' | '/daily-prescription' | '/badges' | '/avatar-frames' | '/stickers/library'
+    | '/checkin' | '/daily-prescription' | '/badges' | '/avatar-frames' | '/stickers/library' | '/creator-revenue'
     | { pathname: '/clinic/[recordId]'; params: { recordId: string; focus?: string } }
     | { pathname: '/anywhere-door/[postId]'; params: { postId: string; comment?: string } }
     | '/friend-requests'
@@ -132,6 +132,9 @@ export function resolveNotificationRoute(item: AppNotification): NotificationRou
   if (path === '/badges') return { targetKind: 'profile', resolvedRoute: '/badges', route: '/badges' }
   if (path === '/profile/avatar-frames') return { targetKind: 'profile', resolvedRoute: '/avatar-frames', route: '/avatar-frames' }
   if (path === '/profile/stickers') return { targetKind: 'profile', resolvedRoute: '/stickers/library', route: '/stickers/library' }
+  // The salary notification links here. Native revenue always reads the current
+  // authenticated account, never a user or creator id from a notification.
+  if (path === '/studio/revenue' && !url.search && !url.hash) return { targetKind: 'profile', resolvedRoute: '/creator-revenue', route: '/creator-revenue' }
   if (notificationWebUrl(path + url.search + url.hash) && path !== '/shun-master') return webTarget(url, 'web')
   if (path === '/salon/mine') return { targetKind: 'salon', resolvedRoute: path, route: '/salon/mine' }
   const salonPost = path.match(/^\/salon\/([a-zA-Z0-9_-]{1,191})$/)?.[1]

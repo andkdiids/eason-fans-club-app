@@ -44,6 +44,9 @@ test('exact canonical and legacy comment targets from production link contracts,
  assert.equal(notificationWebUrl('https://evil.invalid/checkin?message=x'),null)
  assert.equal(notificationWebUrl('//evil.invalid/shun-master?challenge=abc'),null)
  assert.equal(notificationWebUrl('/unrelated?path=/shun-master?challenge=abc'),null)
+ assert.deepEqual(resolveNotificationRoute(notice({type:'SYSTEM',targetUrl:'/studio/revenue'})).route,'/creator-revenue')
+ assert.deepEqual(resolveNotificationRoute(notice({type:'SYSTEM',targetUrl:null,link:'/studio/revenue'})).route,'/creator-revenue')
+ for(const targetUrl of ['/studio/revenue?creatorId=user-b','/studio/revenue?userId=user-b','/studio/revenue#foreign','/studio/revenue/extra','//evil.invalid/studio/revenue','https://evil.invalid/studio/revenue']) assert.equal(resolveNotificationRoute(notice({type:'SYSTEM',targetUrl})).route,null)
 })
 
 test('compact type labels come from server projections; medical department branding does not replace real users; duplicate copy disappears',()=>{
@@ -79,7 +82,7 @@ test('actual notification feed presses native deep-link, marks after confirmatio
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true})
  const code=ts.transpileModule(readFileSync('app/(tabs)/notifications.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText
  const target=notice({id:'reply1',replyPreview:'实际回复内容',replySourceKind:'post',replyDisabledReason:null,replyTarget:{kind:'post',resourceId:'post1',parentId:'child2'}})
- const system=notice({id:'system1',source:'system',type:'SYSTEM',typeLabel:'系统',actorName:null,actorUid:null,title:'医务部提醒',content:'医务部提醒',link:null,targetUrl:null})
+ const system=notice({id:'system1',source:'system',type:'SYSTEM',typeLabel:'系统',actorName:null,actorUid:null,title:'医务部提醒',content:'医务部提醒',link:'/studio/revenue',targetUrl:'/studio/revenue'})
  const old=notice({id:'old',type:'LIKE',typeLabel:'点赞',title:'旧点赞',content:null,isRead:true})
  const calls:unknown[]=[],marked:string[]=[]
  let resolveMark:()=>void=()=>{}
@@ -124,11 +127,18 @@ test('actual notification feed presses native deep-link, marks after confirmatio
  assert.deepEqual(order(),['notification-row-reply1','notification-row-system1','notification-row-old'])
  await act(async()=>resolveMark())
  assert.deepEqual(order(),['notification-row-system1','notification-row-reply1','notification-row-old'])
+ const salary=find('Pressable').find(node=>typeof node.props.accessibilityLabel==='string'&&node.props.accessibilityLabel==='查看 '+system.title)
+ assert.ok(salary)
+ await act(async()=>salary.props.onPress({timeStamp:2500}))
+ assert.equal(calls.at(-1),'/creator-revenue')
+ assert.deepEqual(marked,['reply1','system1'])
+ await act(async()=>resolveMark())
  const direct=find('Pressable').find(node=>node.findAllByType('Text' as React.ElementType).some(inner=>inner.children.join('')==='直接回复'))
  assert.ok(direct)
  await act(async()=>direct.props.onPress())
  assert.equal(find('NotificationDirectReply').length,1)
- assert.equal(marked.length,1)
+ assert.equal(marked.length,2)
+
  user='user-b'
  await act(async()=>tree.update(element()))
  assert.equal(find('NotificationDirectReply').length,0)
