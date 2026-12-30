@@ -1,4 +1,5 @@
 import type { CloudDraft } from '@/src/types/phase4'
+import { unpackComposerMedia } from '@/src/lib/native-composer-media'
 
 export const DRAFT_BATCH_LIMIT = 50
 export const DRAFT_DELETE_CONFIRMATION = '確定刪除此草稿？刪除後將無法復原。'
@@ -69,7 +70,8 @@ export function readBatchSelection(identities: readonly DraftIdentity[]) {
 
 export function compatibleNativeDraft(draft: CloudDraft) {
   const settings = record(draft.publishSettings)
-  return Boolean(!draft.videoAssetIds?.length && draft.mediaOrder == null && draft.pendingSticker == null &&
+  try { unpackComposerMedia(draft) } catch { return false }
+  return Boolean(draft.pendingSticker == null &&
     !draft.topicNames.length && (draft.publishSettings == null || (settings &&
       (!settings.visibility || settings.visibility === 'PUBLIC') &&
       (settings.mode === 'IMMEDIATE' || settings.mode === 'SCHEDULED') &&

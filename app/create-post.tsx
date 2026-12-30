@@ -6,6 +6,9 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { randomUUID } from 'expo-crypto'
 import { livePhotoApi, withNativeLivePhotoDeadline } from '@/src/api/live-photo'
+import { beginNativeVideoUpload, getNativeVideoUploadPolicy, readNativeVideoStatus } from '@/src/api/post-video-upload'
+import type { VideoUploadPolicy, VideoUploadedState } from '@/src/lib/native-video-upload'
+import { packComposerMedia, unpackComposerMedia, type ComposerVideoFields, type ComposerMediaRef } from '@/src/lib/native-composer-media'
 import { adminCenterApi } from '@/src/api/admin-center'
 import { forumApi } from '@/src/api/forum'
 import { phase4Api } from '@/src/api/phase4'
@@ -35,6 +38,7 @@ import type { CloudDraft, Phase4Board } from '@/src/types/phase4'
 import { useAppTheme } from '@/src/theme'
 
 const MAX_IMAGES = 9
+const MAX_VIDEOS = 3
 const MAX_FILE_SIZE = 20 * 1024 * 1024
 const ANNOUNCEMENT_PERMISSION_QUERY = { mode: 'latest', limit: 8, includeTopics: false } as const
 const EXPIRY_CHOICES = [[null, '不限时'], ['TODAY', '限时今日'], ['HOURS_24', '24 小时'], ['DAYS_3', '3 天'], ['DAYS_7', '7 天']] as const
@@ -53,6 +57,7 @@ type Attachment = {
   fallbackTemporaryUri?: string
   state: 'ready' | 'uploading' | 'uploaded' | 'failed'
   error?: string
+  video?: { requestId: string; assetId?: string; progress?: number; processing?: VideoUploadedState | 'FAILED'; durationMs?: number }
   live?: { requestId: string; videoUri?: string; videoName?: string; assetId?: string; extracted?: { coverUri: string; videoUri: string }; appleIdentifier?: string; normalizedCoverUri?: string; normalizedTemporaryUris?: string[] }
 }
 
@@ -72,20 +77,27 @@ function removeExtractedFiles(extracted?: { coverUri: string; videoUri: string }
 }
 
 function draftAttachments(draft: CloudDraft | null): Attachment[] {
-  return (draft?.imageUrls || []).map((url, index) => ({
-    id: `remote-${index}-${url}`,
-    uri: livePhotoId(url) ? livePhotoUrl(livePhotoId(url)!, 'cover')! : url,
-    name: `image-${index + 1}.webp`,
-    type: 'image/webp',
-    remoteUrl: url,
-    ...(livePhotoId(url) ? { live: { requestId: '', assetId: livePhotoId(url)! } } : {}),
-    state: 'uploaded',
-  }))
+  if(!draft)return []
+  return unpackComposerMedia(draft).map((item,index)=>item.kind==='video'?{
+    id:'video-'+item.id,uri:'',name:'video-'+(index+1)+'.mp4',type:'video/mp4',video:{requestId:'',assetId:item.id},state:'uploaded',
+  }:{
+    id:'remote-'+index+'-'+item.url,uri:livePhotoId(item.url)?livePhotoUrl(livePhotoId(item.url)!,'cover')!:item.url,
+    name:'image-'+(index+1)+'.webp',type:'image/webp',remoteUrl:item.url,
+    ...(livePhotoId(item.url)?{live:{requestId:'',assetId:livePhotoId(item.url)!}}:{}),state:'uploaded',
+  })
 }
-
-function makeDraftPayload(boardId: string, title: string, richContent: RichTextContent, imageUrls: string[],
+function attachmentRef(item:Attachment):ComposerMediaRef|null {
+  if(item.video)return item.video.assetId?{kind:'video',id:item.video.assetId}:null
+  return item.remoteUrl?{kind:'image',url:item.remoteUrl}:null
+}
+function mediaPayload(items:readonly ComposerMediaRef[],videoScope:boolean,orderEnabled:boolean):ComposerVideoFields{
+  const result=packComposerMedia(items,videoScope)
+  if(!orderEnabled&&result.mediaOrder)delete result.mediaOrder
+  return result
+}
+function makeDraftPayload(boardId: string, title: string, richContent: RichTextContent, media: ComposerVideoFields,
   mode: PostPublishMode, scheduledLocal: string, expiryType: PostExpiryType | null): DraftPayload {
-  return { boardId, title, content: richContentToPlainText(richContent), richContent, imageUrls, expiryType,
+  return { boardId, title, content: richContentToPlainText(richContent), richContent, ...media, expiryType,
     publishSettings: { visibility: 'PUBLIC', mode, scheduledLocal: mode === 'SCHEDULED' ? scheduledLocal : '' } }
 }
 
@@ -151,6 +163,11 @@ function CreatePostOwner() {
   const saveRef = useRef<() => Promise<void>>(async () => undefined)
   const uploadForDraftRef = useRef<(item: Attachment) => Promise<string>>(async () => '')
   const activeAttachmentUploads = useRef(new Map<string, Promise<string>>())
+  const videoSessions = useRef(new Map<string, ReturnType<typeof beginNativeVideoUpload>>())
+  const videoPolicy = useRef<VideoUploadPolicy | null>(null)
+  const videoScope = useRef(false), videoOrder = useRef(false)
+  const [videoLimit,setVideoLimit]=useState(MAX_VIDEOS)
+  const pickingMedia=useRef(false)
   const staticLiveNoticeShown = useRef(false)
   const editBaseline = useRef<string | null>(null)
   const removedAttachments = useRef(new Set<string>())
@@ -161,8 +178,13 @@ function CreatePostOwner() {
   useEffect(() => {
     mounted.current = true
     const uploads = uploadingAttachments.current
+    const videoUploads = videoSessions.current
     return () => {
       mounted.current = false
+      for (const [id,session] of videoUploads) {
+        const item=attachmentSnapshot.current.find(row=>row.id===id)
+        if(item?.video?.assetId)session.pause();else void session.cancel().catch(()=>undefined)
+      }
       for (const item of attachmentSnapshot.current) {
         if (!uploads.has(item.id)) {
           removeExtractedFiles(item.live?.extracted)
@@ -192,6 +214,12 @@ function CreatePostOwner() {
   })
 
   const requestBack = () => {
+    if(!editPostId&&attachments.some(item=>item.video&&!item.video.assetId)){
+      Alert.alert('视频尚未完成上传','离开会取消未完成的视频上传，已经保存的内容仍在草稿箱。',[{text:'继续编辑',style:'cancel'},{text:'离开',style:'destructive',onPress:()=>router.back()}]);return
+    }
+    if(!editPostId&&attachments.some(item=>item.video?.assetId&&!draftAcknowledged.current?.videoAssetIds?.includes(item.video.assetId))&&!publishing){
+      void (async()=>{await saveRef.current();if(!mounted.current)return;if(attachmentSnapshot.current.some(item=>item.video?.assetId&&!draftAcknowledged.current?.videoAssetIds?.includes(item.video.assetId)))Alert.alert('视频草稿尚未同步','请稍后保存草稿后再离开。');else router.back()})();return
+    }
     if (!editPostId || editBaseline.current === currentEditSnapshot() || publishing) {
       router.back()
       return
@@ -313,7 +341,10 @@ function CreatePostOwner() {
         const initialTime = typeof settings?.scheduledLocal === 'string' ? settings.scheduledLocal : ''
         const expiry = draft?.expiryType
         const initialExpiry = expiry === 'TODAY' || expiry === 'HOURS_24' || expiry === 'DAYS_3' || expiry === 'DAYS_7' ? expiry : null
-        draftKey.current = draftPayloadKey(makeDraftPayload(initialBoard, initialTitle, initialRich, draft?.imageUrls ?? [], initialMode, initialTime, initialExpiry))
+        videoScope.current=Boolean(draft?.videoAssetIds?.length||draft?.mediaOrder!=null)
+        videoOrder.current=Boolean(draft?.mediaOrder!=null)
+        const restoredRefs=draft?unpackComposerMedia(draft):[]
+        draftKey.current = draftPayloadKey(makeDraftPayload(initialBoard, initialTitle, initialRich, mediaPayload(restoredRefs,videoScope.current,videoOrder.current), initialMode, initialTime, initialExpiry))
         setBoardId(initialBoard)
         setTitle(initialTitle)
         setRichContent(initialRich)
@@ -378,25 +409,27 @@ function CreatePostOwner() {
 
   const saveDraft = useCallback(async () => {
     if (!hydrated.current || !boardId || editPostId || draftBusy.current || blockedRef.current || submitAttempt.current) return
-    const persistedUrls = attachments.flatMap(item => item.remoteUrl ? [item.remoteUrl] : [])
+    const persistedRefs = attachments.map(attachmentRef).filter((ref):ref is ComposerMediaRef=>ref!==null)
     const hasFallback = attachments.some(item => item.staticLiveFallback && !item.remoteUrl)
-    const initial = makeDraftPayload(boardId, title, richContent, persistedUrls, publishMode, scheduledLocal, expiryType)
-    if (!hasFallback && (!shouldPersistPostDraft(initial) || (!saveReplay.hasPending && draftPayloadKey(initial) === draftKey.current))) return
+    const initial = makeDraftPayload(boardId,title,richContent,mediaPayload(persistedRefs,videoScope.current,videoOrder.current),publishMode,scheduledLocal,expiryType)
+    const removingVideo=Boolean(draftAcknowledged.current?.videoAssetIds?.length)&&!initial.videoAssetIds?.length
+    if (!hasFallback && ((!shouldPersistPostDraft(initial)&&!removingVideo) || (!saveReplay.hasPending && draftPayloadKey(initial) === draftKey.current))) return
     draftBusy.current = true
     setSaving(true)
     setNotice(previous => previous === LIVE_PHOTO_STATIC_NOTICE ? previous : null)
-    const generation = sessionGenerationRef.current
+    const generation = sessionGenerationRef.current, apiGeneration=apiClient.getSessionGeneration()
     const ensure = () => {
-      if (!mounted.current || generation !== sessionGenerationRef.current) throw new Error('DRAFT_SESSION_ENDED')
+      if (!mounted.current || generation !== sessionGenerationRef.current || apiGeneration!==apiClient.getSessionGeneration()) throw new Error('DRAFT_SESSION_ENDED')
     }
     try {
-      const imageUrls = (await Promise.all(attachments.map(async item => {
-        if (item.remoteUrl) return item.remoteUrl
-        return item.staticLiveFallback ? await uploadForDraftRef.current(item) : null
-      }))).filter((url): url is string => Boolean(url))
+      const refs = (await Promise.all(attachments.map(async item => {
+        const existing=attachmentRef(item)
+        if(existing)return existing
+        return item.staticLiveFallback ? {kind:'image' as const,url:await uploadForDraftRef.current(item)} : null
+      }))).filter((ref,index):ref is ComposerMediaRef=>ref!==null&&!removedAttachments.current.has(attachments[index].id))
       ensure()
-      const payload = makeDraftPayload(boardId, title, richContent, imageUrls, publishMode, scheduledLocal, expiryType)
-      if (!shouldPersistPostDraft(payload) || (!saveReplay.hasPending && draftPayloadKey(payload) === draftKey.current)) return
+      const payload = makeDraftPayload(boardId,title,richContent,mediaPayload(refs,videoScope.current,videoOrder.current),publishMode,scheduledLocal,expiryType)
+      if ((!shouldPersistPostDraft(payload)&&!removingVideo) || (!saveReplay.hasPending && draftPayloadKey(payload) === draftKey.current)) return
       await saveSnapshot(payload, ensure)
       setNotice(previous => previous === LIVE_PHOTO_STATIC_NOTICE ? previous : '草稿已同步')
     } catch (error) {
@@ -455,6 +488,25 @@ function CreatePostOwner() {
     return () => { app.remove(); clearInterval(timer) }
   }, [editPostId, recheckDraft]))
 
+  useEffect(()=>{
+    let alive=true,busy=false
+    const generation=apiClient.getSessionGeneration()
+    const current=()=>alive&&mounted.current&&generation===apiClient.getSessionGeneration()
+    const refresh=async()=>{
+      if(!current()||busy||AppState.currentState!=='active')return
+      const pending=attachmentSnapshot.current.filter(item=>item.video?.assetId&&item.video.processing!=='READY'&&item.video.processing!=='FAILED')
+      if(!pending.length)return
+      busy=true
+      try{for(const item of pending){if(!current())return;const id=item.video!.assetId!;try{
+        const response=record(await readNativeVideoStatus(id));if(!current()||!response||response.id!==id)continue
+        const state=response.state
+        const processing=state==='READY'?'READY':state==='QUEUED'?'QUEUED':state==='PROCESSING'||state==='FINALIZING'?'PROCESSING':state==='FAILED'||state==='CLEANUP'||state==='CLEANED'?'FAILED':undefined
+        if(processing)setAttachments(rows=>rows.some(row=>row.id===item.id&&row.video?.assetId===id&&row.video.processing!==processing)?rows.map(row=>row.id===item.id&&row.video?.assetId===id?{...row,video:{...row.video,processing}}:row):rows)
+      }catch(error){if(current()&&error instanceof ApiError&&error.status===404)setAttachments(rows=>rows.map(row=>row.id===item.id&&row.video?.assetId===id?{...row,video:{...row.video,processing:'FAILED'}}:row))}}}finally{busy=false}
+    }
+    void refresh();const t=setInterval(()=>void refresh(),5000);return()=>{alive=false;clearInterval(t)}
+  },[sessionGeneration])
+
   useEffect(() => {
     if (!textCardTextEdited) setTextCardText(title)
   }, [textCardTextEdited, title])
@@ -463,13 +515,17 @@ function CreatePostOwner() {
     if (!hydrated.current || !boardId || editPostId || draftBlocked || submitPending) return
     if (saveTimer.current) clearTimeout(saveTimer.current)
     const content = richContentToPlainText(richContent)
-    const imageUrls = attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : [])
-    if (!shouldPersistPostDraft({ title, content, imageUrls })) return
+    const refs=attachments.map(attachmentRef).filter((ref):ref is ComposerMediaRef=>ref!==null)
+    const media=mediaPayload(refs,videoScope.current,videoOrder.current)
+    if (!shouldPersistPostDraft({ title,content,...media })&&!(draftAcknowledged.current?.videoAssetIds?.length&&!media.videoAssetIds?.length)) return
     saveTimer.current = setTimeout(() => { void saveRef.current() }, 1000)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
   }, [attachments, boardId, draftBlocked, editPostId, expiryType, publishMode, richContent, scheduledLocal, submitPending, title])
 
   const pickImages = async () => {
+    if(pickingMedia.current)return
+    pickingMedia.current=true
+    try {
     const apiGeneration = apiClient.getSessionGeneration()
     const isCurrent = () => mounted.current && apiGeneration === apiClient.getSessionGeneration()
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync()
@@ -480,7 +536,7 @@ function CreatePostOwner() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images', 'videos', 'livePhotos'],
       allowsMultipleSelection: true,
-      selectionLimit: Math.max(2, (MAX_IMAGES - attachments.length) * 2),
+      selectionLimit: Math.max(2, (MAX_IMAGES + MAX_VIDEOS - attachments.length) * 2),
       quality: 1,
     })
     if (!isCurrent() || result.canceled) return
@@ -491,38 +547,41 @@ function CreatePostOwner() {
       setErrorMessage('无法读取所选原始照片，请重新选择完整文件')
       return
     }
-    setErrorMessage(selection.unreadable ? '部分图片无法读取，请重新选择未添加的图片' : null)
-    if (selection.unsupported) setNotice('未配对的视频未添加')
-    for (const extra of selection.media.slice(MAX_IMAGES - attachments.length)) {
-      removeExtractedFiles(extra.extracted)
+    setErrorMessage(selection.unreadable ? '部分媒体无法读取，请重新选择。' : null)
+    let policy:VideoUploadPolicy|null=null
+    let rejected=selection.unsupported?['不支持的媒体格式']:[]
+    if(selection.media.some(item=>item.kind==='video')&&!editPostId){
+      try {policy=videoPolicy.current??await getNativeVideoUploadPolicy();if(!isCurrent())return;videoPolicy.current=policy;if(policy.enabled&&videoOrder.current&&!policy.mediaOrderEnabled){rejected.push('当前视频排序暂不可用，请保留既有草稿或改用网页。');policy=null}else if(policy?.enabled){setVideoLimit(Math.min(MAX_VIDEOS,policy.maxCount!))}}
+      catch{if(!isCurrent())return;rejected.push('暂时无法读取视频上传规则，请稍后重试。')}
     }
-    const next = selection.media.slice(0, MAX_IMAGES - attachments.length).map(({ asset, kind, size, video, extracted, requestId, appleIdentifier, staticFallback }, index) => {
-      const type = resolveImageMimeType(asset.mimeType, asset.uri)
-      return {
-        id: `${Date.now()}-${index}-${asset.uri}`,
-        uri: extracted?.coverUri || asset.uri,
-        name: resolveImageFilename(asset.fileName, asset.uri, type),
-        type,
-        size,
-        width: asset.width,
-        height: asset.height,
-        ...(staticFallback ? { staticLiveFallback: true } : {}),
-        ...(kind === 'live-photo' ? { live: { requestId, videoUri: extracted?.videoUri || video?.uri, videoName: video?.fileName || 'paired.mp4', extracted, appleIdentifier } } : {}),
-        state: size > MAX_FILE_SIZE ? 'failed' as const : 'ready' as const,
-        error: size > MAX_FILE_SIZE ? '图片及动态资源超过 20MB' : undefined,
+    let images=attachments.filter(a=>!a.video).length,videos=attachments.filter(a=>a.video).length
+    const next:Attachment[]=[]
+    for(const {asset,kind,size,video,extracted,requestId,appleIdentifier,staticFallback} of selection.media){
+      if(kind==='video'){
+        if(editPostId||!policy?.enabled){rejected.push(editPostId?'编辑现有帖子暂不支持添加普通视频':'普通视频上传暂不可用');continue}
+        if(videos>=Math.min(MAX_VIDEOS,policy.maxCount!)){rejected.push('视频数量已达上限');continue}
+        if(size>policy.maxBytes!){rejected.push('视频文件超过允许大小');continue}
+        if(policy.maxDurationSeconds!==null&&typeof asset.duration==='number'&&asset.duration>policy.maxDurationSeconds*1000){rejected.push('视频超过 '+policy.maxDurationSeconds+' 秒，请选择更短的视频');continue}
+        videoScope.current=true;videoOrder.current=policy.mediaOrderEnabled;videos++;next.push({id:'video-local-'+requestId,uri:asset.uri,name:asset.fileName||'video.mp4',type:asset.mimeType||'video/mp4',size,width:asset.width,height:asset.height,video:{requestId,progress:0,durationMs:asset.duration??undefined},state:'ready'})
+        continue
       }
-    })
-    setAttachments((current) => [...current, ...next])
-    // A downgraded selection is still usable immediately, like a normal image.
-    // Upload only its still in the background so a normal draft can retain it.
-    for (const item of next) {
-      if (item.staticLiveFallback && item.state === 'ready') void uploadOne(item).catch(() => undefined)
+      if(images>=MAX_IMAGES){removeExtractedFiles(extracted);rejected.push('图片数量已达上限');continue}
+      images++
+      const type=resolveImageMimeType(asset.mimeType,asset.uri)
+      next.push({id:Date.now()+'-'+images+'-'+asset.uri,uri:extracted?.coverUri||asset.uri,name:resolveImageFilename(asset.fileName,asset.uri,type),type,size,width:asset.width,height:asset.height,
+        ...(staticFallback?{staticLiveFallback:true}:{}),...(kind==='live-photo'?{live:{requestId,videoUri:extracted?.videoUri||video?.uri,videoName:video?.fileName||'paired.mp4',extracted,appleIdentifier}}:{}),
+        state:size>MAX_FILE_SIZE?'failed':'ready',error:size>MAX_FILE_SIZE?'图片与动态资源超过 20MB':undefined})
     }
+    if(rejected.length)setNotice([...new Set(rejected)].join('；'))
+    setAttachments(current=>{const all=[...current,...next];return videoScope.current&&!videoOrder.current?[...all.filter(a=>!a.video),...all.filter(a=>a.video)]:all})
+    for(const item of next){if(item.video)void uploadVideo(item).catch(()=>undefined);else if(item.staticLiveFallback&&item.state==='ready')void uploadOne(item).catch(()=>undefined)}
+    } finally {pickingMedia.current=false}
   }
 
   const removeImage = (id: string) => {
     const target = attachments.find((item) => item.id === id)
     removedAttachments.current.add(id)
+    if(target?.video){const session=videoSessions.current.get(id);if(session&&!target.video.assetId)void session.cancel().catch(()=>undefined);videoSessions.current.delete(id)}
     if (target?.remoteUrl) setRichContent((current) => removeRichTextImage(current, target.remoteUrl!))
     if (target?.live?.assetId && !target.remoteMediaId) void livePhotoApi.cancel(target.live.assetId).catch(() => undefined)
     if (target && !uploadingAttachments.current.has(id)) {
@@ -533,7 +592,21 @@ function CreatePostOwner() {
     setAttachments((current) => current.filter((item) => item.id !== id))
   }
 
+  const uploadVideo = async (item:Attachment):Promise<string> => {
+    if(!item.video)throw Error('VIDEO_UPLOAD_INVALID_SOURCE')
+    if(item.video.assetId){if(item.video.processing==='FAILED')throw Error('视频处理失败，请移除后重新选择');return item.video.assetId}
+    const apiGeneration=apiClient.getSessionGeneration(),generation=sessionGenerationRef.current
+    const ownerCurrent=()=>apiGeneration===apiClient.getSessionGeneration()&&generation===sessionGenerationRef.current
+    const active=()=>mounted.current&&ownerCurrent()&&!removedAttachments.current.has(item.id)
+    if(!active())throw Error('VIDEO_UPLOAD_CANCELLED')
+    let session=videoSessions.current.get(item.id)
+    if(!session){session=beginNativeVideoUpload(item.uri,item.video.requestId,ownerCurrent,(sent,total)=>{if(active())setAttachments(rows=>rows.map(row=>row.id===item.id&&row.video?{...row,video:{...row.video,progress:Math.round(sent*100/total)}}:row))});videoSessions.current.set(item.id,session)}
+    setAttachments(rows=>rows.map(row=>row.id===item.id?{...row,state:'uploading',error:undefined}:row))
+    try{const received=await session.start();if(!active())throw Error('VIDEO_UPLOAD_CANCELLED');setAttachments(rows=>rows.map(row=>row.id===item.id&&row.video?{...row,state:'uploaded',video:{...row.video,assetId:received.id,processing:received.state,progress:100}}:row));return received.id}
+    catch(error){if(active())setAttachments(rows=>rows.map(row=>row.id===item.id?{...row,state:'failed',error:getUserFacingErrorMessage(error,'视频上传失败，请重试')}:row));throw error}
+  }
   const uploadOne = (item: Attachment) => {
+    if(item.video)return Promise.reject(Error('VIDEO_NOT_IMAGE'))
     if (item.remoteUrl) return Promise.resolve(item.remoteUrl)
     const pending = activeAttachmentUploads.current.get(item.id)
     if (pending) return pending
@@ -661,7 +734,7 @@ function CreatePostOwner() {
     const generation = sessionGenerationRef.current
     setErrorMessage(null)
     try {
-      await uploadOne(item)
+      if(item.video)await uploadVideo(item);else await uploadOne(item)
       // The upload path shows the fallback notice itself; do not override it with a dynamic-success message.
     } catch (error) {
       if (mounted.current && generation === sessionGenerationRef.current) {
@@ -673,7 +746,7 @@ function CreatePostOwner() {
   const pickRichImage = async () => {
     const apiGeneration = apiClient.getSessionGeneration()
     const isCurrent = () => mounted.current && apiGeneration === apiClient.getSessionGeneration()
-    if (attachments.length >= MAX_IMAGES) {
+    if (attachments.filter(item=>!item.video).length >= MAX_IMAGES) {
       setErrorMessage(`最多添加 ${MAX_IMAGES} 张图片`)
       return null
     }
@@ -712,7 +785,7 @@ function CreatePostOwner() {
 
   const addAndUploadTextCard = async (uri: string, filename: string) => {
     const existingTextCard = attachments.find((item) => item.name.startsWith('ecfc-text-card-v1-'))
-    const nonTextCardCount = attachments.filter((item) => !item.name.startsWith('ecfc-text-card-v1-')).length
+    const nonTextCardCount = attachments.filter((item) => !item.video && !item.name.startsWith('ecfc-text-card-v1-')).length
     if (!existingTextCard && nonTextCardCount >= MAX_IMAGES) throw new ApiError(400, 'TOO_MANY_IMAGES', '图片数量已达上限，请先移除一张图片')
     const attachment: Attachment = {
       id: `text-card-${randomUUID()}`,
@@ -755,9 +828,9 @@ function CreatePostOwner() {
     draftBusy.current = true
     if (saveTimer.current) clearTimeout(saveTimer.current)
     setPublishing(true)
-    const generation = sessionGenerationRef.current
+    const generation = sessionGenerationRef.current, apiGeneration=apiClient.getSessionGeneration()
     const ensureCurrentSubmission = () => {
-      if (!mounted.current || generation !== sessionGenerationRef.current) throw new Error('Publishing session ended')
+      if (!mounted.current || generation !== sessionGenerationRef.current || apiGeneration!==apiClient.getSessionGeneration()) throw new Error('Publishing session ended')
     }
     const ensureAttachment = (item: Attachment) => {
       ensureCurrentSubmission()
@@ -783,20 +856,21 @@ function CreatePostOwner() {
       }
       let attempt = priorAttempt
       if (!attempt) {
-        const urls: string[] = []
+        const refs:ComposerMediaRef[]=[]
         for (const item of attachments) {
           ensureAttachment(item)
-          urls.push(await uploadOne(item))
+          refs.push(item.video?{kind:'video',id:await uploadVideo(item)}:{kind:'image',url:await uploadOne(item)})
           ensureAttachment(item)
         }
+        const media=mediaPayload(refs,videoScope.current,videoOrder.current)
         ensureCurrentSubmission()
         const protocol = draftProtocol.current
         if (!protocol) throw new Error('DRAFT_SYNC_UNAVAILABLE')
-        const snapshot = makeDraftPayload(boardId, cleanTitle, richContent, urls, publishMode, scheduledLocal, expiryType)
+        const snapshot = makeDraftPayload(boardId,cleanTitle,richContent,media,publishMode,scheduledLocal,expiryType)
         const draft = await saveSnapshot(snapshot, ensureCurrentSubmission)
         const scheduleFields = postPublishModePayload(publishMode, scheduledLocal, expiryType, canScheduleNextDay)
         attempt = { createKey: randomUUID().toLowerCase(), protocol, draft,
-          payload: { boardId, title: cleanTitle, content: cleanContent, richContent, imageUrls: urls, ...scheduleFields } }
+          payload: { boardId, title: cleanTitle, content: cleanContent, richContent, ...media, ...scheduleFields } }
         submitAttempt.current = attempt
         setSubmitPending(true)
       }
@@ -873,10 +947,11 @@ function CreatePostOwner() {
     onRetryUpload={retryTextCardUpload}
   />
 
-  const hasDraftContent = attachments.some(item => item.staticLiveFallback && !item.remoteUrl) || shouldPersistPostDraft({
+  const hasDraftContent = Boolean(draftAcknowledged.current?.videoAssetIds?.length) || attachments.some(item => item.staticLiveFallback && !item.remoteUrl) || shouldPersistPostDraft({
     title,
     content: richContentToPlainText(richContent),
     imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
+    videoAssetIds: attachments.flatMap(item=>item.video?.assetId?[item.video.assetId]:[]),
   })
 
   const hasTextCard = attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-'))
@@ -901,22 +976,22 @@ function CreatePostOwner() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
         <ScrollView pointerEvents={publishing || submitPending ? 'none' : undefined} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>图片 <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{attachments.length}/{MAX_IMAGES}</Text></Text>
-            <Pressable accessibilityRole="button" disabled={controlsDisabled || (attachments.length >= MAX_IMAGES && !hasTextCard)} onPress={() => { if (!textCardText.trim()) setTextCardText(title); setTextCardEditorOpen(true) }} style={styles.headerControl}><Text style={[styles.action, { color: attachments.length >= MAX_IMAGES && !hasTextCard ? theme.colors.textMuted : theme.colors.accent }]}>{hasTextCard ? '编辑文字卡片' : '文字卡片'}</Text></Pressable>
+            <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>图片 <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{attachments.filter(item=>!item.video).length}/{MAX_IMAGES} · 视频 {attachments.filter(item=>item.video).length}/{videoLimit}</Text></Text>
+            <Pressable accessibilityRole="button" disabled={controlsDisabled || (attachments.filter(item=>!item.video).length >= MAX_IMAGES && !hasTextCard)} onPress={() => { if (!textCardText.trim()) setTextCardText(title); setTextCardEditorOpen(true) }} style={styles.headerControl}><Text style={[styles.action, { color: attachments.filter(item=>!item.video).length >= MAX_IMAGES && !hasTextCard ? theme.colors.textMuted : theme.colors.accent }]}>{hasTextCard ? '编辑文字卡片' : '文字卡片'}</Text></Pressable>
           </View>
           <ScrollView testID="native-composer-media-strip" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.imageStrip} keyboardShouldPersistTaps="handled">
-            {attachments.map((item) => <View key={item.id} style={styles.imageCell}>
-              <Image source={[{ uri: resolveMediaUrl(item.uri) || item.uri,
+            {(videoScope.current&&!videoOrder.current?[...attachments.filter(item=>!item.video),...attachments.filter(item=>item.video)]:attachments).map((item) => <View key={item.id} style={styles.imageCell}>
+              {item.video?<View testID="native-composer-video" style={[styles.preview,{backgroundColor:theme.colors.surfaceMuted,alignItems:'center',justifyContent:'center'}]}><Text style={{fontSize:24,color:theme.colors.accent}}>▶</Text><Text style={{fontSize:11,color:theme.colors.textMuted}}>{item.video.processing==='FAILED'?'处理失败':item.video.processing==='READY'?'视频':item.video.assetId?'处理中':item.state==='uploading'?`${item.video.progress??0}%`:'视频'}</Text></View>:<Image source={[{ uri: resolveMediaUrl(item.uri) || item.uri,
                 ...(item.live?.assetId && livePhotoId(item.uri) === item.live.assetId ? { headers: {
                   ...apiClient.getProtectedMediaHeaders(),
                   ...(apiClient.getAccessToken() ? { Authorization: `Bearer ${apiClient.getAccessToken()}` } : {}),
-                } } : {}) }]} resizeMode="cover" style={[styles.preview, { backgroundColor: theme.colors.surfaceMuted }]} />
+                } } : {}) }]} resizeMode="cover" style={[styles.preview, { backgroundColor: theme.colors.surfaceMuted }]} />}
               {item.live ? <View style={{ position: 'absolute', top: 4, left: 4, borderRadius: 8, backgroundColor: '#111b', padding: 4 }}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>LIVE</Text></View> : null}
-              <Pressable accessibilityRole="button" accessibilityLabel="移除图片" onPress={() => removeImage(item.id)} style={[styles.remove, { backgroundColor: theme.colors.danger }]}><Text style={styles.removeText}>×</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={item.video?"移除视频":"移除图片"} onPress={() => removeImage(item.id)} style={[styles.remove, { backgroundColor: theme.colors.danger }]}><Text style={styles.removeText}>×</Text></Pressable>
               {item.state === 'uploading' ? <View style={styles.imageOverlay}><ActivityIndicator color="#fff" /></View> : null}
-              {item.state === 'failed' ? <Pressable accessibilityRole="button" accessibilityLabel="重试图片上传" onPress={() => void retryUpload(item)} style={[styles.retry, { backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.danger, fontSize: 12 }}>重试</Text></Pressable> : null}
+              {item.state === 'failed' ? <Pressable accessibilityRole="button" accessibilityLabel={item.video?"重试视频上传":"重试图片上传"} onPress={() => void retryUpload(item)} style={[styles.retry, { backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.danger, fontSize: 12 }}>重试</Text></Pressable> : null}
             </View>)}
-            {attachments.length < MAX_IMAGES ? <Pressable accessibilityRole="button" accessibilityLabel="从相册选择图片" disabled={controlsDisabled} onPress={() => void pickImages()} style={[styles.imageCell, styles.addMedia, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.accent, fontSize: 27, lineHeight: 30 }}>＋</Text><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>从相册选择</Text></Pressable> : null}
+            {(attachments.filter(item=>!item.video).length < MAX_IMAGES||(!editPostId&&attachments.filter(item=>item.video).length<videoLimit)) ? <Pressable accessibilityRole="button" accessibilityLabel="从相册选择图片或视频" disabled={controlsDisabled} onPress={() => void pickImages()} style={[styles.imageCell, styles.addMedia, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.accent, fontSize: 27, lineHeight: 30 }}>＋</Text><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>从相册选择</Text></Pressable> : null}
           </ScrollView>
           <View style={[styles.writingSection, { borderColor: theme.colors.border }]}>
             <TextInput testID="native-composer-title" accessibilityLabel="标题" editable={!controlsDisabled} maxLength={120} onChangeText={setTitle} placeholder="添加标题" placeholderTextColor={theme.colors.textMuted} style={[styles.titleInput, { color: theme.colors.text, borderColor: theme.colors.border }]} value={title} />

@@ -129,7 +129,7 @@ test('preview and 1080x1317 PNG export share one canvas and existing upload pipe
   assert.match(create, /phase4Api\.uploadContentImage\(form\)/)
   assert.match(create, /new File\(item\.uri\)/)
   assert.match(create, /type: 'image\/png'/)
-  assert.match(create, /imageUrls: urls/)
+  assert.match(create, /mediaPayload\(refs,videoScope\.current,videoOrder\.current\)/)
   assert.doesNotMatch(create, /generatedTextCard:\s*true|textCardText\s*:/)
 })
 

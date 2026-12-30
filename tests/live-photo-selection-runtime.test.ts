@@ -69,6 +69,10 @@ test('selection preserves mixed media order, keeps readable stills when paired m
   assert.deepEqual(files.get(result.media[1].extracted!.coverUri), heicStill)
   assert.deepEqual(files.get(result.media[1].extracted!.videoUri), mp4)
 
+  const standalone=module.exports.classifyPostSelection([{uri:'paired.mov',mimeType:'video/quicktime',type:'video'}])
+  assert.equal(standalone.media.length,1)
+  assert.equal(standalone.media[0].kind,'video')
+
   const paired = module.exports.classifyPostSelection([
     { ...asset('missing.jpg', 'image/jpeg'), type: 'livePhoto' },
     { uri: 'paired.mov', mimeType: 'video/quicktime', type: 'video' },

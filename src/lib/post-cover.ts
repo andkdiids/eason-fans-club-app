@@ -18,6 +18,14 @@ export function protectedPostCover(value: string | null | undefined, base = env.
   } catch { return null }
 }
 
+/** Ordinary video playback uses the authoritative protected cover identity,
+ * never an unrelated video URL supplied by an untrusted response. */
+export function ordinaryPostVideoUrl(cover: string | null | undefined, base=env.apiBaseUrl) {
+  const ref=protectedPostCover(cover,base)
+  if(!ref||ref.kind!=='post-video'||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ref.id))return null
+  return new URL('/api/media/post-video/'+ref.id+'/video',ref.url).toString()
+}
+
 export function staticPostCover(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null
   const raw = value.trim()

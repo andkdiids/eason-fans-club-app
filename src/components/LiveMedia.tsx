@@ -6,7 +6,7 @@ import { apiClient } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { livePhotoId, livePhotoUrl } from '@/src/lib/live-media'
 import { resolveMediaUrl } from '@/src/lib/media-url'
-import { scopedPostCoverSource } from '@/src/lib/post-cover'
+import { ordinaryPostVideoUrl, scopedPostCoverSource } from '@/src/lib/post-cover'
 
 const listeners = new Set<() => void>()
 
@@ -14,10 +14,11 @@ export function stopLiveMedia() {
   for (const close of listeners) close()
 }
 
-function Clip({ uri, headers, muted, onEnd, onError }: {
+function Clip({ uri, headers, muted, ordinary, onEnd, onError }: {
   uri: string
   headers?: Record<string, string>
   muted: boolean
+  ordinary: boolean
   onEnd: () => void
   onError: () => void
 }) {
@@ -25,7 +26,7 @@ function Clip({ uri, headers, muted, onEnd, onError }: {
   const player = useVideoPlayer({ uri, headers }, instance => {
     instance.loop = false
     instance.muted = muted
-    instance.audioMixingMode = 'mixWithOthers'
+    instance.audioMixingMode = ordinary?'doNotMix':'mixWithOthers'
     instance.staysActiveInBackground = false
     instance.play()
   })
@@ -42,7 +43,7 @@ function Clip({ uri, headers, muted, onEnd, onError }: {
     // already-released shared object on Android.
     return () => { ended.remove(); status.remove() }
   }, [onEnd, onError, player])
-  return <VideoView player={player} nativeControls={false} contentFit="contain" surfaceType="textureView"
+  return <VideoView player={player} nativeControls={ordinary} contentFit="contain" surfaceType="textureView"
     onFirstFrameRender={() => setFirstFrame(true)} style={[StyleSheet.absoluteFill, { opacity: firstFrame ? 1 : 0 }]} />
 }
 
@@ -70,10 +71,14 @@ export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress
   // asset merely because a response included an unrelated video URL.
   const id = livePhotoId(cover)
   const imageUri = id ? livePhotoUrl(id, 'cover') : resolveMediaUrl(cover)
-  const videoUri = id ? livePhotoUrl(id, 'video') : null
-  const token = id ? apiClient.getAccessToken() : null
-  const headers = id ? { ...apiClient.getProtectedMediaHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } : undefined
-  const coverSource = scopedPostCoverSource(imageUri, sessionGeneration, token, id ? apiClient.getProtectedMediaHeaders() : {})
+  const ordinaryUri=ordinaryPostVideoUrl(cover)
+  const ordinary=Boolean(ordinaryUri)
+  const videoUri = id ? livePhotoUrl(id, 'video') : ordinaryUri
+  const protectedMedia=Boolean(id||ordinaryUri)
+  const token = protectedMedia ? apiClient.getAccessToken() : null
+  const mediaHeaders=protectedMedia?apiClient.getProtectedMediaHeaders():{}
+  const headers = protectedMedia ? { ...mediaHeaders, ...(token ? { Authorization: `Bearer ${token}` } : {}) } : undefined
+  const coverSource = scopedPostCoverSource(imageUri, sessionGeneration, token, mediaHeaders)
   const stop = useCallback(() => { setPlaying(false); callbacks.current.onPlaybackChange?.(false) }, [])
   const mutedRef = useRef(muted)
   useLayoutEffect(() => { mutedRef.current = muted }, [muted])
@@ -111,11 +116,11 @@ export function LiveMedia({ cover, video, style, imageStyle, onOpen, onLongPress
       onLoad={({ nativeEvent: { source } }) => { if (source.width > 0 && source.height > 0) onSize?.(source.width, source.height) }}
       style={[StyleSheet.absoluteFill, imageStyle]} /> :
       <View style={styles.fallback}><Text style={styles.message}>图片加载失败</Text></View>}
-    {playing && videoUri ? <Clip uri={videoUri} headers={headers} muted={muted} onEnd={end} onError={fail} /> : null}
-    <Pressable accessibilityRole={onOpen ? 'button' : undefined} accessibilityLabel={onOpen ? '查看帖子原图' : '播放动态照片'}
-      onPress={onOpen} onLongPress={onLongPress || (videoUri ? play : undefined)} delayLongPress={350} style={StyleSheet.absoluteFill} />
-    {videoUri ? <Pressable accessibilityRole="button" accessibilityLabel="播放动态照片" onPress={play} style={styles.badge}><Text style={styles.badgeText}>LIVE</Text></Pressable> : null}
-    {playing ? <Pressable accessibilityRole="button" accessibilityLabel={muted ? '开启声音' : '静音'} onPress={() => setMuted(value => !value)} style={styles.sound}><Text style={styles.badgeText}>{muted ? '开启声音' : '静音'}</Text></Pressable> : null}
+    {playing && videoUri ? <Clip uri={videoUri} headers={headers} muted={muted} ordinary={ordinary} onEnd={end} onError={fail} /> : null}
+    {!(ordinary&&playing)?<Pressable accessibilityRole={onOpen ? 'button' : undefined} accessibilityLabel={onOpen ? '查看帖子原图' : '播放动态照片'}
+      onPress={onOpen||(ordinary?play:undefined)} onLongPress={onLongPress || (videoUri ? play : undefined)} delayLongPress={350} style={StyleSheet.absoluteFill} />:null}
+    {videoUri&&(!ordinary||!playing) ? <Pressable accessibilityRole="button" accessibilityLabel={ordinary?"播放视频":"播放动态照片"} onPress={play} style={styles.badge}><Text style={styles.badgeText}>{ordinary?'▶ 视频':'LIVE'}</Text></Pressable> : null}
+    {playing&&!ordinary ? <Pressable accessibilityRole="button" accessibilityLabel={muted ? '开启声音' : '静音'} onPress={() => setMuted(value => !value)} style={styles.sound}><Text style={styles.badgeText}>{muted ? '开启声音' : '静音'}</Text></Pressable> : null}
     {videoFailed ? <View pointerEvents="none" style={styles.error}><Text style={styles.badgeText}>动态画面加载失败，请重试</Text></View> : null}
   </View>
 }

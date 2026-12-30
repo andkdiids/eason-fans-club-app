@@ -29,7 +29,7 @@ function composerFixture() {
     source.slice(start, end) + '</Screen>)}\nexports.Fixture=Fixture;'
   const js = ts.transpileModule(raw, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText
   const calls: string[] = []
-  const attachments = [{ id: 'live-1', name: 'photo.heic', uri: 'mock-cover', live: { assetId: 'asset-1' }, state: 'uploaded' }]
+  const attachments = [{ id: 'live-1', name: 'photo.heic', uri: 'mock-cover', live: { assetId: 'asset-1' }, state: 'uploaded' }, {id:'video-qa',uri:'',name:'video.mp4',video:{assetId:'fixture',processing:'READY'},state:'uploaded'}]
   const fake = Object.fromEntries(['Screen', 'View', 'Pressable', 'Text', 'ScrollView', 'KeyboardAvoidingView', 'Image', 'TextInput', 'PostRichTextEditor', 'ActivityIndicator'].map(name => [name, name]))
   const exports: { Fixture?: React.ComponentType<{ publishBlockedTest?: boolean; submitPending?: boolean }> } = {}
   runInNewContext(js, {
@@ -37,7 +37,7 @@ function composerFixture() {
     exports, require: (id: string) => { assert.equal(id, 'react/jsx-runtime'); return require(id) },
     styles, useState: React.useState,
     theme: { colors: { text: '#222', textMuted: '#666', border: '#ccc', accent: '#268', accentSoft: '#def', surface: '#fff', surfaceMuted: '#ddd' } },
-    MAX_IMAGES: 9, attachments,
+    MAX_IMAGES: 9, videoLimit:3, videoScope:{current:false},videoOrder:{current:false},attachments,
     errorMessage: null, notice: null, hasDraftContent: true, editPostId: undefined,
     requestBack() {}, router: { push: (path: string) => calls.push(path) },
     publish: () => calls.push('publish'), saveDraft: () => calls.push('save'),
@@ -64,6 +64,8 @@ test('composer actual render has a persistent header publish action and media fi
     await act(() => { (node.props.onPress as () => void)() })
   }
   assert.ok(find('native-composer-publish'))
+  assert.ok(find('native-composer-video'))
+  assert.equal(find('native-composer-video').findAllByType('Image').length,0)
   const nativeScroll = view.root.findAllByType('ScrollView')[0]
   assert.equal(nativeScroll.findAll(node => node.props.testID === 'native-composer-publish').length, 0)
   const scrollNodes = nativeScroll.findAll(node => ['native-composer-media-strip', 'native-composer-title'].includes(String(node.props.testID)))
