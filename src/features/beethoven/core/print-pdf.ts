@@ -2,6 +2,7 @@ import { calculateMaterialList, splitIntoBoards } from './grid'
 import type { BeadPatternGrid } from './types'
 // qrcode is the same existing lockfile dependency used by react-native-qrcode-svg.
 // Core only (no DOM or image renderer).
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- shared locked QR core has no TypeScript declaration
 const qrCore=require('qrcode/lib/core/qrcode') as {create(value:string,options:{errorCorrectionLevel:string}):{modules:{size:number;data:Uint8Array}}}
 const WIDTH=595,HEIGHT=842
 const n=(x:number)=>x.toFixed(2)

@@ -24,9 +24,9 @@ function Pattern({data}:{data:BeadProjectData}){
 export default function Project(){
  const {projectId}=useLocalSearchParams<{projectId:string}>(),{colors}=useAppTheme(),{current,scope}=useStudioFence()
  const [project,setProject]=useState<StudioPublicProject|null>(null),[data,setData]=useState<BeadProjectData|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[retry,setRetry]=useState(0),[busy,setBusy]=useState(false),[creator,setCreator]=useState(false),locked=useRef(false),recorded=useRef('')
+ const [visual,setVisual]=useState<'physical'|'pattern'>('pattern')
  useFocusEffect(useCallback(()=>{let active=true;setLoading(true);setError('');setProject(null);setData(null);if(typeof projectId!=='string'){setLoading(false);setError('作品不存在');return}void studioCommunityApi.detail(projectId).then(v=>{if(active&&current()){setProject(v.project);setData(v.data);setVisual(v.project.physicalCoverImage?"physical":"pattern");if(recorded.current!==projectId){recorded.current=projectId;void profileApi.recordView('BEETHOVEN',projectId).catch(()=>undefined)}}}).catch(e=>{if(active&&current())setError(getUserFacingErrorMessage(e,'作品暂不可查看'))}).finally(()=>{if(active&&current())setLoading(false)});return()=>{active=false}},[projectId,retry,current]))
  const [materials,setMaterials]=useState(false)
- const [visual,setVisual]=useState<'physical'|'pattern'>('pattern')
  const materialList=useMemo(()=>data?calculateMaterialList(data.pattern):null,[data])
  const run=async(work:()=>Promise<void>)=>{if(locked.current||!current())return;locked.current=true;setBusy(true);try{await work()}catch(e){if(current())Alert.alert('操作失败',getUserFacingErrorMessage(e,'稍后重试。'))}finally{locked.current=false;if(current())setBusy(false)}}
  const interact=(kind:'like'|'favorite')=>{if(!project)return;void run(async()=>{const result=await studioCommunityApi.interact(project.id,kind,kind==='like'?!project.isLiked:!project.isFavorited);if(result.ok!==true)throw Error('操作结果未确认');if(current())setProject(p=>p?.id===project.id?{...p,...result}:p)})}
