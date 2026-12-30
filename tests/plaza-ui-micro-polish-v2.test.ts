@@ -9,7 +9,7 @@ test('Plaza masonry keeps the canonical post title after the preview and estimat
   const feed = read('src', 'components', 'PlazaMasonryFeed.tsx')
 
   assert.match(card, /const textCopy = plazaTextCardCopy\(post\)/)
-  assert.match(card, /\{textCopy\.title \? <Pressable/)
+  assert.match(card, /\{textCopy\.title \|\| pinLabel \? <Pressable/)
   assert.match(card, /\{textCopy\.title\}/)
   assert.doesNotMatch(card, /post\.board\?\.name|styles\.board/)
   assert.match(feed, /const topicActivityHeight = post\.activity\?\.type === 'TOPIC_ACTIVITY' \? 45 : 0/)
