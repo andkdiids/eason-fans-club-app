@@ -33,6 +33,7 @@ export type ForumDiscoveryInput = {
   mode: DiscoveryMode
   board?: string
   limit?: number
+  includeTopics?: boolean
   cursor?: string | null
   feedSeed?: string | null
   seenPostIds?: string[]

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
 import { ApiError, apiClient } from '@/src/api/client'
 import { getCurrentUser, login, logout, refresh, type AuthResponse } from '@/src/api/auth'
+import { resolveRefreshedUser } from '@/src/auth/refresh-identity'
 import { authStorage } from '@/src/auth/storage'
 import { SavedAccountLimitError, type SavedAccount } from '@/src/auth/account-storage'
 import type { AuthContextValue, AuthStatus, LoginInput } from '@/src/auth/types'
@@ -34,8 +35,8 @@ function authUser(user: UserSummary | null | undefined, expectedId?: string) {
 
 async function verifyRefreshSession(refreshToken: string, expectedId?: string) {
   const response = await refresh(refreshToken)
-  const me = await getCurrentUser(response.accessToken)
-  return { response, user: authUser(me.user, expectedId) }
+  const user = await resolveRefreshedUser(response.user, expectedId, async () => (await getCurrentUser(response.accessToken)).user)
+  return { response, user }
 }
 
 export function AuthProvider({ children }: PropsWithChildren) {
@@ -259,12 +260,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
     try {
       const { response, user: nextUser } = await verifyRefreshSession(refreshToken, userId)
       if (accountSwitchEpoch.current !== switchEpoch) throw new ApiError(409, 'STALE_ACCOUNT_SWITCH', '账号切换已取消，请重试')
-      await authStorage.activateAccount(nextUser, response.refreshToken)
+      const accounts = await authStorage.activateAccount(nextUser, response.refreshToken)
       if (accountSwitchEpoch.current !== switchEpoch) throw new ApiError(409, 'STALE_ACCOUNT_SWITCH', '账号切换已取消，请重试')
       apiClient.setAccessToken(response.accessToken)
       setSessionGeneration((value) => value + 1)
       setUser(nextUser)
-      setSavedAccounts(await authStorage.getAccounts())
+      setSavedAccounts(accounts)
       setActiveAccountId(nextUser.id)
       setStatus('authenticated')
       setAuthReady(true)

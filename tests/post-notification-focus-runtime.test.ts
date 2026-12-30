@@ -6,6 +6,7 @@ import React from 'react'
 import Renderer,{act} from 'react-test-renderer'
 import ts from 'typescript'
 import { safePostReplyFocus,findPostReplyRootIndex,postReplyFocusOffset } from '@/src/lib/post-notification-focus'
+import { postActionVisibility } from '@/src/lib/post-action-policy'
 import { profileRouteForUid } from '@/src/lib/user-identity'
 
 test('actual native post detail screen requests server focus page, measures inner reply, highlights it and loads earlier page without resetting to page 1',async t=>{
@@ -13,11 +14,12 @@ test('actual native post detail screen requests server focus page, measures inne
  const code=ts.transpileModule(readFileSync('app/post/[postId].tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText
  const noop=()=>{},nothing=()=>null,emptySubscription=()=>noop
  const calls:{page:number;focus?:string}[]=[],offsets:number[]=[]
+ const shareCalls:unknown[]=[],profilePinCalls:unknown[][]=[],replyCreateCalls:unknown[][]=[]
  let scrollY=0,backCount=0,unavailable=false
  const author={id:'qa-friend',uid:42,nickname:'合成好友',avatarUrl:null}
  const row=(id:string,replies:unknown[]=[])=>({id,content:id,createdAt:'2026-12-30T00:00:00Z',likeCount:0,author,replies})
  const focusPage={replies:[row('root41',[row('child-parent',[row('exact-notified-reply')])])],pinned:null,page:3,pageSize:20,total:45,totalPages:3,hasMore:false,focus:{status:'found',id:'exact-notified-reply',rootId:'root41'}}
- const post={id:'post1',title:'合成帖子',content:'合成正文',createdAt:'2026-12-30T00:00:00Z',author,board:{name:'E院广场'},topics:[],media:[],replyCount:45,viewCount:10,likeCount:0,favoriteCount:0}
+ const post={id:'post1',title:'合成帖子',content:'合成正文',createdAt:'2026-12-30T00:00:00Z',author,board:{name:'E院广场'},topics:[],media:[],replyCount:45,viewCount:10,likeCount:0,favoriteCount:0,moderationStatus:'APPROVED',visibility:'PUBLIC',publicationStatus:'PUBLISHED',publishedAt:'2026-12-30T00:00:00Z',canEdit:false,canDelete:false,canManagePosts:false,canProfilePin:false,profilePinnedAt:null as string|null}
  const View=React.forwardRef<unknown,React.PropsWithChildren<{testID?:string;onLayout?:(event:unknown)=>void}>>((props,ref)=>{
   React.useImperativeHandle(ref,()=>({measureInWindow:(callback:(x:number,y:number,w:number,h:number)=>void)=>callback(0,props.testID==='post-notification-focus-target'?100+2000-scrollY:100,320,props.testID==='post-notification-focus-target'?70:600)}),[props.testID])
   React.useEffect(()=>{props.onLayout?.({nativeEvent:{layout:{y:800}}})},[props.onLayout])
@@ -32,23 +34,23 @@ test('actual native post detail screen requests server focus page, measures inne
  });FlatList.displayName='MockFlatList'
  const modules:Record<string,unknown>={
   react:React,'react/jsx-runtime':await import('react/jsx-runtime'),
-  'react-native':{ActivityIndicator:'ActivityIndicator',Alert:{alert:noop},FlatList,Keyboard:{dismiss:noop},KeyboardAvoidingView:'KeyboardAvoidingView',Modal:'Modal',Platform:{OS:'android'},Pressable:'Pressable',StyleSheet:{create:(v:unknown)=>v,hairlineWidth:1,absoluteFill: {}},Text:'Text',TextInput:'TextInput',View},
+  'react-native':{ActivityIndicator:'ActivityIndicator',Alert:{alert:noop},FlatList,Image:'Image',Keyboard:{dismiss:noop},KeyboardAvoidingView:'KeyboardAvoidingView',Modal:'Modal',Platform:{OS:'android'},Pressable:'Pressable',StyleSheet:{create:(v:unknown)=>v,hairlineWidth:1,absoluteFill: {}},Text:'Text',TextInput:'TextInput',View},
   'expo-router':{useLocalSearchParams:()=>({postId:'post1',focus:'exact-notified-reply'}),useRouter:()=>({push:noop,back:()=>backCount++}),useFocusEffect:(effect:React.EffectCallback)=>React.useEffect(effect,[effect])},
   'expo-file-system':{File:class{}},'expo-symbols':{SymbolView:'SymbolView'},'react-native-svg':{__esModule:true,default:'Svg',Path:'Path'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:24,left:0,right:0})},
   '@/src/lib/native-popup-priority':{acquireNativePopupBlocker:()=>noop},
   '@/src/components/VoiceCommentRecorder':{VoiceCommentRecorder:nothing,discardVoiceDraft:noop},
   '@/src/components/VoiceCommentPlayer':{VoiceCommentPlayer:'VoiceCommentPlayer',VoicePlaybackProvider:({children}:React.PropsWithChildren)=>children},
-  '@/src/api/voice-comments':{voiceCommentApi:{permission:async()=>({enabled:false})}},
+  '@/src/api/voice-comments':{voiceCommentApi:{permission:async()=>({enabled:true,seconds:15,textWithVoiceEnabled:true,nestedReplyEnabled:true})}},
   '@/src/api/client':{ApiError:Error,getUserFacingErrorMessage:(e:Error)=>e.message,apiClient:{getSessionGeneration:()=>1,getAccessToken:()=>null}},
   '@/src/api/activities':{activitiesApi:{}},
-  '@/src/api/posts':{postsApi:{get:async()=>({post})}},
+  '@/src/api/posts':{postsApi:{get:async()=>({post}),setProfilePin:async(id:string,pinned:boolean)=>{profilePinCalls.push([id,pinned]);return{ok:true,postId:id,profilePinnedAt:pinned?'2026-12-30T01:00:00Z':null}}}},
   '@/src/api/profile':{profileApi:{recordView:async()=>{}}},
-  '@/src/api/replies':{repliesApi:{list:async(_post:string,opts:{page:number;focus?:string})=>{
+  '@/src/api/replies':{repliesApi:{create:async(...args:unknown[])=>{replyCreateCalls.push(args);return{success:true}},list:async(_post:string,opts:{page:number;focus?:string})=>{
     calls.push(opts);return unavailable?{...focusPage,replies:[],focus:{status:'unavailable'},page:1}:opts.focus?focusPage:{...focusPage,focus:undefined,replies:[row('earlier-page-root')],page:opts.page}
   }}},
   '@/src/auth/AuthProvider':{useAuth:()=>({status:'authenticated',authReady:true,user:{id:'qa-owner',uid:1},sessionGeneration:1})},
   '@/src/components/Avatar':{Avatar:'Avatar'},'@/src/components/CommentContent':{CommentContent:'CommentContent'},
-  '@/src/components/DetailActionItem':{DetailActionItem:'DetailActionItem'},'@/src/components/GlobalShareButton':{GlobalShareButton:'GlobalShareButton'},
+  '@/src/components/DetailActionItem':{DetailActionItem:'DetailActionItem'},'@/src/lib/global-share-native':{shareGlobalTarget:async(target:unknown)=>{shareCalls.push(target)}},'@/src/components/CommentStickerPicker':{CommentStickerPicker:'CommentStickerPicker'},
   '@/src/lib/detail-action-layout':{DETAIL_ACTION_ICON_SIZE:20},'@/src/components/PostLikeButton':{PostLikeButton:'PostLikeButton'},
   '@/src/components/PostCollectionActions':{PostCollectionActions:'PostCollectionActions'},'@/src/components/ErrorView':{ErrorView:'ErrorView'},'@/src/components/LoadingView':{LoadingView:'LoadingView'},
   '@/src/components/LiveMedia':{LiveMedia:'LiveMedia',stopLiveMedia:noop},'@/src/components/PostMediaViewer':{PostMediaViewer:'PostMediaViewer'},'@/src/components/RichTextRenderer':{RichTextRenderer:'RichTextRenderer'},'@/src/components/Screen':{Screen:'Screen'},
@@ -56,8 +58,8 @@ test('actual native post detail screen requests server focus page, measures inne
   '@/src/lib/reply-drafts':{getReplyDraft:()=>'',clearReplyDraft:noop,setReplyDraft:noop},'@/src/lib/post-like-state':{PostLikeMutationGuard:class{},publishPostLikeSnapshot:noop,subscribePostLikeSnapshots:emptySubscription},
   '@/src/lib/user-identity':{profileRouteForUid},'@/src/lib/post-author-navigation':{navigateToPostAuthorProfile:noop},
   '@/src/lib/post-mutation-events':{subscribePostMutations:emptySubscription,publishPostMutation:noop,publishPostDeleted:noop},
-  '@/src/lib/post-action-policy':{canDeleteReplyAction:()=>false,postActionVisibility:()=>({edit:false,delete:false,pin:false,feature:false})},
-  '@/src/lib/global-share':{firstPostImageCandidates:()=>[],isShareablePublishedPost:()=>false},'@/src/lib/post-detail-navigation':{publicAuthorUidFromRoute:()=>undefined},
+  '@/src/lib/post-action-policy':{canDeleteReplyAction:()=>false,postActionVisibility},
+  '@/src/lib/global-share':{firstPostImageCandidates:()=>[],isShareablePublishedPost:(status:string)=>status==='APPROVED'},'@/src/lib/post-detail-navigation':{publicAuthorUidFromRoute:()=>undefined},
   '@/src/lib/post-notification-focus':{safePostReplyFocus,findPostReplyRootIndex,postReplyFocusOffset},
   '@/src/lib/rich-content-editor':{richTextImageSources:()=>new Set()},'@/src/lib/post-like-error':{postLikeErrorMessage:()=>''},
   '@/src/theme':{useAppTheme:()=>({colors:{background:'#fff',surface:'#fff',surfaceMuted:'#eee',text:'#111',textMuted:'#666',border:'#ddd',accent:'#168',accentSoft:'#eef',danger:'#800',success:'#080'}})}
@@ -88,4 +90,48 @@ test('actual native post detail screen requests server focus page, measures inne
  await act(async()=>{tree=Renderer.create(React.createElement(mod.exports.default));await Promise.resolve()})
  assert.match(find('Text').map(node=>node.children.join('')).join('|'),/该评论已被删除或暂不可查看/)
  assert.ok(!find('View').some(node=>node.props.testID==='post-notification-focus-target'))
+ // Reader sees a single paper-plane menu with only public-share; no owner/admin operations.
+ const byLabel=(label:string)=>find('Pressable').find(node=>node.children.some(child=>typeof child!=='string'&&String(child.type)==='Text'&&child.children.join('')===label))
+ const menuTrigger=find('Pressable').find(node=>node.props.testID==='post-detail-menu-trigger')
+ assert.ok(menuTrigger);await act(async()=>menuTrigger.props.onPress())
+ assert.ok(byLabel('分享帖子'));assert.equal(byLabel('编辑帖子'),undefined);assert.equal(byLabel('删除帖子'),undefined);assert.equal(byLabel('个人主页置顶'),undefined);assert.equal(byLabel('广场置顶'),undefined);assert.equal(byLabel('加入合集'),undefined)
+ await act(async()=>{byLabel('分享帖子')!.props.onPress();await new Promise(resolve=>setTimeout(resolve,30))})
+ assert.equal(shareCalls.length,1)
+
+ // Owner capability and private-share protection, then administrator capability separation.
+ await act(async()=>tree.unmount())
+ post.author.id='qa-owner';post.canEdit=true;post.canDelete=true;post.canProfilePin=true;post.visibility='PRIVATE'
+ await act(async()=>{tree=Renderer.create(React.createElement(mod.exports.default));await Promise.resolve()})
+ const ownerTrigger=find('Pressable').find(node=>node.props.testID==='post-detail-menu-trigger')
+ assert.ok(ownerTrigger);await act(async()=>ownerTrigger.props.onPress())
+ assert.ok(byLabel('编辑帖子'));assert.ok(byLabel('删除帖子'));assert.ok(byLabel('个人主页置顶'));assert.ok(byLabel('加入合集'))
+ assert.equal(byLabel('分享帖子'),undefined);assert.equal(byLabel('广场置顶'),undefined)
+ await act(async()=>{byLabel('个人主页置顶')!.props.onPress();await Promise.resolve()})
+ assert.deepEqual(profilePinCalls,[['post1',true]])
+ await act(async()=>find('Pressable').find(node=>node.props.testID==='post-detail-menu-trigger')!.props.onPress())
+ assert.ok(byLabel('取消个人主页置顶'))
+ await act(async()=>byLabel('取消')!.props.onPress())
+ const replyTrigger=find('Pressable').find(node=>node.props.testID==='post-detail-reply-trigger')
+ assert.ok(replyTrigger);await act(async()=>replyTrigger.props.onPress())
+ assert.ok(find('Pressable').find(node=>node.props.testID==='post-comment-microphone'))
+ const input=find('TextInput').find(node=>node.props.accessibilityLabel==='评论内容')!
+ await act(async()=>input.props.onChangeText('甲乙'))
+ await act(async()=>input.props.onSelectionChange({nativeEvent:{selection:{start:1,end:1}}}))
+ await act(async()=>find('Pressable').find(node=>node.props.testID==='post-comment-emoji')!.props.onPress())
+ const picker=()=>find('CommentStickerPicker')[0]
+ await act(async()=>picker().props.onEmoji('🙂'))
+ assert.equal(find('TextInput').find(node=>node.props.accessibilityLabel==='评论内容')?.props.value,'甲🙂乙')
+ await act(async()=>find('TextInput').find(node=>node.props.accessibilityLabel==='评论内容')!.props.onChangeText(''))
+ await act(async()=>find('Pressable').find(node=>node.props.testID==='post-comment-stickers')!.props.onPress())
+ await act(async()=>picker().props.onSticker({id:'owned-sticker',name:'合成表情',url:'/fixture.png',type:'STATIC',packId:'owned-pack'}))
+ assert.equal(find('Pressable').find(node=>node.props.testID==='post-comment-microphone')?.props.disabled,true)
+ await act(async()=>{find('Pressable').find(node=>node.props.testID==='post-comment-send')!.props.onPress();await Promise.resolve()})
+ assert.deepEqual(replyCreateCalls,[['post1','',undefined,undefined,'owned-sticker']])
+
+ await act(async()=>tree.unmount())
+ post.author.id='qa-friend';post.canProfilePin=false;post.canManagePosts=true;post.visibility='PUBLIC'
+ await act(async()=>{tree=Renderer.create(React.createElement(mod.exports.default));await Promise.resolve()})
+ await act(async()=>find('Pressable').find(node=>node.props.testID==='post-detail-menu-trigger')!.props.onPress())
+ assert.ok(byLabel('广场置顶'));assert.ok(byLabel('编辑帖子'));assert.ok(byLabel('删除帖子'));assert.equal(byLabel('个人主页置顶'),undefined);assert.equal(byLabel('加入合集'),undefined)
+
 })

@@ -41,7 +41,7 @@ test('failed and repeated refreshes leave the current feed intact and do not res
   assert.match(source, /kind === 'more' && \(paginationInFlight\.current \|\| refreshInFlight\.current \|\| \(mode === 'friends' \? friendPage >= friendTotalPages : !hasMore\)\)\) return/)
   assert.match(source, /kind !== 'refresh' \|\| posts\.length === 0/)
   assert.match(source, /catch \(error\)[\s\S]*?setErrorMessage\(requestUnauthorized \? fallback : getUserFacingErrorMessage\(error, fallback\)\)/)
-  assert.match(source, /kind === 'refresh'[\s\S]*?mergeRefreshedPlazaPosts\(current, nextPosts\)/)
+  assert.match(source, /kind === 'refresh'[\s\S]*?refreshPlazaPinnedPosts\(current, nextPosts, response\.hasMore\)/)
   const catchBody = source.split('} catch (error) {')[1]?.split('} finally {')[0] ?? ''
   assert.ok(catchBody, 'feed load should keep a dedicated failure path')
   assert.doesNotMatch(catchBody, /setPosts|setFriends/, 'failed refresh must preserve loaded feed items')

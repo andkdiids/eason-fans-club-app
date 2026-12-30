@@ -17,7 +17,7 @@ const rackHeight=(width:number)=>Math.max(251,Math.min(278,width*.72))
 
 /** Keep the real scroll-content rack painted while a paused full-screen renderer
  * initializes after request commitment. Only a committed, painted reveal can cover
- * the rack. The idle renderer is retained (never animated during the handoff). */
+ * the rack. The existing renderer animates the neutral orbit while waiting. */
 export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;viewportRef:RefObject<View|null>;onRackDrag:(start:number,translation:number)=>void;style?:StyleProp<ViewStyle>}>(function WebStageHost({children,viewportRef,onRackDrag,style},ref){
  const root=useRef<View>(null)
  const current=useRef<Entry|null>(null),frame=useRef<number|null>(null),epoch=useRef(0),sequence=useRef(0),lastApplied=useRef(0)
@@ -110,10 +110,10 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  const viewport=placement?.viewport
  const fullVisible=stageHandoffPresentation({full,committed,geometry:Boolean(geometry&&viewport),paintedScope:fullPainted,scope:entry?.props.scopeKey}).fullVisible
  // Even a transparent Android full-size WebView can invalidate the visible
- // rack's hardware surface. Do not mount another WebView during network waiting;
- // after commitment, initialize entirely outside its screen coordinates;
- // once a committed document is ready, move it onscreen without simultaneously
- // removing the previous real rack pixels from the native compositor.
+ // rack's hardware surface. Keep the existing rack orbit through network waiting;
+ // after commitment initialize the result surface entirely outside screen coordinates.
+ // Its neutral phase remains synchronized until paint is acknowledged; only then
+ // promote it onscreen and allow the committed result animation.
  useEffect(()=>{
   if(!fullVisible){setFullCovered(false);return}
   let second:number|null=null
@@ -160,7 +160,7 @@ export const WebStageHost=forwardRef<WebStageHostHandle,{children:ReactNode;view
  return <View ref={root} collapsable={false} style={[{flex:1},style]} onLayout={refresh}>
   <SlotContext.Provider value={slot}><PresentationContext.Provider value={presentation}>{children}</PresentationContext.Provider></SlotContext.Provider>
   {entry&&committed&&geometry&&viewport?<View collapsable={false} pointerEvents={fullVisible?"auto":"none"} importantForAccessibility={fullVisible?"auto":"no-hide-descendants"} style={[styles.layer,{left:fullVisible?0:geometry.root.width+1,top:0,width:geometry.root.width,height:geometry.root.height,opacity:fullVisible?1:0}]}>
-   <WebStageRenderer key={entry.props.scopeKey} {...entry.props} viewport={viewport} full rackVisible scrolling={false} onRackPan={rackPan} onPaintReady={onFullPaint} initialCursor={cursor.scope===entry.props.scopeKey?cursor.index:0} onCursor={reportCursor}/>
+   <WebStageRenderer key={entry.props.scopeKey} {...entry.props} waiting={!fullVisible} paused={!fullVisible} viewport={viewport} full rackVisible scrolling={false} onRackPan={rackPan} onPaintReady={onFullPaint} initialCursor={cursor.scope===entry.props.scopeKey?cursor.index:0} onCursor={reportCursor}/>
   </View>:null}
  </View>
 })
@@ -177,7 +177,7 @@ export function WebStageAnchor(props:WebStageProps){
   if(rw>0&&rh>0)setSize(old=>old?.width===rw&&old.height===rh?old:{width:rw,height:rh})
   slot?.refresh()
  }} style={{height:rackHeight(width),width:'100%',overflow:'hidden',borderRadius:9}}>
-  {slot&&size?<View pointerEvents={full||presentation.full?"none":"auto"} importantForAccessibility={presentation.fullVisible?"no-hide-descendants":"auto"} style={{flex:1,opacity:presentation.idleCovered?0:1}}><WebStageRenderer key={props.scopeKey} {...props} draws={null} waiting={full||presentation.full} paused={props.paused||full||presentation.full} viewport={{left:0,top:0,width:size.width,height:size.height,viewWidth:size.width,viewHeight:size.height,phoneWidth:width}} full={false} rackVisible={presentation.visible} scrolling={presentation.scrolling} onRackPan={slot.rackPan} initialCursor={presentation.cursor.scope===props.scopeKey?presentation.cursor.index:0} onCursor={slot.reportCursor}/></View>:null}
+  {slot&&size?<View pointerEvents={full||presentation.full?"none":"auto"} importantForAccessibility={presentation.fullVisible?"no-hide-descendants":"auto"} style={{flex:1,opacity:presentation.idleCovered?0:1}}><WebStageRenderer key={props.scopeKey} {...props} draws={null} waiting={full||presentation.full} paused={presentation.idleCovered||(!full&&!presentation.full&&props.paused)} viewport={{left:0,top:0,width:size.width,height:size.height,viewWidth:size.width,viewHeight:size.height,phoneWidth:width}} full={false} rackVisible={presentation.visible} scrolling={!full&&!presentation.full&&presentation.scrolling} onRackPan={slot.rackPan} initialCursor={presentation.cursor.scope===props.scopeKey?presentation.cursor.index:0} onCursor={slot.reportCursor}/></View>:null}
  </View>
 }
 const styles=StyleSheet.create({layer:{position:'absolute',overflow:'hidden',zIndex:20}})

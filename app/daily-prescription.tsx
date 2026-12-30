@@ -9,6 +9,7 @@ import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
 import { PrescriptionShareAction } from '@/src/components/PrescriptionShareAction'
 import { Screen } from '@/src/components/Screen'
+import { DailyPrescriptionDistribution } from '@/src/components/DailyPrescriptionDistribution'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { isMutationRecoveryCandidate, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
 import { useNativePopupBlocker } from '@/src/lib/native-popup-priority'
@@ -23,6 +24,7 @@ export default function DailyPrescriptionScreen() {
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [distributionRefreshKey, setDistributionRefreshKey] = useState(0)
   const [loadError, setLoadError] = useState(false)
   const [drawError, setDrawError] = useState(false)
   const [pending, setPending] = useState(false)
@@ -38,7 +40,7 @@ export default function DailyPrescriptionScreen() {
   const load = useCallback(async (refresh = false) => {
     if (!isCurrent() || mutationLock.current) return
     const epoch = ++requestEpoch.current
-    if (refresh) setRefreshing(true)
+    if (refresh) { setRefreshing(true); setDistributionRefreshKey(value => value + 1) }
     else setLoading(true)
     setLoadError(false)
     try {
@@ -68,7 +70,7 @@ export default function DailyPrescriptionScreen() {
     setDrawError(false)
     try {
       const result = await prescriptionApi.draw()
-      if (isCurrent()) setPrescription(result)
+      if (isCurrent()) { setPrescription(result); setDistributionRefreshKey(value => value + 1) }
     } catch (error) {
       let recovered = false
       if (isCurrent() && isMutationRecoveryCandidate(error)) {
@@ -76,6 +78,7 @@ export default function DailyPrescriptionScreen() {
           const current = await prescriptionApi.status()
           if (isCurrent()) setPrescription(current)
           recovered = prescriptionMutationCompleted(current)
+          if (recovered && isCurrent()) setDistributionRefreshKey(value => value + 1)
         } catch { /* leave the last confirmed state, do not award anything locally */ }
       }
       if (!recovered && isCurrent()) setDrawError(true)
@@ -123,6 +126,7 @@ export default function DailyPrescriptionScreen() {
         {drawError ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>医生还未上班，请稍后再来</Text> : null}
         {!prescription.hasDrawn ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: pending || loading }} disabled={pending || loading} onPress={() => void drawPrescription()} style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: pending || loading ? 0.55 : pressed ? 0.85 : 1 }]}>{pending ? <ActivityIndicator color={theme.colors.background} /> : <Text style={[styles.primaryText, { color: theme.colors.background }]}>领取今日处方</Text>}</Pressable> : null}
       </View> : null}
+      {apiClient.getSessionGeneration() === ownerGeneration ? <DailyPrescriptionDistribution refreshKey={distributionRefreshKey} /> : null}
       <Pressable accessibilityRole="button" onPress={() => router.push('/prescription-history')} style={({ pressed }) => [styles.history, { backgroundColor: pressed ? theme.colors.accentSoft : theme.colors.surfaceMuted }]}>
         <View style={styles.historyCopy}><Text style={[styles.historyTitle, { color: theme.colors.text }]}>我的处方唱片架</Text><Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>查看往日处方</Text></View>
         <Text style={[styles.link, { color: theme.colors.accent }]}>查看 ›</Text>

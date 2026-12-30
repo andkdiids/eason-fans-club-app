@@ -69,8 +69,6 @@ import { PrescriptionThumbnail } from '@/src/components/PrescriptionSleeve'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
 import { prescriptionHistoryRecordToDraw } from '@/src/lib/prescription-history-draw'
 import { useAppTheme } from '@/src/theme'
-import { GlobalShareButton } from '@/src/components/GlobalShareButton'
-import type { GlobalShareTarget } from '@/src/lib/global-share'
 
 export type ProfileUiData = MobileProfile & {
   followerCount?: number
@@ -453,7 +451,7 @@ export function ProfilePostSecondaryMenu({ active, onSelect, onHistory = () => u
   )
 }
 
-export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, shareTarget }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void; shareTarget?: GlobalShareTarget }) {
+export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress }: { tile: ProfileWallTile; aspectRatio: number; onPress: () => void; onLongPress?: () => void }) {
   const theme = useAppTheme()
   const { sessionGeneration } = useAuth()
   const [index, setIndex] = useState(0)
@@ -491,15 +489,14 @@ export function ProfileWallTileView({ tile, aspectRatio, onPress, onLongPress, s
       {tile.isVideo ? <View style={[styles.videoMark, { backgroundColor: theme.colors.overlay }]}><SymbolView name={ICON.video} tintColor={theme.colors.surface} size={19} /></View> : null}
       {tile.isPinned || tile.isFeatured ? <View style={{ position: 'absolute', top: 5, left: 5, flexDirection: 'row', gap: 3 }}>{tile.isPinned ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>置顶</Text> : null}{tile.isFeatured ? <Text style={{ color: theme.colors.accent, backgroundColor: theme.colors.accentSoft, paddingHorizontal: 4, paddingVertical: 2, fontSize: 9 }}>精华</Text> : null}</View> : null}
       </Pressable>
-      {shareTarget ? <GlobalShareButton target={shareTarget} accessibilityLabel="分享沙龙作品" style={[styles.tileShareButton, { backgroundColor: theme.colors.surface }]} /> : null}
     </View>
   )
 }
 
-export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove, shareSalon = false }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void; shareSalon?: boolean }) {
+export function ProfilePostGridRow({ items, aspectRatio, columns, onOpen, onRemove }: { items: ProfileWallTile[]; aspectRatio: number; columns: 3 | 4; onOpen: (postId: string) => void; onRemove?: (postId: string) => void }) {
   return (
     <View accessibilityLabel="帖子档案墙" style={styles.gridRow}>
-      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} shareTarget={shareSalon ? { kind: 'salon', salonPostId: tile.postId, title: tile.title, imageUrl: tile.uri } : undefined} /></View>)}
+      {items.map((tile) => <View key={tile.postId} style={styles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={aspectRatio} onPress={() => onOpen(tile.postId)} onLongPress={onRemove ? () => onRemove(tile.postId) : undefined} /></View>)}
       {items.length < columns ? Array.from({ length: columns - items.length }, (_, index) => <View key={`empty-${index}`} style={styles.gridCell} />) : null}
     </View>
   )
@@ -1277,7 +1274,6 @@ export const styles = StyleSheet.create({
   gridRow: { width: '100%', flexDirection: 'row', gap: 4, marginBottom: 4 },
   gridCell: { flex: 1, minWidth: 0 },
   mediaTile: { width: '100%', overflow: 'hidden' },
-  tileShareButton: { position: 'absolute', top: 3, right: 3, width: 44, height: 44, borderRadius: 22 },
   multiImageMark: { position: 'absolute', top: 9, right: 9, width: 19, height: 19 },
   multiImageBack: { position: 'absolute', top: 0, right: 0, width: 14, height: 14, borderWidth: 1.5, borderRadius: 2, backgroundColor: 'rgba(0, 0, 0, 0.42)' },
   multiImageFront: { position: 'absolute', bottom: 0, left: 0, width: 14, height: 14, borderWidth: 1.5, borderRadius: 2, backgroundColor: 'rgba(0, 0, 0, 0.42)' },

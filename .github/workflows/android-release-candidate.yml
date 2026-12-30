@@ -97,7 +97,10 @@ jobs:
           export ECFC_ANDROID_KEYSTORE_PASSWORD=ci-candidate-only
           export ECFC_ANDROID_KEY_ALIAS=ci-candidate
           export ECFC_ANDROID_KEY_PASSWORD=ci-candidate-only
-          ./android/gradlew --no-daemon --console=plain -p android :app:assembleRelease
+          # Full multi-ABI builds can exceed the generated 2 GiB D8 heap.
+          # Bound workers to avoid concurrent dexing exhausting the hosted runner.
+          free -m
+          ./android/gradlew --no-daemon --console=plain --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" -p android :app:assembleRelease
           unset ECFC_ANDROID_KEYSTORE_FILE ECFC_ANDROID_KEYSTORE_PASSWORD ECFC_ANDROID_KEY_ALIAS ECFC_ANDROID_KEY_PASSWORD
           apk=android/app/build/outputs/apk/release/app-release.apk
           test -f "$apk"

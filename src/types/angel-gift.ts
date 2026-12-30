@@ -4,6 +4,7 @@ export type AngelGiftVisibleBadge = {
   imageUrl: string | null
   rarity: string
   isHidden: boolean
+  motion?: boolean
   isReward?: boolean
   isOwned: boolean
   obtainedAt: string | null

@@ -28,21 +28,21 @@ const source = [
   fs.readFileSync(path.resolve('src/lib/angel-rack-orbit.ts'),'utf8'),
   'function writeStyle(style,name,value){if(style&&style.getPropertyValue(name)!==value)style.setProperty(name,value)}',
   part(430)
-    .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ initialCursor = 0, onCursor, empty, scrolling = false, full = false, title')
+    .replace('function AngelGiftCdStage({ title', 'function AngelGiftCdStage({ initialCursor = 0, onCursor, empty, scrolling = false, full = false, drawSpinStartedAt = 0, title')
     .replace('const [index, setIndex] = useState(0)', 'const [index, setIndex] = useState(initialCursor); useEffect(() => onCursor?.(index), [index, onCursor])')
     .replace('const indexRef = useRef(0)', 'const indexRef = useRef(initialCursor)')
     .replace('const position = useRef(0)', 'const position = useRef(initialCursor)')
     .replace('const goal = useRef(0)', 'const goal = useRef(initialCursor)')
-    // Mount the exact reveal card range into the paused full surface while waiting.
-    // No new shelf subtree has to be constructed when a committed result arrives.
-    .replace('const count=key?Math.min(16,ordered.length):radius*2+1', 'const revealRange=Boolean(key)||(full&&waiting); const count=revealRange?Math.min(16,ordered.length):radius*2+1')
+    // Keep the same card range in waiting and committed views so promotion
+    // does not change the ring's number or remount its prize artwork.
+    .replace('const count=key?Math.min(16,ordered.length):radius*2+1', 'const revealRange=Boolean(key)||waiting; const count=revealRange?Math.min(16,ordered.length):radius*2+1')
     .replace('const rangeStart = key?', 'const rangeStart = revealRange?')
     .replace('ordered.slice(rangeStart,key?', 'ordered.slice(rangeStart,revealRange?')
-    .replace('const poseKey=[x,y,z,pitch,yaw,roll,layer,separation].join(\":\")','const brightness=Math.round(Math.max(.64,1-lightDepth*.105)*100)/100; const opacity=Math.round(clamp(1-lightDepth*.075)*(1-separation*.48)*100)/100; const poseKey=[x,y,z,pitch,yaw,roll].map(v=>v.toFixed(2)).concat(String(Math.round(layer)),String(opacity),String(brightness),String(lightSign),String(lightDepth)).join(\":\")')
+    .replace('const poseKey=[x,y,z,pitch,yaw,roll,layer,separation].join(\":\")','const brightness=Math.round(Math.max(.64,1-lightDepth*.105)*100)/100; const opacity=Math.round(clamp(1-lightDepth*.075)*(1-separation*.48)*100)/100; const poseKey=[x,y,z,pitch,yaw,roll].map(v=>v.toFixed(2)).concat(String(Math.round(layer)),String(opacity),String(brightness),lightSign.toFixed(2),lightDepth.toFixed(2)).join(\":\")')
     .replace('node.style.setProperty(\'--case-opacity\', String(clamp(1 - lightDepth * .075) * (1 - separation * .48)))', 'writeStyle(node.style,\'--case-opacity\',String(opacity))')
     .replace('node.style.setProperty(\'--case-brightness\', String(Math.max(.64, 1 - lightDepth * .105)))', 'writeStyle(node.style,\'--case-brightness\',String(brightness))')
     .replace('node.style.setProperty(\'--shadow-width\', String(1 + Math.abs(Math.sin(yaw * Math.PI / 180)) * .28))', 'writeStyle(node.style,\'--shadow-width\',(1+Math.abs(Math.sin(yaw*Math.PI/180))*.28).toFixed(3))')
-    .replace('if (visible && !resultReady && !paused && (!reduced || active)) frame', 'if (visible && !resultReady && !paused && (!scrolling || active) && (!reduced || active)) frame')
+    .replace('if (visible && !resultReady && !paused && (!reduced || active)) frame', 'if (visible && !resultReady && !paused && (!scrolling || active || pendingOrbit) && (!reduced || active)) frame')
     .replace('const canvas = useRef<HTMLCanvasElement>(null)', 'const canvas = useRef<HTMLCanvasElement>(null); const drawOpticsCanvas = useRef<HTMLCanvasElement>(null)')
     .replace('<div className={css.chamber} ref={camera}>', '<div className={css.rackPaint}><div className={css.chamber} ref={camera}>')
     .replace('<div className={css.lens} ref={lens} />', '</div><div className={css.lens} ref={lens} /><canvas className={css.drawDiscPlane} ref={drawOpticsCanvas} aria-hidden="true" />')

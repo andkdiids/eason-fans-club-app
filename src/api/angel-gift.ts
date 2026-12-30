@@ -1,4 +1,5 @@
 import { parseShelf } from '../lib/angel-cd'
+import { isBadgeMotionPoster } from '../lib/badge-motion-poster'
 import { ApiError, apiClient, type ApiClient } from '@/src/api/client'
 import type {
   AngelGiftDraw,
@@ -70,6 +71,7 @@ function parseVisibleBadge(value: unknown): AngelGiftVisibleBadge {
     imageUrl: nullableString(value.imageUrl),
     rarity: stringValue(value.rarity),
     isHidden: booleanValue(value.isHidden),
+    ...(value.motion === true && value.isHidden === false ? { motion: true } : {}),
     isReward: value.isReward === undefined ? undefined : booleanValue(value.isReward),
     isOwned: booleanValue(value.isOwned),
     obtainedAt: nullableString(value.obtainedAt),
@@ -109,8 +111,10 @@ function parsePageData(value: unknown): AngelGiftPageData {
     const visibleBadges = rawCollection.visibleBadges
     if (!Array.isArray(visibleBadges)) throw contractError()
     const collection = rawCollection
+    const cdShelf = parseShelf(source)
+    const publicMotionIds = new Set([...(cdShelf?.prizes || []), ...(cdShelf?.cabinet || [])].filter(disc => disc.motion && !disc.hidden).map(disc => disc.badgeId))
     campaign = {
-      cdShelf: parseShelf(source),
+      cdShelf,
       id: stringValue(source.id),
       title: stringValue(source.title),
       subtitle: nullableString(source.subtitle),
@@ -123,7 +127,7 @@ function parsePageData(value: unknown): AngelGiftPageData {
       totalDrawLimit: nullableNumber(source.totalDrawLimit),
       prizePoolValid: booleanValue(source.prizePoolValid),
       collection: {
-        visibleBadges: visibleBadges.map(parseVisibleBadge),
+        visibleBadges: visibleBadges.map(parseVisibleBadge).map(badge => !badge.isHidden && (publicMotionIds.has(badge.id) || isBadgeMotionPoster(badge.imageUrl)) ? { ...badge, motion: true } : badge),
         visibleOwnedCount: numberValue(collection.visibleOwnedCount),
         visibleTotalCount: numberValue(collection.visibleTotalCount),
         collectionComplete: booleanValue(collection.collectionComplete),

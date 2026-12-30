@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleS
 import { useFocusEffect, useRouter } from 'expo-router'
 import Svg, { Circle, Path } from 'react-native-svg'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { homeApi } from '@/src/api/home'
 import { pointsApi } from '@/src/api/points'
@@ -19,6 +19,7 @@ import { HomeHeroCarousel } from '@/src/components/HomeHeroCarousel'
 import { Screen } from '@/src/components/Screen'
 import { useTabInteraction } from '@/src/components/TabInteractionContext'
 import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
+import { createHomeDailyQueue, runHomeDailyMutation } from '@/src/lib/home-daily-queue'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import { areHomeHeroSlidesEqual, forgetCachedGlobalHomeHeroImage, getCachedGlobalHomeHeroSlides, rememberGlobalHomeHeroSlides, type HomeHeroSlide } from '@/src/lib/home-hero'
 import { persistGlobalHomeHeroSlides } from '@/src/lib/home-hero-storage'
@@ -63,6 +64,10 @@ export default function HomeScreen() {
   const hasLoaded = useRef(false)
   const checkinLock = useRef(false)
   const prescriptionLock = useRef(false)
+  const dailyQueue = useRef(createHomeDailyQueue())
+  const pointsEpoch = useRef(0)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; loadEpoch.current += 1; pointsEpoch.current += 1 } }, [])
   const [heroSlides, setHeroSlides] = useState<HomeHeroSlide[]>(getCachedGlobalHomeHeroSlides)
   const heroSlidesRef = useRef(heroSlides)
   const pendingHeroSlidesRef = useRef<HomeHeroSlide[] | null>(null)
@@ -155,17 +160,20 @@ export default function HomeScreen() {
     if (refresh) setRefreshing(true)
     else if (!hasLoaded.current) setLoading(true)
     setErrorMessage(null)
-    const [homeResult, checkinResult, prescriptionResult, pointsResult] = await Promise.allSettled([
-      homeApi.get(),
-      checkinApi.status(),
-      prescriptionApi.status(),
-      pointsApi.today(),
+    const generation = apiClient.getSessionGeneration()
+    const current = () => mounted.current && requestId === loadEpoch.current && generation === apiClient.getSessionGeneration()
+    const section = <T,>(promise: Promise<T>, apply: (value: T) => void) => promise.then(value => {
+      if (current()) apply(value)
+      return value
+    })
+    const balanceRequest = ++pointsEpoch.current
+    const [homeResult, checkinResult, prescriptionResult] = await Promise.allSettled([
+      section(homeApi.get(), setSnapshot),
+      section(checkinApi.status(), setCheckin),
+      section(prescriptionApi.status(), setPrescription),
+      section(pointsApi.today(), value => { if (balanceRequest === pointsEpoch.current) setPoints(value) }),
     ])
-    if (requestId !== loadEpoch.current) return
-    if (homeResult.status === 'fulfilled') setSnapshot(homeResult.value)
-    if (checkinResult.status === 'fulfilled') setCheckin(checkinResult.value)
-    if (prescriptionResult.status === 'fulfilled') setPrescription(prescriptionResult.value)
-    if (pointsResult.status === 'fulfilled') setPoints(pointsResult.value)
+    if (!current()) return
     if (homeResult.status === 'rejected' && checkinResult.status === 'rejected' && prescriptionResult.status === 'rejected') {
       const firstError = [homeResult, checkinResult, prescriptionResult].find((result) => result.status === 'rejected')
       const reason = firstError && firstError.status === 'rejected' ? firstError.reason : null
@@ -185,34 +193,44 @@ export default function HomeScreen() {
   }, [authReady, load, status]))
 
   const syncPoints = useCallback(() => {
-    void pointsApi.today().then(setPoints).catch(() => undefined)
+    const ticket = ++pointsEpoch.current
+    const generation = apiClient.getSessionGeneration()
+    void pointsApi.today().then(value => {
+      if (mounted.current && ticket === pointsEpoch.current && generation === apiClient.getSessionGeneration()) setPoints(value)
+    }).catch(() => undefined)
   }, [])
 
   const createCheckin = useCallback(async () => {
     if (checkinLock.current || !checkin || checkin.checkedToday) return
     checkinLock.current = true
+    const generation = apiClient.getSessionGeneration()
+    const current = () => mounted.current && generation === apiClient.getSessionGeneration()
+    pointsEpoch.current += 1
     loadEpoch.current += 1
     setCheckinPending(true)
     setCheckinError(null)
     try {
       // Mood and message are optional in the canonical check-in flow.
-      const result = await checkinApi.create({ moodKey: null, moodType: null, message: '' })
+      const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => checkinApi.create({ moodKey: null, moodType: null, message: '' }), current), current)
+      if (!current()) return
       setCheckin(result)
       void checkinApi.status().then((current) => {
-        if (current.checkedToday) setCheckin(current)
+        if (mounted.current && generation === apiClient.getSessionGeneration() && current.checkedToday) setCheckin(current)
       }).catch(() => undefined)
       syncPoints()
     } catch (error) {
+      if (!current()) return
       let recovered = false
       if (isMutationRecoveryCandidate(error)) {
         try {
-          const current = await checkinApi.status()
-          setCheckin(current)
-          recovered = checkinMutationCompleted(current)
+          const recoveredStatus = await checkinApi.status()
+          if (!current()) return
+          setCheckin(recoveredStatus)
+          recovered = checkinMutationCompleted(recoveredStatus)
           if (recovered) syncPoints()
         } catch { recovered = false }
       }
-      if (!recovered) setCheckinError(getUserFacingErrorMessage(error, '挂号未完成，请稍后重试'))
+      if (current() && !recovered) setCheckinError(getUserFacingErrorMessage(error, '挂号未完成，请稍后重试'))
     } finally {
       checkinLock.current = false
       setCheckinPending(false)
@@ -224,24 +242,30 @@ export default function HomeScreen() {
   const drawPrescription = useCallback(async () => {
     if (prescriptionLock.current || !prescription || prescription.hasDrawn) return
     prescriptionLock.current = true
+    const generation = apiClient.getSessionGeneration()
+    const current = () => mounted.current && generation === apiClient.getSessionGeneration()
+    pointsEpoch.current += 1
     loadEpoch.current += 1
     setPrescriptionPending(true)
     setPrescriptionError(null)
     try {
-      const result = await prescriptionApi.draw()
+      const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => prescriptionApi.draw(), current), current)
+      if (!current()) return
       setPrescription(result)
       syncPoints()
     } catch (error) {
+      if (!current()) return
       let recovered = false
       if (isMutationRecoveryCandidate(error)) {
         try {
-          const current = await prescriptionApi.status()
-          setPrescription(current)
-          recovered = prescriptionMutationCompleted(current)
+          const recoveredStatus = await prescriptionApi.status()
+          if (!current()) return
+          setPrescription(recoveredStatus)
+          recovered = prescriptionMutationCompleted(recoveredStatus)
           if (recovered) syncPoints()
         } catch { recovered = false }
       }
-      if (!recovered) setPrescriptionError(getUserFacingErrorMessage(error, '今日处方未完成，请稍后重试'))
+      if (current() && !recovered) setPrescriptionError(getUserFacingErrorMessage(error, '今日处方未完成，请稍后重试'))
     } finally {
       prescriptionLock.current = false
       setPrescriptionPending(false)

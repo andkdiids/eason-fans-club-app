@@ -218,3 +218,9 @@ PR #59 包含 #58 的 10c4d6c 和声纹、唱片池修复 e18e0e9。版本递增
 ## Integrated Beta.54 / code67 release candidate (2026-12-30)
 - Both production Version APIs still serve Beta.53 / code66, minimum19, forceUpdate=false. Prepare 1.0.0-beta.54 / code67 in PR #86.
 - Native Today, ratings and Salon, compact daily/fee/packet/contacts/direct messages, avatar effects and market, draw handoff improvements. Web dependency PR #701 includes isolated real HTTP/MySQL validation. Final full CI, final-HEAD formal signature and upgrade/install, exact download checks, publication and observation are pending.
+
+
+## Integrated Beta.55 / code68 candidate (2026-12-30)
+- Public Version APIs on both domains still report Beta.54 / code67, minimum19 and forceUpdate=false. Candidate Beta.55 / code68 is not yet published.
+- Integrates immediate neutral draw animation before authenticated receipt, verified GIF detail playback, compact market/event swipe, daily check-in messages and prescription distribution, media-first composer, profile collection return, Salon grid, Studio community/craft/export, game hub and museum, pinned plaza ordering and post action/comment controls.
+- Local integrated TypeScript and 71 scoped tests passed on feature candidate. Required final CI, signed APK, real middleware HTTP security and production deployment/observation remain required. Physical-device visual/FPS and owner experience are pending.

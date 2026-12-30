@@ -8,6 +8,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
+import { CheckinMessagesPanel } from '@/src/components/CheckinMessagesPanel'
 import { CHECKIN_MOOD_OPTIONS, CHECKIN_QUICK_MOOD_EMOJIS, countCustomMoodGraphemes, CUSTOM_MOOD_MAX_GRAPHEMES, formatCheckinMood, truncateCustomMoodText, validateCustomMoodInput } from '@/src/lib/checkin-mood'
 import { CHECKIN_MESSAGE_MAX_LENGTH } from '@/src/lib/checkin-contract'
 import { isMutationRecoveryCandidate, checkinMutationCompleted } from '@/src/lib/mutation-recovery'
@@ -27,6 +28,7 @@ export default function CheckinScreen() {
   const [balance, setBalance] = useState<PointsToday | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [messagesRefreshKey, setMessagesRefreshKey] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [checkinError, setCheckinError] = useState<string | null>(null)
   const [checkinPending, setCheckinPending] = useState(false)
@@ -58,7 +60,7 @@ export default function CheckinScreen() {
   const load = useCallback(async (refresh = false) => {
     if (!isCurrent() || mutationLock.current) return
     const epoch = ++loadEpoch.current
-    if (refresh) setRefreshing(true)
+    if (refresh) { setRefreshing(true); setMessagesRefreshKey(value => value + 1) }
     else setLoading(true)
     setLoadError(null)
     const [checkinResult, balanceResult] = await Promise.allSettled([
@@ -165,6 +167,7 @@ export default function CheckinScreen() {
       })
       if (!isCurrent()) return
       setCheckin(result)
+      setMessagesRefreshKey(value => value + 1)
       setBalance(null)
       try {
         const current = await checkinApi.status()
@@ -186,7 +189,7 @@ export default function CheckinScreen() {
           if (!isCurrent()) return
           setCheckin(current)
           recovered = checkinMutationCompleted(current)
-          if (recovered) setBalance(null)
+          if (recovered) { setBalance(null); setMessagesRefreshKey(value => value + 1) }
           if (recovered) await syncBalance()
         } catch {
           recovered = false
@@ -305,6 +308,7 @@ export default function CheckinScreen() {
           </> : <ErrorView message="挂号状态暂时无法加载" onRetry={() => void load()} />}
           <Pressable accessibilityRole="button" onPress={() => router.push('/checkin-history')} style={[styles.historyLink, { borderTopColor: theme.colors.border }]}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历</Text><Text style={[styles.link, { color: theme.colors.accent }]}>›</Text></Pressable>
         </View>
+        {apiClient.getSessionGeneration() === ownerGeneration ? <CheckinMessagesPanel refreshKey={messagesRefreshKey} todayKey={checkin?.todayValue} /> : null}
       </ScrollView>
     </Screen>
   )

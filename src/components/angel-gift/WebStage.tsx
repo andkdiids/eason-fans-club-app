@@ -24,6 +24,7 @@ export type WebStageProps = {
   reduced: boolean
   paused: boolean
   waiting: boolean
+  drawSpinStartedAt: number
   borrowed?: string
   empty?: string
   draws: AngelGiftDraw[] | null
@@ -39,6 +40,7 @@ export function WebStageRenderer({
   reduced,
   paused,
   waiting,
+  drawSpinStartedAt,
   borrowed,
   empty,
   draws,
@@ -88,6 +90,7 @@ export function WebStageRenderer({
   const contentPayload = useMemo(()=>JSON.stringify({
     title,
     session,
+    drawSpinStartedAt,
     theme: shelf.theme,
     prizes: shelf.prizes.map((d) => ({
       id: d.id,
@@ -124,8 +127,8 @@ export function WebStageRenderer({
     borrowedId: borrowed,
     empty,
     reduced,
-  }),[title,session,shelf,draws,duplicateTotal,duplicateRequired,left,top,viewportWidth,viewportHeight,viewWidth,viewHeight,phoneWidth,full,startingCursor,appearance.isDark,borrowed,empty,reduced])
-  const controlPayload=JSON.stringify({session,scrolling,waiting,paused:!active||!focused||!rackVisible||(!draws&&paused)})
+  }),[title,session,drawSpinStartedAt,shelf,draws,duplicateTotal,duplicateRequired,left,top,viewportWidth,viewportHeight,viewWidth,viewHeight,phoneWidth,full,startingCursor,appearance.isDark,borrowed,empty,reduced])
+  const controlPayload=JSON.stringify({session,scrolling,waiting,paused:!active||!focused||!rackVisible||((!draws||waiting)&&paused)})
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => setActive(s === 'active'))
     return () => sub.remove()
@@ -147,7 +150,7 @@ export function WebStageRenderer({
   useEffect(() => {
     if (!ready || !draws) return
     let live = true
-    for (const id of new Set(draws.map((d) => (d.badge?.motion ? d.badge.id : null)))) {
+    for (const id of new Set(draws.map((d) => (d.badge?.motion && !d.isHiddenBadge ? d.badge.id : null)))) {
       if (!id || !/^[-a-zA-Z0-9_]{1,191}$/.test(id)) continue
       void apiClient
         .get<unknown>('/api/badges/' + id + '/motion', { authenticated: true, timeoutMs: 12000 })

@@ -1,4 +1,5 @@
 import { apiClient } from '@/src/api/client'
+import { buildCheckinMessagePath, normalizeCheckinMessagePage, type CheckinMessageQuery } from '@/src/lib/native-daily-read'
 import { normalizeCheckinDetail, normalizeCheckinHistory, normalizeCheckinMutation, normalizeCheckinStatus } from '@/src/lib/phase5-contracts'
 import type { CheckinDetail, CheckinHistory } from '@/src/types/phase5'
 
@@ -16,6 +17,7 @@ function query(values: Record<string, string | number | undefined>) {
 }
 
 export const checkinApi = {
+  messages: (query: CheckinMessageQuery) => apiClient.get<unknown>(buildCheckinMessagePath(query), { authenticated: true }).then(payload => normalizeCheckinMessagePage(payload, query)),
   status: () => apiClient.get<unknown>('/api/checkin', { authenticated: true }).then(normalizeCheckinStatus),
   create: (input: CheckinMoodInput) => apiClient.post<unknown>('/api/checkin', {
     mood: input.moodKey,

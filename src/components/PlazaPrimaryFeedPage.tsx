@@ -15,6 +15,7 @@ import type { PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { normalizePlazaPost } from '@/src/lib/plaza-card-layout'
 import { appendUniquePlazaPosts, mergeRefreshedPlazaPosts } from '@/src/lib/plaza-refresh'
+import { appendPlazaPinnedPosts, orderPlazaPinnedPosts, plazaPostPinned, refreshPlazaPinnedPosts } from '@/src/lib/plaza-pinned'
 import { profileRouteForUid, formatPublicUid } from '@/src/lib/user-identity'
 import { subscribePostLikeSnapshots } from '@/src/lib/post-like-state'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
@@ -167,6 +168,7 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const discoveryMode: DiscoveryMode = mode === 'latest' ? 'latest' : 'recommend'
+  const hasLoadedPins = posts.some(plazaPostPinned)
 
   const load = useCallback(async (kind: 'initial' | 'refresh' | 'more') => {
     const reset = kind !== 'more'
@@ -200,8 +202,8 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
       const nextPosts = response.posts.map(normalizePost)
       setBoards(response.boards)
       setTrendingTopics(response.trendingTopics || [])
-      if (kind === 'refresh' && posts.length) postFeedRef.current?.preserveVisiblePosition()
-      setPosts((current) => kind === 'refresh' ? mergeRefreshedPlazaPosts(current, nextPosts) : appendUniquePlazaPosts(reset ? [] : current, nextPosts))
+      if (posts.length && (kind === 'refresh' || (kind === 'more' && (hasLoadedPins || nextPosts.some(plazaPostPinned))))) postFeedRef.current?.preserveVisiblePosition()
+      setPosts((current) => kind === 'refresh' ? refreshPlazaPinnedPosts(current, nextPosts, response.hasMore) : appendPlazaPinnedPosts(reset ? [] : current, nextPosts))
       if (kind !== 'refresh' || posts.length === 0) {
         setCursor(response.nextCursor)
         setFeedSeed(response.feedSeed)
@@ -226,7 +228,7 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
         if (kind === 'more') setLoadingMore(false)
       }
     }
-  }, [cursor, discoveryMode, feedSeed, friendPage, friendTotalPages, friends.length, hasMore, mode, posts.length, seenAuthorIds, seenPostIds, selectedBoard, status])
+  }, [cursor, discoveryMode, feedSeed, friendPage, friendTotalPages, friends.length, hasLoadedPins, hasMore, mode, posts.length, seenAuthorIds, seenPostIds, selectedBoard, status])
 
   useEffect(() => {
     if (!active || status !== 'authenticated' || hasStartedInitialLoad.current) return
@@ -240,7 +242,7 @@ export const PlazaPrimaryFeedPage = forwardRef<PlazaPrimaryFeedPageHandle, Props
   useEffect(() => subscribePostMutations((event) => {
     setPosts((current) => event.type === 'deleted'
       ? current.filter((item) => item.id !== event.postId)
-      : current.map((item) => item.id === event.postId ? { ...item, ...event.patch } : item))
+      : orderPlazaPinnedPosts(current.map((item) => item.id === event.postId ? { ...item, ...event.patch } : item)))
     if (mode !== 'friends' && event.type === 'updated' && event.patch.isPinned !== undefined) void load('refresh')
   }), [load, mode])
 

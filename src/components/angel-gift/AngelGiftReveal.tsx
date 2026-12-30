@@ -11,6 +11,7 @@ import { angelGiftRevealStyle, GALAXY_STAR_LAYERS, getRevealPopupWidth } from '@
 import { useAppTheme } from '@/src/theme'
 import type { AngelGiftDraw } from '@/src/types/angel-gift'
 import { BadgeArtwork } from './BadgeMaterial'
+import { publicDirectBadgeGif } from '@/src/lib/badge-motion-poster'
 
 type Props = Readonly<{
   phase: AngelGiftRevealPhase
@@ -212,7 +213,7 @@ export function AngelGiftReveal({ phase, draw, error, clock, quality, reduced, c
             <Text style={[styles.popupEyebrow, { color: theme.colors.textMuted }]}>抽取结果</Text>
             <View style={[styles.artworkFrame, { width: badgeSize, height: badgeSize, borderColor: style.secondary, backgroundColor: theme.colors.surfaceMuted }]}>
               {draw.badge
-                ? <BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={badgeSize} mode="reveal" reduced={reduced} active clock={clock} onReady={reportBadgeReady} onLoadError={reportBadgeReady} />
+                ? <BadgeArtwork id={draw.badge.id} imageUrl={draw.badge.imageUrl} rarity={draw.badge.rarity || ''} size={badgeSize} motion={!draw.isHiddenBadge && (draw.badge.motion === true || !!publicDirectBadgeGif(draw.badge.imageUrl))} mode="reveal" reduced={reduced} active clock={clock} onReady={reportBadgeReady} onLoadError={reportBadgeReady} />
                 : <Text style={[styles.rewardGlyph, { color: style.primary }]}>✦</Text>}
             </View>
             <Text accessibilityRole="header" style={[styles.heading, { color: theme.colors.text }]}>{angelGiftRevealHeading(draw.isNewBadge, draw.isDuplicate)}</Text>

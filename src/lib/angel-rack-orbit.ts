@@ -24,6 +24,13 @@ export function rackOrbitPose(progress: number, index: number, center: number, c
   }
 }
 
+// Waiting is a result-independent loop. A committed reveal starts at the same
+// rotation phase, so the network does not create a stationary gap or restart.
+export function pendingRackOrbitElapsed(startedAt:number, now:number, flipSeconds:number) {
+  if(!Number.isFinite(startedAt)||startedAt<=0||!Number.isFinite(now)||!Number.isFinite(flipSeconds)||flipSeconds<=0)return 0
+  return (Math.max(0,now-startedAt)/1000)%flipSeconds
+}
+
 export type DrawOpticsViewport = { left:number; top:number; width:number; height:number; viewWidth:number; viewHeight:number; phoneWidth:number }
 const between = (min:number, value:number, max:number) => Math.max(min,Math.min(value,max))
 

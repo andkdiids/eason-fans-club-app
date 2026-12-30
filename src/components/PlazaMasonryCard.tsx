@@ -9,6 +9,7 @@ import { apiClient } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { postMediaCover, protectedPostCover, scopedPostCoverSource, staticPostCover } from '@/src/lib/post-cover'
 import { plazaPostImageAspectRatio, plazaTextCardCopy, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
+import { plazaPinLabel } from '@/src/lib/plaza-pinned'
 import { formatServerDate } from '@/src/lib/date'
 import { profileRouteForUid } from '@/src/lib/user-identity'
 import type { PostSummary } from '@/src/types/post'
@@ -65,6 +66,7 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
   const ratio = plazaPostImageAspectRatio(post)
   const textAreaHeight = plazaTextContentAreaHeight(columnWidth)
   const textCopy = plazaTextCardCopy(post)
+  const pinLabel = plazaPinLabel(post)
   const topicActivity = post.activity?.type === 'TOPIC_ACTIVITY' ? post.activity : null
   const topicRewards = [topicActivity?.rewardPoints ? `${topicActivity.rewardPoints} 挂号费` : null, (topicActivity?.rewardBadgeCount || topicActivity?.rewardBadgeIds?.length) ? `${topicActivity.rewardBadgeCount || topicActivity.rewardBadgeIds?.length} 枚勋章` : null].filter(Boolean).join(' · ')
 
@@ -109,17 +111,17 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
       {topicActivity.endsAt ? <Text numberOfLines={1} style={[styles.topicActivityMeta, { color: theme.colors.textMuted }]}>截止 {formatServerDate(topicActivity.endsAt)}</Text> : null}
       {topicRewards ? <Text numberOfLines={1} style={[styles.topicActivityMeta, { color: theme.colors.textMuted }]}>奖励 {topicRewards}</Text> : null}
     </View> : null}
-    {textCopy.title ? <Pressable
+    {textCopy.title || pinLabel ? <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`打开帖子：${post.title}`}
+      accessibilityLabel={(pinLabel ? pinLabel + '，' : '') + '打开帖子：' + post.title}
       onPress={onPress}
       style={styles.titleRow}
       testID={`plaza-title-container-${post.id}`}
     >
-      <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>{textCopy.title}</Text>
+      {pinLabel ? <Text testID={`plaza-pin-label-${post.id}`} style={[styles.pinLabel, { color: theme.colors.accent, borderColor: theme.colors.accent }]}>{pinLabel}</Text> : null}
+      {textCopy.title ? <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>{textCopy.title}</Text> : null}
     </Pressable> : null}
     <View style={styles.footer} testID={`plaza-author-action-row-${post.id}`}>
-      {post.isPinned ? <Text style={[styles.statusMark, { color: theme.colors.accent }]}>置顶</Text> : null}
       {post.isFeatured ? <Text style={[styles.statusMark, { color: theme.colors.accent }]}>精华</Text> : null}
       <Pressable
         accessibilityRole="button"
@@ -149,12 +151,13 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   imageFallback: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   imageFallbackText: { fontSize: 11 },
-  titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 8, paddingBottom: 1 },
+  titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 8, paddingBottom: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  pinLabel: { flexShrink: 0, fontSize: 9, lineHeight: 13, fontWeight: '700', borderWidth: StyleSheet.hairlineWidth, borderRadius: 3, paddingHorizontal: 3, marginTop: 2, includeFontPadding: false },
   topicActivity: { marginHorizontal: 8, marginTop: 7, paddingHorizontal: 8, paddingVertical: 6, gap: 2, borderRadius: 5 },
   topicActivityLabel: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   topicActivityMeta: { fontSize: 10, lineHeight: 14 },
   textContentArea: { width: '100%', paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  title: { width: '100%', fontSize: 14, lineHeight: 19, fontWeight: '600', textAlign: 'left' },
+  title: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19, fontWeight: '600', textAlign: 'left' },
   textBody: { width: '100%', fontSize: 12, lineHeight: 18, fontWeight: '400', textAlign: 'center' },
   footer: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 3, paddingTop: 4, paddingBottom: 3 },
   author: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },

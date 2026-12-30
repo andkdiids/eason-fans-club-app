@@ -36,6 +36,8 @@ import { useAppTheme } from '@/src/theme'
 
 const MAX_IMAGES = 9
 const MAX_FILE_SIZE = 20 * 1024 * 1024
+const ANNOUNCEMENT_PERMISSION_QUERY = { mode: 'latest', limit: 8, includeTopics: false } as const
+const EXPIRY_CHOICES = [[null, '不限时'], ['TODAY', '限时今日'], ['HOURS_24', '24 小时'], ['DAYS_3', '3 天'], ['DAYS_7', '7 天']] as const
 
 type Attachment = {
   id: string
@@ -124,6 +126,7 @@ function CreatePostOwner() {
   const [scheduleTimePickerVisible, setScheduleTimePickerVisible] = useState(false)
   const [scheduleTimeDraft, setScheduleTimeDraft] = useState('18:00')
   const [expiryType, setExpiryType] = useState<PostExpiryType | null>(null)
+  const [publishSettingsOpen, setPublishSettingsOpen] = useState(false)
   const [canScheduleNextDay, setCanScheduleNextDay] = useState(false)
   const [draftBlocked, setDraftBlocked] = useState(false)
   const [submitPending, setSubmitPending] = useState(false)
@@ -213,7 +216,7 @@ function CreatePostOwner() {
         availableBoardsRef.current = boardResponse.boards
         let canCreateAnnouncement = false
         try {
-          const permissionResponse = await forumApi.discover({ mode: 'latest', limit: 1 })
+          const permissionResponse = await forumApi.discover(ANNOUNCEMENT_PERMISSION_QUERY)
           if (!isCurrent()) return
           canCreateAnnouncement = permissionResponse.permissions?.canCreateAnnouncement === true
         } catch (cause) {
@@ -259,7 +262,7 @@ function CreatePostOwner() {
         availableBoardsRef.current = boardResponse.boards
         let canCreateAnnouncement = false
         try {
-          const permissionResponse = await forumApi.discover({ mode: 'latest', limit: 1 })
+          const permissionResponse = await forumApi.discover(ANNOUNCEMENT_PERMISSION_QUERY)
           if (!isCurrent()) return
           canCreateAnnouncement = permissionResponse.permissions?.canCreateAnnouncement === true
         } catch (cause) {
@@ -341,7 +344,7 @@ function CreatePostOwner() {
     const requestedGeneration = sessionGeneration
     setCheckingAnnouncementPermission(true)
     try {
-      const permissionResponse = await forumApi.discover({ mode: 'latest', limit: 1 })
+      const permissionResponse = await forumApi.discover(ANNOUNCEMENT_PERMISSION_QUERY)
       if (requestId !== loadSequence.current || requestedGeneration !== sessionGenerationRef.current) return
       const availableBoards = getNewPostBoards(availableBoardsRef.current, permissionResponse.permissions?.canCreateAnnouncement === true)
       setBoards(availableBoards)
@@ -876,77 +879,93 @@ function CreatePostOwner() {
     imageUrls: attachments.flatMap((item) => item.remoteUrl ? [item.remoteUrl] : []),
   })
 
+  const hasTextCard = attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-'))
+  const publishLabel = editPostId ? '保存修改' : submitPending ? '确认发布结果' : publishMode === 'SCHEDULED' ? '提交定时发布' : '发布'
+  const expiryLabel = EXPIRY_CHOICES.find(([value]) => value === expiryType)?.[1] || '不限时'
+  const controlsDisabled = publishing || submitPending
+  const publishBlocked = publishing || saving || draftBlocked
+  const settingsSummary = publishMode === 'SCHEDULED' ? ['定时', scheduledLocal.replace('T', ' '), expiryLabel].join(' · ') : '立即发布 · ' + expiryLabel
+
   return (
-    <Screen edges={['top']}>
-      <View style={styles.topBar}>
-        <Pressable onPress={requestBack}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
-        <Text style={[styles.topTitle, { color: theme.colors.text }]}>{editPostId ? '编辑帖子' : '发帖'}</Text>
-        {editPostId ? <View style={styles.topActionSpacer} /> : <View style={styles.attachmentActions}><Pressable onPress={() => router.push('/scheduled-posts')}><Text style={[styles.action, { color: theme.colors.accent }]}>定时发布</Text></Pressable><Pressable onPress={() => router.push('/drafts')}><Text style={[styles.action, { color: theme.colors.accent }]}>草稿</Text></Pressable></View>}
+    <Screen>
+      <View style={[styles.topBar, { borderColor: theme.colors.border }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="返回" onPress={requestBack} style={styles.headerControl}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable>
+        <Text numberOfLines={1} style={[styles.topTitle, { color: theme.colors.text }]}>{editPostId ? '编辑帖子' : '发帖'}</Text>
+        <View style={styles.headerActions}>
+          {!editPostId ? <Pressable accessibilityRole="button" onPress={() => router.push('/drafts')} style={styles.headerControl}><Text style={[styles.action, { color: theme.colors.accent }]}>草稿</Text></Pressable> : null}
+          <Pressable disabled={publishing || saving || draftBlocked} onPress={() => void publish()} testID="native-composer-publish" accessibilityRole="button" accessibilityLabel={publishLabel} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishBlocked ? 0.5 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text numberOfLines={1} style={styles.primaryText}>{publishLabel}</Text>}</Pressable>
+        </View>
       </View>
+      {errorMessage ? <View accessibilityLiveRegion="polite" style={[styles.feedbackBanner, { backgroundColor: theme.colors.surfaceMuted }]}><Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text></View> : null}
+      {notice ? <View accessibilityLiveRegion="polite" style={styles.feedbackBanner}><Text style={[styles.notice, { color: theme.colors.textMuted }]}>{notice}{saving ? '…' : ''}</Text></View> : null}
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
         <ScrollView pointerEvents={publishing || submitPending ? 'none' : undefined} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.label, { color: theme.colors.textMuted }]}>分区</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-            {boards.map((board) => <Pressable key={board.id} onPress={() => setBoardId(board.id)} style={[styles.chip, { borderColor: board.id === boardId ? theme.colors.accent : theme.colors.border, backgroundColor: board.id === boardId ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: board.id === boardId ? theme.colors.accent : theme.colors.textMuted }}>{board.name}</Text></Pressable>)}
-          </ScrollView>
-          {announcementPermissionError ? <View style={styles.permissionNotice}>
-            <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{announcementPermissionError}</Text>
-            <Pressable accessibilityRole="button" disabled={checkingAnnouncementPermission} onPress={() => void retryAnnouncementPermission()}>
-              <Text style={{ color: theme.colors.accent }}>{checkingAnnouncementPermission ? '正在重试…' : '重试'}</Text>
-            </Pressable>
-          </View> : null}
-          {!editPostId ? <>
-            <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布方式</Text>
-            <View style={styles.chips}>
-              {([['IMMEDIATE', '立即发布'], ['SCHEDULED', '定时发布']] as const).map(([mode, label]) => <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: publishMode === mode }} onPress={() => { setPublishMode(mode); if (mode === 'SCHEDULED' && !scheduledLocal) setScheduledLocal(defaultPostScheduleLocal()) }} style={[styles.chip, { borderColor: publishMode === mode ? theme.colors.accent : theme.colors.border, backgroundColor: publishMode === mode ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: publishMode === mode ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}
-            </View>
-            {publishMode === 'SCHEDULED' ? <>
-              <Text style={[styles.metaNotice, { color: theme.colors.textMuted }]}>北京时间（Asia/Shanghai），需至少提前 30 分钟。普通用户可选择今天，具备 post_manage 权限的管理员可选择明天。</Text>
-              <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布时间日期</Text>
-              <View style={styles.chips}>
-                {getPostScheduleDateChoices(canScheduleNextDay).map((choice) => {
-                  const selected = scheduledLocal.slice(0, 10) === choice.value
-                  return <Pressable key={choice.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setScheduledLocal((current) => updatePostScheduleDate(current || defaultPostScheduleLocal(), choice.value))} style={[styles.chip, { borderColor: selected ? theme.colors.accent : theme.colors.border, backgroundColor: selected ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: selected ? theme.colors.accent : theme.colors.textMuted }}>{choice.label} · {choice.value}</Text></Pressable>
-                })}
-              </View>
-              <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布时间</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="选择计划发布时间" onPress={openScheduleTimePicker} style={[styles.input, styles.scheduleTimeButton, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.text }}>{scheduledLocal.slice(11, 16) || '选择时间'}</Text><Text style={{ color: theme.colors.textMuted }}>选择北京时间</Text></Pressable>
-            </> : null}
-            <Text style={[styles.label, { color: theme.colors.textMuted }]}>帖子有效期（可选）</Text>
-            <View style={styles.chips}>
-              {([[null, '不限时'], ['TODAY', '限时今日'], ['HOURS_24', '24 小时'], ['DAYS_3', '3 天'], ['DAYS_7', '7 天']] as const).map(([value, label]) => <Pressable key={value || 'none'} accessibilityRole="button" accessibilityState={{ selected: expiryType === value }} onPress={() => setExpiryType(value)} style={[styles.chip, { borderColor: expiryType === value ? theme.colors.accent : theme.colors.border, backgroundColor: expiryType === value ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: expiryType === value ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}
-            </View>
-          </> : null}
-          <Text style={[styles.label, { color: theme.colors.textMuted }]}>标题</Text>
-          <TextInput editable={!publishing && !submitPending} maxLength={120} onChangeText={setTitle} placeholder="请输入标题" placeholderTextColor={theme.colors.textMuted} style={[styles.input, { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} value={title} />
-          <Text style={[styles.label, { color: theme.colors.textMuted }]}>正文</Text>
-          <PostRichTextEditor value={richContent} onChange={setRichContent} onPickImage={pickRichImage} disabled={publishing || submitPending} />
           <View style={styles.sectionHeader}>
-            <Text style={[styles.label, { color: theme.colors.textMuted }]}>图片 {attachments.length}/{MAX_IMAGES}</Text>
-            <View style={styles.attachmentActions}>
-              <Pressable disabled={attachments.length >= MAX_IMAGES} onPress={() => void pickImages()}><Text style={{ color: attachments.length >= MAX_IMAGES ? theme.colors.textMuted : theme.colors.accent }}>从相册选择</Text></Pressable>
-              <Pressable disabled={attachments.length >= MAX_IMAGES && !attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-'))} onPress={() => { if (!textCardText.trim()) setTextCardText(title); setTextCardEditorOpen(true) }}><Text style={{ color: attachments.length >= MAX_IMAGES && !attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-')) ? theme.colors.textMuted : theme.colors.accent }}>{attachments.some((item) => item.name.startsWith('ecfc-text-card-v1-')) ? '编辑文字卡片' : '文字卡片'}</Text></Pressable>
-            </View>
+            <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>图片 <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{attachments.length}/{MAX_IMAGES}</Text></Text>
+            <Pressable accessibilityRole="button" disabled={controlsDisabled || (attachments.length >= MAX_IMAGES && !hasTextCard)} onPress={() => { if (!textCardText.trim()) setTextCardText(title); setTextCardEditorOpen(true) }} style={styles.headerControl}><Text style={[styles.action, { color: attachments.length >= MAX_IMAGES && !hasTextCard ? theme.colors.textMuted : theme.colors.accent }]}>{hasTextCard ? '编辑文字卡片' : '文字卡片'}</Text></Pressable>
           </View>
-          <View style={styles.imageGrid}>
+          <ScrollView testID="native-composer-media-strip" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.imageStrip} keyboardShouldPersistTaps="handled">
             {attachments.map((item) => <View key={item.id} style={styles.imageCell}>
               <Image source={[{ uri: resolveMediaUrl(item.uri) || item.uri,
                 ...(item.live?.assetId && livePhotoId(item.uri) === item.live.assetId ? { headers: {
                   ...apiClient.getProtectedMediaHeaders(),
                   ...(apiClient.getAccessToken() ? { Authorization: `Bearer ${apiClient.getAccessToken()}` } : {}),
-                } } : {}) }]} style={styles.preview} />
+                } } : {}) }]} resizeMode="cover" style={[styles.preview, { backgroundColor: theme.colors.surfaceMuted }]} />
               {item.live ? <View style={{ position: 'absolute', top: 4, left: 4, borderRadius: 8, backgroundColor: '#111b', padding: 4 }}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>LIVE</Text></View> : null}
-              <Pressable onPress={() => removeImage(item.id)} style={[styles.remove, { backgroundColor: theme.colors.danger }]}><Text style={styles.removeText}>×</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="移除图片" onPress={() => removeImage(item.id)} style={[styles.remove, { backgroundColor: theme.colors.danger }]}><Text style={styles.removeText}>×</Text></Pressable>
               {item.state === 'uploading' ? <View style={styles.imageOverlay}><ActivityIndicator color="#fff" /></View> : null}
-              {item.state === 'failed' ? <Pressable onPress={() => void retryUpload(item)} style={[styles.retry, { backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.danger, fontSize: 12 }}>重试</Text></Pressable> : null}
+              {item.state === 'failed' ? <Pressable accessibilityRole="button" accessibilityLabel="重试图片上传" onPress={() => void retryUpload(item)} style={[styles.retry, { backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.danger, fontSize: 12 }}>重试</Text></Pressable> : null}
             </View>)}
+            {attachments.length < MAX_IMAGES ? <Pressable accessibilityRole="button" accessibilityLabel="从相册选择图片" disabled={controlsDisabled} onPress={() => void pickImages()} style={[styles.imageCell, styles.addMedia, { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border }]}><Text style={{ color: theme.colors.accent, fontSize: 27, lineHeight: 30 }}>＋</Text><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>从相册选择</Text></Pressable> : null}
+          </ScrollView>
+          <View style={[styles.writingSection, { borderColor: theme.colors.border }]}>
+            <TextInput testID="native-composer-title" accessibilityLabel="标题" editable={!controlsDisabled} maxLength={120} onChangeText={setTitle} placeholder="添加标题" placeholderTextColor={theme.colors.textMuted} style={[styles.titleInput, { color: theme.colors.text, borderColor: theme.colors.border }]} value={title} />
+            <PostRichTextEditor value={richContent} onChange={setRichContent} onPickImage={pickRichImage} disabled={controlsDisabled} />
           </View>
-          {notice ? <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{notice}{saving ? '…' : ''}</Text> : null}
-          {errorMessage ? <Text style={[styles.error, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
-          <View style={styles.buttons}>
-            {editPostId ? null : <Pressable disabled={saving || publishing || draftBlocked || submitPending || !hasDraftContent} onPress={() => void saveDraft()} style={[styles.secondaryButton, { borderColor: theme.colors.accent, opacity: saving || !hasDraftContent ? 0.5 : 1 }]}><Text style={{ color: theme.colors.accent }}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>}
-            <Pressable disabled={publishing || saving || draftBlocked} onPress={() => void publish()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: publishing ? 0.6 : 1 }]}>{publishing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{editPostId ? '保存修改' : submitPending ? '确认发布结果' : publishMode === 'SCHEDULED' ? '提交定时发布' : '发布'}</Text>}</Pressable>
+          <View style={[styles.optionsSection, { borderColor: theme.colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>发布分区</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.boardChips}>
+              {boards.map((board) => <Pressable key={board.id} accessibilityRole="button" accessibilityState={{ selected: board.id === boardId }} onPress={() => setBoardId(board.id)} style={[styles.chip, { borderColor: board.id === boardId ? theme.colors.accent : theme.colors.border, backgroundColor: board.id === boardId ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: board.id === boardId ? theme.colors.accent : theme.colors.textMuted }}>{board.name}</Text></Pressable>)}
+            </ScrollView>
+            {announcementPermissionError ? <View style={styles.permissionNotice}>
+              <Text style={[styles.notice, { color: theme.colors.textMuted }]}>{announcementPermissionError}</Text>
+              <Pressable accessibilityRole="button" disabled={checkingAnnouncementPermission} onPress={() => void retryAnnouncementPermission()}>
+                <Text style={{ color: theme.colors.accent }}>{checkingAnnouncementPermission ? '正在重试…' : '重试'}</Text>
+              </Pressable>
+            </View> : null}
           </View>
+          {!editPostId ? <View style={[styles.optionsSection, { borderColor: theme.colors.border }]}>
+            <Pressable testID="native-composer-publish-settings" accessibilityRole="button" accessibilityState={{ expanded: publishSettingsOpen }} onPress={() => setPublishSettingsOpen(current => !current)} style={styles.settingsRow}>
+              <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>发布设置</Text>
+              <View style={styles.settingsSummary}><Text numberOfLines={2} style={[styles.counter, styles.settingsSummaryText, { color: theme.colors.textMuted }]}>{settingsSummary}</Text><Text style={{ color: theme.colors.accent, fontSize: 16 }}>{publishSettingsOpen ? '⌃' : '⌄'}</Text></View>
+            </Pressable>
+            {publishSettingsOpen ? <View testID="native-composer-publish-options" style={styles.expandedSettings}>
+              <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布方式</Text>
+              <View style={styles.chips}>
+                {([['IMMEDIATE', '立即发布'], ['SCHEDULED', '定时发布']] as const).map(([mode, label]) => <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: publishMode === mode }} onPress={() => { setPublishMode(mode); if (mode === 'SCHEDULED' && !scheduledLocal) setScheduledLocal(defaultPostScheduleLocal()) }} style={[styles.chip, { borderColor: publishMode === mode ? theme.colors.accent : theme.colors.border, backgroundColor: publishMode === mode ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: publishMode === mode ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}
+              </View>
+              {publishMode === 'SCHEDULED' ? <>
+                <Text style={[styles.metaNotice, { color: theme.colors.textMuted }]}>北京时间（Asia/Shanghai），需至少提前 30 分钟。普通用户可选择今天，具备 post_manage 权限的管理员可选择明天。</Text>
+                <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布时间日期</Text>
+                <View style={styles.chips}>
+                  {getPostScheduleDateChoices(canScheduleNextDay).map((choice) => {
+                    const selected = scheduledLocal.slice(0, 10) === choice.value
+                    return <Pressable key={choice.value} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => setScheduledLocal((current) => updatePostScheduleDate(current || defaultPostScheduleLocal(), choice.value))} style={[styles.chip, { borderColor: selected ? theme.colors.accent : theme.colors.border, backgroundColor: selected ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: selected ? theme.colors.accent : theme.colors.textMuted }}>{choice.label} · {choice.value}</Text></Pressable>
+                  })}
+                </View>
+                <Text style={[styles.label, { color: theme.colors.textMuted }]}>发布时间</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="选择计划发布时间" onPress={openScheduleTimePicker} style={[styles.input, styles.scheduleTimeButton, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}><Text style={{ color: theme.colors.text }}>{scheduledLocal.slice(11, 16) || '选择时间'}</Text><Text style={{ color: theme.colors.textMuted }}>选择北京时间</Text></Pressable>
+              </> : null}
+              <Text style={[styles.label, { color: theme.colors.textMuted }]}>帖子有效期（可选）</Text>
+              <View style={styles.chips}>
+                {EXPIRY_CHOICES.map(([value, label]) => <Pressable key={value || 'none'} accessibilityRole="button" accessibilityState={{ selected: expiryType === value }} onPress={() => setExpiryType(value)} style={[styles.chip, { borderColor: expiryType === value ? theme.colors.accent : theme.colors.border, backgroundColor: expiryType === value ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: expiryType === value ? theme.colors.accent : theme.colors.textMuted }}>{label}</Text></Pressable>)}
+              </View>
+            </View> : null}
+          </View> : null}
+          {editPostId ? null : <View style={styles.draftActions}>
+            <Pressable accessibilityRole="button" disabled={controlsDisabled || saving || draftBlocked || !hasDraftContent} onPress={() => void saveDraft()} style={styles.headerControl}><Text style={[styles.action, { color: controlsDisabled || saving || draftBlocked || !hasDraftContent ? theme.colors.textMuted : theme.colors.accent }]}>{saving ? '保存中…' : '手动保存草稿'}</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/scheduled-posts')} style={styles.headerControl}><Text style={[styles.action, { color: theme.colors.accent }]}>定时发布记录 ›</Text></Pressable>
+          </View>}
         </ScrollView>
       </KeyboardAvoidingView>
       <Modal visible={scheduleTimePickerVisible} transparent animationType="fade" onRequestClose={() => setScheduleTimePickerVisible(false)}>
@@ -982,17 +1001,30 @@ function CreatePostOwner() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  topBar: { minHeight: 52, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  back: { fontSize: 15, fontWeight: '600' },
-  topTitle: { fontSize: 17, fontWeight: '800' },
-  action: { fontSize: 14, fontWeight: '600' },
-  topActionSpacer: { width: 36 },
-  content: { padding: 16, paddingBottom: 40 },
-  label: { marginTop: 12, marginBottom: 8, fontSize: 13, fontWeight: '600' },
-  metaNotice: { marginBottom: 8, fontSize: 12, lineHeight: 18 },
-  chips: { gap: 8, paddingBottom: 4 },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderRadius: 2 },
-  input: { minHeight: 46, paddingHorizontal: 12, borderWidth: 1, borderRadius: 2, fontSize: 16 },
+  topBar: { minHeight: 56, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  back: { fontSize: 14, fontWeight: '600' },
+  topTitle: { fontSize: 17, fontWeight: '800', flex: 1, textAlign: 'center' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  headerControl: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  action: { fontSize: 13, fontWeight: '600' },
+  content: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 24 },
+  feedbackBanner: { paddingHorizontal: 14, paddingVertical: 7 },
+  sectionTitle: { fontSize: 14, fontWeight: '700' },
+  counter: { fontSize: 12, lineHeight: 17, fontWeight: '400' },
+  label: { marginTop: 4, marginBottom: 1, fontSize: 12, fontWeight: '600' },
+  metaNotice: { fontSize: 12, lineHeight: 17 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  boardChips: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
+  chip: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: 7 },
+  input: { minHeight: 42, paddingHorizontal: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 7, fontSize: 16 },
+  writingSection: { marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 4 },
+  titleInput: { fontSize: 19, fontWeight: '700', minHeight: 48, paddingVertical: 7, paddingHorizontal: 0, borderBottomWidth: StyleSheet.hairlineWidth },
+  optionsSection: { paddingVertical: 9, borderTopWidth: StyleSheet.hairlineWidth, gap: 5 },
+  settingsRow: { minHeight: 44, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+  settingsSummary: { flex: 1, alignItems: 'center', flexDirection: 'row', justifyContent: 'flex-end', gap: 7 },
+  settingsSummaryText: { flexShrink: 1, textAlign: 'right' },
+  expandedSettings: { gap: 7, paddingBottom: 7 },
+  draftActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   scheduleTimeButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   timePickerShade: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, backgroundColor: 'rgba(0,0,0,.45)' },
   timePickerCard: { maxHeight: '80%', borderWidth: StyleSheet.hairlineWidth, padding: 16 },
@@ -1004,21 +1036,18 @@ const styles = StyleSheet.create({
   timePickerActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 12 },
   timePickerAction: { minHeight: 44, minWidth: 80, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
   timePickerConfirm: { color: '#fff', fontWeight: '700' },
-  editor: { minHeight: 180, padding: 12, borderWidth: 1, borderRadius: 2, fontSize: 15, lineHeight: 23 },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  attachmentActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  permissionNotice: { marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  imageCell: { width: '31%', aspectRatio: 1, position: 'relative' },
-  preview: { width: '100%', height: '100%', backgroundColor: '#777' },
+  permissionNotice: { marginTop: 3, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  imageStrip: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
+  imageCell: { width: 84, height: 84, borderRadius: 8, overflow: 'hidden', position: 'relative' },
+  addMedia: { borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  preview: { width: '100%', height: '100%' },
   remove: { position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   removeText: { color: '#fff', fontSize: 18, lineHeight: 20 },
   imageOverlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,.45)' },
   retry: { position: 'absolute', bottom: 4, left: 4, paddingHorizontal: 8, paddingVertical: 5 },
-  notice: { marginTop: 12, fontSize: 13 },
-  error: { marginTop: 12, fontSize: 14, lineHeight: 20 },
-  buttons: { gap: 10, marginTop: 20 },
-  secondaryButton: { alignItems: 'center', paddingVertical: 12, borderWidth: 1, borderRadius: 2 },
-  primaryButton: { alignItems: 'center', minHeight: 46, justifyContent: 'center', borderRadius: 2 },
-  primaryText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  notice: { flexShrink: 1, fontSize: 12, lineHeight: 17 },
+  error: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  primaryButton: { alignItems: 'center', minHeight: 40, minWidth: 65, paddingHorizontal: 11, justifyContent: 'center', borderRadius: 20 },
+  primaryText: { color: '#fff', fontSize: 13, fontWeight: '700' },
 })

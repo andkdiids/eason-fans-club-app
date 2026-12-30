@@ -14,10 +14,19 @@ export function estimateMasonryTextLines(text: string, columnWidth: number, font
 }
 
 /** Stable display-only shortest-column placement; source records remain unchanged. */
-export function splitMasonryColumns<T>(items: readonly T[], estimateHeight: (item: T) => number, gap = 12): MasonryColumns<T> {
+export function splitMasonryColumns<T>(items: readonly T[], estimateHeight: (item: T) => number, gap = 12, groupOf?: (item: T) => number): MasonryColumns<T> {
   const columns: MasonryColumns<T> = [[], []]
   const heights = [0, 0]
-  for (const item of items) {
+  // Stable group ordering before balancing; both columns start each new group
+  // at the tallest prior column. Ordinary items never climb above pinned ones.
+  const ordered = groupOf ? [...items].sort((left, right) => groupOf(left) - groupOf(right)) : items
+  let previousGroup: number | undefined
+  for (const item of ordered) {
+    const group = groupOf?.(item)
+    if (previousGroup !== undefined && group !== previousGroup) {
+      heights[0] = heights[1] = Math.max(heights[0], heights[1])
+    }
+    previousGroup = group
     const target = heights[0] <= heights[1] ? 0 : 1
     columns[target].push(item)
     heights[target] += Math.max(1, estimateHeight(item)) + gap
@@ -32,15 +41,35 @@ export function createMasonryBands<T>(
   getKey: (item: T) => string,
   bandHeight: number,
   gap = 12,
+  groupOf?: (item: T) => number,
 ): MasonryBand<T>[] {
   const height = Math.max(1, bandHeight)
   const columnY = [0, 0]
   const placementsByBand = new Map<number, MasonryPlacement<T>[]>()
 
+  // Re-measure the group boundary after native layout measurements arrive.
+  // Merely sorting cards before splitMasonryColumns cannot guarantee that a
+  // short measured column will not place an ordinary row above a tall pin.
+  const groupHeights = new Map<number, [number, number]>()
+  if (groupOf) columns.forEach((items, column) => {
+    for (const item of items) {
+      const group = groupOf(item)
+      const heights: [number, number] = groupHeights.get(group) ?? [0, 0]
+      heights[column] += Math.max(1, getHeight(item)) + gap
+      groupHeights.set(group, heights)
+    }
+  })
+  const groupStarts = new Map<number, number>()
+  let groupY = 0
+  for (const [group, heights] of [...groupHeights.entries()].sort((a, b) => a[0] - b[0])) {
+    groupStarts.set(group, groupY)
+    groupY += Math.max(...heights)
+  }
+
   columns.forEach((items, column) => {
     for (const item of items) {
       const itemHeight = Math.max(1, getHeight(item))
-      const top = columnY[column]
+      const top = Math.max(columnY[column], groupOf ? (groupStarts.get(groupOf(item)) ?? 0) : 0)
       const bandIndex = Math.floor(top / height)
       const placements = placementsByBand.get(bandIndex) || []
       placements.push({ key: getKey(item), item, column: column as 0 | 1, top: top - bandIndex * height, height: itemHeight })

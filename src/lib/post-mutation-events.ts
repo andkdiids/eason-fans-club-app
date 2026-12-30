@@ -2,7 +2,7 @@ import type { PostSummary } from '@/src/types/post'
 
 export type PostMutationEvent =
   | { type: 'deleted'; postId: string }
-  | { type: 'updated'; postId: string; patch: Partial<Pick<PostSummary, 'title' | 'content' | 'contentPreview' | 'replyCount' | 'isPinned' | 'isFeatured'>> }
+  | { type: 'updated'; postId: string; patch: Partial<Pick<PostSummary, 'title' | 'content' | 'contentPreview' | 'replyCount' | 'isPinned' | 'isFeatured' | 'profilePinnedAt'>> }
 
 type Listener = (event: PostMutationEvent) => void
 

@@ -8,6 +8,7 @@ import { findMasonryScrollAnchor, resolveMasonryScrollAnchorOffset, type Masonry
 import { PlazaMasonryCard, type PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
 import { stopLiveMedia } from '@/src/components/LiveMedia'
 import { PLAZA_NORMAL_MEDIA_ASPECT_RATIO, plazaPostImageAspectRatio, plazaTextCardCopy } from '@/src/lib/plaza-card-layout'
+import { plazaPinLabel, plazaPinRank } from '@/src/lib/plaza-pinned'
 import { advancePlazaSecondaryScrollState, type PlazaSecondaryScrollState } from '@/src/lib/plaza-secondary-visibility'
 
 const BAND_HEIGHT = 720
@@ -36,14 +37,16 @@ type Props = {
 }
 
 function postLayoutKey(post: PlazaDisplayPost) {
-  return JSON.stringify([post.id, post.title, post.contentPreview || post.content || '', post.board?.name || '', post.cover?.width, post.cover?.height, post.cover?.url, post.media?.map((media) => [media.type, media.width, media.height, media.url]), post.contentImages?.[0], post.sticker?.url, post.stickerUrl, post.activity?.type, post.activity?.endsAt, post.activity?.rewardPoints, post.activity?.rewardBadgeCount])
+  return JSON.stringify([post.id, post.title, plazaPinLabel(post), post.contentPreview || post.content || '', post.board?.name || '', post.cover?.width, post.cover?.height, post.cover?.url, post.media?.map((media) => [media.type, media.width, media.height, media.url]), post.contentImages?.[0], post.sticker?.url, post.stickerUrl, post.activity?.type, post.activity?.endsAt, post.activity?.rewardPoints, post.activity?.rewardBadgeCount])
 }
 
 function estimatedCardHeight(post: PlazaDisplayPost, columnWidth: number) {
   const textCopy = plazaTextCardCopy(post)
   const hasImage = Boolean(post.cover?.url || post.contentImages?.[0] || post.media?.some((item) => item.type === 'image') || post.sticker?.url || post.stickerUrl)
   const mediaHeight = columnWidth / (hasImage ? plazaPostImageAspectRatio(post) : PLAZA_NORMAL_MEDIA_ASPECT_RATIO)
-  const titleLines = textCopy.title ? estimateMasonryTextLines(textCopy.title, Math.max(1, columnWidth - 18), 14, 2) : 0
+  const pinLabel = plazaPinLabel(post)
+  const pinWidth = pinLabel ? (pinLabel.length * 9 + 14) : 0
+  const titleLines = textCopy.title ? estimateMasonryTextLines(textCopy.title, Math.max(1, columnWidth - 18 - pinWidth), 14, 2) : pinLabel ? 1 : 0
   const topicActivityHeight = post.activity?.type === 'TOPIC_ACTIVITY' ? 45 : 0
   return mediaHeight + topicActivityHeight + (titleLines ? 8 + titleLines * 19 : 0) + 47
 }
@@ -124,6 +127,7 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
     posts,
     (post) => estimatedCardHeight(post, columnWidth),
     CARD_GAP,
+    plazaPinRank,
   ), [columnWidth, posts])
   const bands = useMemo(() => createMasonryBands(
     columns,
@@ -131,6 +135,7 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
     (post) => post.id,
     BAND_HEIGHT,
     CARD_GAP,
+    plazaPinRank,
   ), [columns, columnWidth, measuredHeights])
 
   const restoreVisiblePosition = useCallback((_contentWidth: number, _contentHeight: number) => {
@@ -150,7 +155,7 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
       listRef.current?.scrollToOffset({ offset: 0, animated })
     },
     preserveVisiblePosition: () => {
-      pendingAnchorRef.current = findMasonryScrollAnchor(bands, scrollOffset.value, (post) => post.id)
+      pendingAnchorRef.current = scrollOffset.value > 12 ? findMasonryScrollAnchor(bands, scrollOffset.value, (post) => post.id) : null
     },
   }), [bands, scrollOffset])
 

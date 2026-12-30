@@ -66,6 +66,7 @@ import { stopLiveMedia } from '@/src/components/LiveMedia'
 import { AccountSwitcherSheet } from '@/src/components/AccountSwitcherSheet'
 import QRCode from 'react-native-qrcode-svg'
 import { ProfileHistoryContent } from '@/app/profile-history'
+import { StudioAuthorWorks } from '@/src/features/beethoven/StudioCommunity'
 import { useRootOverlayPortal } from '@/src/components/RootOverlayPortal'
 import {
   CollectionMuseum,
@@ -107,7 +108,7 @@ type ContentState = {
 }
 
 type PaneRow =
-  | { key: 'secondary' | 'work-menu' | 'group-list' | 'public-libraries' | 'museum' | 'beethoven-unavailable' }
+  | { key: 'secondary' | 'work-menu' | 'group-list' | 'public-libraries' | 'museum' | 'beethoven-works' }
   | { key: 'group-title'; group: ProfilePostCollection; public?: boolean }
   | { key: 'post-row'; items: ProfileWallTile[]; aspectRatio: number; removableGroupId?: string; draft?: CloudDraft }
   | { key: 'badge-row'; items: ProfileBadgeTile[] }
@@ -710,7 +711,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const selectWorkType = useCallback((type: ProfileWorkTypeId) => {
     setWorkType(type)
     setSelectedPostCollection(null)
+    // '帖子' is a navigation target, not just the selected work type. Re-selecting
+    // it from a collection or favorites returns directly to the published wall.
+    setPublicGroupOwnerUid(null)
+    setPublicFavoritesOpen(false)
     if (type === 'posts') {
+      setPostSection('published')
       if (content.published.status === 'idle' || content.published.status === 'error') void loadContent('published')
       if (isSelf && (content.drafts.status === 'idle' || content.drafts.status === 'error')) void loadContent('drafts')
     } else if (type === 'salon' && (content.salon.status === 'idle' || content.salon.status === 'error')) {
@@ -957,7 +963,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       return rows
     }
     if (workType === 'beethoven') {
-      rows.push({ key: 'beethoven-unavailable' })
+      rows.push({ key: 'beethoven-works' })
       return rows
     }
     if (postSection === 'groups') {
@@ -1054,7 +1060,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     if (item.key === 'work-menu') return <ProfileWorkMenu active={workType} onSelect={selectWorkType} />
     if (item.key === 'secondary') return <ProfilePostSecondaryMenu active={postSection === 'published' ? null : postSection} onSelect={selectPostSection} onHistory={openHistory} />
     if (item.key === 'public-libraries') return <ProfilePublicLibraries groups={publicGroupLists} favoritesCount={publicFavoritesCount} status={publicGroupStatus} onOpenGroup={openPublicPostCollection} onOpenFavorites={openPublicFavorites} onRetry={() => void loadPublicLibraries()} />
-    if (item.key === 'beethoven-unavailable') return <View style={sharedStyles.compactEmpty}><EmptyView message="贝多芬与我个人作品暂未接入移动端" /></View>
+    if (item.key === 'beethoven-works') return <StudioAuthorWorks uid={uid} />
     if (item.key === 'group-list') {
       return <ProfilePostCollectionList groups={groupLists.OWN_POSTS} status={groupListStatus.OWN_POSTS} onOpen={openPostCollection} onCreate={() => openCollectionEditor()} onRename={(group) => openCollectionEditor(group)} onDelete={deleteCollection} onRetry={() => void loadGroups('OWN_POSTS', true)} />
     }
@@ -1073,12 +1079,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
     if (item.key === 'post-row' && item.draft) {
       return <View style={sharedStyles.gridOuter}><View accessibilityLabel="作品档案墙，草稿在首位" style={sharedStyles.gridRow}><View style={sharedStyles.gridCell}><ProfileDraftGridTile draft={item.draft} aspectRatio={item.aspectRatio} onResume={() => router.push('/create-post')} /></View>{item.items.map((tile) => <View key={tile.postId} style={sharedStyles.gridCell}><ProfileWallTileView tile={tile} aspectRatio={item.aspectRatio} onPress={() => openPost(tile.postId)} /></View>)}{item.items.length + 1 < columns ? Array.from({ length: columns - item.items.length - 1 }, (_, index) => <View key={`draft-empty-${index}`} style={sharedStyles.gridCell} />) : null}</View></View>
     }
-    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : openSalon} shareSalon={workType === 'salon'} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
+    if (item.key === 'post-row') return <View style={sharedStyles.gridOuter}><ProfilePostGridRow items={item.items} aspectRatio={item.aspectRatio} columns={columns} onOpen={workType === 'posts' ? openPost : openSalon} onRemove={item.removableGroupId ? removePostFromSelectedCollection : undefined} /></View>
     if (item.key === 'empty') return <View style={sharedStyles.compactEmpty}><EmptyView message={item.message} /></View>
     if (item.key === 'inline-loading' || item.key === 'loading-more') return <View style={sharedStyles.inlineLoader}>{item.key === 'loading-more' ? <ActivityIndicator color={theme.colors.accent} size="small" /> : null}<Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{item.key === 'loading-more' ? '继续加载' : item.message}</Text></View>
     if (item.key === 'error') return <View style={sharedStyles.compactError}><ErrorView title="内容加载失败" message={item.message} onRetry={() => void (item.groupId ? loadGroup(item.groupId, 1, false, item.groupOwnerUid ?? null) : loadContent(item.contentId))} /></View>
     return null
-  }, [columns, deleteCollection, groupListStatus, groupLists, loadContent, loadGroup, loadGroups, loadPublicLibraries, openCollectionEditor, openHistory, openPost, openPostCollection, openPublicFavorites, openPublicPostCollection, postSection, publicFavoritesCount, publicGroupLists, publicGroupStatus, removePostFromSelectedCollection, router, selectPostSection, selectWorkType, theme.colors.accent, theme.colors.text, theme.colors.textMuted, workType])
+  }, [columns, deleteCollection, groupListStatus, groupLists, loadContent, loadGroup, loadGroups, loadPublicLibraries, openCollectionEditor, openHistory, openPost, openPostCollection, openPublicFavorites, openPublicPostCollection, openSalon, postSection, publicFavoritesCount, publicGroupLists, publicGroupStatus, removePostFromSelectedCollection, router, selectPostSection, selectWorkType, theme.colors.accent, theme.colors.text, theme.colors.textMuted, uid, workType])
 
   const renderMuseumRow = useCallback(({ item }: { item: PaneRow }) => {
     if (item.key === 'museum') return <CollectionMuseum sections={museumSections} content={content} onOpen={openMuseumCollection} />

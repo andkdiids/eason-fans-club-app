@@ -200,3 +200,14 @@ test('unknown draw status cannot silently authorize a second charge',async()=>{
     else await assert.rejects(result,{status:503})
   }
 })
+
+
+test('collection motion uses only public server metadata or an official poster and never makes hidden motion public', async () => {
+  const base=page('a')
+  const poster='https://media.ecfc.fans/badges/motion-posters/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222.webp'
+  const badge=(id:string,imageUrl:string|null,isHidden=false,motion=false)=>({id,name:id,imageUrl,rarity:'COMMON',isHidden,isOwned:true,obtainedAt:null,motion})
+  const fixture={...base,campaign:{...base.campaign,collection:{...base.campaign.collection,visibleBadges:[badge('public-poster',poster),badge('hidden',poster,true,true),badge('wrong-origin',poster.replace('media.ecfc.fans','outside.invalid')),badge('public-flag',null,false,true)]}}}
+  const client={get:async()=>({ok:true,data:fixture})} as unknown as ApiClient
+  const result=await createAngelGiftApi(client).status()
+  assert.deepEqual(result.campaign?.collection.visibleBadges.map(v=>[v.id,v.motion===true]),[['public-poster',true],['hidden',false],['wrong-origin',false],['public-flag',true]])
+})

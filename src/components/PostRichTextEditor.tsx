@@ -71,7 +71,7 @@ export function PostRichTextEditor({ value, onChange, onPickImage, disabled = fa
 
   const renderNode = (node: RichTextNode, path: number[], blockIndex: number): React.ReactNode => {
     if (node.type === 'text') {
-      return <TextInput key={path.join('-')} accessibilityLabel="富文本片段" editable={!disabled} multiline value={node.text || ''} onFocus={() => setActiveBlock(blockIndex)} onChangeText={(text) => updateText(path, text)} placeholder="写下正文" placeholderTextColor={theme.colors.textMuted} style={[styles.inlineInput, markStyle(node), { color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} />
+      return <TextInput key={path.join('-')} accessibilityLabel="富文本片段" editable={!disabled} multiline value={node.text || ''} onFocus={() => setActiveBlock(blockIndex)} onChangeText={(text) => updateText(path, text)} placeholder="写下正文" placeholderTextColor={theme.colors.textMuted} style={[styles.inlineInput, current.content.length === 1 && path.length === 2 && current.content[0]?.type === 'paragraph' && styles.singleParagraph, markStyle(node), { color: markStyle(node).color || theme.colors.text }]} />
     }
     if (node.type === 'image') {
       const src = typeof node.attrs?.src === 'string' ? node.attrs.src : ''
@@ -82,7 +82,7 @@ export function PostRichTextEditor({ value, onChange, onPickImage, disabled = fa
     if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'codeBlock' || node.type === 'listItem') {
       const children = node.content || []
       const headingLevel = Number(node.attrs?.level || 2)
-      return <View key={path.join('-')} style={[styles.block, node.type === 'heading' && { borderLeftWidth: 2, borderLeftColor: theme.colors.accent, paddingLeft: 8 }]}>{children.length ? children.map((child, index) => renderNode(child, [...path, index], blockIndex)) : <TextInput accessibilityLabel="空白正文段落" editable={!disabled} value="" onFocus={() => setActiveBlock(blockIndex)} onChangeText={(text) => { const next = updateRichTextNode(current, path, (block) => ({ ...block, content: [{ type: 'text', text }] })); commit(next) }} placeholder="写下正文" placeholderTextColor={theme.colors.textMuted} style={[styles.inlineInput, { minHeight: node.type === 'heading' ? 44 : 72, fontSize: node.type === 'heading' ? (headingLevel === 1 ? 23 : 18) : 15, fontWeight: node.type === 'heading' ? '700' : '400', color: theme.colors.text, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} />}<Pressable accessibilityRole="button" accessibilityLabel="删除正文段落" disabled={disabled} onPress={() => { if (path.length === 1) commit(removeRichTextBlock(current, path[0])); }} style={styles.removeBlock}><Text style={{ color: theme.colors.textMuted }}>移除段落</Text></Pressable></View>
+      return <View key={path.join('-')} style={[styles.block, node.type === 'heading' && { borderLeftWidth: 2, borderLeftColor: theme.colors.accent, paddingLeft: 8 }]}>{children.length ? children.map((child, index) => renderNode(child, [...path, index], blockIndex)) : <TextInput accessibilityLabel="空白正文段落" editable={!disabled} value="" onFocus={() => setActiveBlock(blockIndex)} onChangeText={(text) => { const next = updateRichTextNode(current, path, (block) => ({ ...block, content: [{ type: 'text', text }] })); commit(next) }} placeholder="写下正文" placeholderTextColor={theme.colors.textMuted} multiline style={[styles.inlineInput, current.content.length === 1 && path.length === 1 && node.type === 'paragraph' && styles.singleParagraph, { fontSize: node.type === 'heading' ? (headingLevel === 1 ? 23 : 18) : 15, fontWeight: node.type === 'heading' ? '700' : '400', color: theme.colors.text }]} />}{path.length === 1 && (current.content.length > 1 || node.type !== 'paragraph') ? <Pressable accessibilityRole="button" accessibilityLabel="删除正文段落" disabled={disabled} onPress={() => commit(removeRichTextBlock(current, path[0]))} style={styles.removeBlock}><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>移除段落</Text></Pressable> : null}</View>
     }
     if (node.type === 'blockquote') return <View key={path.join('-')} style={[styles.quote, { borderColor: theme.colors.accent }]}>{(node.content || []).map((child, index) => renderNode(child, [...path, index], blockIndex))}</View>
     if (node.type === 'bulletList' || node.type === 'orderedList') return <View key={path.join('-')} style={styles.list}>{(node.content || []).map((child, index) => <View key={`${path.join('-')}-${index}`} style={styles.listRow}><Text style={{ color: theme.colors.accent }}>{node.type === 'orderedList' ? `${index + 1}.` : '•'}</Text><View style={styles.listItem}>{renderNode(child, [...path, index], blockIndex)}</View></View>)}</View>
@@ -92,24 +92,24 @@ export function PostRichTextEditor({ value, onChange, onPickImage, disabled = fa
 
   return (
     <View testID={testID}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolbar} keyboardShouldPersistTaps="handled">
-        <ToolbarButton label="正文" onPress={() => commit(setRichTextBlockType(current, activeBlock, 'paragraph'))} />
-        <ToolbarButton label="标题" onPress={() => commit(setRichTextBlockType(current, activeBlock, current.content[activeBlock]?.type === 'heading' ? 'paragraph' : 'heading', 2))} />
-        <ToolbarButton label="B" strong onPress={() => applyMark('bold')} />
-        <ToolbarButton label="I" italic onPress={() => applyMark('italic')} />
-        <ToolbarButton label="删除线" onPress={() => applyMark('strike')} />
-        <ToolbarButton label="引用" onPress={() => commit(wrapRichTextBlock(current, activeBlock, 'blockquote'))} />
-        <ToolbarButton label="• 列表" onPress={() => commit(wrapRichTextBlock(current, activeBlock, 'bulletList'))} />
-        <ToolbarButton label="1. 列表" onPress={() => commit(wrapRichTextBlock(current, activeBlock, 'orderedList'))} />
-        <ToolbarButton label="链接" onPress={() => { setLinkUrl(''); setLinkOpen(true) }} />
-        <ToolbarButton label={imageBusy ? '上传中…' : '图片'} disabled={!onPickImage || imageBusy} onPress={() => void addImage()} />
-        <ToolbarButton label="＋段落" onPress={() => { const next = appendRichTextBlock(current); commit(next); setActiveBlock(next.content.length - 1) }} />
-        <ToolbarButton label="分隔线" onPress={() => commit(appendRichTextBlock(current, 'horizontalRule'))} />
-      </ScrollView>
-      <View style={[styles.document, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+      <View style={styles.document}>
         {current.content.map((node, index) => <View key={`block-${index}`} onTouchStart={() => setActiveBlock(index)}>{renderNode(node, [index], index)}</View>)}
         {!current.content.length ? <Text style={{ color: theme.colors.textMuted }}>正文为空，请添加段落。</Text> : null}
       </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.toolbar} style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border }} keyboardShouldPersistTaps="handled">
+        <ToolbarButton disabled={disabled} label="正文" onPress={() => commit(setRichTextBlockType(current, activeBlock, 'paragraph'))} />
+        <ToolbarButton disabled={disabled} label="标题" onPress={() => commit(setRichTextBlockType(current, activeBlock, current.content[activeBlock]?.type === 'heading' ? 'paragraph' : 'heading', 2))} />
+        <ToolbarButton disabled={disabled} label="B" strong onPress={() => applyMark('bold')} />
+        <ToolbarButton disabled={disabled} label="I" italic onPress={() => applyMark('italic')} />
+        <ToolbarButton disabled={disabled} label="删除线" onPress={() => applyMark('strike')} />
+        <ToolbarButton disabled={disabled} label="引用" onPress={() => commit(wrapRichTextBlock(current, activeBlock, 'blockquote'))} />
+        <ToolbarButton disabled={disabled} label="• 列表" onPress={() => commit(wrapRichTextBlock(current, activeBlock, 'bulletList'))} />
+        <ToolbarButton disabled={disabled} label="1. 列表" onPress={() => commit(wrapRichTextBlock(current, activeBlock, 'orderedList'))} />
+        <ToolbarButton disabled={disabled} label="链接" onPress={() => { setLinkUrl(''); setLinkOpen(true) }} />
+        <ToolbarButton label={imageBusy ? '上传中…' : '图片'} disabled={disabled || !onPickImage || imageBusy} onPress={() => void addImage()} />
+        <ToolbarButton disabled={disabled} label="＋段落" onPress={() => { const next = appendRichTextBlock(current); commit(next); setActiveBlock(next.content.length - 1) }} />
+        <ToolbarButton disabled={disabled} label="分隔线" onPress={() => commit(appendRichTextBlock(current, 'horizontalRule'))} />
+      </ScrollView>
       <Modal visible={linkOpen} transparent animationType="fade" onRequestClose={() => setLinkOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.linkDialog, { backgroundColor: theme.colors.surface }]}>
@@ -129,11 +129,12 @@ function ToolbarButton({ label, onPress, disabled = false, strong = false, itali
 }
 
 const styles = StyleSheet.create({
-  toolbar: { gap: 6, paddingVertical: 8, paddingHorizontal: 1 },
-  toolbarButton: { minHeight: 40, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6 },
-  document: { minHeight: 180, padding: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, gap: 8 },
-  block: { gap: 5, marginBottom: 6 },
-  inlineInput: { minHeight: 42, paddingHorizontal: 8, paddingVertical: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 4, fontSize: 15, lineHeight: 22, textAlignVertical: 'top' },
+  toolbar: { gap: 4, paddingVertical: 5, paddingHorizontal: 0 },
+  toolbarButton: { minHeight: 38, minWidth: 30, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6 },
+  document: { minHeight: 116, paddingVertical: 5, gap: 4 },
+  block: { gap: 2, marginBottom: 2 },
+  inlineInput: { minHeight: 38, paddingHorizontal: 0, paddingVertical: 6, fontSize: 15, lineHeight: 22, textAlignVertical: 'top' },
+  singleParagraph: { minHeight: 106 },
   inlineImageRow: { gap: 5, alignItems: 'flex-start' },
   inlineImage: { width: '100%', height: 180, backgroundColor: '#7772' },
   quote: { borderLeftWidth: 3, paddingLeft: 8, marginVertical: 4 },

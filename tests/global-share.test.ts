@@ -164,7 +164,10 @@ test('share controls remain wired to real entity data and pending posts stay pri
   assert.match(formalActivity, /kind: 'activity', activityId: activity\.id/u)
   assert.match(topicActivity, /kind: 'topicActivity', activityId: activity\.id/u)
   assert.match(topic, /kind: 'topic', topicId: topic\.id/u)
-  assert.match(profile, /shareSalon=\{workType === 'salon'\}/u)
+  assert.doesNotMatch(profile, /shareSalon=/u)
+  assert.doesNotMatch(source('src/components/FullProfileView.tsx'), /tileShareButton|shareTarget=/u)
+  const salonDetail = source('src/features/salon/detail.tsx')
+  assert.match(salonDetail, /canShareSalon\(post\)\?<GlobalShareButton target=\{\{kind:'salon',salonPostId:id/u)
 })
 
 test('prescription shelf shares the newest visible artwork from its top-right header', () => {

@@ -107,7 +107,7 @@ function Surface({state}){
    finish(session)
  }
  const close=()=>send({type:'complete',session})
- return <><AngelGiftCdStage {...props} onCursor={reportCursor} theme={visual} prizes={ordered} draw={showing?null:results} paused={props.paused||showing} attachAward={awardHost?attachStageAward:undefined} audio={audio} sound={false} borrowedId={borrowedId}
+ return <><AngelGiftCdStage {...props} onCursor={reportCursor} theme={visual} prizes={ordered} draw={showing||props.waiting?null:results} paused={props.paused||showing} attachAward={awardHost?attachStageAward:undefined} audio={audio} sound={false} borrowedId={borrowedId}
    onDetails={({prize,origin})=>send({type:'inspect',id:prize.id,rect:origin})}
    onComplete={promote}/>
  {awardHost&&awardId&&cdDraw?.[0]?createPortal(<CdPrizeArt prize={cdDraw[0]} play/>,awardHost,awardId):null}

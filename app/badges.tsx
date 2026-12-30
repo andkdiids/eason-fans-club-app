@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, V
 import { useReducedMotion } from 'react-native-reanimated'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { badgesApi } from '@/src/api/badges'
-import { badgeSeriesProgressLabel } from '@/src/lib/badge-series-progress'
+import { badgeSeriesProgressLabel, badgeSeriesProgressUi } from '@/src/lib/badge-series-progress'
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { BadgeGalleryCard, OwnedBadgeViewer } from '@/src/components/angel-gift/BadgeMaterial'
 import { useAngelGiftMotion } from '@/src/components/angel-gift/useAngelGiftMotion'
@@ -11,7 +11,7 @@ import { BadgeImage } from '@/src/components/BadgeImage'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
-import { badgeGalleryDisplay, canEquipBadge, filterBadges, swapBadgeIds, type BadgeFilter } from '@/src/lib/badges'
+import { badgeGalleryDisplay, canEquipBadge, filterBadges, seriesPreviewBadge, swapBadgeIds, type BadgeFilter } from '@/src/lib/badges'
 import { getBadgeRarityLabel } from '@/src/lib/angel-gift-material'
 import type { Badge, BadgeCollection, EquippedBadge } from '@/src/types/badges'
 import { useAppTheme } from '@/src/theme'
@@ -39,10 +39,11 @@ function EquipmentRow({ badge, index, total, pending, onMove }: { badge: Equippe
 export default function BadgeCenterScreen() {
   const theme = useAppTheme()
   const router = useRouter()
-  const { width: windowWidth } = useWindowDimensions()
+  const { width: windowWidth, fontScale } = useWindowDimensions()
   const reduced = useReducedMotion()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showOrder, setShowOrder] = useState(false)
+  const [showSeries, setShowSeries] = useState(true)
   const [detailsVisible, setDetailsVisible] = useState(false)
   const [detail, setDetail] = useState<Badge | null>(null)
   const [detailError, setDetailError] = useState<string | null>(null)
@@ -114,7 +115,9 @@ export default function BadgeCenterScreen() {
   const items = filterBadges(collection.items, filter)
   const selected = collection.items.find((badge) => badge.id === selectedId) ?? null
   const selectedDisplay = selected ? badgeGalleryDisplay(selected) : null
-  const cardWidth = Math.max(1, (windowWidth - 42) / 2)
+  const galleryWidth = Math.min(windowWidth, 680)
+  const columns = galleryWidth >= 360 && fontScale < 1.2 ? 3 : 2
+  const cardWidth = Math.max(1, (galleryWidth - 28 - (columns - 1) * 8) / columns)
   const closeViewer = () => { detailRequest.current += 1; setSelectedId(null); setDetailsVisible(false); setDetail(null); setDetailError(null) }
   const openDetails = async () => {
     if (!selected) return
@@ -126,19 +129,36 @@ export default function BadgeCenterScreen() {
     finally { if (detailRequest.current === request) setDetailLoading(false) }
   }
   const backFromDetails = () => { detailRequest.current += 1; setDetailsVisible(false); setDetailLoading(false) }
+  const stats = [{ value: collection.obtainedCount, label: '已获得' }, { value: collection.visibleTotal, label: '可见总数' }, ...(collection.completionPercentage !== undefined ? [{ value: collection.completionPercentage + '%', label: '公开完成度' }] : [])]
   const header = (
     <View>
       <View style={styles.topBar}><Pressable accessibilityRole="button" hitSlop={10} onPress={() => router.back()}><Text style={[styles.back, { color: theme.colors.accent }]}>‹ 返回</Text></Pressable><Text style={[styles.topTitle, { color: theme.colors.text }]}>我的勋章</Text><View style={styles.topSpacer} /></View>
+
       <View style={[styles.summary, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-        <Text style={[styles.title, { color: theme.colors.text }]}>我的勋章</Text>
-        <Text style={[styles.subtitle, { color: theme.colors.textMuted }]}>公开收藏与已获得的勋章</Text>
-        <View style={styles.stats}><Text style={[styles.stat, { color: theme.colors.text }]}>{collection.obtainedCount} <Text style={{ color: theme.colors.textMuted }}>已获得</Text></Text><Text style={[styles.stat, { color: theme.colors.text }]}>{collection.visibleTotal} <Text style={{ color: theme.colors.textMuted }}>可见总数</Text></Text>{collection.completionPercentage !== undefined ? <Text style={[styles.stat, { color: theme.colors.text }]}>{collection.completionPercentage}% <Text style={{ color: theme.colors.textMuted }}>公开完成度</Text></Text> : null}</View>
+        <View style={styles.stats}>{stats.map((stat, index) => <View key={stat.label} style={[styles.statCell, index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: theme.colors.border }]}>
+          <Text style={[styles.statValue, { color: theme.colors.text }]}>{stat.value}</Text><Text style={[styles.statLabel, { color: theme.colors.textMuted }]}>{stat.label}</Text>
+        </View>)}</View>
       </View>
-      {collection.equippedBadges.length > 1 ? <Pressable accessibilityRole="button" onPress={() => setShowOrder((value) => !value)} style={styles.manageOrder}><Text style={{ color: theme.colors.accent }}>{showOrder ? '收起佩戴顺序' : '管理佩戴顺序'}</Text></Pressable> : null}
+      {collection.equippedBadges.length > 1 ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: showOrder }} onPress={() => setShowOrder((value) => !value)} style={styles.manageOrder}><Text style={[styles.linkLabel, { color: theme.colors.accent }]}>{showOrder ? '收起佩戴顺序' : '管理佩戴顺序'} {showOrder ? '⌃' : '›'}</Text></Pressable> : null}
       {showOrder ? <View style={styles.equipmentList}>{collection.equippedBadges.map((badge, index) => <EquipmentRow key={badge.id} badge={badge} index={index} total={collection.equippedBadges.length} pending={pending} onMove={moveEquipped} />)}</View> : null}
-      {collection.seriesCompletions?.length ? <><Text style={[styles.sectionTitle, { color: theme.colors.text, marginTop: 20 }]}>勋章系列</Text><View style={styles.seriesList}>{collection.seriesCompletions.map((entry) => <Pressable key={entry.series.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/badge-series/[seriesId]', params: { seriesId: entry.series.id } })} style={[styles.seriesRow, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}><View style={styles.seriesText}><Text style={[styles.seriesName, { color: theme.colors.text }]}>{entry.series.name}</Text><Text numberOfLines={2} style={[styles.sectionHint, { color: theme.colors.textMuted }]}>{entry.series.description || '查看系列勋章'}</Text></View><Text style={{ color: theme.colors.accent, fontWeight: '700' }}>{badgeSeriesProgressLabel(entry)} ›</Text></Pressable>)}</View></> : null}
-      <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text, marginTop: 20 }]}>勋章列表</Text></View>
-      <View style={styles.filterRow}>{filters.map((option) => <Pressable key={option.key} accessibilityRole="button" onPress={() => setFilter(option.key)} style={[styles.filter, { borderColor: filter === option.key ? theme.colors.accent : theme.colors.border, backgroundColor: filter === option.key ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: filter === option.key ? theme.colors.accent : theme.colors.textMuted, fontSize: 13, fontWeight: '600' }}>{option.label}</Text></Pressable>)}</View>
+      {collection.seriesCompletions?.length ? <>
+        <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章系列</Text><Pressable accessibilityRole="button" accessibilityLabel={showSeries ? '收起勋章系列' : '展开勋章系列'} accessibilityState={{ expanded: showSeries }} onPress={() => setShowSeries(value => !value)} hitSlop={8}><Text style={[styles.sectionHint, { color: theme.colors.accent }]}>{collection.seriesCompletions.length} 个系列 · {showSeries ? '收起' : '展开'}</Text></Pressable></View>
+        {showSeries ? <View style={[styles.seriesList, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]}>
+          {collection.seriesCompletions.map((entry, index) => {
+            const progress = badgeSeriesProgressUi(entry)
+            const thumbnail = seriesPreviewBadge(collection.items, entry.series.id)
+            return <Pressable key={entry.series.id} accessibilityRole="button" accessibilityLabel={entry.series.name + '，' + badgeSeriesProgressLabel(entry)} onPress={() => router.push({ pathname: '/badge-series/[seriesId]', params: { seriesId: entry.series.id } })} style={({ pressed }) => [styles.seriesRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border }, pressed && { backgroundColor: theme.colors.surfaceMuted }]}>
+              <View style={[styles.seriesThumb, { backgroundColor: theme.colors.surfaceMuted }]}>{thumbnail ? <BadgeImage badge={thumbnail} size={29} /> : <Text style={{ color: theme.colors.textMuted, fontSize: 18 }}>◆</Text>}</View>
+              <View style={styles.seriesText}><Text numberOfLines={1} style={[styles.seriesName, { color: theme.colors.text }]}>{entry.series.name}</Text>{entry.series.description ? <Text numberOfLines={1} style={[styles.seriesDescription, { color: theme.colors.textMuted }]}>{entry.series.description}</Text> : null}</View>
+              <View style={styles.seriesStatus}><Text numberOfLines={1} style={[styles.seriesProgress, { color: progress.complete ? theme.colors.success : theme.colors.accent }]}>{progress.percentage === null ? progress.summary : badgeSeriesProgressLabel(entry)}</Text>{progress.percentage === null && progress.status ? <Text style={[styles.seriesSecondary, { color: theme.colors.textMuted }]}>{progress.status}</Text> : null}
+                {progress.percentage !== null ? <View style={[styles.seriesTrack, { backgroundColor: theme.colors.surfaceMuted }]}><View style={[styles.seriesFill, { backgroundColor: progress.complete ? theme.colors.success : theme.colors.accent, width: (progress.percentage + '%') as `${number}%` }]} /></View> : null}
+              </View><Text style={[styles.seriesChevron, { color: theme.colors.textMuted }]}>›</Text>
+            </Pressable>
+          })}
+        </View> : null}
+      </> : null}
+      <View style={styles.sectionHeader}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>勋章列表</Text><Text style={[styles.sectionHint, { color: theme.colors.textMuted }]}>{items.length} 枚</Text></View>
+      <View style={styles.filterRow}>{filters.map((option) => <Pressable key={option.key} accessibilityRole="button" accessibilityState={{ selected: filter === option.key }} onPress={() => setFilter(option.key)} style={[styles.filter, { borderColor: filter === option.key ? theme.colors.accent : theme.colors.border, backgroundColor: filter === option.key ? theme.colors.accentSoft : theme.colors.surface }]}><Text style={{ color: filter === option.key ? theme.colors.accent : theme.colors.textMuted, fontSize: 13, fontWeight: '600' }}>{option.label}</Text></Pressable>)}</View>
       {mutationError ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{mutationError}</Text> : null}
       {errorMessage ? <Text style={[styles.inlineError, { color: theme.colors.danger }]}>{errorMessage}</Text> : null}
     </View>
@@ -149,7 +169,9 @@ export default function BadgeCenterScreen() {
       <FlatList
         contentContainerStyle={styles.list}
         data={items}
-        numColumns={2}
+        key={'gallery-' + columns}
+        numColumns={columns}
+        style={styles.galleryList}
         columnWrapperStyle={styles.badgeRow}
         keyExtractor={(item) => item.id}
         ListHeaderComponent={header}
@@ -157,8 +179,8 @@ export default function BadgeCenterScreen() {
         ListFooterComponent={pending ? <ActivityIndicator color={theme.colors.accent} style={styles.footer} /> : null}
         onRefresh={() => void load(true)}
         refreshing={refreshing}
-        renderItem={({ item }) => { const display = badgeGalleryDisplay(item); return <BadgeGalleryCard badge={display.badge} width={cardWidth} active={false} quality={2} clock={motion.clock} reduced={Boolean(reduced)} allowUnownedPress={!display.badge.isOwned && display.canOpenDetails} allowHiddenPress statusLabel={display.statusLabel} description={display.description} onPress={() => { setSelectedId(item.id); setDetailsVisible(false); setMutationError(null) }} /> }}
-        ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+        renderItem={({ item }) => { const display = badgeGalleryDisplay(item); return <BadgeGalleryCard badge={display.badge} width={cardWidth} compact={columns === 3} active={false} quality={2} clock={motion.clock} reduced={Boolean(reduced)} allowUnownedPress={!display.badge.isOwned && display.canOpenDetails} allowHiddenPress statusLabel={display.statusLabel} description={columns === 2 ? display.description : undefined} onPress={() => { setSelectedId(item.id); setDetailsVisible(false); setMutationError(null) }} /> }}
+        ItemSeparatorComponent={() => <View style={{ height: 6 }} />}
       />
       {selected && selectedDisplay ? <OwnedBadgeViewer
         badge={selectedDisplay.badge} reduced={Boolean(reduced)} enabled={motion.sensorActive} clock={motion.clock} onClose={closeViewer}
@@ -188,9 +210,11 @@ export default function BadgeCenterScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { paddingHorizontal: 16, paddingBottom: 28 },
-  badgeRow: { gap: 10 },
-  manageOrder: { minHeight: 44, justifyContent: 'center', alignItems: 'flex-end' },
+  galleryList: { maxWidth: 680, width: '100%', alignSelf: 'center' },
+  list: { paddingHorizontal: 14, paddingBottom: 28 },
+  badgeRow: { gap: 8 },
+  manageOrder: { minHeight: 36, justifyContent: 'center', alignItems: 'flex-end' },
+  linkLabel: { fontSize: 12, fontWeight: '600' },
   viewerButton: { minHeight: 44, minWidth: 120, alignItems: 'center', justifyContent: 'center', borderRadius: 6, paddingHorizontal: 16 },
   viewerButtonText: { color: '#FFFFFF', fontWeight: '700' },
   viewerDetailButton: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
@@ -204,14 +228,14 @@ const styles = StyleSheet.create({
   back: { fontSize: 15, fontWeight: '600' },
   topTitle: { fontSize: 17, fontWeight: '800' },
   topSpacer: { width: 48 },
-  summary: { padding: 18, borderWidth: 1, borderRadius: 4 },
-  title: { fontSize: 24, fontWeight: '800' },
-  subtitle: { marginTop: 5, fontSize: 13 },
-  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 16 },
-  stat: { fontSize: 13, fontWeight: '800' },
-  sectionHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-  sectionTitle: { fontSize: 17, fontWeight: '800', marginTop: 16 },
-  sectionHint: { fontSize: 12 },
+  summary: { paddingVertical: 11, borderWidth: 1, borderRadius: 8 },
+  stats: { flexDirection: 'row' },
+  statCell: { flex: 1, minWidth: 0, alignItems: 'center', gap: 2 },
+  statValue: { fontSize: 21, fontWeight: '800' },
+  statLabel: { fontSize: 11, fontWeight: '500' },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, marginBottom: 7 },
+  sectionTitle: { fontSize: 16, fontWeight: '800' },
+  sectionHint: { fontSize: 11 },
   equipmentList: { gap: 7, marginTop: 9 },
   equipmentRow: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, borderWidth: 1, borderRadius: 4 },
   equipmentName: { flex: 1, fontSize: 13, fontWeight: '700' },
@@ -219,12 +243,20 @@ const styles = StyleSheet.create({
   orderButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 3 },
   unequipButton: { paddingHorizontal: 7, paddingVertical: 7, borderWidth: 1, borderRadius: 3 },
   emptyEquipment: { marginTop: 8, fontSize: 13 },
-  seriesList: { gap: 7, marginTop: 9 },
-  seriesRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderWidth: 1, borderRadius: 4 },
-  seriesText: { flex: 1, minWidth: 0 },
-  seriesName: { fontSize: 14, fontWeight: '800' },
-  filterRow: { flexDirection: 'row', gap: 8, marginTop: 9, marginBottom: 10 },
-  filter: { paddingHorizontal: 12, paddingVertical: 7, borderWidth: 1, borderRadius: 3 },
+  seriesList: { borderWidth: 1, borderRadius: 8, overflow: 'hidden' },
+  seriesRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 8, paddingVertical: 6 },
+  seriesThumb: { width: 34, height: 34, borderRadius: 5, alignItems: 'center', justifyContent: 'center' },
+  seriesText: { flex: 1, minWidth: 0, gap: 2 },
+  seriesName: { fontSize: 13, fontWeight: '700' },
+  seriesDescription: { fontSize: 10 },
+  seriesStatus: { maxWidth: '47%', minWidth: 72, gap: 4, alignItems: 'flex-end' },
+  seriesProgress: { fontSize: 11, fontWeight: '700' },
+  seriesSecondary: { fontSize: 10, textAlign: 'right' },
+  seriesTrack: { width: '100%', maxWidth: 88, height: 3, borderRadius: 2, overflow: 'hidden' },
+  seriesFill: { height: '100%', borderRadius: 2 },
+  seriesChevron: { fontSize: 17 },
+  filterRow: { flexDirection: 'row', gap: 6, marginBottom: 8 },
+  filter: { flex: 1, alignItems: 'center', minHeight: 34, justifyContent: 'center', paddingHorizontal: 6, borderWidth: 1, borderRadius: 6 },
   inlineError: { marginTop: 8, fontSize: 13 },
   noItems: { paddingVertical: 24, textAlign: 'center', fontSize: 13 },
   emptyList: { paddingVertical: 30 },

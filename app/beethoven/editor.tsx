@@ -44,6 +44,7 @@ export default function BeethovenEditorScreen() {
   const future = useRef<HistoryEntry[]>([])
   const refreshHistory = useCallback(() => setHistoryState({ canUndo: past.current.length > 0, canRedo: future.current.length > 0 }), [])
   const strokeBefore = useRef<number[] | null>(null)
+  const strokeBeforeCompleted=useRef<number[]>([])
   const strokeWasDirty = useRef(false)
   const sessionRef = useRef(session)
   const exitRef = useRef<() => void>(() => undefined)
@@ -54,7 +55,7 @@ export default function BeethovenEditorScreen() {
     if (!session) return
     const timer = setTimeout(() => {
       try {
-        writeLocalBeethovenDraft(ownerId,{ id: session.id, title: session.title, data: session.data, updatedAt: new Date().toISOString() })
+        writeLocalBeethovenDraft(ownerId,{ id: session.id, title: session.title, description:session.description, physicalCoverImage:session.physicalCoverImage, data: session.data, updatedAt: new Date().toISOString() })
       } catch {
         // The in-memory canvas remains usable when local storage is unavailable.
       }
@@ -67,16 +68,17 @@ export default function BeethovenEditorScreen() {
       if (state !== 'active') {
         const current = sessionRef.current
         if (current) {
-          try { writeLocalBeethovenDraft(ownerId,{ id: current.id, title: current.title, data: current.data, updatedAt: new Date().toISOString() }) } catch {}
+          try { writeLocalBeethovenDraft(ownerId,{ id: current.id, title: current.title, description:current.description, physicalCoverImage:current.physicalCoverImage, data: current.data, updatedAt: new Date().toISOString() }) } catch {}
         }
       }
     })
     return () => subscription.remove()
   }, [ownerId])
 
-  const commitData = useCallback((data: BeadProjectData, dirty = true) => {
+  const commitData = useCallback((data: BeadProjectData, dirty = true,preserveProgress=false) => {
     const current = sessionRef.current
     if (!current) return
+    if(!preserveProgress&&data.pattern.cells!==current.data.pattern.cells)data={...data,completed:data.completed.filter(index=>data.pattern.cells[index]!==EMPTY_CELL&&data.pattern.cells[index]===current.data.pattern.cells[index])}
     const next = { ...current, data, dirty, updatedAt: new Date().toISOString() }
     sessionRef.current = next
     setSession(next)
@@ -94,6 +96,7 @@ export default function BeethovenEditorScreen() {
     const current = sessionRef.current
     if (!current) return
     strokeBefore.current = [...current.data.pattern.cells]
+    strokeBeforeCompleted.current=[...current.data.completed]
     strokeWasDirty.current = current.dirty
   }, [])
 
@@ -116,7 +119,7 @@ export default function BeethovenEditorScreen() {
     strokeBefore.current = null
     if (!before || !current) return
     if (cancelled) {
-      commitData({ ...current.data, pattern: { ...current.data.pattern, cells: before } }, strokeWasDirty.current)
+      commitData({ ...current.data, completed:strokeBeforeCompleted.current, pattern: { ...current.data.pattern, cells: before } }, strokeWasDirty.current,true)
       return
     }
     record(tool === 'eraser' ? '擦除' : '绘制', before, current.data.pattern.cells)
@@ -149,12 +152,12 @@ export default function BeethovenEditorScreen() {
     }
     setSaving(true)
     try {
-      const result = await saveBeethovenProject({ projectId: current.id, ownerId, current:isCurrent, title: current.title, data: current.data })
+      const result = await saveBeethovenProject({ projectId: current.id, ownerId, current:isCurrent, title: current.title, description:current.description, physicalCoverImage:current.physicalCoverImage, data: current.data })
       if(!isCurrent())return
       const next = { ...current, id: result.project.id, data: result.data, dirty: false, updatedAt: result.project.updatedAt }
       sessionRef.current = next
       setSession(next)
-      writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
+      writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, description:next.description, physicalCoverImage:next.physicalCoverImage, data: next.data, updatedAt: next.updatedAt })
       Alert.alert('已保存', '作品已保存为可继续编辑的拼豆项目。')
     } catch (error) {
       Alert.alert('保存失败', getUserFacingErrorMessage(error, '网络不稳定，作品仍保存在本机草稿中。'))
@@ -199,14 +202,13 @@ export default function BeethovenEditorScreen() {
         setSaving(true)
         const result = await saveBeethovenProject({
           projectId: current.id, ownerId, current:isCurrent,
-          title: current.title,
-          data: current.data,
+          title:current.title,description:current.description,physicalCoverImage:current.physicalCoverImage,data:current.data,
         })
         if(!isCurrent())return
       const next = { ...current, id: result.project.id, data: result.data, dirty: false, updatedAt: result.project.updatedAt }
         sessionRef.current = next
         setSession(next)
-        writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
+        writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, description:next.description, physicalCoverImage:next.physicalCoverImage, data: next.data, updatedAt: next.updatedAt })
       }
       router.back()
     } catch (error) {
@@ -313,7 +315,8 @@ export default function BeethovenEditorScreen() {
         {saving ? <ActivityIndicator color={theme.colors.accent} /> : null}
         <SheetAction label="保存项目" detail="保存可继续编辑的拼豆网格与参考图" disabled={saving} onPress={() => { setSheet(null); void saveProject() }} />
         <SheetAction label="完成预览" detail="查看按图纸原始尺寸导出的作品" onPress={() => { setSheet(null); router.push('/beethoven/preview') }} />
-        <SheetAction label="发布到广场" detail="发布入口待现有 Create Post 支持图片预填后接入" disabled onPress={() => undefined} />
+        <SheetAction label="制作模式" detail="按照色号标记已完成拼豆，保留原始图纸" onPress={()=>{setSheet(null);router.push("/beethoven/craft" as never)}} />
+        <SheetAction label="提交创作广场" detail="预览作品并提交公开审核" onPress={() => {setSheet(null);router.push("/beethoven/preview")}} />
       </BeethovenSheet>
 
       <BeethovenSheet visible={sheet === 'color'} title="选择颜色" onClose={() => setSheet(null)}>
