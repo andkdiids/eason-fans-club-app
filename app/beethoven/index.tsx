@@ -12,6 +12,7 @@ import { BeethovenSession, useBeethovenSession } from '@/src/features/beethoven/
 import { readLocalBeethovenDraft, hasUnassignedLegacyBeethovenDraft, type LocalBeethovenDraft } from '@/src/features/beethoven/core/local-draft'
 import { beethovenProjectApi, type StudioProjectSummary } from '@/src/features/beethoven/core/project-api'
 import { normalizeBeadProjectData } from '@/src/features/beethoven/core/compat'
+import { StudioAction } from '@/src/features/beethoven/StudioCommunity'
 
 function MiniPattern({ draft }: { draft: LocalBeethovenDraft }) {
   const theme = useAppTheme()
@@ -134,6 +135,7 @@ export default function BeethovenHomeScreen() {
         </Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
+        <View style={{flexDirection:"row",gap:8,flexWrap:"wrap",marginBottom:22}}><StudioAction label="创作广场" primary onPress={()=>router.push("/beethoven/gallery" as never)}/><StudioAction label="我的创作" onPress={()=>router.push("/beethoven/my" as never)}/><StudioAction label="我的收益" onPress={()=>router.push("/creator-revenue")}/><StudioAction label="表情包制作" onPress={()=>router.push("/beethoven/stickers" as never)}/></View>
         <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>拼豆图纸</Text>
         <Text style={[styles.headline, { color: theme.colors.text }]}>把喜欢的画面，{ '\n' }慢慢填满。</Text>
         <Text style={[styles.intro, { color: theme.colors.textMuted }]}>从一张图片开始，生成可继续编辑的拼豆图纸。</Text>
@@ -155,7 +157,7 @@ export default function BeethovenHomeScreen() {
 
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: theme.colors.text }]}>最近作品</Text>
-          {projects.length > 0 ? <Text style={[styles.sectionNote, { color: theme.colors.textMuted }]}>最近更新</Text> : null}
+          {projects.length > 0 ? <Pressable onPress={()=>router.push("/beethoven/my" as never)}><Text style={[styles.sectionNote,{color:theme.colors.accent}]}>查看全部 ›</Text></Pressable> : null}
         </View>
         {loading ? <ActivityIndicator color={theme.colors.accent} style={styles.loading} /> : projects.length ? (
           <View style={styles.projectGrid}>

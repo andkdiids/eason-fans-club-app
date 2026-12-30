@@ -20,7 +20,7 @@ export type StudioProjectSummary = {
 export type StudioProject = StudioProjectSummary & { data: unknown }
 
 export const beethovenProjectApi = {
-  list: () => apiClient.get<{ projects: StudioProjectSummary[] }>('/api/studio/projects', { authenticated: true }),
+  list: (page = 1) => apiClient.get<{ projects: StudioProjectSummary[]; page?: number; hasMore?: boolean }>('/api/studio/projects?page='+page, { authenticated: true }),
   get: (id: string) => apiClient.get<{ ok: boolean; project: StudioProject }>(
     '/api/studio/projects/' + encodeURIComponent(id),
     { authenticated: true },

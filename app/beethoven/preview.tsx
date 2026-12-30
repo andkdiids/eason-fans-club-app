@@ -1,7 +1,7 @@
 import { getUserFacingErrorMessage } from '@/src/api/client'
 import { Canvas, Picture } from '@shopify/react-native-skia'
 import { useRouter } from 'expo-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Screen } from '@/src/components/Screen'
 import { useBeethovenSession } from '@/src/features/beethoven/session'
@@ -10,6 +10,7 @@ import { exportPatternToPng, buildPatternPicture, buildViewportPicture } from '@
 import { saveBeethovenProject } from '@/src/features/beethoven/core/save-project'
 import { writeLocalBeethovenDraft } from '@/src/features/beethoven/core/local-draft'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { studioCommunityApi } from '@/src/features/beethoven/core/community-api'
 import { useAppTheme } from '@/src/theme'
 
 function ArtworkCanvas({ pattern }: { pattern: NonNullable<ReturnType<typeof useBeethovenSession>['session']>['data']['pattern'] }) {
@@ -35,17 +36,20 @@ export default function BeethovenPreviewScreen() {
   const { status } = useAuth()
   const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
+  const savingRef=useRef(false)
   const [resolution, setResolution] = useState<string | null>(null)
 
   if (!session) {
     return <Screen><View style={styles.center}><Text style={{ color: theme.colors.text }}>没有可预览的作品。</Text><Action label="返回工作室" onPress={() => router.replace('/beethoven')} /></View></Screen>
   }
 
-  const saveProject = async () => {
+  const saveProject = async (publish=false) => {
+    if(savingRef.current||!isCurrent())return
     if (status !== 'authenticated') {
       Alert.alert('需要登录', '本机草稿会自动保存；登录后可以保存到 Web Studio 项目。')
       return
     }
+    savingRef.current=true
     setSaving(true)
     try {
       const result = await saveBeethovenProject({
@@ -57,11 +61,12 @@ export default function BeethovenPreviewScreen() {
       const next = { ...session, id: result.project.id, data: result.data, dirty: false, updatedAt: result.project.updatedAt }
       setSession(next)
       writeLocalBeethovenDraft(ownerId,{ id: next.id, title: next.title, data: next.data, updatedAt: next.updatedAt })
-      Alert.alert('已保存', '作品项目已保存，可以稍后继续编辑。')
+      if(publish){const submitted=await studioCommunityApi.publish(result.project.id);if(!isCurrent())return;if(submitted.ok!==true||submitted.visibility!=='PUBLIC'||!['APPROVED','PENDING'].includes(submitted.reviewStatus))throw Error('审核状态尚未确认');Alert.alert('已提交公开审核',submitted.message||'等待审核');router.replace('/beethoven/my' as never)}else Alert.alert('已保存', '作品项目已保存，可以稍后继续编辑。')
     } catch (error) {
-      Alert.alert('保存失败', getUserFacingErrorMessage(error, '作品仍保存在本机草稿中。'))
+      if(isCurrent())Alert.alert(publish?'提交结果未确认':'保存失败', getUserFacingErrorMessage(error, publish?'作品保存或投稿结果未确认，请在我的创作核对。':'作品仍保存在本机草稿中。'))
     } finally {
-      setSaving(false)
+      savingRef.current=false
+      if(isCurrent())setSaving(false)
     }
   }
 
@@ -99,6 +104,7 @@ export default function BeethovenPreviewScreen() {
       <View style={[styles.actions, { backgroundColor: theme.colors.surface, borderTopColor: theme.colors.border }]}>
         {exporting || saving ? <ActivityIndicator color={theme.colors.accent} style={styles.spinner} /> : null}
         <Action label="保存作品" secondary disabled={saving || exporting} onPress={() => void saveProject()} />
+        <Action label="提交创作广场审核" secondary disabled={saving || exporting} onPress={()=>Alert.alert("公开作品","审核通过后会在创作广场公开。",[{text:"取消",style:"cancel"},{text:"确认提交",onPress:()=>void saveProject(true)}])}/>
         <Action label="保存到设备" disabled={exporting || saving} onPress={() => void saveDevice()} />
       </View>
     </Screen>

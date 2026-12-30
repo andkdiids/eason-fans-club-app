@@ -313,7 +313,7 @@ export default function BeethovenEditorScreen() {
         {saving ? <ActivityIndicator color={theme.colors.accent} /> : null}
         <SheetAction label="保存项目" detail="保存可继续编辑的拼豆网格与参考图" disabled={saving} onPress={() => { setSheet(null); void saveProject() }} />
         <SheetAction label="完成预览" detail="查看按图纸原始尺寸导出的作品" onPress={() => { setSheet(null); router.push('/beethoven/preview') }} />
-        <SheetAction label="发布到广场" detail="发布入口待现有 Create Post 支持图片预填后接入" disabled onPress={() => undefined} />
+        <SheetAction label="提交创作广场" detail="预览作品并提交公开审核" onPress={() => {setSheet(null);router.push("/beethoven/preview")}} />
       </BeethovenSheet>
 
       <BeethovenSheet visible={sheet === 'color'} title="选择颜色" onClose={() => setSheet(null)}>

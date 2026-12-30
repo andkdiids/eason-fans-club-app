@@ -64,8 +64,12 @@ function AccountHistoryContent({ onClose, fullScreenOverlay = false }: HistoryPr
   const requestId = useRef(0)
   const closing = useRef(false)
   const pendingPostId = useRef<string | null>(null)
+  const pendingStudioId = useRef<string | null>(null)
 
   const finishClose = useCallback(() => {
+    const studioId = pendingStudioId.current
+    pendingStudioId.current = null
+    if (studioId) { const route = { pathname: "/beethoven/project/[projectId]", params: { projectId: studioId } } as never; if (onClose) { onClose(); router.push(route) } else router.replace(route); return }
     const postId = pendingPostId.current
     pendingPostId.current = null
     if (postId) {
@@ -138,13 +142,13 @@ function AccountHistoryContent({ onClose, fullScreenOverlay = false }: HistoryPr
 
   const renderItem = useCallback(({ item }: { item: ProfileHistoryItem }) => {
     const open = () => {
-      if (item.entityType === 'POST') {
+      if (item.entityType === 'BEETHOVEN') { pendingStudioId.current = item.entityId; close() } else if (item.entityType === 'POST') {
         pendingPostId.current = item.entityId
         close()
       }
     }
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`打开${historyTypeLabel(item.entityType)}：${item.title}`} disabled={item.entityType !== 'POST'} onPress={open} style={{ flex: 1, margin: 4, minWidth: 0 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`打开${historyTypeLabel(item.entityType)}：${item.title}`} disabled={item.entityType !== 'POST' && item.entityType !== 'BEETHOVEN'} onPress={open} style={{ flex: 1, margin: 4, minWidth: 0 }}>
         <View style={{ aspectRatio: 0.88, overflow: 'hidden', borderRadius: 5, backgroundColor: theme.colors.surfaceMuted }}>
           {item.previewUrl ? <ScopedPostCoverImage uri={item.previewUrl} resizeMode="cover" resizeMethod="resize" style={{ width: '100%', height: '100%' }} /> : <View style={{ flex: 1, justifyContent: 'center', padding: 12 }}><Text numberOfLines={5} style={{ color: theme.colors.text, fontSize: 13, lineHeight: 19 }}>{item.title}</Text></View>}
         </View>
