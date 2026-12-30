@@ -547,7 +547,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
   const [visible, setVisible] = useState(false)
   const [foreground, setForeground] = useState(true)
   const [focusLock, setFocusLock] = useState(false)
-  const [batch, setBatch] = useState(false)
+  // Committed multi-disc draws proceed directly to the final receipt.
   const [solo, setSolo] = useState(false)
   const [visibleDraw, setVisibleDraw] = useState(false)
   const [moment, setMoment] = useState('IDLE')
@@ -611,7 +611,7 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
 
   useEffect(() => {
     timeline.current = { key, elapsed: key && !reduced ? pendingRackOrbitElapsed(drawSpinStartedAt,Date.now(),timing.flip) : 0, step: '', completed: false, tick: 0, startCursor: position.current }
-    setBatch(false)
+    // No manual batch reveal state survives between draws.
     setSolo(false)
     setVisibleDraw(false)
     soloRef.current = false
@@ -706,8 +706,8 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
         }
         if (resultReady && !t.completed) {
           t.completed = true
-          if (draw && draw.length > 1) setBatch(true)
-          else complete.current()
+          // All committed draw counts now share the automatic receipt handoff.
+          complete.current()
         }
       } else if (pendingOrbit) {
         // No winner, tier colour or reward art exists in this phase.
@@ -895,12 +895,12 @@ export function AngelGiftCdStage({ title, prizes, theme, draw, waiting = false, 
     {drawRunning ? <>
       <div className={css.flyingCase} ref={jewel} aria-hidden="true"><Mystery theme={theme} title={title} /></div>
       <div className={css.flyingPrize} ref={award} aria-hidden="true">{solo && draw?.[0] ? <>{attachAward ? <div ref={attachAward} className={css.stageAwardHost} /> : <CdPrizeArt prize={draw[0]} admin={admin} play={visible && !reduced} />}<span>{cdPrizeTierLabel(draw[0])}{draw[0].type === 'BADGE' ? '' : ' · ' + draw[0].title}</span></> : null}
-        {visibleDraw && draw && draw.length > 1 && !batch ? <div className={css.fan} data-fan-size={draw.length}>
+        {visibleDraw && draw && draw.length > 1 ? <div className={css.fan} data-fan-size={draw.length}>
           {draw.map((prize, i) => <span key={prize.id} style={{ '--fan-index': (i % 5) - 2, '--fan-row': Math.floor(i / 5), '--fan-delay': `${i * 23}ms` } as CSSProperties}><DrawDiscMark /></span>)}
         </div> : null}
       </div>
     </> : null}
-    {batch && draw && !reduced ? <BatchReveal draw={draw} theme={theme} admin={admin} sound={sound} audio={audio} onComplete={onComplete} /> : null}
+    {/* Final receipt is shown by the stage completion callback. */}
     <div ref={transport} className={css.navigation} data-quiet={!showControls || undefined} data-auto={showControls && visible && foreground && !reduced && ordered.length > 1}>
       <button type="button" onClick={() => go(index - 1)} disabled={!showControls || index <= 0} aria-label="上一张 CD"><Arrow /></button>
       <div className={css.readout}>

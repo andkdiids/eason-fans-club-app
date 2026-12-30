@@ -130,3 +130,13 @@ test('native stage keeps its size, follows native scroll without delayed HTML tr
   assert.match(host, /slot&&size\?<View/)
   assert.match(bridge, /event.type===.cursor./)
 })
+
+test('committed CD animation opens the final receipt directly for one, five and ten draws', () => {
+  const source = readFileSync('renderer/angel/AngelGiftCdStage.tsx.source', 'utf8')
+  assert.match(source, /if \(resultReady && !t\.completed\) \{\s*t\.completed = true[\s\S]{0,150}complete\.current\(\)/)
+  assert.doesNotMatch(source, /setBatch\(true\)|<BatchReveal draw=/)
+  assert.doesNotMatch(stageHTML, /依次揭晓|全部揭晓|查看执药结果/)
+  const surface = readFileSync('renderer/angel/surface.jsx.source', 'utf8')
+  assert.match(surface, /onComplete=\{promote\}/)
+  assert.match(surface, /showing&&cdDraw&&receipt\?createPortal\(<ResultModal/)
+})
