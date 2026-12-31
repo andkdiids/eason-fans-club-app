@@ -37,7 +37,10 @@ export class SessionReadCache {
   forget(key: string) { this.sync(); this.entries.delete(key); this.pending.delete(key) }
   read<T>(key: string, load: () => Promise<T>, freshMs = 0, force = false): Promise<T> {
     const generation = this.sync()
-    if (!force && freshMs > 0) { const cached = this.peek<T>(key, freshMs); if (cached !== null) return Promise.resolve(cached) }
+    if (!force && freshMs > 0) {
+      const entry = this.entries.get(key)
+      if (entry && this.clock() - entry.at <= freshMs) { const cached = this.peek<T>(key, freshMs); if (cached !== null) return Promise.resolve(cached) }
+    }
     const existing = this.pending.get(key)
     if (existing) return existing as Promise<T>
     const promise = Promise.resolve().then(load).then(value => {

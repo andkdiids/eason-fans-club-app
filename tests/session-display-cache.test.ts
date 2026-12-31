@@ -56,3 +56,14 @@ test('cache is bounded by count and entry size; Beijing date rolls at UTC+8 midn
   assert.equal(beijingDay(Date.parse('2026-12-31T15:59:59Z')), '2026-12-31')
   assert.equal(beijingDay(Date.parse('2026-12-31T16:00:00Z')), '2027-01-01')
 })
+
+test('short freshness checks retain a recent display snapshot for transient refresh failures',async()=>{
+ let now=0
+ const cache=new SessionReadCache(()=>1,()=>now)
+ cache.put('read','recent display',1)
+ now=6000
+ await assert.rejects(cache.read('read',async()=>{throw {status:503}},5000))
+ assert.equal(cache.peek('read',15000),'recent display')
+ await assert.rejects(cache.read('read',async()=>{throw {status:403}},5000))
+ assert.equal(cache.peek('read',15000),null)
+})

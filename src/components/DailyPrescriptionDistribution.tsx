@@ -1,11 +1,15 @@
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native'
+import { ErrorView } from '@/src/components/ErrorView'
 import { useFocusEffect } from 'expo-router'
 import { apiClient } from '@/src/api/client'
+import { SessionReadCache,beijingDay } from '@/src/lib/session-read-cache'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAppTheme } from '@/src/theme'
 import type { PrescriptionDistribution } from '@/src/lib/native-daily-read'
 
+// Shared aggregate only; contains no identity or personal reward.
+const distributionCache=new SessionReadCache(()=>0)
 const percent = (tenths: number) => (tenths / 10).toFixed(1) + '%'
 
 export function DailyPrescriptionDistribution({ refreshKey }: { refreshKey: number }) {
@@ -14,27 +18,34 @@ export function DailyPrescriptionDistribution({ refreshKey }: { refreshKey: numb
   const [state, setState] = useState<{ generation: number; key: string; data: PrescriptionDistribution | null; failed: boolean } | null>(null)
   const generation = apiClient.getSessionGeneration()
   const key = JSON.stringify([refreshKey, retry])
-  const current = state?.generation === generation && state.key === key ? state : null
+  const cacheKey = 'prescription-distribution:'+beijingDay()
+  const cached = distributionCache.peek<PrescriptionDistribution>(cacheKey,60_000)
+  const current = state?.generation === generation && state.key === key ? state : cached ? {generation,key,data:cached,failed:false} : null
 
   useFocusEffect(useCallback(() => {
     let active = true, pending = false
     const owner = generation
-    setState(null)
+    const initial=distributionCache.peek<PrescriptionDistribution>(cacheKey,60_000)
+    setState(initial?{generation:owner,key,data:initial,failed:false}:null)
+    let first=true
     const read = async () => {
       if (!active || pending || apiClient.getSessionGeneration() !== owner || AppState.currentState === 'background' || AppState.currentState === 'inactive') return
       pending = true
       try {
-        const data = await prescriptionApi.distribution()
+        const todayCacheKey='prescription-distribution:'+beijingDay()
+        const force=!first||refreshKey>0||retry>0;first=false
+        const data = await distributionCache.read(todayCacheKey,()=>prescriptionApi.distribution(),10_000,force)
+        if(data.dateKey!==beijingDay())distributionCache.forget(todayCacheKey)
         if (active && apiClient.getSessionGeneration() === owner) setState({ generation: owner, key, data, failed: false })
       } catch {
-        if (active && apiClient.getSessionGeneration() === owner) setState({ generation: owner, key, data: null, failed: true })
+        if (active && apiClient.getSessionGeneration() === owner) setState({ generation: owner, key, data: distributionCache.peek<PrescriptionDistribution>('prescription-distribution:'+beijingDay(),60_000), failed: true })
       } finally { pending = false }
     }
     void read()
     const timer = setInterval(() => void read(), 60_000)
     const subscription = AppState.addEventListener('change', value => { if (value === 'active') void read() })
     return () => { active = false; clearInterval(timer); subscription.remove() }
-  }, [key, generation]))
+  }, [key, generation,cacheKey,refreshKey,retry]))
 
   // Date comes from the server snapshot rather than the device's timezone.
   const data = current?.data ?? null
@@ -50,7 +61,8 @@ export function DailyPrescriptionDistribution({ refreshKey }: { refreshKey: numb
       {!data.total ? <Text style={[styles.note, { color: theme.colors.textMuted }]}>今日暂无确认到账记录</Text> : null}
       {data.outside.count > 0 ? <Text style={[styles.note, { color: theme.colors.textMuted }]}>常规区间外：{data.outside.count} 人（{percent(data.outside.percentTenths)}）</Text> : null}
       {data.unverified > 0 ? <Text style={[styles.note, { color: theme.colors.textMuted }]}>另有 {data.unverified} 条领取记录未确认到账，未计入。</Text> : null}
-    </> : current ? <Pressable accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={styles.unavailable}><Text style={[styles.label, { color: theme.colors.textMuted }]}>统计暂不可用，不影响领取处方</Text><Text style={[styles.label, { color: theme.colors.accent }]}>重试</Text></Pressable> : <ActivityIndicator style={styles.loading} color={theme.colors.accent} />}
+    </> : current ? null : <ActivityIndicator style={styles.loading} color={theme.colors.accent} />}
+    {current?.failed ? <ErrorView message="请稍后再试" onRetry={()=>setRetry(n=>n+1)} /> : null}
   </View>
 }
 const styles = StyleSheet.create({

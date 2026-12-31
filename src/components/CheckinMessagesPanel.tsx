@@ -2,10 +2,14 @@ import { useCallback, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import { apiClient } from '@/src/api/client'
+import { SessionReadCache,beijingDay } from '@/src/lib/session-read-cache'
 import { checkinApi } from '@/src/api/checkin'
 import { Avatar } from '@/src/components/Avatar'
+import { ErrorView } from '@/src/components/ErrorView'
 import { useAppTheme } from '@/src/theme'
 import type { CheckinMessagePage, CheckinMessageScope, CheckinMessageSort } from '@/src/lib/native-daily-read'
+
+const publicMessageCache=new SessionReadCache(()=>apiClient.getSessionGeneration())
 
 function formatTime(value: string) {
   return new Date(Date.parse(value) + 8 * 60 * 60 * 1000).toISOString().slice(11, 16)
@@ -21,19 +25,26 @@ export function CheckinMessagesPanel({ refreshKey, todayKey }: { refreshKey: num
   const generation = apiClient.getSessionGeneration()
   // Let the server choose today in Beijing, even if a previously mounted status is stale.
   const key = JSON.stringify([scope, sort, page, todayKey, refreshKey, retry])
-  const current = state?.generation === generation && state.key === key ? state : null
+  const cacheKey = JSON.stringify(['checkin-messages',beijingDay(),scope,sort,page])
+  const cached = scope === 'public' ? publicMessageCache.peek<CheckinMessagePage>(cacheKey,15_000) : null
+  const current = state?.generation === generation && state.key === key ? state : cached ? {generation,key,data:cached,failed:false} : null
 
   useFocusEffect(useCallback(() => {
     let active = true
     const owner = generation
-    setState(null)
-    void checkinApi.messages({ scope, sort, page }).then(data => {
+    const prior=scope==='public'?publicMessageCache.peek<CheckinMessagePage>(cacheKey,15_000):null
+    setState(prior?{generation:owner,key,data:prior,failed:false}:null)
+    const loader=()=>checkinApi.messages({scope,sort,page})
+    const request=scope==='public'?publicMessageCache.read(cacheKey,loader,5_000,refreshKey>0||retry>0):loader()
+    void request.then(data => {
+      if(data.date!==beijingDay()&&apiClient.getSessionGeneration()===owner)publicMessageCache.forget(cacheKey)
       if (active && apiClient.getSessionGeneration() === owner) setState({ generation: owner, key, data, failed: false })
     }).catch(() => {
-      if (active && apiClient.getSessionGeneration() === owner) setState({ generation: owner, key, data: null, failed: true })
+      const fallback=scope==='public'&&apiClient.getSessionGeneration()===owner?publicMessageCache.peek<CheckinMessagePage>(cacheKey,15_000):null
+      if (active && apiClient.getSessionGeneration() === owner) setState({ generation: owner, key, data: fallback, failed: true })
     })
     return () => { active = false }
-  }, [scope, sort, page, key, generation]))
+  }, [scope, sort, page, key, generation, cacheKey,refreshKey,retry]))
 
   const pagination = current?.data?.pagination
   return <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
@@ -46,13 +57,14 @@ export function CheckinMessagesPanel({ refreshKey, todayKey }: { refreshKey: num
       <View style={{ flex: 1 }} />
       {([{ value: 'latest', label: '最新' }, { value: 'hot', label: '热门' }] as const).map(option => <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected: sort === option.value }} onPress={() => { setSort(option.value); setPage(1) }} style={[styles.chip, { backgroundColor: sort === option.value ? theme.colors.accentSoft : theme.colors.surfaceMuted }]}><Text style={[styles.label, { color: sort === option.value ? theme.colors.accent : theme.colors.text }]}>{option.label}</Text></Pressable>)}
     </View>
-    {!current ? <ActivityIndicator style={styles.loading} color={theme.colors.accent} /> : current.failed ? <Pressable accessibilityRole="button" onPress={() => setRetry(n => n + 1)} style={styles.empty}><Text style={{ color: theme.colors.accent }}>留言暂不可用 · 点击重试</Text></Pressable> : current.data?.messages.length ? current.data.messages.map(message => <View key={message.id} style={[styles.row, { borderTopColor: theme.colors.border }]}>
+    {!current ? <ActivityIndicator style={styles.loading} color={theme.colors.accent} /> : current.data?.messages.length ? current.data.messages.map(message => <View key={message.id} style={[styles.row, { borderTopColor: theme.colors.border }]}>
       <Avatar uid={message.author.uid} uri={message.author.avatarUrl} label={message.author.name} size={34} />
       <View style={styles.body}>
         <View style={styles.headingRow}><Text numberOfLines={1} style={[styles.author, { color: theme.colors.text }]}>{message.author.name}</Text><Text style={[styles.muted, { color: theme.colors.textMuted }]}>{formatTime(message.createdAt)}</Text></View>
         <Text selectable style={[styles.message, { color: theme.colors.text }]}>{message.content}</Text>
       </View>
-    </View>) : <Text style={[styles.empty, { color: theme.colors.textMuted }]}>{scope === 'friends' ? '今日暂无好友留言' : '今日暂无留言'}</Text>}
+    </View>) : current.failed ? null : <Text style={[styles.empty, { color: theme.colors.textMuted }]}>{scope === 'friends' ? '今日暂无好友留言' : '今日暂无留言'}</Text>}
+    {current?.failed ? <ErrorView message="请稍后再试" onRetry={()=>setRetry(n=>n+1)} /> : null}
     {pagination && pagination.totalPages > 1 ? <View style={[styles.pagination, { borderTopColor: theme.colors.border }]}>
       <Pressable disabled={pagination.page <= 1} accessibilityRole="button" accessibilityState={{ disabled: pagination.page <= 1 }} onPress={() => setPage(pagination.page - 1)} style={styles.pageAction}><Text style={{ color: pagination.page <= 1 ? theme.colors.textMuted : theme.colors.accent }}>上一页</Text></Pressable>
       <Text style={[styles.muted, { color: theme.colors.textMuted }]}>{pagination.page} / {pagination.totalPages}</Text>
