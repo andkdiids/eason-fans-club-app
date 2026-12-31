@@ -1,5 +1,11 @@
 import { appendUniquePlazaPosts, mergeRefreshedPlazaPosts, type PlazaIdentifiedPost } from './plaza-refresh'
 
+export const PLAZA_PIN_FONT_SIZE = 9
+export const PLAZA_PIN_HEIGHT = 14
+export const PLAZA_PIN_GAP = 5
+export function plazaPinPillWidth(label: string): number { return label.length * PLAZA_PIN_FONT_SIZE + 6 }
+export function plazaPinInlineWidth(label: string, hasTitle = true): number { return plazaPinPillWidth(label) + (hasTitle ? PLAZA_PIN_GAP : 0) }
+
 export type PlazaPinnedState = Readonly<{ isPinned?: boolean; activityPinned?: boolean }>
 
 /** Match the backend's manual pin then activity pin ordering, never truthy coercion. */

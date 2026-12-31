@@ -10,7 +10,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { usePublicCachedImage } from '@/src/lib/use-public-cached-image'
 import { postMediaCover, protectedPostCover, scopedPostCoverSource, staticPostCover } from '@/src/lib/post-cover'
 import { plazaPostImageAspectRatio, plazaTextCardCopy, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
-import { plazaPinLabel } from '@/src/lib/plaza-pinned'
+import { plazaPinLabel, plazaPinPillWidth, plazaPinInlineWidth, PLAZA_PIN_HEIGHT, PLAZA_PIN_FONT_SIZE } from '@/src/lib/plaza-pinned'
 import { formatServerDate } from '@/src/lib/date'
 import { profileRouteForUid } from '@/src/lib/user-identity'
 import type { PostSummary } from '@/src/types/post'
@@ -122,8 +122,7 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
       testID={`plaza-title-container-${post.id}`}
     >
       <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>
-        {pinLabel ? <View testID={`plaza-pin-outline-${post.id}`} style={[styles.pinOutline, { width: pinLabel.length * 10 + 10, borderColor: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}><Text testID={`plaza-pin-label-${post.id}`} style={[styles.pinLabel, { color: theme.colors.accent }]}>{pinLabel}</Text></View> : null}
-        {pinLabel && textCopy.title ? '\u2002' : null}{textCopy.title}
+        {pinLabel ? <View testID={`plaza-pin-inline-${post.id}`} style={[styles.pinInline, { width: plazaPinInlineWidth(pinLabel, Boolean(textCopy.title)) }]}><View testID={`plaza-pin-outline-${post.id}`} style={[styles.pinOutline, { width: plazaPinPillWidth(pinLabel), borderColor: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}><Text testID={`plaza-pin-label-${post.id}`} style={[styles.pinLabel, { color: theme.colors.accent }]}>{pinLabel}</Text></View></View> : null}{textCopy.title}
       </Text>
     </Pressable> : null}
     <View style={styles.footer} testID={`plaza-author-action-row-${post.id}`}>
@@ -157,8 +156,9 @@ const styles = StyleSheet.create({
   imageFallback: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   imageFallbackText: { fontSize: 11 },
   titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 9, paddingBottom: 5 },
-  pinOutline: { height: 17, borderWidth: StyleSheet.hairlineWidth, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
-  pinLabel: { fontSize: 10, lineHeight: 14, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
+  pinInline: { height: PLAZA_PIN_HEIGHT, alignItems: 'flex-start', justifyContent: 'center' },
+  pinOutline: { height: PLAZA_PIN_HEIGHT, borderWidth: StyleSheet.hairlineWidth, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
+  pinLabel: { fontSize: PLAZA_PIN_FONT_SIZE, lineHeight: 11, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
   topicActivity: { marginHorizontal: 8, marginTop: 7, paddingHorizontal: 8, paddingVertical: 6, gap: 2, borderRadius: 5 },
   topicActivityLabel: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   topicActivityMeta: { fontSize: 10, lineHeight: 14 },
