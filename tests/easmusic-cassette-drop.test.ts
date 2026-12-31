@@ -21,3 +21,13 @@ test('recorder keeps actual queue, account fencing, and a no-navigation drag dro
  assert.equal(wav.toString('ascii',0,4),'RIFF')
  assert.ok(wav.length<10000)
 })
+
+test('cassette shelf displays one compact row of at most two songs without horizontal scroll',()=>{
+ const deck=readFileSync('src/features/easmusic/CassetteDeck.tsx','utf8')
+ assert.ok(deck.includes('testID="easmusic-cassette-row"'))
+ assert.ok(deck.includes('visibleCassetteSongs(songs).map'))
+ assert.match(deck,/shelf:\{flexDirection:'row',columnGap:12,justifyContent:'center'/)
+ assert.match(deck,/shelfItem:\{width:'45%',maxWidth:124/)
+ assert.doesNotMatch(deck,/<ScrollView horizontal|flexWrap:'wrap'/)
+ assert.match(deck,/small\?2:1/)
+})

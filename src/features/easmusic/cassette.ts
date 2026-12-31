@@ -2,6 +2,15 @@ import type { EasMusicCassetteSong, EasMusicSong } from '@/src/api/easmusic'
 
 type CassetteCandidate = EasMusicSong & { previewDuration?: number }
 
+export function visibleCassetteSongs<T>(songs: readonly T[]): T[] { return songs.slice(0, 2) }
+
+// Keep the playback queue intact while favoring a genuinely different visible pair.
+export function refreshCassetteSongs(songs: CassetteCandidate[], previous: readonly EasMusicSong[], random: () => number = Math.random): EasMusicCassetteSong[] {
+  const next = selectCassetteSongs(songs, random)
+  const shown = new Set(visibleCassetteSongs(previous).map(song => song.id))
+  return [...next.filter(song => !shown.has(song.id)), ...next.filter(song => shown.has(song.id))]
+}
+
 export function selectCassetteSongs(
   songs: CassetteCandidate[],
   random: () => number = Math.random,

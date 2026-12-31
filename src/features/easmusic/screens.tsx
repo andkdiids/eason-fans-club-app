@@ -17,7 +17,7 @@ import { CassetteDeck } from './CassetteDeck'
 import Svg, { Path, Circle } from 'react-native-svg'
 import { musicPlaybackActionLabel } from './playback-source'
 import { EasMusicRatingPanel } from './EasMusicRatingPanel'
-import { selectCassetteSongs } from './cassette'
+import { refreshCassetteSongs, selectCassetteSongs } from './cassette'
 import { EasMusicLivePhotosSection } from './EasMusicCommunity'
 
 type Resource<T> = { data: T | null; loading: boolean; error: string | null; reload: () => void }
@@ -138,7 +138,7 @@ export function EasMusicHomeScreen() {
   const loader = useCallback(() => easMusicApi.home(), [])
   const resource = useResource(loader, 'home')
   useEffect(() => { if (resource.data) setCassette(selectCassetteSongs(resource.data.cassette)) }, [resource.data])
-  const refreshCassette = () => { if (resource.data) setCassette(selectCassetteSongs(resource.data.cassette)) }
+  const refreshCassette = () => { const data = resource.data; if (data) setCassette(previous => refreshCassetteSongs(data.cassette, previous)) }
   const entries=[
     {label:'专辑',path:'/easmusic/albums',icon:'M4 5h16v14H4zM8 10h8m-8 4h8'},
     {label:'歌曲榜',path:'/easmusic/ratings?target=song',icon:'M5 19v-8m7 8V5m7 14v-5M3 20h18'},
