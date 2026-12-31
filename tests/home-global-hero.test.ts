@@ -83,7 +83,8 @@ test('Home keeps the intended Header → Hero → Today order and daily sections
 
 test('remote Hero replaces the immediate fallback; Tab return keeps Home mounted and the same image source', () => {
   assert.doesNotMatch(carousel, /defaultSource\s*=/)
-  assert.match(carousel, /source=\{\{ uri: item\.imageUrl, cache: 'force-cache' \}\}/)
+  assert.match(carousel, /source=\{\{ uri: localUri \|\| source, cache: 'force-cache' \}\}/)
+  assert.match(carousel, /useState\(\(\)=>getCachedHeroMedia\(source\)\)/)
   assert.match(carousel, /backgroundColor: 'transparent'/)
   assert.doesNotMatch(tabLayout, /unmountOnBlur\s*:\s*true/)
   assert.match(home, /areHomeHeroSlidesEqual\(heroSlidesRef\.current, slides\)/)
@@ -94,7 +95,7 @@ test('cold start hydrates the last successful slide manifest before Home can ren
   assert.match(storage, /new File\(Paths\.document, 'home-hero-cache-v1\.json'\)/)
   assert.match(storage, /await cacheFile\.text\(\)/)
   assert.match(storage, /rememberGlobalHomeHeroSlides\(slides\)/)
-  assert.match(storage, /cacheFile\.write\(JSON\.stringify\(\{ slides \}\)\)/)
+  assert.match(storage, /cacheFile\.write\(JSON\.stringify\(\{ slides, checkedAt:Date\.now\(\) \}\)\)/)
   assert.match(rootLayout, /hydrateGlobalHomeHeroCache\(\)/)
   assert.match(rootLayout, /if \(!homeHeroCacheReady\) return <LoadingView/)
   assert.match(rootLayout, /<BetaAwareRoot onBootstrapReady=\{markBootstrapReady\} homeHeroCacheReady=\{homeHeroCacheReady\} popupReady=\{launchHidden\} \/>/)

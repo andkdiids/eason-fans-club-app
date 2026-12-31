@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, Switch } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { pickAndUploadProfileImage } from '@/src/lib/profile-image-picker'
 import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { profileApi } from '@/src/api/profile'
+import { birthdayPatch, genderPatch, GENDER_LABELS, readBirthdayEditor, readGender, type BirthdayEditorState, type EditableGender } from '@/src/lib/native-profile-fields'
 import { Screen } from '@/src/components/Screen'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
@@ -33,6 +34,12 @@ function ProfileEditAccount() {
   const router = useRouter()
   const theme = useAppTheme()
   const [profile, setProfile] = useState(EMPTY_PROFILE)
+  const [birthday,setBirthday]=useState<BirthdayEditorState>(()=>readBirthdayEditor({}))
+  const birthdayBaseline=useRef<BirthdayEditorState>(readBirthdayEditor({}))
+  const [gender,setGender]=useState<EditableGender>(null)
+  const [customGender,setCustomGender]=useState('')
+  const genderBaseline=useRef<{gender:EditableGender;customGender:string}>({gender:null,customGender:''})
+  const savingLock=useRef(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState<'avatar' | 'background' | null>(null)
@@ -49,6 +56,10 @@ function ProfileEditAccount() {
       if (!isCurrent()) return
       if (!raw) throw new Error('Profile response was empty')
       const nested = raw.profile && typeof raw.profile === 'object' ? raw.profile as Record<string, unknown> : {}
+      const nextBirthday=readBirthdayEditor(raw)
+      birthdayBaseline.current=nextBirthday;setBirthday(nextBirthday)
+      const nextGender={gender:readGender(raw.gender),customGender:text(raw.customGender)}
+      genderBaseline.current=nextGender;setGender(nextGender.gender);setCustomGender(nextGender.customGender)
       setProfile({
         nickname: text(raw.nickname),
         bio: text(raw.bio || nested.bio),
@@ -89,22 +100,36 @@ function ProfileEditAccount() {
   }, [isCurrent, saving, uploading])
 
   const save = useCallback(async () => {
-    if (saving || !profile.nickname.trim() || !isCurrent()) return
-    setSaving(true)
-    setError(null)
-    setSaved(false)
+    if (saving || savingLock.current || !profile.nickname.trim() || !isCurrent()) return
+    let changes: ReturnType<typeof birthdayPatch>
+    let other: ReturnType<typeof genderPatch>
     try {
-      await profileApi.updateProfile({ nickname: profile.nickname.trim(), bio: profile.bio.trim() })
-      if (!isCurrent()) return
-      setSaved(true)
-      router.back()
+      changes=birthdayPatch(birthdayBaseline.current,birthday)
+      other=genderPatch(genderBaseline.current,{gender,customGender})
     } catch (cause) {
-      if (!isCurrent()) return
-      setError(getUserFacingErrorMessage(cause, '资料暂时无法保存，请重试。'))
-    } finally {
-      setSaving(false)
+      setError(cause instanceof Error ? cause.message : '资料格式有误，请重试。');return
     }
-  }, [isCurrent, profile.bio, profile.nickname, router, saving])
+    const commit=async()=>{
+      if(savingLock.current || !isCurrent())return
+      savingLock.current=true;setSaving(true);setError(null);setSaved(false)
+      try {
+        await profileApi.updateProfile({ nickname: profile.nickname.trim(), bio: profile.bio.trim(), ...changes.updates, ...other })
+        if (!isCurrent()) return
+        setSaved(true)
+        router.back()
+      } catch (cause) {
+        if (isCurrent()) setError(getUserFacingErrorMessage(cause, '资料暂时无法保存，请重试。'))
+      } finally {
+        savingLock.current=false
+        if(isCurrent())setSaving(false)
+      }
+    }
+    if(changes.requiresConfirmation){
+      Alert.alert('确认公历生日', birthdayBaseline.current.configured ? '生日仅允许自行修改一次。确认后将使用新日期，请核对。' : '请确认日期准确，设置后仅允许自行修改一次。', [
+        {text:'返回修改',style:'cancel'}, {text:'确认保存',onPress:()=>void commit()},
+      ])
+    }else await commit()
+  }, [isCurrent, profile.bio, profile.nickname, router, saving, birthday, gender, customGender])
 
   const backgroundUri = resolveMediaUrl(profile.backgroundUrl)
   const avatarUri = resolveMediaUrl(profile.avatarUrl)
@@ -157,6 +182,21 @@ function ProfileEditAccount() {
                 <Text style={[styles.fieldTitle, { color: theme.colors.text }]}>简介</Text>
                 <TextInput accessibilityLabel="个人简介" maxLength={160} multiline onChangeText={(bio) => { setSaved(false); setProfile((current) => ({ ...current, bio })) }} placeholder="介绍一下自己" placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.bioInput, { color: theme.colors.text, borderBottomColor: theme.colors.border }]} value={profile.bio} />
               </View>
+              <View style={styles.field}>
+                <Text style={[styles.fieldTitle, {color:theme.colors.text}]}>性别</Text>
+                <View style={styles.choiceRow}>{GENDER_LABELS.map(option=><Pressable key={option.text} accessibilityRole="radio" accessibilityState={{selected:gender===option.key}} onPress={()=>{setGender(option.key);setSaved(false)}} style={[styles.choice,{borderColor:gender===option.key?theme.colors.accent:theme.colors.border}]}><Text style={{color:gender===option.key?theme.colors.accent:theme.colors.text}}>{option.text}</Text></Pressable>)}</View>
+                {gender==='CUSTOM'?<TextInput accessibilityLabel="自定义性别" value={customGender} maxLength={20} onChangeText={setCustomGender} style={[styles.input,{color:theme.colors.text,borderBottomColor:theme.colors.border}]}/>:null}
+              </View>
+              <View style={styles.field}>
+                <Text style={[styles.fieldTitle, {color:theme.colors.text}]}>公历生日</Text>
+                {birthday.canEdit ? <><View style={styles.dateRow}>
+                  <TextInput accessibilityLabel="公历生日月份" keyboardType="number-pad" maxLength={2} placeholder="月" placeholderTextColor={theme.colors.textMuted} value={birthday.month} onChangeText={month=>setBirthday(current=>({...current,month}))} style={[styles.dateInput,{color:theme.colors.text,borderColor:theme.colors.border}]}/>
+                  <Text style={{color:theme.colors.textMuted}}>月</Text>
+                  <TextInput accessibilityLabel="公历生日日期" keyboardType="number-pad" maxLength={2} placeholder="日" placeholderTextColor={theme.colors.textMuted} value={birthday.day} onChangeText={day=>setBirthday(current=>({...current,day}))} style={[styles.dateInput,{color:theme.colors.text,borderColor:theme.colors.border}]}/>
+                  <Text style={{color:theme.colors.textMuted}}>日</Text>
+                </View><Text style={[styles.description,{color:theme.colors.textMuted}]}>生日勋章按公历生日计算，设置后仅可自行修改一次。</Text></> : <Text style={[styles.description,{color:theme.colors.textMuted}]}>{birthday.month&&birthday.day?`${birthday.month}月${birthday.day}日 · 暂不允许修改`:'生日暂不可编辑'}</Text>}
+                {birthday.public!==null?<View style={styles.switchRow}><Text style={{color:theme.colors.text}}>公开生日祝福卡片</Text><Switch accessibilityLabel="公开生日祝福卡片" value={birthday.public} onValueChange={value=>setBirthday(current=>({...current,public:value}))}/></View>:null}
+              </View>
               {error ? <Text accessibilityRole="alert" style={[styles.feedback, { color: theme.colors.danger }]}>{error}</Text> : null}
               {saved && !error ? <Text accessibilityLiveRegion="polite" style={[styles.feedback, { color: theme.colors.textMuted }]}>已保存</Text> : null}
               <Pressable accessibilityRole="button" disabled={saving || uploading !== null || !profile.nickname.trim()} onPress={() => void save()} style={[styles.saveButton, { backgroundColor: theme.colors.accent, opacity: saving || uploading !== null || !profile.nickname.trim() ? 0.55 : 1 }]}>
@@ -184,6 +224,11 @@ const styles = StyleSheet.create({
   backgroundRow: { minHeight: 94, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   backgroundPreview: { width: 84, height: 56, overflow: 'hidden', borderRadius: 5 },
   field: { marginTop: 22 },
+  choiceRow:{flexDirection:'row',flexWrap:'wrap',gap:8,marginTop:8},
+  choice:{minHeight:36,borderWidth:StyleSheet.hairlineWidth,borderRadius:5,paddingHorizontal:12,alignItems:'center',justifyContent:'center'},
+  dateRow:{flexDirection:'row',alignItems:'center',gap:8,marginTop:8},
+  dateInput:{minHeight:40,width:64,borderWidth:StyleSheet.hairlineWidth,borderRadius:6,textAlign:'center',fontSize:15},
+  switchRow:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:8},
   fieldTitle: { fontSize: 14, fontWeight: '700' },
   description: { marginTop: 4, fontSize: 11, lineHeight: 16 },
   smallButton: { minWidth: 56, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, paddingHorizontal: 8 },

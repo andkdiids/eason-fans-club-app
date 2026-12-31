@@ -9,7 +9,7 @@ test('Home Hero is an image-only global slide carousel with no per-user greeting
   const carousel = readFileSync('src/components/HomeHeroCarousel.tsx', 'utf8')
   assert.match(home, /<HomeHeroCarousel slides=\{heroSlides\}/)
   assert.match(carousel, /testID="home-brand-banner"/)
-  assert.match(carousel, /source=\{\{ uri: item\.imageUrl, cache: 'force-cache' \}\}/)
+  assert.match(carousel, /source=\{\{ uri: localUri \|\| source, cache: 'force-cache' \}\}/)
   assert.match(carousel, /resizeMode="cover"/)
   assert.match(carousel, /aspectRatio: 16 \/ 9/)
   assert.match(carousel, /pagingEnabled/)

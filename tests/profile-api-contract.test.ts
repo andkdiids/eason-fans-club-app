@@ -24,7 +24,7 @@ function captureClient(calls: CapturedCall[]) {
       if (path.startsWith('/api/profile/view-history')) return { items: [], pagination: { page: 1, pageSize: 10, hasMore: false }, supportedTypes: ['POST'] } as T
       if (path === '/api/users/me') return { profile: null } as T
       if (path === '/api/friends/list?q=00007') return { results: [] } as T
-      if (path === '/api/settings/privacy') return { privacy: { showFavorites: true } } as T
+      if (path === '/api/settings/privacy') return { privacy: { hideSocialConnections: false } } as T
       if (path.endsWith('/relationship')) return { relationship: { state: 'NONE' }, counts: { followers: 0, following: 0 } } as T
       if (path.endsWith('/followers') || path.endsWith('/following')) return { users: [], pagination: { page: 1, pageSize: 20, total: 0, totalPages: 0, hasMore: false } } as T
       if (path.startsWith('/api/posts/')) return { post: { id: 'post-1' } } as T
@@ -40,7 +40,7 @@ function captureClient(calls: CapturedCall[]) {
     patch: async <T>(path: string, body?: unknown, options?: { authenticated?: boolean }) => {
       calls.push({ method: 'PATCH', path, body, authenticated: options?.authenticated === true })
       if (path === '/api/users/me') return { profile: {} } as T
-      if (path === '/api/settings/privacy') return { privacy: { showFavorites: false } } as T
+      if (path === '/api/settings/privacy') return { privacy: { hideSocialConnections: true } } as T
       return { ok: true } as T
     },
     delete: async <T>(path: string, options?: { authenticated?: boolean }) => {
@@ -73,7 +73,7 @@ test('Profile API maps each operation to the current authenticated routes and pa
   await api.recordView('POST', 'post/1', 'detail-bound-permit')
   await api.viewHistory({ entityType: 'POST', query: '现场', page: 2 })
   await api.privacy()
-  await api.updatePrivacy({ showFavorites: false })
+  await api.updatePrivacy({ hideSocialConnections: true })
   await api.relationship('user/1')
   await api.follow('user/1')
   await api.unfollow('user/1')
@@ -113,7 +113,7 @@ test('Profile API maps each operation to the current authenticated routes and pa
 
   assert.deepEqual(calls[13]?.body, { groupId: null, expectedGroupId: 'group/1' })
   assert.deepEqual(calls[14]?.body, { entityType: 'POST', entityId: 'post/1', browsePermit: 'detail-bound-permit' })
-  assert.deepEqual(calls[17]?.body, { showFavorites: false })
+  assert.deepEqual(calls[17]?.body, { hideSocialConnections: true })
   assert.deepEqual(calls[23]?.body, { nickname: '新名字', bio: '简介' })
   assert.equal(calls[24]?.body, form)
 })

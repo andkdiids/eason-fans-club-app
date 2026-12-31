@@ -81,14 +81,21 @@ test('Home exposes a direct E院中心 sheet trigger while preserving the five-t
 test('home adapter preserves real numbers and does not invent missing stats', () => {
   assert.deepEqual(normalizeHomeReadOnlySnapshot({ ok: true, data: {
     siteStats: { memberCount: 1234, todayCheckIns: 56, todayBirthdays: 7 },
+    dailyPrescriptionReward: 18,
     anywhereDoor: { id: 'post-1', authorUsername: 'easonfansclub', title: '最新动态', publishedAt: '2026-09-22T00:00:00.000Z', href: '/anywhere-door/post-1' },
   } }), {
     memberCount: 1234,
     todayCheckIns: 56,
     todayBirthdays: 7,
+    dailyPrescriptionReward: 18,
     anywhereDoor: { id: 'post-1', authorUsername: 'easonfansclub', title: '最新动态', publishedAt: '2026-09-22T00:00:00.000Z', href: '/anywhere-door/post-1' },
   })
   assert.equal(normalizeHomeReadOnlySnapshot({ siteStats: {} }).memberCount, null)
+  assert.equal(normalizeHomeReadOnlySnapshot({ siteStats: null, todayCheckInCount: 0 }).todayCheckIns, null)
+  assert.equal(normalizeHomeReadOnlySnapshot({ siteStats: { todayBirthdays: 0 } }).todayBirthdays, 0)
+  assert.equal(normalizeHomeReadOnlySnapshot({ dailyPrescriptionReward: null }).dailyPrescriptionReward, null)
+  assert.equal(normalizeHomeReadOnlySnapshot({ dailyPrescriptionReward: -3 }).dailyPrescriptionReward, null)
+  assert.equal(normalizeHomeReadOnlySnapshot({ dailyPrescriptionReward: 2.7 }).dailyPrescriptionReward, null)
   assert.equal(normalizeHomeReadOnlySnapshot({ ok: false, data: { siteStats: { memberCount: 99 } } }).memberCount, null)
 })
 

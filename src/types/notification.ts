@@ -1,3 +1,4 @@
+export type NotificationQuickRelation = 'NONE'|'FOLLOWING'|'FOLLOW_BACK'|'MUTUAL'
 export type AppNotification = {
   id: string
   source: 'personal' | 'system'
@@ -14,6 +15,8 @@ export type AppNotification = {
   actorRole?: string | null
   actorUid: number | null
   actorAvatarUrl: string | null
+  actorProfile?: { id: string; uid: number; quickRelation?: NotificationQuickRelation | null } | null
+  actorUnavailable?: boolean
   isRead: boolean
   readAt: string | null
   createdAt: string

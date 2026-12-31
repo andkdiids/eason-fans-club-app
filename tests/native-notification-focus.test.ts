@@ -10,6 +10,7 @@ import { repliesApi } from '@/src/api/replies'
 import { resolveNotificationRoute,notificationWebUrl,navigateResolvedNotification,notificationNavigationKey,isDuplicateNotificationNavigation } from '@/src/lib/notification-route'
 import { notificationPresentation,unreadNotificationOrder } from '@/src/lib/notification-presentation'
 import { directPostReplyTarget,settleDirectReplyRead } from '@/src/lib/notification-direct-reply'
+import { notificationFollowActor,followReceiptRelation,withNotificationActorRelation } from '@/src/lib/notification-follow-back'
 import { findPostReplyRootIndex,postReplyFocusOffset,safePostReplyFocus } from '@/src/lib/post-notification-focus'
 import type { AppNotification } from '@/src/types/notification'
 import type { PostReply } from '@/src/types/post'
@@ -87,13 +88,17 @@ test('actual notification feed presses native deep-link, marks after confirmatio
  const calls:unknown[]=[],marked:string[]=[]
  let resolveMark:()=>void=()=>{}
  let user='user-a'
+ const followRows=[notice({id:'follow1',type:'FOLLOW',actorUid:42,actorProfile:{id:'actor-42',uid:42,quickRelation:'FOLLOW_BACK'}}),notice({id:'follow2',type:'FOLLOW',actorUid:42,actorProfile:{id:'actor-42',uid:42,quickRelation:'FOLLOW_BACK'}})]
+ const followCalls:string[]=[];let finishFollow:(result:{followed:boolean;relation:string})=>void=()=>{}
  const RNList=(props:{data:AppNotification[];renderItem:(v:{item:AppNotification})=>React.ReactNode;ListHeaderComponent:React.ReactNode;ListEmptyComponent:React.ReactNode})=>React.createElement('List',null,props.ListHeaderComponent,props.data.length?props.data.map(item=>React.createElement(React.Fragment,{key:item.id},props.renderItem({item}))):props.ListEmptyComponent)
  const modules:Record<string,unknown>={
   react:React,'react/jsx-runtime':await import('react/jsx-runtime'),
   'react-native':{ActivityIndicator:'ActivityIndicator',Alert:{alert:(...args:unknown[])=>calls.push(args)},FlatList:RNList,Image:'Image',KeyboardAvoidingView:'KeyboardAvoidingView',Platform:{OS:'android'},Pressable:'Pressable',StyleSheet:{create:(v:unknown)=>v,hairlineWidth:1},Text:'Text',View:'View'},
-  'expo-router':{useRouter:()=>({push:(value:unknown)=>calls.push(value)})},
-  '@/src/api/client':{ApiError:Error,getUserFacingErrorMessage:(e:Error)=>e.message},
-  '@/src/api/notifications':{notificationsApi:{list:async()=>({notifications:user==='user-a'?[old,target,system]:[],page:1,hasMore:false,unreadCount:2}),unreadCount:async()=>({count:user==='user-a'?2:0}),markRead:async(id:string)=>{marked.push(id);await new Promise<void>(r=>resolveMark=r)},markAllRead:async()=>{}}},
+  'expo-router':{useRouter:()=>({push:(value:unknown)=>calls.push(value)}),useFocusEffect:(effect:React.EffectCallback)=>React.useEffect(effect,[effect])},
+  '@/src/api/client':{ApiError:Error,getUserFacingErrorMessage:(e:Error)=>e.message,apiClient:{getSessionGeneration:()=>user==='user-a'?1:2}},
+  '@/src/api/profile':{profileApi:{follow:(id:string)=>{followCalls.push(id);return new Promise(resolve=>{finishFollow=resolve})}}},
+  '@/src/lib/notification-follow-back':{notificationFollowActor,followReceiptRelation,withNotificationActorRelation},
+  '@/src/api/notifications':{notificationsApi:{list:async(_page:number,_size:number,scope:string)=>({notifications:user==='user-a'?(scope==='follow'?followRows:[old,target,system]):[],page:1,hasMore:false,unreadCount:2}),unreadCount:async()=>({count:user==='user-a'?2:0}),markRead:async(id:string)=>{marked.push(id);await new Promise<void>(r=>resolveMark=r)},markAllRead:async()=>{}}},
   '@/src/auth/AuthProvider':{useAuth:()=>({status:'authenticated',user:{id:user},sessionGeneration:user==='user-a'?1:2})},
   '@/src/components/Avatar':{Avatar:'Avatar'},'@/src/components/NotificationDirectReply':{NotificationDirectReply:'NotificationDirectReply'},
   '@/src/lib/notification-direct-reply':{directPostReplyTarget,settleDirectReplyRead},
@@ -105,7 +110,7 @@ test('actual notification feed presses native deep-link, marks after confirmatio
   '@/src/theme':{useAppTheme:()=>({colors:{background:'#fff',surface:'#fff',text:'#111',textMuted:'#666',border:'#ddd',accent:'#168',accentSoft:'#eef',danger:'#800',success:'#080'}})},
   '../../assets/images/icon.png':1
  }
- const mod={exports:{} as {default:React.ComponentType}}
+ const mod={exports:{} as {default:React.ComponentType;NotificationFeed:React.ComponentType<{scope:string}>}}
  runInNewContext(code,{module:mod,exports:mod.exports,require:(id:string)=>modules[id],__DEV__:false})
  let tree!:Renderer.ReactTestRenderer
  const element=()=>React.createElement(mod.exports.default)
@@ -143,6 +148,20 @@ test('actual notification feed presses native deep-link, marks after confirmatio
  await act(async()=>tree.update(element()))
  assert.equal(find('NotificationDirectReply').length,0)
  assert.doesNotMatch(texts(),/实际回复内容/)
+ // The actual follow list receives one server relationship per actor; duplicate
+ // historical notifications must not double-follow or cross an account change.
+ user='user-a'
+ const followElement=()=>React.createElement(mod.exports.NotificationFeed,{scope:'follow',key:user})
+ await act(async()=>tree.update(followElement()))
+ const back=()=>find('Pressable').filter(node=>String(node.props.testID).startsWith('notification-follow-back-'))
+ assert.equal(back().length,2)
+ await act(async()=>{back()[0].props.onPress();back()[1].props.onPress()})
+ assert.deepEqual(followCalls,['actor-42'])
+ await act(async()=>finishFollow({followed:true,relation:'MUTUAL'}))
+ assert.equal(back().length,0)
+ assert.match(texts(),/互相关注/)
+ await act(async()=>{user='user-b';tree.update(followElement())})
+ assert.equal(back().length,0)
 })
 
 test('acknowledging an already-read row still normalizes unread-first order',()=>{

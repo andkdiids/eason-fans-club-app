@@ -38,6 +38,7 @@ async function renderPacket(options: {
     mode = 'fail',
     attempts = 0,
     openings = 0
+  let historyFetches = 0
   const calls: string[] = [],
     keys = new Map<string, string>()
   const packet = {
@@ -55,7 +56,7 @@ async function renderPacket(options: {
     getSessionGeneration: () => account,
     get: async (path: string) => path.includes('receiptId=')
       ? { ...packet, records: options.detailRecords ?? [], showClaims: options.showClaims ?? true }
-      : { records: options.history ?? [] },
+      : (historyFetches++, { records: options.history ?? [] }),
     post: async (path: string, b: { action: string; password: string; requestKey?: string }) => {
       assert.equal(path, rules.endpoint)
       calls.push(b.action)
@@ -152,6 +153,7 @@ async function renderPacket(options: {
       submit({ nativeEvent: { text } })
     }),
     calls,
+    historyFetches: () => historyFetches,
     historyRows: () => tree.root.findAllByType('Pressable').filter((n) => n.props.testID === 'packet-history-row'),
     openHistoryRow: (index: number) => act(() => {
       const row = tree.root.findAllByType('Pressable').filter((n) => n.props.testID === 'packet-history-row')[index]
@@ -234,6 +236,12 @@ test('compact history preserves confirmed rewards and never opens unconfirmed re
   }
   for (const dark of [false, true]) {
     const h = await renderPacket({ dark, history: [combo, waiting] })
+    assert.equal(h.historyRows().length, 0)
+    assert.equal(h.historyFetches(), 0)
+    assert.equal((h.button('我的领取记录')?.props.accessibilityState as {expanded:boolean}).expanded,false)
+    await h.click('我的领取记录')
+    assert.equal(h.historyFetches(), 1)
+    assert.equal((h.button('我的领取记录')?.props.accessibilityState as {expanded:boolean}).expanded,true)
     const rows = h.historyRows()
     assert.equal(rows.length, 2)
     assert.equal(rows[0].props.disabled, false)
@@ -247,6 +255,9 @@ test('compact history preserves confirmed rewards and never opens unconfirmed re
     assert.ok(h.text('到账确认中'))
     assert.ok(!h.text('挂号费 +77')) // not confirmed, never falsely present a reward
     assert.deepEqual(h.calls, []) // no claim or lookup while merely rendering history
+    await h.click('我的领取记录')
+    assert.equal(h.historyRows().length, 0)
+    assert.equal(h.historyFetches(),1)
     await h.close()
   }
 })
@@ -274,6 +285,7 @@ test('details show only server-public records; avatar frame links only the confi
   const self: rules.Claim = { slot: 1, nickname: '本人', pointsAmount: 77, createdAt: receipt.createdAt, isSelf: true }
   const other: rules.Claim = { slot: 2, nickname: '另一个院友', pointsAmount: 10, createdAt: receipt.createdAt }
   const h = await renderPacket({ history: [{ ...receipt, packet: { name: '已领红包' } }], detailRecords: [self, other] })
+  await h.click('我的领取记录')
   await h.openHistoryRow(0)
   assert.ok(h.text('本人'))
   assert.ok(h.text('另一个院友'))

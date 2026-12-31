@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Alert, FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
+import { profileApi } from '@/src/api/profile'
+import { followReceiptRelation, notificationFollowActor, withNotificationActorRelation } from '@/src/lib/notification-follow-back'
 import { notificationsApi,type NativeNotificationScope } from '@/src/api/notifications'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { Avatar } from '@/src/components/Avatar'
@@ -19,7 +21,7 @@ import {
   resolveNotificationRoute,
   type NotificationNavigationStamp,
 } from '@/src/lib/notification-route'
-import type { AppNotification } from '@/src/types/notification'
+import type { AppNotification, NotificationQuickRelation } from '@/src/types/notification'
 import { NotificationPermissionDialog, shouldPresentPermissionDialogOnce } from '@/src/features/push-notifications/NotificationPermissionUI'
 import { useAppTheme } from '@/src/theme'
 
@@ -47,6 +49,11 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
   const [replying,setReplying]=useState<AppNotification|null>(null)
   const [replyAcknowledgement,setReplyAcknowledgement]=useState('')
   const [markingAll,setMarkingAll]=useState(false)
+  const ownerGeneration=useRef(apiClient.getSessionGeneration())
+  const pendingFollows=useRef(new Set<string>())
+  const [followingIds,setFollowingIds]=useState<string[]>([])
+  const followEpoch=useRef(0)
+  const followOverrides=useRef(new Map<string,{uid:number;relation:NotificationQuickRelation;epoch:number}>())
   const active=useRef(true),requestSequence=useRef(0),pageInFlight=useRef(false)
   const readPending=useRef(new Set<string>()),readDone=useRef(new Set<string>()),readEpoch=useRef(0),markAllPending=useRef(false)
   const replyTarget=replying?directPostReplyTarget(replying):null
@@ -63,7 +70,7 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
   const load = useCallback(async (nextPage: number, replace: boolean) => {
     if (!active.current || !replace && pageInFlight.current) return
     pageInFlight.current=true
-    const sequence=++requestSequence.current,version=readEpoch.current
+    const sequence=++requestSequence.current,version=readEpoch.current,relationVersion=followEpoch.current
     const current=()=>active.current&&requestSequence.current===sequence
     if (replace) setRefreshing(true)
     else setLoading(true)
@@ -71,7 +78,11 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
     try {
       const response=await notificationsApi.list(nextPage,20,scope)
       if(!current())return
-      const nextItems=(response.notifications || response.items || []).map(item=>readDone.current.has(notificationNavigationKey(item))?{...item,isRead:true}:item)
+      const nextItems=(response.notifications || response.items || []).map(item=>{
+        const override=item.actorProfile&&followOverrides.current.get(item.actorProfile.id)
+        const next=override&&override.epoch>relationVersion?withNotificationActorRelation(item,item.actorProfile!.id,override.uid,override.relation):item
+        return readDone.current.has(notificationNavigationKey(next))?{...next,isRead:true}:next
+      })
       setItems(existing=>unreadNotificationOrder(replace ? nextItems : [...existing,...nextItems.filter(item=>!existing.some(prior=>notificationNavigationKey(prior)===notificationNavigationKey(item)))]))
       setPage(response.page)
       setHasMore(response.hasMore)
@@ -85,7 +96,25 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
     }
   }, [scope])
 
-  useEffect(() => { void load(1,true) }, [load])
+  useEffect(() => { if(scope!=='follow')void load(1,true) }, [load,scope])
+  useFocusEffect(useCallback(()=>{if(scope==='follow')void load(1,true)},[scope,load]))
+
+  const followBack=async(item:AppNotification)=>{
+    const actor=notificationFollowActor(item,user?.id)
+    const isCurrent=()=>active.current&&ownerGeneration.current===apiClient.getSessionGeneration()
+    if(scope!=='follow'||!actor||actor.relation!=='FOLLOW_BACK'||!isCurrent()||pendingFollows.current.has(actor.id))return
+    pendingFollows.current.add(actor.id);setFollowingIds(current=>[...current,actor.id]);setErrorMessage(null)
+    try{
+      const receipt=await profileApi.follow(actor.id)
+      if(!isCurrent())return
+      const relation=followReceiptRelation(receipt)
+      if(!relation)throw new Error('关注结果暂未确认，请刷新后查看')
+      const epoch=++followEpoch.current
+      followOverrides.current.set(actor.id,{uid:actor.uid,relation,epoch})
+      setItems(current=>current.map(row=>withNotificationActorRelation(row,actor.id,actor.uid,relation)))
+    }catch(error){if(isCurrent())setErrorMessage(getUserFacingErrorMessage(error,'回关暂时失败，请刷新后重试'))}
+    finally{pendingFollows.current.delete(actor.id);if(isCurrent())setFollowingIds(current=>current.filter(id=>id!==actor.id))}
+  }
 
   const markRead=useCallback(async(item:AppNotification)=>{
     const key=notificationNavigationKey(item)
@@ -150,6 +179,8 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
           const destination=resolveNotificationRoute(item)
           const target=directPostReplyTarget(item)
           const selected=replying?.id===item.id&&replying?.source===item.source
+          const followActor=scope==='follow'?notificationFollowActor(item,user?.id):null
+          const followBusy=Boolean(followActor&&followingIds.includes(followActor.id))
           const accent=item.isRead?theme.colors.border:theme.colors.accent
           return <View testID={`notification-row-${item.id}`} style={[styles.item, { backgroundColor:item.isRead?theme.colors.background:theme.colors.accentSoft,borderBottomColor:theme.colors.border,borderLeftColor:item.isRead?'transparent':theme.colors.accent }]}>
             <Pressable disabled={!!replying} accessibilityLabel={copy.actorLabel} onPress={event=>openNotification(item,event.timeStamp)} style={styles.avatarArea}>
@@ -167,6 +198,7 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
               <View style={styles.metaRow}>
                 <Text numberOfLines={1} style={[styles.itemDate,{color:theme.colors.textMuted}]}>{formatServerDate(item.createdAt)}{copy.system&&copy.typeLabel!=='医务部'?' · 医务部':''}</Text>
                 <View style={styles.actions}>
+                  {followActor?.relation==='FOLLOW_BACK'?<Pressable testID={`notification-follow-back-${item.id}`} accessibilityRole="button" accessibilityLabel={`回关 ${copy.actorLabel}`} disabled={followBusy||!!replying} onPress={()=>void followBack(item)} style={[styles.followButton,{borderColor:theme.colors.accent,opacity:followBusy ? .6 : 1}]}><Text style={[styles.actionText,{color:theme.colors.accent}]}>{followBusy?'关注中':'回关'}</Text></Pressable>:followActor?.relation==='MUTUAL'||followActor?.relation==='FOLLOWING'?<Text style={[styles.actionText,{color:theme.colors.textMuted}]}>{followActor.relation==='MUTUAL'?'互相关注':'已关注'}</Text>:null}
                   {target?<Pressable accessibilityRole="button" disabled={!!replying} onPress={()=>{setReplyAcknowledgement('');setReplying(item)}} style={styles.action}><Text style={[styles.actionText,{color:selected?theme.colors.textMuted:theme.colors.accent}]}>{selected?'正在回复':'直接回复'}</Text></Pressable>:null}
                   {destination.route?<Pressable accessibilityRole="button" accessibilityLabel={`查看 ${copy.title}`} disabled={!!replying} onPress={event=>openNotification(item,event.timeStamp)} style={styles.action}><Text style={[styles.actionText,{color:theme.colors.accent}]}>查看 ›</Text></Pressable>:!item.isRead?<Pressable accessibilityRole="button" disabled={!!replying} onPress={()=>void markRead(item).catch(()=>undefined)} style={styles.action}><Text style={[styles.actionText,{color:theme.colors.accent}]}>已读 ✓</Text></Pressable>:null}
                 </View>
@@ -198,6 +230,7 @@ const styles = StyleSheet.create({
   itemTop:{flexDirection:'row',alignItems:'center',gap:6},typeLabel:{fontSize:10,lineHeight:14,fontWeight:'600',paddingHorizontal:4,paddingVertical:1,borderWidth:StyleSheet.hairlineWidth,borderRadius:3},
   itemTitle:{flex:1,minWidth:0,fontSize:14,lineHeight:19},itemText:{marginTop:3,fontSize:13,lineHeight:18},dot:{width:7,height:7,borderRadius:4},
   metaRow:{minHeight:34,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},itemDate:{flex:1,minWidth:0,fontSize:11,lineHeight:16,fontVariant:['tabular-nums']},
+  followButton:{minHeight:32,minWidth:48,alignItems:'center',justifyContent:'center',borderWidth:StyleSheet.hairlineWidth,borderRadius:5,paddingHorizontal:7},
   actions:{flexDirection:'row',alignItems:'center',gap:7},action:{minHeight:34,minWidth:44,justifyContent:'center',alignItems:'center',paddingHorizontal:2},actionText:{fontSize:12,lineHeight:17,fontWeight:'600'},
   spinner:{paddingVertical:28},footer:{paddingVertical:18},
 })
