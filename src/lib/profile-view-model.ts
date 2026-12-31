@@ -1,4 +1,4 @@
-import { postMediaCover } from './post-cover'
+import { postMediaCover, protectedPostCover, staticPostCover } from './post-cover'
 
 export type ProfileTabId = 'works' | 'collections'
 export type ProfileWorkTypeId = 'posts' | 'salon' | 'beethoven'
@@ -212,6 +212,36 @@ export function profileTileFromModuleItem(itemValue: unknown, module: 'posts' | 
   const postValue = module === 'favorites' ? itemValue.post : itemValue
   if (!isRecord(postValue) || typeof postValue.id !== 'string' || !postValue.id) return null
   return { postId: postValue.id }
+}
+
+/** Use the already-authorized profile-module cover DTO. It is not a video URL,
+ * and never materializes a protected cover without the usual request headers. */
+export function profileTileFromModuleCover(itemValue: unknown, module: 'posts' | 'favorites'): ProfileWallTile | null {
+  const target = profileTileFromModuleItem(itemValue, module)
+  if (!target || !isRecord(itemValue)) return null
+  const post = module === 'favorites' ? itemValue.post : itemValue
+  if (!isRecord(post)) return null
+  const media = Array.isArray(post.media) ? post.media.filter(isRecord) : []
+  const first = media[0]
+  if (!first) return null
+  const primary = staticPostCover(first.coverUrl)
+  if (!primary) return null
+  const protectedIdentity = protectedPostCover(primary)
+  const candidates = [...new Set([primary, ...(Array.isArray(first.coverCandidates) ? first.coverCandidates : [])].map(staticPostCover).filter((url): url is string => {
+    if (!url) return false
+    if (!protectedIdentity) return !protectedPostCover(url)
+    const candidate = protectedPostCover(url)
+    return Boolean(candidate && candidate.kind === protectedIdentity.kind && candidate.id === protectedIdentity.id)
+  }))]
+  if (!candidates.length) return null
+  return {
+    postId: target.postId, uri: candidates[0], ...(candidates.length > 1 ? { coverCandidates: candidates } : {}),
+    isMultiImage: typeof post.mediaCount === 'number' ? post.mediaCount > 1 : media.length > 1,
+    isVideo: String(first.type || '').toUpperCase() === 'VIDEO' || protectedIdentity?.kind === 'post-video',
+    aspectRatio: validRatio(first.width, first.height),
+    ...((post.isPinned === true || post.isProfilePinned === true) ? { isPinned: true } : {}),
+    ...(post.isFeatured === true ? { isFeatured: true } : {}),
+  }
 }
 
 function badgeIsObtained(badge: Record<string, unknown>): boolean {

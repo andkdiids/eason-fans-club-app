@@ -269,7 +269,7 @@ test('V7 relationship failure removes stale counts and retry reloads only author
 
 test('V7 pull refresh preserves the selected collection and reloads its content', () => {
   assert.match(profileV7Source, /profileRefreshViewRef = useRef\(\{ activeTab, selectedMuseumCollection \}\)/)
-  assert.match(profileV7Source, /if \(asRefresh\) \{[\s\S]*?const currentView = profileRefreshViewRef\.current[\s\S]*?if \(currentView\.activeTab === 'collections'\)[\s\S]*?loadContent\(currentView\.selectedMuseumCollection\)[\s\S]*?return\s*\}/)
+  assert.match(profileV7Source, /if \(asRefresh \|\| warmMount\) \{[\s\S]*?const currentView = profileRefreshViewRef\.current[\s\S]*?if \(currentView\.activeTab === 'collections'\)[\s\S]*?loadContent\(currentView\.selectedMuseumCollection\)[\s\S]*?return\s*\}/)
   assert.match(profileV7Source, /onRefresh=\{\(\) => void loadProfile\(true\)\}/)
   assert.match(profileV7Source, /profileRefreshViewRef\.current = \{ activeTab, selectedMuseumCollection \}/)
 })
