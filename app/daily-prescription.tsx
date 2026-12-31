@@ -4,10 +4,10 @@ import { useRouter } from 'expo-router'
 import { apiClient } from '@/src/api/client'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { displayReadCache, dailyDisplayKey, DAILY_DISPLAY_MAX_AGE } from '@/src/lib/display-read-cache'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
-import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
-import { PrescriptionShareAction } from '@/src/components/PrescriptionShareAction'
+import { PrescriptionActionMenu } from '@/src/components/PrescriptionActionMenu'
 import { Screen } from '@/src/components/Screen'
 import { DailyPrescriptionDistribution } from '@/src/components/DailyPrescriptionDistribution'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
@@ -21,8 +21,9 @@ export default function DailyPrescriptionScreen() {
   const router = useRouter()
   const { width, height } = useWindowDimensions()
   const { status: authStatus, user } = useAuth()
-  const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
+  const [prescription, setPrescription] = useState<PrescriptionStatus | null>(() => authStatus === 'authenticated' ? displayReadCache.peek<PrescriptionStatus>(dailyDisplayKey('prescription'), DAILY_DISPLAY_MAX_AGE) : null)
   const [loading, setLoading] = useState(true)
+  const [statusConfirmed, setStatusConfirmed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [distributionRefreshKey, setDistributionRefreshKey] = useState(0)
   const [loadError, setLoadError] = useState(false)
@@ -40,14 +41,15 @@ export default function DailyPrescriptionScreen() {
   const load = useCallback(async (refresh = false) => {
     if (!isCurrent() || mutationLock.current) return
     const epoch = ++requestEpoch.current
+    setStatusConfirmed(false)
     if (refresh) { setRefreshing(true); setDistributionRefreshKey(value => value + 1) }
     else setLoading(true)
     setLoadError(false)
     try {
-      const result = await prescriptionApi.status()
-      if (epoch === requestEpoch.current && isCurrent()) setPrescription(result)
-    } catch {
-      if (epoch === requestEpoch.current && isCurrent()) setLoadError(true)
+      const result = await displayReadCache.read(dailyDisplayKey('prescription'), prescriptionApi.status, 0, true)
+      if (epoch === requestEpoch.current && isCurrent()) { setPrescription(result); setStatusConfirmed(true) }
+    } catch (error) {
+      if (epoch === requestEpoch.current && isCurrent()) { setLoadError(true); if (typeof error === 'object' && error && 'status' in error && [401,403,404].includes(Number(error.status))) setPrescription(null) }
     } finally {
       if (epoch === requestEpoch.current && isCurrent()) {
         setLoading(false)
@@ -63,20 +65,22 @@ export default function DailyPrescriptionScreen() {
   }, [authStatus, load])
 
   const drawPrescription = async () => {
-    if (!isCurrent() || mutationLock.current || loading || !prescription || prescription.hasDrawn) return
+    if (!isCurrent() || mutationLock.current || loading || !statusConfirmed || !prescription || prescription.hasDrawn) return
     mutationLock.current = true
+    displayReadCache.forget(dailyDisplayKey('prescription'))
+    displayReadCache.forget(dailyDisplayKey('points'))
     requestEpoch.current += 1
     setPending(true)
     setDrawError(false)
     try {
       const result = await prescriptionApi.draw()
-      if (isCurrent()) { setPrescription(result); setDistributionRefreshKey(value => value + 1) }
+      if (isCurrent()) { setPrescription(result); setStatusConfirmed(true); displayReadCache.put(dailyDisplayKey('prescription'), result, ownerGeneration); setDistributionRefreshKey(value => value + 1) }
     } catch (error) {
       let recovered = false
       if (isCurrent() && isMutationRecoveryCandidate(error)) {
         try {
           const current = await prescriptionApi.status()
-          if (isCurrent()) setPrescription(current)
+          if (isCurrent()) { setPrescription(current); setStatusConfirmed(true); displayReadCache.put(dailyDisplayKey('prescription'), current, ownerGeneration) }
           recovered = prescriptionMutationCompleted(current)
           if (recovered && isCurrent()) setDistributionRefreshKey(value => value + 1)
         } catch { /* leave the last confirmed state, do not award anything locally */ }
@@ -110,11 +114,7 @@ export default function DailyPrescriptionScreen() {
         {prescription.draw?.lyric ? <>
           <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 4, marginTop: 12 }}>
             <PrescriptionArtwork draw={prescription.draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
-          </View>
-          <View style={styles.actions}>
-            <Text numberOfLines={1} style={[styles.songTitle, { color: theme.colors.text }]}>{prescription.draw.lyric.songTitle}</Text>
-            <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
-            <PrescriptionShareAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+            <PrescriptionActionMenu draw={prescription.draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
           </View>
         </> : <View style={[styles.placeholder, { backgroundColor: theme.colors.surfaceMuted }]}>
           <View style={[styles.vinyl, { borderColor: theme.colors.textMuted, backgroundColor: theme.isDark ? '#141414' : '#222529' }]}>
@@ -124,7 +124,7 @@ export default function DailyPrescriptionScreen() {
           {!prescription.hasDrawn ? <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>领取后查看今日歌词</Text> : null}
         </View>}
         {drawError ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>医生还未上班，请稍后再来</Text> : null}
-        {!prescription.hasDrawn ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: pending || loading }} disabled={pending || loading} onPress={() => void drawPrescription()} style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: pending || loading ? 0.55 : pressed ? 0.85 : 1 }]}>{pending ? <ActivityIndicator color={theme.colors.background} /> : <Text style={[styles.primaryText, { color: theme.colors.background }]}>领取今日处方</Text>}</Pressable> : null}
+        {!prescription.hasDrawn ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: pending || loading || !statusConfirmed }} disabled={pending || loading || !statusConfirmed} onPress={() => void drawPrescription()} style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: pending || loading || !statusConfirmed ? 0.55 : pressed ? 0.85 : 1 }]}>{pending ? <ActivityIndicator color={theme.colors.background} /> : <Text style={[styles.primaryText, { color: theme.colors.background }]}>领取今日处方</Text>}</Pressable> : null}
       </View> : null}
       {apiClient.getSessionGeneration() === ownerGeneration ? <DailyPrescriptionDistribution refreshKey={distributionRefreshKey} /> : null}
       <Pressable accessibilityRole="button" onPress={() => router.push('/prescription-history')} style={({ pressed }) => [styles.history, { backgroundColor: pressed ? theme.colors.accentSoft : theme.colors.surfaceMuted }]}>
@@ -139,7 +139,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 14, paddingBottom: 24, gap: 10 }, center: { paddingVertical: 24 },
   header: { marginTop: 3, paddingBottom: 3, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 5 }, eyebrow: { fontSize: 11, lineHeight: 16 }, heading: { marginTop: 3, fontSize: 18, fontWeight: '800' }, date: { fontSize: 11, lineHeight: 16 },
   card: { padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 }, statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, status: { fontSize: 14, fontWeight: '700' }, reward: { fontSize: 13, fontWeight: '700' },
-  actions: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6, flexWrap: 'wrap' }, songTitle: { fontSize: 13, fontWeight: '700', flex: 1, minWidth: 60 },
   placeholder: { borderRadius: 6, marginTop: 10, paddingVertical: 18, alignItems: 'center', gap: 4 }, vinyl: { width: 86, height: 86, borderRadius: 43, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginBottom: 7 }, vinylRidge: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, position: 'absolute' }, vinylLabel: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#E7B750', alignItems: 'center', justifyContent: 'center' }, vinylHole: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#222529' }, placeholderTitle: { fontSize: 14, fontWeight: '700' },
   error: { marginTop: 8, fontSize: 13 }, primary: { minHeight: 44, borderRadius: 7, alignItems: 'center', justifyContent: 'center', marginTop: 12 }, primaryText: { fontSize: 15, fontWeight: '800' },
   history: { minHeight: 58, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }, historyCopy: { flex: 1, gap: 2 }, historyTitle: { fontSize: 15, fontWeight: '700' },

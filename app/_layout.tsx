@@ -13,6 +13,7 @@ import { BetaGateScreen } from '@/src/beta/BetaGateScreen'
 import { isAuthRestoring, shouldRedirectToLogin } from '@/src/auth/lifecycle'
 import { BrandedLaunchScreen } from '@/src/components/BrandedLaunchScreen'
 import { ErrorView } from '@/src/components/ErrorView'
+import { TransientLoadNoticeProvider } from '@/src/components/TransientLoadNotice'
 import { LoadingView } from '@/src/components/LoadingView'
 import { RootOverlayPortalProvider } from '@/src/components/RootOverlayPortal'
 import { Screen } from '@/src/components/Screen'
@@ -60,7 +61,7 @@ function RootNavigator({ onBootstrapReady, homeHeroCacheReady, popupReady }: { o
   if (!homeHeroCacheReady) return <LoadingView label="正在准备首页展示…" />
   if (status === 'network-error') {
     if (offlineMusic) return <LocalMusicScreen onClose={() => setOfflineMusic(false)} />
-    return <Screen><ErrorView title="登录状态暂时无法恢复" message={errorMessage || '暂时无法连接认证服务，请稍后重试。'} onRetry={() => void retryRestore()} /><Pressable accessibilityRole="button" onPress={() => setOfflineMusic(true)} style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center', margin: 16 }}><Text style={{ color: theme.colors.accent }}>离线播放本地音乐</Text></Pressable></Screen>
+    return <Screen><ErrorView global title="登录状态暂时无法恢复" message={errorMessage || '暂时无法连接认证服务，请稍后重试。'} onRetry={() => void retryRestore()} /><Pressable accessibilityRole="button" onPress={() => setOfflineMusic(true)} style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center', margin: 16 }}><Text style={{ color: theme.colors.accent }}>离线播放本地音乐</Text></Pressable></Screen>
   }
 
   return (
@@ -114,7 +115,7 @@ function AccountScopedApp({ onBootstrapReady, homeHeroCacheReady, popupReady }: 
           <DirectMessageProvider key={`messages-${sessionGeneration}`}>
             <AnywhereDoorProvider>
             <PushNotificationRoot />
-            <RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} popupReady={popupReady} />
+            <TransientLoadNoticeProvider key={`load-notice-${sessionGeneration}`}><RootNavigator onBootstrapReady={onBootstrapReady} homeHeroCacheReady={homeHeroCacheReady} popupReady={popupReady} /></TransientLoadNoticeProvider>
             </AnywhereDoorProvider>
           </DirectMessageProvider>
         </RootOverlayPortalProvider>

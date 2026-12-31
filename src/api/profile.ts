@@ -1,6 +1,7 @@
 import { apiClient, type ApiClient } from '@/src/api/client'
 import { formatPublicUid } from '@/src/lib/user-identity'
 import type { PublicModuleResponse } from '@/src/types/phase4'
+import type { NativeProfilePrivacySettings } from '@/src/lib/native-profile-privacy'
 
 export type ProfileModuleKey = 'posts' | 'favorites' | 'salon'
 export type ProfileConnectionsKey = 'followers' | 'following'
@@ -66,18 +67,7 @@ export type ProfileHistoryPage = {
   supportedTypes?: ProfileHistoryEntityType[]
 }
 
-export type ProfilePrivacySettings = {
-  showCheckInHistory: boolean
-  showCheckInMessages: boolean
-  showPosts: boolean
-  showComments: boolean
-  showConcertHistory: boolean
-  showActivityHistory: boolean
-  showBadgeHistory: boolean
-  showRatings: boolean
-  showSalon: boolean
-  showFavorites: boolean
-}
+export type ProfilePrivacySettings = NativeProfilePrivacySettings
 
 function publicUserPath(uid: number) {
   return encodeURIComponent(formatPublicUid(uid))
@@ -182,7 +172,7 @@ export class ProfileApi {
     )
   }
 
-  updateProfile(updates: { nickname?: string; bio?: string }) {
+  updateProfile(updates: { nickname?: string; bio?: string; birthMonth?: number; birthDay?: number; lunarBirthMonth?: number|null; lunarBirthDay?: number|null; lunarBirthIsLeap?: boolean|null; birthdayPublic?: boolean; gender?: 'MALE'|'FEMALE'|'CUSTOM'|'PRIVATE'|null; customGender?: string|null }) {
     return this.client.patch<{ profile: Record<string, unknown> }>('/api/users/me', updates, { authenticated: true })
   }
 
@@ -216,7 +206,7 @@ export class ProfileApi {
   }
 
   follow(userId: string) {
-    return this.client.post<{ followed: boolean }>(`${internalUserPath(userId)}/follow`, undefined, { authenticated: true })
+    return this.client.post<{ followed: boolean; relation?: 'FOLLOWING'|'MUTUAL' }>(`${internalUserPath(userId)}/follow`, undefined, { authenticated: true })
   }
 
   unfollow(userId: string) {

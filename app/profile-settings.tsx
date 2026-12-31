@@ -1,5 +1,6 @@
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { browsingCacheSize, clearBrowsingImageCache } from '@/src/lib/public-image-cache'
 import { useRouter } from 'expo-router'
 import { Screen } from '@/src/components/Screen'
 import { NotificationSettingsRow } from '@/src/features/push-notifications/NotificationPermissionUI'
@@ -12,6 +13,19 @@ export default function ProfileSettingsScreen() {
   const { signOut } = useAuth()
   const [signingOut, setSigningOut] = useState(false)
   const [confirmLogoutVisible, setConfirmLogoutVisible] = useState(false)
+  const [cacheDialog, setCacheDialog] = useState(false)
+  const [cacheBusy, setCacheBusy] = useState(false)
+  const [cacheSize, setCacheSize] = useState(browsingCacheSize)
+  const [cacheNotice, setCacheNotice] = useState('')
+  useEffect(() => { if (!cacheNotice) return; const id=setTimeout(() => setCacheNotice(''),3500); return () => clearTimeout(id) }, [cacheNotice])
+  const mb=(bytes: number) => `${(bytes / (1024*1024)).toFixed(1)} MB`
+  const clearCache = async () => {
+    if (cacheBusy) return
+    setCacheBusy(true)
+    try { const result = await clearBrowsingImageCache(); setCacheSize(browsingCacheSize()); setCacheDialog(false); setCacheNotice(`已清理 ${mb(result.freed)}${result.skipped ? ' · 使用中的素材已保留' : ''}`) }
+    catch { setCacheSize(browsingCacheSize()); setCacheNotice('请稍后再试') }
+    finally { setCacheBusy(false) }
+  }
 
   const confirmSignOut = async () => {
     if (signingOut) return
@@ -56,11 +70,27 @@ export default function ProfileSettingsScreen() {
           </View>
           <Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="清除缓存" onPress={() => { setCacheSize(browsingCacheSize()); setCacheDialog(true) }} style={[styles.row, { borderBottomColor: theme.colors.border }]} testID="profile-settings-clear-cache">
+          <View style={styles.rowCopy}><Text style={[styles.rowTitle, { color: theme.colors.text }]}>清除缓存</Text><Text style={[styles.rowDescription, { color: theme.colors.textMuted }]}>已浏览的临时图片</Text></View><Text style={{ color: theme.colors.textMuted, fontSize: 12 }}>{mb(cacheSize)}</Text><Text style={[styles.chevron, { color: theme.colors.textMuted }]}>›</Text>
+        </Pressable>
         <View style={styles.bottomSpacer} />
         <Pressable accessibilityRole="button" accessibilityLabel="退出登录" disabled={signingOut} onPress={() => setConfirmLogoutVisible(true)} style={[styles.logoutRow, { borderTopColor: theme.colors.border, opacity: signingOut ? 0.6 : 1 }]} testID="profile-settings-logout">
           <Text style={[styles.logoutText, { color: theme.colors.danger }]}>{signingOut ? '正在退出…' : '退出登录'}</Text>
         </Pressable>
       </View>
+      <Modal visible={cacheDialog} transparent animationType="fade" onRequestClose={() => { if (!cacheBusy) setCacheDialog(false) }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="关闭清理缓存确认" onPress={() => { if (!cacheBusy) setCacheDialog(false) }} style={styles.modalBackdrop}>
+          <Pressable accessibilityViewIsModal onPress={event => event.stopPropagation()} style={[styles.logoutDialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+            <Text style={[styles.dialogTitle, { color: theme.colors.text, textAlign: 'center' }]}>清除浏览缓存</Text>
+            <Text style={[styles.dialogMessage, { color: theme.colors.textMuted, textAlign: 'center' }]}>清理已浏览的临时图片（{mb(cacheSize)}）。头像、勋章、内置素材、游戏素材及个人设置不会被清除。</Text>
+            <View style={styles.dialogActions}>
+              <Pressable accessibilityRole="button" disabled={cacheBusy} onPress={() => setCacheDialog(false)} style={[styles.dialogButton,styles.cancelButton,{ backgroundColor:theme.colors.surfaceMuted,borderColor:theme.colors.border }]}><Text style={[styles.dialogButtonText,{color:theme.colors.text}]}>取消</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={cacheBusy} onPress={() => void clearCache()} style={[styles.dialogButton,{backgroundColor:theme.colors.accent}]}><Text style={[styles.dialogButtonText,{color:theme.colors.background}]}>{cacheBusy ? '清理中' : '确认清理'}</Text></Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+      {cacheNotice ? <View pointerEvents="none" style={styles.cacheNoticeHost}><Text style={[styles.cacheNotice,{backgroundColor:theme.colors.surface,color:theme.colors.text,borderColor:theme.colors.border}]}>{cacheNotice}</Text></View> : null}
       <Modal visible={confirmLogoutVisible} transparent animationType="fade" onRequestClose={() => setConfirmLogoutVisible(false)}>
         <Pressable accessibilityRole="button" accessibilityLabel="关闭退出登录确认" onPress={() => setConfirmLogoutVisible(false)} style={styles.modalBackdrop}>
           <Pressable accessibilityViewIsModal onPress={(event) => event.stopPropagation()} style={[styles.logoutDialog, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} testID="profile-settings-logout-dialog">
@@ -83,6 +113,7 @@ export default function ProfileSettingsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  cacheNoticeHost: { position:'absolute',top:0,bottom:0,left:0,right:0,alignItems:'center',justifyContent:'center' }, cacheNotice: { borderWidth:StyleSheet.hairlineWidth,borderRadius:10,paddingHorizontal:16,paddingVertical:12,fontSize:13,fontWeight:'600' },
   header: { height: 52, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12 },
   headerButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   backGlyph: { fontSize: 32, lineHeight: 34 },

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Image, StyleSheet, Text, View } from 'react-native'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
+import { usePublicCachedImage } from '@/src/lib/use-public-cached-image'
 import { avatarFrameStore } from '@/src/lib/avatar-frame-runtime'
 import type { FrameArt } from '@/src/api/avatar-frames'
 import { AvatarFrameArtLayer } from '@/src/components/AvatarFrameArtLayer'
@@ -32,19 +33,21 @@ export function Avatar({ uid, frameCanvasSize, ...props }: AvatarProps) {
 
 function AvatarBase({ uri, label, size = 42, onImageReady }: AvatarProps) {
   const theme = useAppTheme()
-  const [failed, setFailed] = useState(false)
-  const imageUri = failed ? null : resolveMediaUrl(uri)
+  const [failed, setFailed] = useState<string | null>(null)
+  const resolvedUri = resolveMediaUrl(uri)
+  const cached = usePublicCachedImage('avatar', resolvedUri)
+  const imageUri = failed === resolvedUri ? null : cached.displayUri
   const initial = label?.trim().slice(0, 1).toUpperCase() || 'E'
 
   useEffect(() => {
-    if (!imageUri) onImageReady?.()
-  }, [imageUri, onImageReady])
+    if (!resolvedUri || failed === resolvedUri) onImageReady?.()
+  }, [resolvedUri, failed, onImageReady])
 
   if (imageUri) {
     return (
       <Image
         accessibilityLabel={`${label || '用户'}头像`}
-        onError={() => setFailed(true)}
+        onError={() => { if (!cached.failCached()) setFailed(resolvedUri) }}
         onLoad={onImageReady}
         source={{ uri: imageUri }}
         style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}

@@ -84,14 +84,14 @@ export function AccountSwitcherSheet({ visible, onClose }: { visible: boolean; o
               <Text style={[styles.closeText, { color: theme.colors.textMuted }]}>关闭</Text>
             </Pressable>
           </View>
-          <ScrollView contentContainerStyle={styles.list}>
+          <ScrollView removeClippedSubviews={false} contentContainerStyle={styles.list}>
             {savedAccounts.slice(0, 3).map((account) => {
               const isCurrent = account.id === (activeAccountId || user?.id)
               const isBusy = busyId === account.id
               return (
                 <View key={account.id} style={[styles.accountRow, { borderColor: theme.colors.border }]} testID={`saved-account-${account.id}`}>
                   <Pressable accessibilityRole="button" accessibilityLabel={`${account.nickname || '用户'}，UID ${formatPublicUid(account.uid)}${isCurrent ? '，当前' : ''}${account.needsRelogin ? '，需要重新登录' : ''}`} disabled={isCurrent || Boolean(busyId)} onPress={() => void selectAccount(account.id, account.needsRelogin)} style={styles.accountSelect}>
-                    <Avatar uid={account.uid} label={account.nickname} size={46} uri={account.avatarUrl} />
+                    <View testID="saved-account-avatar-canvas" style={styles.avatarCanvas}><Avatar uid={account.uid} label={account.nickname} size={46} frameCanvasSize={62} uri={account.avatarUrl} /></View>
                     <View style={styles.identity}>
                       <Text numberOfLines={1} style={[styles.nickname, { color: theme.colors.text }]}>{account.nickname || '未设置昵称'}</Text>
                       <Text style={[styles.uid, { color: theme.colors.textMuted }]}>UID {formatPublicUid(account.uid)}</Text>
@@ -124,8 +124,9 @@ const styles = StyleSheet.create({
   closeButton: { minWidth: 52, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
   closeText: { fontSize: 14 },
   list: { paddingTop: 4, paddingBottom: 8 },
-  accountRow: { minHeight: 72, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
-  accountSelect: { minHeight: 72, flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  accountRow: { minHeight: 78, flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, overflow: 'visible' },
+  accountSelect: { minHeight: 78, flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, overflow: 'visible' },
+  avatarCanvas: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
   identity: { flex: 1, minWidth: 0, gap: 3 },
   nickname: { fontSize: 15, fontWeight: '600' },
   uid: { fontSize: 12 },

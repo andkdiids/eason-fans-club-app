@@ -91,18 +91,21 @@ function CommentRow({ reply, onReply, onLike, onDelete, currentUserId, canManage
       style={[styles.comment, { borderColor: theme.colors.border },reply.id===focusedId&&{backgroundColor:theme.colors.accentSoft,borderLeftWidth:3,borderLeftColor:theme.colors.accent}]}
     >
       <View style={styles.commentHead}>
-        <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar uid={reply.author.uid} label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text numberOfLines={1} style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text><Text numberOfLines={1} style={[styles.commentTime, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text></View></Pressable>
+        <Pressable disabled={!reply.author.uid} onPress={() => { const route = profileRouteForUid(reply.author.uid); if (route) router.push(route) }} style={styles.commentIdentity}><Avatar uid={reply.author.uid} label={reply.author.nickname} size={32} uri={reply.author.avatarUrl} /><View style={styles.commentAuthor}><Text numberOfLines={1} style={[styles.commentName, { color: theme.colors.text }]}>{reply.author.nickname}</Text></View></Pressable>
         {reply.isPinned ? <Text style={[styles.pinned, { color: theme.colors.accent }]}>置顶</Text> : null}
       </View>
       <CommentContent key={currentUserId || 'guest'} content={reply.content} stickerUrl={reply.stickerUrl} />
       {reply.voice?<VoiceCommentPlayer voice={reply.voice} canReport={reply.author.id!==currentUserId}/>:null}
-      <View style={styles.commentActions}>
+      <View style={styles.commentFooter}>
+        <Text numberOfLines={1} style={[styles.commentTime, { color: theme.colors.textMuted }]}>{formatServerDate(reply.createdAt)}</Text>
+        <View style={styles.commentActions}>
         <Pressable onPress={() => onLike(reply)} style={styles.commentLike} accessibilityRole="button" accessibilityState={{ selected: Boolean(reply.liked) }}>
-          <SymbolView name={{ ios: reply.liked ? 'heart.fill' : 'heart', android: reply.liked ? 'favorite' : 'favorite_border', web: reply.liked ? 'favorite' : 'favorite_border' } as { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol }} tintColor={reply.liked ? theme.colors.accent : theme.colors.textMuted} size={14} />
+          <Svg width={16} height={16} viewBox="0 0 24 24" accessible={false}><Path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z" fill={reply.liked ? theme.colors.accent : 'none'} stroke={reply.liked ? theme.colors.accent : theme.colors.textMuted} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" /></Svg>
           <Text style={[styles.actionText, { color: theme.colors.textMuted }]}>{reply.likeCount || 0}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" style={styles.commentAction} onPress={() => onReply(reply)}><Text style={[styles.actionText, { color: theme.colors.textMuted }]}>回复</Text></Pressable>
         {(reply.canDelete || canDeleteReplyAction(reply.author.id, currentUserId, canManageReplies)) ? <Pressable accessibilityRole="button" style={styles.commentAction} disabled={deletingReplyId === reply.id} onPress={() => onDelete(reply)}><Text style={[styles.actionText, { color: theme.colors.danger }]}>{deletingReplyId === reply.id ? '删除中…' : '删除'}</Text></Pressable> : null}
+        </View>
       </View>
       {reply.topicActivitySubmission ? <View style={styles.topicReviewRow}>
         <Text style={[styles.topicReviewStatus, { color: reply.topicActivitySubmission.status === 'APPROVED' ? theme.colors.success : reply.topicActivitySubmission.status === 'REJECTED' ? theme.colors.danger : theme.colors.textMuted }]}>{reply.topicActivitySubmission.status === 'APPROVED' ? '已通过' : reply.topicActivitySubmission.status === 'REJECTED' ? '未通过' : reply.topicActivitySubmission.status === 'WITHDRAWN' ? '已撤回' : '待审核'}</Text>
@@ -832,12 +835,13 @@ const styles = StyleSheet.create({
   commentIdentity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   commentAuthor: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   commentName: { flexShrink: 1, minWidth: 0, fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  commentTime: { flexShrink: 0, fontSize: 11, lineHeight: 18 },
+  commentTime: { flexShrink: 1, minWidth: 0, fontSize: 11, lineHeight: 18, includeFontPadding: false, textAlignVertical: 'center' },
   pinned: { fontSize: 12, fontWeight: '700' },
-  commentActions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
-  actionText: { fontSize: 12, lineHeight: 18 },
-  commentAction: { minHeight: 36, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
-  commentLike: { minHeight: 36, minWidth: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4 },
+  commentFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4, marginTop: 2 },
+  commentActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', flexShrink: 0, marginLeft: 'auto', gap: 2 },
+  actionText: { fontSize: 12, lineHeight: 18, includeFontPadding: false, textAlignVertical: 'center' },
+  commentAction: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  commentLike: { minHeight: 44, minWidth: 44, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4, gap: 4 },
   children: { marginTop: 2, marginLeft: 10, paddingLeft: 2, borderLeftWidth: StyleSheet.hairlineWidth },
   composer: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6, borderTopWidth: 1 },
   replyingRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 4, paddingBottom: 6 },

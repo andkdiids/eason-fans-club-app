@@ -7,6 +7,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { homeApi } from '@/src/api/home'
+import { displayReadCache, dailyDisplayKey, DAILY_DISPLAY_MAX_AGE } from '@/src/lib/display-read-cache'
 import { pointsApi } from '@/src/api/points'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -25,6 +26,7 @@ import { createHomeDailyQueue, runHomeDailyMutation } from '@/src/lib/home-daily
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import { areHomeHeroSlidesEqual, forgetCachedGlobalHomeHeroImage, getCachedGlobalHomeHeroSlides, rememberGlobalHomeHeroSlides, type HomeHeroSlide } from '@/src/lib/home-hero'
 import { persistGlobalHomeHeroSlides } from '@/src/lib/home-hero-storage'
+import { getCachedHeroMedia } from '@/src/lib/home-hero-media-cache'
 import { resolveHomeIdentity } from '@/src/lib/home-identity'
 import type { CheckinStatus, PointsToday, PrescriptionStatus } from '@/src/types/phase5'
 import { useAppTheme, useAppearancePreference } from '@/src/theme'
@@ -73,7 +75,7 @@ export default function HomeScreen() {
   const [heroSlides, setHeroSlides] = useState<HomeHeroSlide[]>(getCachedGlobalHomeHeroSlides)
   const heroSlidesRef = useRef(heroSlides)
   const pendingHeroSlidesRef = useRef<HomeHeroSlide[] | null>(null)
-  const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(null)
+  const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(() => status === 'authenticated' ? displayReadCache.peek<HomeReadOnlySnapshot>(dailyDisplayKey('home'), DAILY_DISPLAY_MAX_AGE) : null)
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
   const [points, setPoints] = useState<PointsToday | null>(null)
@@ -158,9 +160,10 @@ export default function HomeScreen() {
     const requestId = ++loadEpoch.current
     // Keep the last successful image visible while the global slide list refreshes independently.
     void homeApi.hero().then(async (slides) => {
-      if (requestId !== loadEpoch.current || slides.length === 0 || areHomeHeroSlidesEqual(heroSlidesRef.current, slides)) return
-      let preloaded: boolean | void = false
-      try { preloaded = await Image.prefetch(slides[0].imageUrl) } catch { return }
+      if (requestId !== loadEpoch.current || slides.length === 0) return
+      if (areHomeHeroSlidesEqual(heroSlidesRef.current, slides)) { persistGlobalHomeHeroSlides(slides); return }
+      let preloaded: boolean | void = Boolean(getCachedHeroMedia(slides[0].imageUrl))
+      if(!preloaded)try { preloaded = await Image.prefetch(slides[0].imageUrl) } catch { return }
       if (preloaded === false || requestId !== loadEpoch.current) return
       pendingHeroSlidesRef.current = slides
       commitHeroSlides(slides)
@@ -176,10 +179,10 @@ export default function HomeScreen() {
     })
     const balanceRequest = ++pointsEpoch.current
     const [homeResult, checkinResult, prescriptionResult] = await Promise.allSettled([
-      section(homeApi.get(), setSnapshot),
-      section(checkinApi.status(), setCheckin),
-      section(prescriptionApi.status(), setPrescription),
-      section(pointsApi.today(), value => { if (balanceRequest === pointsEpoch.current) setPoints(value) }),
+      section(displayReadCache.read(dailyDisplayKey('home'), homeApi.get, 30_000, refresh), setSnapshot),
+      section(displayReadCache.read(dailyDisplayKey('checkin'), checkinApi.status, 0, true), setCheckin),
+      section(displayReadCache.read(dailyDisplayKey('prescription'), prescriptionApi.status, 0, true), setPrescription),
+      section(displayReadCache.read(dailyDisplayKey('points'), pointsApi.today, 0, true), value => { if (balanceRequest === pointsEpoch.current) setPoints(value) }),
     ])
     if (!current()) return
     if (homeResult.status === 'rejected' && checkinResult.status === 'rejected' && prescriptionResult.status === 'rejected') {
@@ -211,6 +214,9 @@ export default function HomeScreen() {
   const createCheckin = useCallback(async () => {
     if (checkinLock.current || !checkin || checkin.checkedToday) return
     checkinLock.current = true
+    displayReadCache.forget(dailyDisplayKey('checkin'))
+    displayReadCache.forget(dailyDisplayKey('points'))
+    displayReadCache.forget(dailyDisplayKey('home'))
     const generation = apiClient.getSessionGeneration()
     const current = () => mounted.current && generation === apiClient.getSessionGeneration()
     pointsEpoch.current += 1
@@ -222,6 +228,9 @@ export default function HomeScreen() {
       const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => checkinApi.create({ moodKey: null, moodType: null, message: '' }), current), current)
       if (!current()) return
       setCheckin(result)
+      displayReadCache.put(dailyDisplayKey('checkin'), result, generation)
+      const statsTicket = loadEpoch.current
+      void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) { setSnapshot(next); displayReadCache.put(dailyDisplayKey('home'), next, generation) } }).catch(() => undefined)
       void checkinApi.status().then((current) => {
         if (mounted.current && generation === apiClient.getSessionGeneration() && current.checkedToday) setCheckin(current)
       }).catch(() => undefined)
@@ -235,7 +244,11 @@ export default function HomeScreen() {
           if (!current()) return
           setCheckin(recoveredStatus)
           recovered = checkinMutationCompleted(recoveredStatus)
-          if (recovered) syncPoints()
+          if (recovered) {
+            syncPoints()
+            const statsTicket = loadEpoch.current
+            void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) { setSnapshot(next); displayReadCache.put(dailyDisplayKey('home'), next, generation) } }).catch(() => undefined)
+          }
         } catch { recovered = false }
       }
       if (current() && !recovered) setCheckinError(getUserFacingErrorMessage(error, '挂号未完成，请稍后重试'))
@@ -250,6 +263,9 @@ export default function HomeScreen() {
   const drawPrescription = useCallback(async () => {
     if (prescriptionLock.current || !prescription || prescription.hasDrawn) return
     prescriptionLock.current = true
+    displayReadCache.forget(dailyDisplayKey('prescription'))
+    displayReadCache.forget(dailyDisplayKey('points'))
+    displayReadCache.forget(dailyDisplayKey('home'))
     const generation = apiClient.getSessionGeneration()
     const current = () => mounted.current && generation === apiClient.getSessionGeneration()
     pointsEpoch.current += 1
@@ -260,6 +276,7 @@ export default function HomeScreen() {
       const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => prescriptionApi.draw(), current), current)
       if (!current()) return
       setPrescription(result)
+      displayReadCache.put(dailyDisplayKey('prescription'), result, generation)
       syncPoints()
     } catch (error) {
       if (!current()) return
@@ -286,6 +303,13 @@ export default function HomeScreen() {
 
   const identity = resolveHomeIdentity(user)
   const balance = points?.currentBalance ?? checkin?.points ?? prescription?.totalPoints ?? null
+  const dailyReward = prescription ? prescription.hasDrawn ? prescription.draw?.points ?? null : null : snapshot?.dailyPrescriptionReward ?? null
+  const publicStats = [
+    { label: 'E院人数', value: formatNumber(snapshot?.memberCount ?? null), icon: 'M4 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M12 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4ZM17 4a3 3 0 0 1 0 6M18 15a4 4 0 0 1 3 4v2' },
+    { label: '今日挂号', value: formatNumber(snapshot?.todayCheckIns ?? null), icon: 'M7 4h10v3H7zM5 6H3v15h18V6h-2M7 14l3 3 7-7' },
+    { label: '今日生日', value: formatNumber(snapshot?.todayBirthdays ?? null), icon: 'M3 20h18v-6H3zM6 14v-5h12v5M8 9V6m4 3V4m4 5V6M3 17c2 2 4 2 6 0 2 2 4 2 6 0 2 2 4 2 6 0' },
+    { label: '今日处方', value: typeof dailyReward === 'number' && dailyReward > 0 ? '+' + formatNumber(dailyReward) : prescription && !prescription.hasDrawn ? '未领取' : '—', icon: 'M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5' },
+  ]
   return <Screen edges={['top']}>
     <ScrollView
       ref={scrollRef}
@@ -319,6 +343,13 @@ export default function HomeScreen() {
 
       <HomeHeroCarousel slides={heroSlides} fallbackSource={HOME_HERO_FALLBACK} onImageLoad={handleHeroImageLoad} onImageError={handleHeroImageError} />
 
+      <View style={[styles.publicStats, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} testID="home-public-stats">
+        {publicStats.map((item,index) => <View key={item.label} accessibilityLabel={`${item.label} ${item.value}`} style={[styles.publicStat, index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: theme.colors.border }]}>
+          <Svg accessibilityElementsHidden width={20} height={20} viewBox="0 0 24 24"><Path d={item.icon} fill="none" stroke={theme.colors.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>
+          <Text numberOfLines={1} style={[styles.publicStatLabel, { color: theme.colors.textMuted }]}>{item.label}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.publicStatValue, { color: theme.colors.text }]}>{item.value}</Text>
+        </View>)}
+      </View>
       <View style={styles.sectionHead}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>今天</Text><Text style={[styles.sectionMeta, { color: theme.colors.textMuted }]}>{checkin?.todayValue || prescription?.todayDateKey || ''}</Text></View>
       <View style={styles.todayRow} testID="home-today-interactions">
         <Pressable accessibilityRole="button" accessibilityLabel={checkin?.checkedToday ? '查看每日挂号' : '进行每日挂号'} accessibilityState={{ disabled: !checkin || checkinPending }} disabled={!checkin || checkinPending} onPress={() => checkin?.checkedToday ? router.push('/checkin') : void createCheckin()} style={({ pressed }) => [styles.todayTile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, transform: [{ scale: pressed ? 0.97 : 1 }] }]} testID="home-today-checkin">
@@ -351,7 +382,7 @@ export default function HomeScreen() {
         <Pressable accessibilityRole="button" onPress={() => router.push('/shun-master')} style={styles.discoveryLink}><Text style={[styles.discoveryLinkText, { color: theme.colors.accent }]}>顺大师　›</Text></Pressable>
       </View>
 
-      {errorMessage ? <View style={styles.error}><Text style={[styles.errorText, { color: theme.colors.danger }]}>{errorMessage}</Text><Pressable onPress={() => void load(true)}><Text style={[styles.retry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
+      {errorMessage ? <ErrorView message={errorMessage} onRetry={() => void load(true)} /> : null}
     </ScrollView>
     <Modal visible={accountMenu} transparent statusBarTranslucent animationType="fade" onRequestClose={() => setAccountMenu(false)}>
       <Pressable accessibilityLabel="关闭首页账号菜单" onPress={() => setAccountMenu(false)} style={[styles.accountScrim, { backgroundColor: theme.colors.modalScrim }]}>
@@ -382,6 +413,10 @@ const styles = StyleSheet.create({
   accountMenuRow: { minHeight: 45, paddingHorizontal: 15, justifyContent: 'center' },
   headerNickname: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   headerUid: { fontSize: 10, lineHeight: 13, marginTop: 1 },
+  publicStats: { flexDirection: 'row', marginTop: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingVertical: 10, alignItems: 'stretch' },
+  publicStat: { flex: 1, minWidth: 0, paddingHorizontal: 3, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  publicStatLabel: { fontSize: 10, lineHeight: 15, fontWeight: '500' },
+  publicStatValue: { fontSize: 16, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
   sectionHead: { marginTop: 19, marginBottom: 9, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   sectionTitle: { fontSize: 18, fontWeight: '800' },
   sectionMeta: { fontSize: 11 },

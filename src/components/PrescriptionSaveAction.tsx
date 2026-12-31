@@ -9,7 +9,7 @@ import type { PrescriptionArtworkIdentity } from '@/src/lib/prescription-artwork
 
 type SaveState = 'idle' | 'saving' | 'success' | 'permission' | 'error'
 
-export function PrescriptionSaveAction({ draw, compact = false, uid, nickname, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean } & PrescriptionArtworkIdentity>) {
+export function PrescriptionSaveAction({ draw, compact = false, menuItem = false, uid, nickname, avatarUrl }: Readonly<{ draw: PrescriptionDraw; compact?: boolean; menuItem?: boolean } & PrescriptionArtworkIdentity>) {
   const theme = useAppTheme()
   const [state, setState] = useState<SaveState>('idle')
   const [message, setMessage] = useState('')
@@ -73,7 +73,7 @@ export function PrescriptionSaveAction({ draw, compact = false, uid, nickname, a
     }
   }
 
-  return <View style={styles.wrap}>
+  return <View style={[styles.wrap, menuItem && styles.menuWrap]}>
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: pending }}
@@ -94,6 +94,7 @@ export function PrescriptionSaveAction({ draw, compact = false, uid, nickname, a
 
 const styles = StyleSheet.create({
   wrap: { alignSelf: 'flex-start', maxWidth: '100%' },
+  menuWrap: { alignSelf: 'stretch' },
   button: { minHeight: 42, paddingHorizontal: 15, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   compact: { minHeight: 38, paddingHorizontal: 12 },
   label: { fontSize: 14, fontWeight: '700' },

@@ -114,10 +114,6 @@ function HistoryReceipt({ row, disabled, onPress }: { row: Receipt; disabled: bo
       testID="packet-history-row"
       style={({ pressed }) => [s.historyRow, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
     >
-      <View style={[s.receiptIcon, { backgroundColor: isDark ? '#342723' : '#FAF0E5', borderColor: isDark ? '#685044' : '#E9D7BF' }]} accessibilityElementsHidden importantForAccessibility="no">
-        <View style={[s.receiptFold, { borderColor: accent }]} />
-        <View style={[s.receiptSeal, { backgroundColor: accent }]} />
-      </View>
       <View style={s.historyTitle}>
         <Text style={[s.historyName, { color: colors.text }]} numberOfLines={2}>{row.packet?.name || '口令红包'}</Text>
         <Text style={[s.time, { color: colors.textMuted }]}>{date(row.createdAt)}</Text>
@@ -163,6 +159,7 @@ function PacketScreen({ uid, publicUid }: { uid: string; publicUid: number }) {
   const [password, setPassword] = useState('')
   const [packet, setPacket] = useState<Packet>()
   const [history, setHistory] = useState<Receipt[]>([])
+  const [historyExpanded, setHistoryExpanded] = useState(false)
   const [details, setDetails] = useState<Details>()
   const [owned, setOwned] = useState<Receipt>()
   const [pending, setPending] = useState(false)
@@ -272,10 +269,10 @@ function PacketScreen({ uid, publicUid }: { uid: string; publicUid: number }) {
     refresh.current = () => {
       if (!details) {
         if (packet) void lookup(packet)
-        else void refreshHistory()
+        else if (historyExpanded) void refreshHistory()
       }
     }
-  }, [details, lookup, packet, refreshHistory])
+  }, [details, historyExpanded, lookup, packet, refreshHistory])
   useFocusEffect(
     useCallback(() => {
       live.current = true
@@ -300,12 +297,12 @@ function PacketScreen({ uid, publicUid }: { uid: string; publicUid: number }) {
       setPacket(undefined)
       setPassword('')
       setPending(false)
-      void refreshHistory()
+      if (historyExpanded) void refreshHistory()
     } else return false
     setError('')
     scroll.current?.scrollTo({ y: 0, animated: false })
     return true
-  }, [details, packet, refreshHistory])
+  }, [details, packet, historyExpanded, refreshHistory])
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', close)
     return () => sub.remove()
@@ -437,6 +434,7 @@ function PacketScreen({ uid, publicUid }: { uid: string; publicUid: number }) {
             <Animated.View
               style={[
                 s.envelope,
+                s.claimEnvelope,
                 {
                   backgroundColor: palette[packet.theme] ?? palette.VERMILION,
                   opacity: reveal,
@@ -568,15 +566,21 @@ function PacketScreen({ uid, publicUid }: { uid: string; publicUid: number }) {
               <Button label="查看红包" disabled={disabled} onPress={() => void lookup()} tone="primary" inEnvelope />
             </View>
             <View style={s.sectionHeading}>
-              <Text style={[s.heading, ink]}>我的领取记录</Text>
-              <Button label="刷新领取记录" disabled={disabled} onPress={() => void refreshHistory()} tone="plain" />
+              <Pressable accessibilityRole="button" accessibilityLabel="我的领取记录" accessibilityState={{ expanded: historyExpanded, disabled }} disabled={disabled} onPress={() => {
+                setHistoryExpanded(!historyExpanded)
+                if (!historyExpanded) void refreshHistory()
+              }} style={s.historyToggle} testID="packet-history-toggle">
+                <Text style={[s.heading, ink]}>我的领取记录</Text>
+                <Text style={[s.expandGlyph, muted]}>{historyExpanded ? '⌃' : '⌄'}</Text>
+              </Pressable>
+              {historyExpanded ? <Button label="刷新领取记录" disabled={disabled} onPress={() => void refreshHistory()} tone="plain" /> : null}
             </View>
-            <View style={[s.historyPanel, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+            {historyExpanded ? <View style={[s.historyPanel, { borderColor: colors.border, backgroundColor: colors.surface }]}>
               {!history.length && !busy && !error && <Text style={[s.empty, muted]}>暂无领取记录</Text>}
               {history.map((row) => (
                 <HistoryReceipt key={row.id} row={row} disabled={disabled} onPress={() => show(row)} />
               ))}
-            </View>
+            </View> : null}
           </View>
         )}
         {!!busy && <Text accessibilityLiveRegion="polite" style={[s.busy, muted]}>{busy}中…</Text>}
@@ -590,7 +594,8 @@ const s = StyleSheet.create({
   stack: { gap: 10 },
   flexContent: { flex: 1, minWidth: 0 },
   envelope: { padding: 16, gap: 11, borderRadius: 10, overflow: 'hidden', position: 'relative' },
-  lookupEnvelope: { gap: 10 },
+  lookupEnvelope: { alignSelf: 'center', width: '88%', maxWidth: 300, minHeight: 300, gap: 16, justifyContent: 'space-between', padding: 20 },
+  claimEnvelope: { alignSelf: 'center', width: '92%', maxWidth: 340, minHeight: 324, justifyContent: 'space-between' },
   foil: { position: 'absolute', top: 6, bottom: 6, left: 6, right: 6, borderRadius: 7, borderWidth: StyleSheet.hairlineWidth, borderColor: '#F0D1A44D' },
   fold: { position: 'absolute', top: 0, left: -8, right: -8, height: 77, borderBottomLeftRadius: 62, borderBottomRightRadius: 62, borderBottomWidth: 1, borderColor: '#EDC49C38', backgroundColor: '#FFFFFF08' },
   corner: { position: 'absolute', top: 9, width: 4, height: 4, borderRadius: 2, backgroundColor: '#F0D1A4AA' },
@@ -615,11 +620,10 @@ const s = StyleSheet.create({
   detailHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   summaryBar: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, padding: 10, borderRadius: 6, borderWidth: StyleSheet.hairlineWidth },
   historyPanel: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, overflow: 'hidden' },
-  historyRow: { flexDirection: 'row', alignItems: 'center', minHeight: 61, paddingHorizontal: 10, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, gap: 9 },
+  historyToggle: { flex: 1, flexDirection: 'row', gap: 6, minHeight: 44, alignItems: 'center' },
+  expandGlyph: { fontSize: 20, lineHeight: 24 },
+  historyRow: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, gap: 9 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 58, paddingHorizontal: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, gap: 9 },
-  receiptIcon: { width: 28, height: 34, borderWidth: 1, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
-  receiptFold: { position: 'absolute', top: 4, left: 3, right: 3, height: 9, borderBottomLeftRadius: 9, borderBottomRightRadius: 9, borderBottomWidth: StyleSheet.hairlineWidth, opacity: 0.65 },
-  receiptSeal: { width: 7, height: 7, borderRadius: 3.5 },
   historyTitle: { flex: 1, minWidth: 0, gap: 2 },
   historyName: { fontSize: 14, fontWeight: '600', lineHeight: 19 },
   historyAward: { maxWidth: '42%', flexShrink: 1, alignItems: 'flex-end', gap: 2 },

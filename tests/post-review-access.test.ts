@@ -30,7 +30,7 @@ test('only authenticated accounts with server post scope get the fifth panel, an
     '@/src/auth/AuthProvider': { useAuth: () => auth },
     '@/src/lib/admin-access': { hasNativeAdminAccess },
   }
-  const module = { exports: {} as { usePostReviewAccess: () => { scope: string | null; revoke: () => void } } }
+  const module = { exports: {} as { usePostReviewAccess: () => { scope: string | null; layoutHasReviews: boolean; layoutReady: boolean; revoke: () => void } } }
   runInNewContext(js, {
     module, exports: module.exports, require: (name: string) => imports[name],
     setInterval: (callback: () => void) => { refresh = callback; return 1 }, clearInterval: () => {},
@@ -39,7 +39,7 @@ test('only authenticated accounts with server post scope get the fifth panel, an
   function Probe() {
     const access = module.exports.usePostReviewAccess()
     renders.push(access.scope)
-    return React.createElement('view', { scope: access.scope })
+    return React.createElement('view', { scope: access.scope, layout: access.layoutHasReviews, ready: access.layoutReady })
   }
   let tree!: Renderer.ReactTestRenderer
   await act(async () => { tree = Renderer.create(React.createElement(Probe)) })
@@ -55,16 +55,19 @@ test('only authenticated accounts with server post scope get the fifth panel, an
   scopes = ['post_manage']
   await act(async () => refresh?.())
   assert.equal(scopesSeen(), 'ordinary:1')
+  assert.equal(tree.root.findByType('view').props.layout, true)
   fail = true
   await act(async () => refresh?.())
   assert.equal(scopesSeen(), null)
   fail = false
   await act(async () => refresh?.())
   assert.equal(scopesSeen(), 'ordinary:1')
+  assert.equal(tree.root.findByType('view').props.layout, true)
   auth = { ...auth, user: { id: 'different' }, sessionGeneration: 2 }
   enabled = false
   const before = renders.length
   await act(async () => tree.update(React.createElement(Probe)))
   assert.ok(renders.length > before)
   assert.ok(renders.slice(before).every(value => value === null))
+  assert.equal(tree.root.findByType('view').props.layout, false)
 })

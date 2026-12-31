@@ -178,10 +178,9 @@ function ProfileAvatarActionsOverlay({ actions, onClose }: { actions: ProfileAva
   const theme = useAppTheme()
   useProfileOverlayBackHandler(onClose)
   return <Pressable accessibilityLabel="关闭头像操作" onPress={onClose} style={[v7Styles.qrScrim, { backgroundColor: theme.colors.modalScrim }]} testID="profile-avatar-actions-overlay">
-    <Pressable onPress={event => event.stopPropagation()} style={[v7Styles.qrActionSheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-      <Text accessibilityRole="header" style={[v7Styles.qrSheetTitle, { color: theme.colors.text }]}>头像</Text>
-      {actions.map(action => <Pressable key={action.text} accessibilityRole="button" accessibilityLabel={action.text} onPress={() => { onClose(); action.onPress?.() }} style={[v7Styles.qrAction, { borderTopColor: theme.colors.border }]}>
-        <Text style={[v7Styles.qrActionTitle, { color: action.onPress ? theme.colors.text : theme.colors.accent }]}>{action.text}</Text>
+    <Pressable onPress={event => event.stopPropagation()} style={[v7Styles.avatarActionSheet, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+      {actions.map((action, index) => <Pressable key={action.text} accessibilityRole="button" accessibilityLabel={action.text} onPress={() => { onClose(); action.onPress?.() }} style={[v7Styles.avatarAction, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.border }]}>
+        <Text style={[v7Styles.avatarActionTitle, { color: action.onPress ? theme.colors.text : theme.colors.accent }]}>{action.text}</Text>
       </Pressable>)}
     </Pressable>
   </Pressable>
@@ -254,12 +253,13 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const theme = useAppTheme()
   const router = useRouter()
   const { setRootOverlay } = useRootOverlayPortal()
-  const { user } = useAuth()
+  const { user, sessionGeneration } = useAuth()
   const { width: windowWidth } = useWindowDimensions()
   const isSelf = user?.uid === uid
   const [profile, setProfile] = useState<ProfileUiData | null>(null)
-  const targetKey = profileTargetKey(uid, user?.id, isSelf)
+  const targetKey = profileTargetKey(uid, user?.id, isSelf) + ':' + sessionGeneration
   const [loadedTargetKey, setLoadedTargetKey] = useState<string | null>(null)
+  const loadedTargetKeyRef = useRef<string | null>(null)
   const profileMatchesCurrentTarget = loadedTargetKey === targetKey && profileMatchesTarget(profile, uid, isSelf, user?.id)
   const [profileLoading, setProfileLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -576,15 +576,17 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       const next = normalizeProfileRecord(raw, isSelf ? user?.id : null)
       if (!next.uid) throw new ApiError(0, 'INVALID_PROFILE', '个人资料暂时无法加载')
       if (!profileMatchesTarget(next, uid, isSelf, user?.id)) throw new ApiError(0, 'INVALID_PROFILE', '个人资料暂时无法加载')
+      const previouslyLoadedTargetKey = loadedTargetKeyRef.current
+      loadedTargetKeyRef.current = targetKey
       setLoadedTargetKey(targetKey)
       if (isSelf) next.relationshipState = 'SELF'
 
       if (asRefresh) {
-        if (!isSelf) {
-          next.followerCount = undefined
-          next.followingCount = undefined
-        }
-        setProfile(next)
+        // Preserve last verified same-target relationship while refreshing, without
+        // granting a new account or different profile the previous controls.
+        setProfile(current => !isSelf && current?.id === next.id && previouslyLoadedTargetKey === targetKey
+          ? { ...next, relationshipState: current.relationshipState, canMessage: current.canMessage, followerCount: current.followerCount, followingCount: current.followingCount }
+          : next)
         void loadSocial(next)
         const currentView = profileRefreshViewRef.current
         if (currentView.activeTab === 'collections') {
@@ -1121,9 +1123,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   return (
     <Screen edges={showBack ? ['top', 'bottom'] : ['top']}>
       <View style={{ flex: 1, backgroundColor: theme.colors.background }}>
-        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onAvatarPress={isSelf && profileMatchesCurrentTarget ? openAvatarActions : undefined} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} />
+        <ProfileHero profile={profile} showBack={showBack} onBack={() => router.back()} onMenu={openMenu} onAvatarPress={isSelf && profileMatchesCurrentTarget ? openAvatarActions : undefined} onScan={openScanActions} onFollowing={() => openConnections('following')} onFollowers={() => openConnections('followers')} relationActions={!isSelf && profile.relationshipState && profile.relationshipState !== 'BLOCKED' ? <ProfileRelationActions inHero state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} remarkTarget={{uid:profile.uid,userId:profile.id}} /> : undefined} />
         <View>
-          <ProfileRelationActions state={profile.relationshipState} loading={relationshipLoading} canMessage={profile.canMessage} onMessage={() => void openMessage()} onFollow={() => void mutateRelationship('follow')} onUnfollow={requestUnfollow} remarkTarget={{uid:profile.uid,userId:profile.id}} />
           {relationshipError ? <View style={sharedStyles.relationshipError}><Text style={[sharedStyles.relationshipErrorText, { color: theme.colors.textMuted }]}>{relationshipError}</Text><Pressable accessibilityRole="button" accessibilityLabel="重试加载关系" hitSlop={6} onPress={() => void loadSocial(profile)}><Text style={[sharedStyles.relationshipRetry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
         </View>
         <ProfileTabs isSelf={isSelf} activeTab={activeTab} progress={pagerX} pageWidth={pagerWidth} onSelect={selectTopTab} />
@@ -1203,6 +1204,9 @@ const sharedStyles = {
 
 const v7Styles = {
   qrScrim: { flex: 1, justifyContent: 'center' as const, paddingHorizontal: 24, paddingVertical: 24 },
+  avatarActionSheet: { alignSelf: 'center' as const, width: '78%' as const, maxWidth: 280, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, overflow: 'hidden' as const },
+  avatarAction: { minHeight: 46, alignItems: 'center' as const, justifyContent: 'center' as const, paddingHorizontal: 12, paddingVertical: 8 },
+  avatarActionTitle: { fontSize: 15, lineHeight: 21, fontWeight: '600' as const, textAlign: 'center' as const },
   qrActionSheet: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingHorizontal: 18, paddingTop: 18, overflow: 'hidden' as const },
   qrSheetTitle: { textAlign: 'center' as const, fontSize: 17, fontWeight: '700' as const, paddingBottom: 16 },
   qrAction: { minHeight: 64, justifyContent: 'center' as const, gap: 4, borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 12 },

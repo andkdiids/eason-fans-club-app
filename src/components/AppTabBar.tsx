@@ -80,7 +80,7 @@ function TabButton({ tab, focused, onSingle, onDouble, onSwipeSnap, canSwipeHome
   const pressScale = useSharedValue(1)
   const scheduleSingle = useCallback(() => onSingle(), [onSingle])
   const scheduleDouble = useCallback(() => onDouble(), [onDouble])
-  const activeDoubleAction = focused && (tab.route === 'home' || tab.route === 'index')
+  const activeDoubleAction = focused && (tab.route === 'home' || tab.route === 'index' || tab.route === 'active-syndrome')
 
   const doubleTap = useMemo(() => Gesture.Tap()
     .numberOfTaps(2)

@@ -5,6 +5,7 @@ import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { pointsApi } from '@/src/api/points'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { displayReadCache, dailyDisplayKey, DAILY_DISPLAY_MAX_AGE } from '@/src/lib/display-read-cache'
 import { ErrorView } from '@/src/components/ErrorView'
 import { LoadingView } from '@/src/components/LoadingView'
 import { Screen } from '@/src/components/Screen'
@@ -24,9 +25,11 @@ export default function CheckinScreen() {
   const theme = useAppTheme()
   const router = useRouter()
   const { status: authStatus } = useAuth()
-  const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
-  const [balance, setBalance] = useState<PointsToday | null>(null)
+  const [checkin, setCheckin] = useState<CheckinStatus | null>(() => authStatus === 'authenticated' ? displayReadCache.peek<CheckinStatus>(dailyDisplayKey('checkin'), DAILY_DISPLAY_MAX_AGE) : null)
+  const [balance, setBalance] = useState<PointsToday | null>(() => authStatus === 'authenticated' ? displayReadCache.peek<PointsToday>(dailyDisplayKey('points'), DAILY_DISPLAY_MAX_AGE) : null)
   const [loading, setLoading] = useState(true)
+  const [statusConfirmed, setStatusConfirmed] = useState(false)
+  const [balanceConfirmed, setBalanceConfirmed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [messagesRefreshKey, setMessagesRefreshKey] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -51,28 +54,30 @@ export default function CheckinScreen() {
     try {
       if (!isCurrent()) return
       const result = await pointsApi.today()
-      if (isCurrent()) setBalance(result)
+      if (isCurrent()) { setBalance(result); setBalanceConfirmed(true); displayReadCache.put(dailyDisplayKey('points'), result, ownerGeneration) }
     } catch {
       // The confirmed check-in response contains the balance.
     }
-  }, [isCurrent])
+  }, [isCurrent, ownerGeneration])
 
   const load = useCallback(async (refresh = false) => {
     if (!isCurrent() || mutationLock.current) return
     const epoch = ++loadEpoch.current
+    setStatusConfirmed(false)
+    setBalanceConfirmed(false)
     if (refresh) { setRefreshing(true); setMessagesRefreshKey(value => value + 1) }
     else setLoading(true)
     setLoadError(null)
     const [checkinResult, balanceResult] = await Promise.allSettled([
-      checkinApi.status(),
-      pointsApi.today(),
+      displayReadCache.read(dailyDisplayKey('checkin'), checkinApi.status, 0, true),
+      displayReadCache.read(dailyDisplayKey('points'), pointsApi.today, 0, true),
     ])
     if (epoch !== loadEpoch.current || !isCurrent()) return
     let failed = false
-    if (checkinResult.status === 'fulfilled') setCheckin(checkinResult.value)
-    else failed = true
-    if (balanceResult.status === 'fulfilled') setBalance(balanceResult.value)
-    else failed = true
+    if (checkinResult.status === 'fulfilled') { setCheckin(checkinResult.value); setStatusConfirmed(true) }
+    else { failed = true; setStatusConfirmed(false); if ([401,403,404].includes(checkinResult.reason?.status)) setCheckin(null) }
+    if (balanceResult.status === 'fulfilled') { setBalance(balanceResult.value); setBalanceConfirmed(true) }
+    else { failed = true; if ([401,403,404].includes(balanceResult.reason?.status)) setBalance(null) }
     setLoadError(failed ? '部分服务暂时无法加载，请稍后重试。' : null)
     setLoading(false)
     setRefreshing(false)
@@ -150,10 +155,13 @@ export default function CheckinScreen() {
   }
 
   const createCheckin = async () => {
+    if (!statusConfirmed) return
     if (!isCurrent() || mutationLock.current || !checkin || checkin.checkedToday) return
     const customMood = checkin?.checkinMoodEnabled && selectedMoodType === 'CUSTOM' ? applyCustomMood() : null
     if (selectedMoodType === 'CUSTOM' && (!customMood || !customMood.ok)) return
     mutationLock.current = true
+    displayReadCache.forget(dailyDisplayKey('checkin'))
+    displayReadCache.forget(dailyDisplayKey('points'))
     loadEpoch.current += 1
     setCheckinPending(true)
     setCheckinError(null)
@@ -167,6 +175,8 @@ export default function CheckinScreen() {
       })
       if (!isCurrent()) return
       setCheckin(result)
+      displayReadCache.put(dailyDisplayKey('checkin'), result, ownerGeneration)
+      displayReadCache.forget(dailyDisplayKey('points'))
       setMessagesRefreshKey(value => value + 1)
       setBalance(null)
       try {
@@ -188,6 +198,7 @@ export default function CheckinScreen() {
           const current = await checkinApi.status()
           if (!isCurrent()) return
           setCheckin(current)
+          displayReadCache.put(dailyDisplayKey('checkin'), current, ownerGeneration)
           recovered = checkinMutationCompleted(current)
           if (recovered) { setBalance(null); setMessagesRefreshKey(value => value + 1) }
           if (recovered) await syncBalance()
@@ -203,7 +214,6 @@ export default function CheckinScreen() {
   }
 
   if (authStatus !== 'authenticated') return <LoadingView />
-  if (loading && !checkin) return <LoadingView label="正在读取挂号状态…" />
 
   const currentBalance = balance?.currentBalance ?? checkin?.points ?? null
   return (
@@ -214,14 +224,14 @@ export default function CheckinScreen() {
         <Pressable accessibilityRole="button" onPress={() => router.push('/checkin-history')} style={[styles.topAction, styles.topRight]}><Text style={[styles.back, { color: theme.colors.accent }]}>月历</Text></Pressable>
       </View>
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.accent} />}>
-        {loadError ? <ErrorView message={loadError} onRetry={() => void load()} /> : null}
+        {loadError && checkin ? <ErrorView message={loadError} onRetry={() => void load()} /> : null}
         <Pressable accessibilityRole="button" accessibilityLabel="查看医保余额流水" onPress={() => router.push('/points-history')} style={({ pressed }) => [styles.balanceCard, { backgroundColor: theme.colors.surfaceMuted, opacity: pressed ? 0.75 : 1 }]}>
-          <View style={styles.balanceMain}><Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>当前医保余额</Text><Text style={[styles.balance, { color: theme.colors.text }]}>{currentBalance ?? '—'}</Text></View>
-          <Text style={[styles.balanceIncome, { color: theme.colors.textMuted }]}>今日入账 {balance?.todayEarned ?? '—'}</Text>
+          <View style={styles.balanceMain}><Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>{balanceConfirmed || statusConfirmed && !balance ? '当前医保余额' : currentBalance !== null ? '上次同步余额' : '医保余额'}</Text><Text style={[styles.balance, { color: theme.colors.text }]}>{currentBalance ?? '—'}</Text></View>
+          <Text style={[styles.balanceIncome, { color: theme.colors.textMuted }]}>{balanceConfirmed ? '今日入账' : '上次同步入账'} {balance?.todayEarned ?? '—'}</Text>
           <Text style={[styles.link, { color: theme.colors.accent }]}>全部记录 ›</Text>
         </Pressable>
         <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>今日挂号</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{checkin?.todayValue || '今天'}</Text></View>
+          <View style={styles.cardHeader}><Text style={[styles.cardTitle, { color: theme.colors.text }]}>今日挂号</Text><Text style={[styles.serverDate, { color: theme.colors.textMuted }]}>{!statusConfirmed && checkin ? '上次同步' : checkin?.todayValue || '今天'}</Text></View>
           {checkin ? <>
             <View style={styles.statusRow}><Text style={[styles.status, { color: checkin.checkedToday ? theme.colors.success : theme.colors.text }]}>{checkin.checkedToday ? '✓ 今日已挂号' : '今日未挂号'}</Text>
               {checkin.checkedToday && checkin.todayCheckIn ? <Text style={[styles.reward, { color: theme.colors.success }]}>+{checkin.todayCheckIn.points} 挂号费</Text> : null}</View>
@@ -301,12 +311,11 @@ export default function CheckinScreen() {
             />
             <Text style={[styles.counter, { color: theme.colors.textMuted }]}>{messageText.length} / {CHECKIN_MESSAGE_MAX_LENGTH}</Text>
             {checkinError ? <Text style={[styles.error, { color: theme.colors.danger }]}>{checkinError}</Text> : null}
-            <Pressable disabled={checkinPending} onPress={() => void createCheckin()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: checkinPending ? 0.55 : 1 }]}>
+            <Pressable disabled={checkinPending || loading || !statusConfirmed} onPress={() => void createCheckin()} style={[styles.primaryButton, { backgroundColor: theme.colors.accent, opacity: checkinPending || loading || !statusConfirmed ? 0.55 : 1 }]}>
               {checkinPending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>今日挂号</Text>}
             </Pressable>
             </> : null}
-          </> : <ErrorView message="挂号状态暂时无法加载" onRetry={() => void load()} />}
-          <Pressable accessibilityRole="button" onPress={() => router.push('/checkin-history')} style={[styles.historyLink, { borderTopColor: theme.colors.border }]}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历</Text><Text style={[styles.link, { color: theme.colors.accent }]}>›</Text></Pressable>
+          </> : loading ? <ActivityIndicator color={theme.colors.accent} style={{ paddingVertical: 14 }} /> : <ErrorView message="请稍后再试" onRetry={() => void load()} />}
         </View>
         {apiClient.getSessionGeneration() === ownerGeneration ? <CheckinMessagesPanel refreshKey={messagesRefreshKey} todayKey={checkin?.todayValue} /> : null}
       </ScrollView>
@@ -335,5 +344,5 @@ const styles = StyleSheet.create({
   customMoodActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }, secondaryButton: { minHeight: 42, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   messageLabel: { fontSize: 14, fontWeight: '700' }, completedMessage: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth }, completedMessageValue: { marginTop: 4, fontSize: 13, lineHeight: 20 }, messageInput: { minHeight: 72, marginTop: 7, padding: 9, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, fontSize: 14, textAlignVertical: 'top' },
   primaryButton: { minHeight: 44, marginTop: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 7 }, primaryText: { color: '#fff', fontWeight: '700' },
-  historyLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 42, marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth }, link: { fontSize: 12, fontWeight: '600' },
+  link: { fontSize: 12, fontWeight: '600' },
 })

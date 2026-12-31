@@ -17,7 +17,7 @@ test('actual native post detail screen requests server focus page, measures inne
  const shareCalls:unknown[]=[],profilePinCalls:unknown[][]=[],replyCreateCalls:unknown[][]=[],imageUploads:unknown[][]=[]
  let scrollY=0,backCount=0,unavailable=false
  const author={id:'qa-friend',uid:42,nickname:'合成好友',avatarUrl:null}
- const row=(id:string,replies:unknown[]=[])=>({id,content:id,createdAt:'2026-12-30T00:00:00Z',likeCount:0,author,replies})
+ const row=(id:string,replies:unknown[]=[])=>({id,content:id,createdAt:'2026-12-30T00:00:00Z',likeCount:0,author,replies,canDelete:id==='exact-notified-reply'})
  const focusPage={replies:[row('root41',[row('child-parent',[row('exact-notified-reply')])])],pinned:null,page:3,pageSize:20,total:45,totalPages:3,hasMore:false,focus:{status:'found',id:'exact-notified-reply',rootId:'root41'}}
  const post={id:'post1',title:'合成帖子',content:'合成正文',createdAt:'2026-12-30T00:00:00Z',author,board:{name:'E院广场'},topics:[],media:[],replyCount:45,viewCount:10,likeCount:0,favoriteCount:0,moderationStatus:'APPROVED',visibility:'PUBLIC',publicationStatus:'PUBLISHED',publishedAt:'2026-12-30T00:00:00Z',canEdit:false,canDelete:false,canManagePosts:false,canProfilePin:false,profilePinnedAt:null as string|null}
  const View=React.forwardRef<unknown,React.PropsWithChildren<{testID?:string;onLayout?:(event:unknown)=>void}>>((props,ref)=>{
@@ -76,6 +76,13 @@ test('actual native post detail screen requests server focus page, measures inne
  const target=find('View').find(node=>node.props.testID==='post-notification-focus-target')
  assert.ok(target)
  assert.equal(target.props.style.at(-1).backgroundColor,'#eef')
+ const footer=target.findAllByType('View' as React.ElementType).find(node=>node.props.style?.justifyContent==='space-between'&&node.props.style?.flexWrap==='wrap')
+ assert.ok(footer);assert.equal(footer.props.style.alignItems,'center')
+ const actions=footer.findAllByType('View' as React.ElementType).find(node=>node.props.style?.justifyContent==='flex-end')
+ assert.ok(actions);assert.equal(actions.props.style.marginLeft,'auto');assert.equal(actions.props.style.alignItems,'center')
+ const buttons=actions.findAllByType('Pressable' as React.ElementType);assert.equal(buttons.length,3)
+ for(const button of buttons){assert.equal(button.props.style.minHeight,44);assert.equal(button.props.style.minWidth,44);assert.equal(button.props.style.alignItems,'center');assert.equal(button.props.style.justifyContent,'center');assert.equal(button.findByType('Text' as React.ElementType).props.style[0].includeFontPadding,false)}
+ assert.equal(footer.findAllByType('Text' as React.ElementType)[0].children.join(''),'12/30 08:00')
  assert.ok(offsets.includes(1988),'exact child is placed 12px below viewport top using measured native geometry')
  const older=find('Pressable').find(node=>node.findAllByType('Text' as React.ElementType).some(child=>child.children.join('')==='加载更早评论'))
  assert.ok(older)

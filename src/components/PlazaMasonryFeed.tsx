@@ -3,12 +3,12 @@ import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View, type Lay
 import Animated, { runOnJS, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { useAppTheme } from '@/src/theme'
 import { spacing } from '@/src/theme/spacing'
-import { createMasonryBands, splitMasonryColumns, type MasonryBand, estimateMasonryTextLines } from '@/src/lib/masonry'
+import { createOrderedMasonryBands, type MasonryBand, estimateMasonryTextLines } from '@/src/lib/masonry'
 import { findMasonryScrollAnchor, resolveMasonryScrollAnchorOffset, type MasonryScrollAnchor } from '@/src/lib/plaza-refresh'
 import { PlazaMasonryCard, type PlazaDisplayPost } from '@/src/components/PlazaMasonryCard'
 import { stopLiveMedia } from '@/src/components/LiveMedia'
 import { PLAZA_NORMAL_MEDIA_ASPECT_RATIO, plazaPostImageAspectRatio, plazaTextCardCopy } from '@/src/lib/plaza-card-layout'
-import { orderPlazaPinnedPosts, plazaPinLabel, plazaPinMasonryGroup } from '@/src/lib/plaza-pinned'
+import { orderPlazaPinnedPosts, plazaPinLabel } from '@/src/lib/plaza-pinned'
 import { advancePlazaSecondaryScrollState, type PlazaSecondaryScrollState } from '@/src/lib/plaza-secondary-visibility'
 
 const BAND_HEIGHT = 720
@@ -45,10 +45,10 @@ function estimatedCardHeight(post: PlazaDisplayPost, columnWidth: number) {
   const hasImage = Boolean(post.cover?.url || post.contentImages?.[0] || post.media?.some((item) => item.type === 'image') || post.sticker?.url || post.stickerUrl)
   const mediaHeight = columnWidth / (hasImage ? plazaPostImageAspectRatio(post) : PLAZA_NORMAL_MEDIA_ASPECT_RATIO)
   const pinLabel = plazaPinLabel(post)
-  const pinWidth = pinLabel ? (pinLabel.length * 9 + 14) : 0
+  const pinWidth = pinLabel ? (pinLabel.length * 10 + 17) : 0
   const titleLines = textCopy.title ? estimateMasonryTextLines(textCopy.title, Math.max(1, columnWidth - 18), 14, 2, pinWidth) : pinLabel ? 1 : 0
   const topicActivityHeight = post.activity?.type === 'TOPIC_ACTIVITY' ? 45 : 0
-  return mediaHeight + topicActivityHeight + (titleLines ? 8 + titleLines * 19 : 0) + 47
+  return mediaHeight + topicActivityHeight + (titleLines ? 14 + titleLines * 22 : 0) + 47
 }
 
 const BandCell = memo(function BandCell({
@@ -123,20 +123,13 @@ export const PlazaMasonryFeed = forwardRef<PlazaMasonryFeedHandle, Props>(functi
   }, [collapseTarget, feedKey, secondaryProgress])
 
   const columnWidth = Math.max(1, (viewportWidth - OUTER_GAP * 2 - COLUMN_GAP) / 2)
-  const columns = useMemo(() => splitMasonryColumns(
+  const bands = useMemo(() => createOrderedMasonryBands(
     orderPlazaPinnedPosts(posts),
-    (post) => estimatedCardHeight(post, columnWidth),
-    CARD_GAP,
-    plazaPinMasonryGroup,
-  ), [columnWidth, posts])
-  const bands = useMemo(() => createMasonryBands(
-    columns,
     (post) => measuredHeights[postLayoutKey(post)] || estimatedCardHeight(post, columnWidth),
     (post) => post.id,
     BAND_HEIGHT,
     CARD_GAP,
-    plazaPinMasonryGroup,
-  ), [columns, columnWidth, measuredHeights])
+  ), [posts, columnWidth, measuredHeights])
 
   const restoreVisiblePosition = useCallback((_contentWidth: number, _contentHeight: number) => {
     const anchor = pendingAnchorRef.current

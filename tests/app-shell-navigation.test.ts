@@ -16,7 +16,7 @@ test('tab selection comes from React Navigation state and tap arbitration is nat
   const bar = read('src/components/AppTabBar.tsx')
   assert.match(bar, /state\.routes\[state\.index\]/)
   assert.match(bar, /navigation\.emit\(\{ type: 'tabPress'/)
-  assert.match(bar, /const activeDoubleAction = focused && \(tab\.route === 'home' \|\| tab\.route === 'index'\)/)
+  assert.match(bar, /const activeDoubleAction = focused && \(tab\.route === 'home' \|\| tab\.route === 'index' \|\| tab\.route === 'active-syndrome'\)/)
   assert.match(bar, /onPress=\{activeDoubleAction \? undefined : onSingle\}/)
   assert.match(bar, /activeDoubleAction \? Gesture\.Simultaneous\(activeTapGesture, swipeGesture\) : swipeGesture/)
   assert.match(bar, /Gesture\.Exclusive\(doubleTap, singleTap\)/)

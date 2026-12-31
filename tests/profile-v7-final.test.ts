@@ -77,14 +77,14 @@ test('saved posts stay separate from owner-created post groups', () => {
   assert.doesNotMatch(PROFILE_COLLECTION_REGISTRY.map((item) => item.id).join(','), /favorites|groups|drafts|history/)
 })
 
-test('global saved-post privacy is explicit and does not become a post-group field', () => {
+test('profile privacy uses the current server keys and does not become a post-group field', () => {
   assert.match(profile, /openProfileSettings[\s\S]*router\.push\('\/profile-settings'\)/)
   assert.match(settingsScreen, /隐私设置/)
   assert.match(settingsScreen, /router\.push\('\/profile-privacy'\)/)
   assert.match(privacyScreen, /profileApi\.privacy\(\)/)
-  assert.match(privacyScreen, /updatePrivacy\(\{ showFavorites: next === 'PUBLIC' \}\)/)
-  assert.match(privacyScreen, /PRIVATE|PUBLIC/)
-  assert.match(apiSource, /showFavorites: boolean/)
+  assert.match(privacyScreen, /profileApi\.updatePrivacy\(updates\)/)
+  assert.match(privacyScreen, /profilePostWindow|profileCheckInMessageWindow/)
+  assert.match(apiSource, /NativeProfilePrivacySettings/)
   assert.doesNotMatch(shared, /ProfilePostCollectionVisibility|visibility:.*ProfilePostCollection/)
 })
 

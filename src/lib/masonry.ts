@@ -90,3 +90,13 @@ export function createMasonryBands<T>(
     }
   })
 }
+
+/** Place a sorted feed with one consistent height snapshot. Card starts are
+ * monotonic in source order, so an odd final pin can share a row with the next
+ * ordinary post instead of reserving a full-height empty column.
+ */
+export function createOrderedMasonryBands<T>(items: readonly T[], getHeight: (item: T) => number, getKey: (item: T) => string, bandHeight: number, gap = 12) {
+  const snapshot = new Map(items.map(item => [getKey(item), Math.max(1, getHeight(item))]))
+  const height = (item: T) => snapshot.get(getKey(item)) ?? 1
+  return createMasonryBands(splitMasonryColumns(items, height, gap), height, getKey, bandHeight, gap)
+}

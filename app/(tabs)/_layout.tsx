@@ -1,11 +1,13 @@
 import { Tabs } from 'expo-router'
 import { AppTabBar } from '@/src/components/AppTabBar'
+import { usePostReviewLayoutPreload } from '@/src/components/usePostReviewAccess'
 import { EcenterProvider } from '@/src/components/EcenterSheet'
 import { TabInteractionProvider } from '@/src/components/TabInteractionContext'
 import { useAppTheme } from '@/src/theme'
 
 export default function TabLayout() {
   const theme = useAppTheme()
+  usePostReviewLayoutPreload()
   return <TabInteractionProvider>
     <EcenterProvider>
       <Tabs

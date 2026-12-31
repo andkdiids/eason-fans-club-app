@@ -114,10 +114,16 @@ function asFiniteNumber(value: unknown): number | null {
   return null
 }
 
+function asNonnegativeInteger(value: unknown) {
+  const number = asFiniteNumber(value)
+  return number !== null && Number.isSafeInteger(number) && number >= 0 ? number : null
+}
+
 export type HomeReadOnlySnapshot = {
   memberCount: number | null
   todayCheckIns: number | null
   todayBirthdays: number | null
+  dailyPrescriptionReward: number | null
   anywhereDoor: {
     id: string
     authorUsername: string
@@ -138,9 +144,10 @@ export function normalizeHomeReadOnlySnapshot(payload: unknown): HomeReadOnlySna
   const siteStats = isRecord(value.siteStats) ? value.siteStats : {}
   const anywhere = isRecord(value.anywhereDoor) ? value.anywhereDoor : null
   return {
-    memberCount: asFiniteNumber(siteStats.memberCount),
-    todayCheckIns: asFiniteNumber(siteStats.todayCheckIns ?? value.todayCheckInCount),
-    todayBirthdays: asFiniteNumber(siteStats.todayBirthdays),
+    memberCount: asNonnegativeInteger(siteStats.memberCount),
+    todayCheckIns: asNonnegativeInteger(siteStats.todayCheckIns ?? (value.siteStats === undefined ? value.todayCheckInCount : undefined)),
+    todayBirthdays: asNonnegativeInteger(siteStats.todayBirthdays),
+    dailyPrescriptionReward: asNonnegativeInteger(value.dailyPrescriptionReward),
     anywhereDoor: anywhere && typeof anywhere.id === 'string' && typeof anywhere.title === 'string'
       ? {
           id: anywhere.id,

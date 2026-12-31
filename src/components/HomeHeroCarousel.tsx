@@ -2,8 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, Image, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, View } from 'react-native'
 import { useFocusEffect } from 'expo-router'
 import type { HomeHeroSlide } from '@/src/lib/home-hero'
+import { cacheHeroMedia, discardHeroMedia, getCachedHeroMedia, retainHeroMedia } from '@/src/lib/home-hero-media-cache'
 
 const WEB_HERO_AUTOPLAY_MS = 6000
+
+function HeroMediaImage({ source, accessibilityLabel, width, index, onLoad, onError }: { source:string;accessibilityLabel:string;width:number;index:number;onLoad:(url:string)=>void;onError:(url:string)=>void }) {
+  const [localUri,setLocalUri]=useState(()=>getCachedHeroMedia(source))
+  useEffect(()=>retainHeroMedia(source),[source])
+  return <Image source={{ uri: localUri || source, cache: 'force-cache' }} resizeMode="cover" accessibilityLabel={accessibilityLabel}
+    onLoad={()=>{onLoad(source);if(!localUri)void cacheHeroMedia(source)}}
+    onError={()=>{if(localUri){discardHeroMedia(source);setLocalUri(null)}else onError(source)}}
+    style={{ width: width || '100%', height: '100%' }} testID={`home-brand-banner-slide-${index}`}/>
+}
 
 export function HomeHeroCarousel({
   slides,
@@ -79,15 +89,9 @@ export function HomeHeroCarousel({
           onScrollBeginDrag={() => { userDragging.current = true }}
           onScrollEndDrag={(event) => { userDragging.current = false; onPageSettled(event) }}
           onMomentumScrollEnd={onPageSettled}
-          renderItem={({ item, index }) => <Image
-            source={{ uri: item.imageUrl, cache: 'force-cache' }}
-            resizeMode="cover"
+          renderItem={({ item, index }) => <HeroMediaImage key={item.imageUrl} source={item.imageUrl} width={width} index={index}
             accessibilityLabel={`私家E院首页展示图，第 ${index + 1} 张，共 ${slides.length} 张`}
-            onLoad={() => onImageLoad(item.imageUrl)}
-            onError={() => onImageError(item.imageUrl)}
-            style={{ width: width || '100%', height: '100%' }}
-            testID={`home-brand-banner-slide-${index}`}
-          />}
+            onLoad={onImageLoad} onError={onImageError} />}
           style={styles.list}
           testID="home-brand-banner-pager"
         />

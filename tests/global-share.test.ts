@@ -249,8 +249,11 @@ test('daily prescription shares the original exported PNG directly through the n
   assert.match(action, /const image = await exportPrescriptionPng\(draw, undefined, \{ uid, nickname, avatarUrl \}\)/u)
   assert.match(action, /Sharing\.shareAsync\(image\.uri, \{ mimeType: 'image\/png'/u)
   assert.doesNotMatch(action, /shareGlobalTarget|GlobalShareCardProvider|二维码|exportGlobalShare/u)
-  assert.match(checkin, /<PrescriptionSaveAction draw=\{prescription\.draw\} compact/u)
-  assert.match(checkin, /<PrescriptionShareAction draw=\{prescription\.draw\} compact/u)
+  assert.match(checkin, /<PrescriptionActionMenu draw=\{prescription\.draw\}/u)
+  const menu = source('src/components/PrescriptionActionMenu.tsx')
+  assert.match(menu, /<PrescriptionSaveAction menuItem draw=\{draw\}/u)
+  assert.match(menu, /<PrescriptionShareAction menuItem draw=\{draw\}/u)
+  assert.match(menu, /Clipboard\.setStringAsync\(draw\.lyric\.text\)/u)
 })
 
 test('clinic card and link share use the same canonical record URL and preserve the native fallback', () => {
