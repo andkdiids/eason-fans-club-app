@@ -133,7 +133,7 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
       setItems(current=>unreadNotificationOrder(settleDirectReplyRead(current,key)))
       setUnreadCount(value=>Math.max(0,value-1))
     }finally{readPending.current.delete(key)}
-  },[])
+  },[cacheKey])
 
   const markAll=async()=>{
     if(markAllPending.current||!active.current||replying)return
@@ -178,7 +178,7 @@ export function NotificationFeed({scope='inbox'}:{scope?:NativeNotificationScope
           {scope!=='follow'&&loaded&&unreadCount>0?<View style={styles.headerRight}><Text style={[styles.subtitle,{color:theme.colors.accent}]}>{unreadCount} 条未读</Text><Pressable accessibilityRole="button" disabled={!!replying||markingAll} onPress={()=>void markAll()} style={styles.markAllAction}><Text style={[styles.markAll,{color:theme.colors.accent}]}>{markingAll?'处理中…':'全部已读'}</Text></Pressable></View>:<View/>}
         </View>}
         ListEmptyComponent={!loaded&&!errorMessage ? <NotificationListSkeleton /> : errorMessage ? <ErrorView message={errorMessage} onRetry={() => void load(1,true,false,true)} /> : <EmptyView message="暂无通知" />}
-        ListFooterComponent={loading&&items.length&&pageInFlight.current&&!refreshing ? <ActivityIndicator color={theme.colors.accent} style={styles.footer} /> : errorMessage&&items.length ? <ErrorView message={errorMessage} onRetry={()=>void load(1,true,false,true)}/> : null}
+        ListFooterComponent={loading&&items.length&&!refreshing ? <ActivityIndicator color={theme.colors.accent} style={styles.footer} /> : errorMessage&&items.length ? <ErrorView message={errorMessage} onRetry={()=>void load(1,true,false,true)}/> : null}
         onEndReached={() => { if (hasMore && !loading && !replying) void load(page+1,false) }}
         onEndReachedThreshold={0.5}
         onRefresh={replying?undefined:()=>void load(1,true,true)}

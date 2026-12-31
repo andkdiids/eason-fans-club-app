@@ -30,7 +30,7 @@ function useResource<T>(loader: () => Promise<T>, key: string): Resource<T> {
   const [nonce, setNonce] = useState(0)
   const current=snapshot?.generation===generation&&snapshot.authGeneration===authGeneration&&snapshot.key===key?snapshot:null
   const cached=current?null:catalogueCache.peek<T>(cacheKey,60_000)
-  const reload = useCallback(() => {catalogueCache.forget(cacheKey);setNonce(value=>value+1)}, [cacheKey])
+  const reload = useCallback(() => {catalogueCache.forget(cacheKey);setNonce(value=>value+1)}, [cacheKey,setNonce])
   useFocusEffect(useCallback(() => {
     let active = true
     const prior=catalogueCache.peek<T>(cacheKey,60_000)
@@ -46,7 +46,7 @@ function useResource<T>(loader: () => Promise<T>, key: string): Resource<T> {
       setSnapshot({...identity,data:denied?null:catalogueCache.peek<T>(cacheKey,60_000),loading:false,error:getUserFacingErrorMessage(cause,'加载失败，请稍后重试。')})
     })
     return () => { active = false }
-  }, [key, loader, nonce, generation, authGeneration, cacheKey]))
+  }, [key, loader, nonce, generation, authGeneration, cacheKey,setSnapshot]))
   return {data:current?current.data:cached,loading:current?.loading??true,error:current?.error??null,reload}
 }
 
