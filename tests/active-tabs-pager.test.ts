@@ -16,7 +16,7 @@ test('Active Syndrome hosts a four-page horizontal pager with all panels permane
   assert.match(screen, /testID="active-syndrome-pager"/)
   assert.match(screen, /<ActiveMessagesPanel active=\{activeTab === 'chat'\} \/>/)
   assert.match(screen, /<ActiveContactsPanel active=\{activeTab === 'friends'\}/)
-  assert.match(screen, /<ActiveTodayPanel overview=\{overview\}/)
+  assert.match(screen, /<ActiveTodayPanel active=\{activeTab === 'today'\} overview=\{overview\}/)
   assert.match(screen, /<ActiveNewLifePanel overview=\{overview\}/)
   // State preservation: pages are mounted unconditionally, never keyed/remounted per tab.
   assert.doesNotMatch(screen, /activeTab === 'chat' \? <|activeTab === 'friends' \? </)
