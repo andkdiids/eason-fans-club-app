@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { birthdayPatch, genderPatch, readBirthdayEditor, readGender } from '../src/lib/native-profile-fields'
+import { birthdayPatch, lunarBirthdayPatch, readLunarBirthdayEditor, genderPatch, readBirthdayEditor, readGender } from '../src/lib/native-profile-fields'
 
 test('existing birthday fields are read-only unless explicitly authorized by server; unchanged saves never consume edit count',()=>{
  const configured=readBirthdayEditor({birthMonth:2,birthDay:29,canEditBirthdate:true,hasBirthdate:true,birthdayPublic:false})
@@ -31,4 +31,20 @@ test('gender editor retains unchanged fields and validates custom copy without e
  assert.deepEqual(genderPatch(base,{gender:'CUSTOM',customGender:' 自定义 '}),{gender:'CUSTOM',customGender:'自定义'})
  assert.throws(()=>genderPatch(base,{gender:'CUSTOM',customGender:'<script>'}))
  assert.deepEqual(genderPatch({gender:'CUSTOM',customGender:'自定义'},{gender:'PRIVATE',customGender:'自定义'}),{gender:'PRIVATE',customGender:null})
+})
+
+test('lunar birthday editor is server-capability aware and independent of Gregorian birthday',()=>{
+ const old=readLunarBirthdayEditor({})
+ assert.equal(old.supported,false)
+ assert.deepEqual(lunarBirthdayPatch(old,{...old,enabled:true,month:'1',day:'1'}),{})
+ const unset=readLunarBirthdayEditor({lunarBirthMonth:null,lunarBirthDay:null,lunarBirthIsLeap:null})
+ assert.equal(unset.supported,true)
+ assert.deepEqual(lunarBirthdayPatch(unset,unset),{})
+ assert.throws(()=>lunarBirthdayPatch(unset,{...unset,enabled:true,month:'1',day:'31'}))
+ assert.throws(()=>lunarBirthdayPatch(unset,{...unset,enabled:true,month:'1',day:''}))
+ assert.deepEqual(lunarBirthdayPatch(unset,{...unset,enabled:true,month:'06',day:'30',isLeap:true}),{lunarBirthMonth:6,lunarBirthDay:30,lunarBirthIsLeap:true})
+ const configured=readLunarBirthdayEditor({lunarBirthMonth:6,lunarBirthDay:30,lunarBirthIsLeap:true})
+ assert.deepEqual(lunarBirthdayPatch(configured,{...configured,month:'06'}),{})
+ assert.deepEqual(lunarBirthdayPatch(configured,{...configured,enabled:false}),{lunarBirthMonth:null,lunarBirthDay:null,lunarBirthIsLeap:null})
+ assert.equal(readLunarBirthdayEditor({lunarBirthMonth:6,lunarBirthDay:null,lunarBirthIsLeap:true}).supported,false)
 })

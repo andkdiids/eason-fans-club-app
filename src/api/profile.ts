@@ -172,7 +172,7 @@ export class ProfileApi {
     )
   }
 
-  updateProfile(updates: { nickname?: string; bio?: string; birthMonth?: number; birthDay?: number; birthdayPublic?: boolean; gender?: 'MALE'|'FEMALE'|'CUSTOM'|'PRIVATE'|null; customGender?: string|null }) {
+  updateProfile(updates: { nickname?: string; bio?: string; birthMonth?: number; birthDay?: number; lunarBirthMonth?: number|null; lunarBirthDay?: number|null; lunarBirthIsLeap?: boolean|null; birthdayPublic?: boolean; gender?: 'MALE'|'FEMALE'|'CUSTOM'|'PRIVATE'|null; customGender?: string|null }) {
     return this.client.patch<{ profile: Record<string, unknown> }>('/api/users/me', updates, { authenticated: true })
   }
 

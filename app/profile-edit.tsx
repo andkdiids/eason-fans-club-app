@@ -5,7 +5,7 @@ import { pickAndUploadProfileImage } from '@/src/lib/profile-image-picker'
 import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { profileApi } from '@/src/api/profile'
-import { birthdayPatch, genderPatch, GENDER_LABELS, readBirthdayEditor, readGender, type BirthdayEditorState, type EditableGender } from '@/src/lib/native-profile-fields'
+import { birthdayPatch, lunarBirthdayPatch, readLunarBirthdayEditor, type LunarBirthdayEditorState, genderPatch, GENDER_LABELS, readBirthdayEditor, readGender, type BirthdayEditorState, type EditableGender } from '@/src/lib/native-profile-fields'
 import { Screen } from '@/src/components/Screen'
 import { resolveMediaUrl } from '@/src/lib/media-url'
 import { useAppTheme } from '@/src/theme'
@@ -36,6 +36,8 @@ function ProfileEditAccount() {
   const [profile, setProfile] = useState(EMPTY_PROFILE)
   const [birthday,setBirthday]=useState<BirthdayEditorState>(()=>readBirthdayEditor({}))
   const birthdayBaseline=useRef<BirthdayEditorState>(readBirthdayEditor({}))
+  const [lunarBirthday,setLunarBirthday]=useState<LunarBirthdayEditorState>(()=>readLunarBirthdayEditor({}))
+  const lunarBirthdayBaseline=useRef<LunarBirthdayEditorState>(readLunarBirthdayEditor({}))
   const [gender,setGender]=useState<EditableGender>(null)
   const [customGender,setCustomGender]=useState('')
   const genderBaseline=useRef<{gender:EditableGender;customGender:string}>({gender:null,customGender:''})
@@ -58,6 +60,8 @@ function ProfileEditAccount() {
       const nested = raw.profile && typeof raw.profile === 'object' ? raw.profile as Record<string, unknown> : {}
       const nextBirthday=readBirthdayEditor(raw)
       birthdayBaseline.current=nextBirthday;setBirthday(nextBirthday)
+      const nextLunar=readLunarBirthdayEditor(raw)
+      lunarBirthdayBaseline.current=nextLunar;setLunarBirthday(nextLunar)
       const nextGender={gender:readGender(raw.gender),customGender:text(raw.customGender)}
       genderBaseline.current=nextGender;setGender(nextGender.gender);setCustomGender(nextGender.customGender)
       setProfile({
@@ -103,8 +107,10 @@ function ProfileEditAccount() {
     if (saving || savingLock.current || !profile.nickname.trim() || !isCurrent()) return
     let changes: ReturnType<typeof birthdayPatch>
     let other: ReturnType<typeof genderPatch>
+    let lunarChanges: ReturnType<typeof lunarBirthdayPatch>
     try {
       changes=birthdayPatch(birthdayBaseline.current,birthday)
+      lunarChanges=lunarBirthdayPatch(lunarBirthdayBaseline.current,lunarBirthday)
       other=genderPatch(genderBaseline.current,{gender,customGender})
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '资料格式有误，请重试。');return
@@ -113,7 +119,7 @@ function ProfileEditAccount() {
       if(savingLock.current || !isCurrent())return
       savingLock.current=true;setSaving(true);setError(null);setSaved(false)
       try {
-        await profileApi.updateProfile({ nickname: profile.nickname.trim(), bio: profile.bio.trim(), ...changes.updates, ...other })
+        await profileApi.updateProfile({ nickname: profile.nickname.trim(), bio: profile.bio.trim(), ...changes.updates, ...lunarChanges, ...other })
         if (!isCurrent()) return
         setSaved(true)
         router.back()
@@ -129,7 +135,7 @@ function ProfileEditAccount() {
         {text:'返回修改',style:'cancel'}, {text:'确认保存',onPress:()=>void commit()},
       ])
     }else await commit()
-  }, [isCurrent, profile.bio, profile.nickname, router, saving, birthday, gender, customGender])
+  }, [isCurrent, profile.bio, profile.nickname, router, saving, birthday, lunarBirthday, gender, customGender])
 
   const backgroundUri = resolveMediaUrl(profile.backgroundUrl)
   const avatarUri = resolveMediaUrl(profile.avatarUrl)
@@ -197,6 +203,16 @@ function ProfileEditAccount() {
                 </View><Text style={[styles.description,{color:theme.colors.textMuted}]}>生日勋章按公历生日计算，设置后仅可自行修改一次。</Text></> : <Text style={[styles.description,{color:theme.colors.textMuted}]}>{birthday.month&&birthday.day?`${birthday.month}月${birthday.day}日 · 暂不允许修改`:'生日暂不可编辑'}</Text>}
                 {birthday.public!==null?<View style={styles.switchRow}><Text style={{color:theme.colors.text}}>公开生日祝福卡片</Text><Switch accessibilityLabel="公开生日祝福卡片" value={birthday.public} onValueChange={value=>setBirthday(current=>({...current,public:value}))}/></View>:null}
               </View>
+              {lunarBirthday.supported ? <View style={styles.field}>
+                <View style={styles.switchRow}><Text style={[styles.fieldTitle, {color:theme.colors.text}]}>农历生日</Text><Switch accessibilityLabel="设置农历生日" value={lunarBirthday.enabled} onValueChange={enabled=>setLunarBirthday(current=>({...current,enabled}))}/></View>
+                {lunarBirthday.enabled ? <><View style={styles.dateRow}>
+                  <TextInput accessibilityLabel="农历生日月份" keyboardType="number-pad" maxLength={2} placeholder="月" placeholderTextColor={theme.colors.textMuted} value={lunarBirthday.month} onChangeText={month=>setLunarBirthday(current=>({...current,month}))} style={[styles.dateInput,{color:theme.colors.text,borderColor:theme.colors.border}]}/>
+                  <Text style={{color:theme.colors.textMuted}}>月</Text>
+                  <TextInput accessibilityLabel="农历生日日期" keyboardType="number-pad" maxLength={2} placeholder="日" placeholderTextColor={theme.colors.textMuted} value={lunarBirthday.day} onChangeText={day=>setLunarBirthday(current=>({...current,day}))} style={[styles.dateInput,{color:theme.colors.text,borderColor:theme.colors.border}]}/>
+                  <Text style={{color:theme.colors.textMuted}}>日</Text>
+                </View><View style={styles.switchRow}><Text style={{color:theme.colors.text}}>闰月</Text><Switch accessibilityLabel="农历生日为闰月" value={lunarBirthday.isLeap} onValueChange={isLeap=>setLunarBirthday(current=>({...current,isLeap}))}/></View></> : null}
+                <Text style={[styles.description,{color:theme.colors.textMuted}]}>按每年农历日期统计今日生日，不计入生日勋章。</Text>
+              </View>:null}
               {error ? <Text accessibilityRole="alert" style={[styles.feedback, { color: theme.colors.danger }]}>{error}</Text> : null}
               {saved && !error ? <Text accessibilityLiveRegion="polite" style={[styles.feedback, { color: theme.colors.textMuted }]}>已保存</Text> : null}
               <Pressable accessibilityRole="button" disabled={saving || uploading !== null || !profile.nickname.trim()} onPress={() => void save()} style={[styles.saveButton, { backgroundColor: theme.colors.accent, opacity: saving || uploading !== null || !profile.nickname.trim() ? 0.55 : 1 }]}>
