@@ -372,7 +372,7 @@ export function ProfileRelationActions({
   const action = state === 'NONE' || state === 'FOLLOWED_BY' ? onFollow : onUnfollow
   const label = presentation.primaryLabel
   const compact = state === 'MUTUAL' && Boolean(remarkTarget)
-  const heroColors = inHero ? { color: '#fff', borderColor: 'rgba(255,255,255,0.64)', backgroundColor: 'rgba(0,0,0,0.46)' } : null
+  const heroColors = inHero ? { color: theme.colors.mediaOverlayText, borderColor: 'rgba(255,255,255,0.64)', backgroundColor: 'rgba(0,0,0,0.46)' } : null
   if (!label) return null
 
   return (

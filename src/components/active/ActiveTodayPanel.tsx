@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useAppTheme } from '@/src/theme'
+import { ErrorView } from '@/src/components/ErrorView'
 import {
   activeTaskStatusLabel,
   formatActiveTaskProgress,
@@ -16,6 +17,7 @@ import type { ActiveSyndromeOverview, ActiveSyndromeTask } from '@/src/types/act
 import { CompactTaskRow, SectionHeading, TaskGrid, sharedActiveStyles } from '@/src/components/active/ActiveTaskPrimitives'
 
 type ActiveTodayPanelProps = {
+  active?: boolean
   overview: ActiveSyndromeOverview | null
   loading: boolean
   error: unknown | null
@@ -24,7 +26,7 @@ type ActiveTodayPanelProps = {
   onTaskPress?: (task: ActiveSyndromeTask) => void
 }
 
-export function ActiveTodayPanel({ overview, loading, error, loadErrorCopy, onReload, onTaskPress }: ActiveTodayPanelProps) {
+export function ActiveTodayPanel({ active = true, overview, loading, error, loadErrorCopy, onReload, onTaskPress }: ActiveTodayPanelProps) {
   const { colors } = useAppTheme()
   const [completedExpanded, setCompletedExpanded] = useState(false)
   const todayTasks = overview ? splitTodayTasks(overview.today.items) : null
@@ -35,14 +37,7 @@ export function ActiveTodayPanel({ overview, loading, error, loadErrorCopy, onRe
       <SectionHeading title="今天只做一件事" />
       {loading || !error
         ? <ActivityIndicator size="small" color={colors.accent} style={styles.loading} />
-        : <>
-          <View style={styles.loadErrorRow} testID="active-load-error">
-            <Text style={[styles.loadErrorText, { color: colors.textMuted }]}>{loadErrorCopy}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="重试活跃症数据" testID="active-load-retry" onPress={onReload} style={styles.loadRetryButton}>
-              <Text style={[styles.loadRetryLabel, { color: colors.accent }]}>重试</Text>
-            </Pressable>
-          </View>
-        </>}
+        : active ? <ErrorView message={loadErrorCopy} onRetry={onReload} /> : null}
     </View>
     const { unfinished, completed } = todayTasks
     return <View style={styles.section} testID="active-today-section">

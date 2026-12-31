@@ -7,6 +7,7 @@ import { livePhotoId } from '@/src/lib/live-media'
 import { PostLikeButton } from '@/src/components/PostLikeButton'
 import { apiClient } from '@/src/api/client'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { usePublicCachedImage } from '@/src/lib/use-public-cached-image'
 import { postMediaCover, protectedPostCover, scopedPostCoverSource, staticPostCover } from '@/src/lib/post-cover'
 import { plazaPostImageAspectRatio, plazaTextCardCopy, plazaTextContentAreaHeight } from '@/src/lib/plaza-card-layout'
 import { plazaPinLabel } from '@/src/lib/plaza-pinned'
@@ -60,6 +61,8 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
   const candidates = plazaPostCoverCandidates(post)
   const rawCover = candidates[coverIndex] || null
   const source = scopedPostCoverSource(rawCover, sessionGeneration, apiClient.getAccessToken(), apiClient.getProtectedMediaHeaders())
+  // Discovery only returns currently public posts; protected cover endpoints still use the original account-fenced no-store source.
+  const cache = usePublicCachedImage('browse', !protectedPostCover(rawCover) && !livePhotoId(rawCover) ? source?.uri || null : null)
   const hasMedia = candidates.length > 0
   const imageFailed = !source
   const displayName = post.author.displayName?.trim() || post.author.nickname
@@ -94,9 +97,9 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
           {livePhotoId(rawCover) ? <LiveMedia key={sessionGeneration + ':' + rawCover} cover={rawCover!} video={post.cover?.videoUrl} onOpen={onPress} onCoverError={() => setCoverIndex(current => current === coverIndex ? current + 1 : current)} style={StyleSheet.absoluteFill} /> : <Image
             accessibilityLabel="帖子图片"
             key={sessionGeneration + ':' + rawCover}
-            source={source ? [source] : undefined}
+            source={cache.local && cache.displayUri ? [{ uri: cache.displayUri }] : cache.displayUri || protectedPostCover(rawCover) ? (source ? [source] : undefined) : undefined}
             resizeMode="cover"
-            onError={() => setCoverIndex(current => current === coverIndex ? current + 1 : current)}
+            onError={() => { if (!cache.failCached()) setCoverIndex(current => current === coverIndex ? current + 1 : current) }}
             style={styles.image}
           />}
         </View>

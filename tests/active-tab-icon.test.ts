@@ -14,16 +14,17 @@ test('Active Syndrome bottom tab uses the document-and-heart vector on every pla
   assert.match(icon, /strokeLinecap: 'round'/)
   assert.match(icon, /strokeLinejoin: 'round'/)
   assert.match(icon, /strokeWidth: focused \? 2\.2 : 2/)
-  assert.match(icon, /<G transform="translate\(0\.4 0\.8\) scale\(0\.9\)">/)
+  assert.match(icon, /<G transform="translate\(0\.55 0\.65\) scale\(0\.87\)">/)
   assert.match(icon, /fill: 'none'/)
   assert.doesNotMatch(icon, /#000|#fff|Image\s*\(/)
 })
 
 test('vector has a rounded open document frame, three rules, and an overlapping outlined heart', () => {
   const icon = read('src/components/ActiveTabDocumentHeart.tsx')
-  const paths = [...icon.matchAll(/<Path\s+d="([^"]+)"/g)].map((match) => match[1])
+  const paths = [...icon.matchAll(/<Path\s+(?:transform="[^"]+"\s+)?d="([^"]+)"/g)].map((match) => match[1])
 
   assert.equal(paths.length, 5)
+  assert.match(icon, /transform="translate\(0 1\.4\)" d="M17\.2 22\.05/)
   assert.match(paths[0], /A3\.75 3\.75/)
   assert.match(paths[0], /A4\.1 4\.1/)
   assert.match(paths[0], /h3\.5$/)

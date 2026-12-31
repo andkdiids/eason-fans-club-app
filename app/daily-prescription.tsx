@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router'
 import { apiClient } from '@/src/api/client'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
+import { displayReadCache, dailyDisplayKey, DAILY_DISPLAY_MAX_AGE } from '@/src/lib/display-read-cache'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
 import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
@@ -21,8 +22,9 @@ export default function DailyPrescriptionScreen() {
   const router = useRouter()
   const { width, height } = useWindowDimensions()
   const { status: authStatus, user } = useAuth()
-  const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
+  const [prescription, setPrescription] = useState<PrescriptionStatus | null>(() => authStatus === 'authenticated' ? displayReadCache.peek<PrescriptionStatus>(dailyDisplayKey('prescription'), DAILY_DISPLAY_MAX_AGE) : null)
   const [loading, setLoading] = useState(true)
+  const [statusConfirmed, setStatusConfirmed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [distributionRefreshKey, setDistributionRefreshKey] = useState(0)
   const [loadError, setLoadError] = useState(false)
@@ -40,14 +42,15 @@ export default function DailyPrescriptionScreen() {
   const load = useCallback(async (refresh = false) => {
     if (!isCurrent() || mutationLock.current) return
     const epoch = ++requestEpoch.current
+    setStatusConfirmed(false)
     if (refresh) { setRefreshing(true); setDistributionRefreshKey(value => value + 1) }
     else setLoading(true)
     setLoadError(false)
     try {
-      const result = await prescriptionApi.status()
-      if (epoch === requestEpoch.current && isCurrent()) setPrescription(result)
-    } catch {
-      if (epoch === requestEpoch.current && isCurrent()) setLoadError(true)
+      const result = await displayReadCache.read(dailyDisplayKey('prescription'), prescriptionApi.status, 0, true)
+      if (epoch === requestEpoch.current && isCurrent()) { setPrescription(result); setStatusConfirmed(true) }
+    } catch (error) {
+      if (epoch === requestEpoch.current && isCurrent()) { setLoadError(true); if (typeof error === 'object' && error && 'status' in error && [401,403,404].includes(Number(error.status))) setPrescription(null) }
     } finally {
       if (epoch === requestEpoch.current && isCurrent()) {
         setLoading(false)
@@ -63,20 +66,22 @@ export default function DailyPrescriptionScreen() {
   }, [authStatus, load])
 
   const drawPrescription = async () => {
-    if (!isCurrent() || mutationLock.current || loading || !prescription || prescription.hasDrawn) return
+    if (!isCurrent() || mutationLock.current || loading || !statusConfirmed || !prescription || prescription.hasDrawn) return
     mutationLock.current = true
+    displayReadCache.forget(dailyDisplayKey('prescription'))
+    displayReadCache.forget(dailyDisplayKey('points'))
     requestEpoch.current += 1
     setPending(true)
     setDrawError(false)
     try {
       const result = await prescriptionApi.draw()
-      if (isCurrent()) { setPrescription(result); setDistributionRefreshKey(value => value + 1) }
+      if (isCurrent()) { setPrescription(result); setStatusConfirmed(true); displayReadCache.put(dailyDisplayKey('prescription'), result, ownerGeneration); setDistributionRefreshKey(value => value + 1) }
     } catch (error) {
       let recovered = false
       if (isCurrent() && isMutationRecoveryCandidate(error)) {
         try {
           const current = await prescriptionApi.status()
-          if (isCurrent()) setPrescription(current)
+          if (isCurrent()) { setPrescription(current); setStatusConfirmed(true); displayReadCache.put(dailyDisplayKey('prescription'), current, ownerGeneration) }
           recovered = prescriptionMutationCompleted(current)
           if (recovered && isCurrent()) setDistributionRefreshKey(value => value + 1)
         } catch { /* leave the last confirmed state, do not award anything locally */ }
@@ -124,7 +129,7 @@ export default function DailyPrescriptionScreen() {
           {!prescription.hasDrawn ? <Text style={[styles.eyebrow, { color: theme.colors.textMuted }]}>领取后查看今日歌词</Text> : null}
         </View>}
         {drawError ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.colors.danger }]}>医生还未上班，请稍后再来</Text> : null}
-        {!prescription.hasDrawn ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: pending || loading }} disabled={pending || loading} onPress={() => void drawPrescription()} style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: pending || loading ? 0.55 : pressed ? 0.85 : 1 }]}>{pending ? <ActivityIndicator color={theme.colors.background} /> : <Text style={[styles.primaryText, { color: theme.colors.background }]}>领取今日处方</Text>}</Pressable> : null}
+        {!prescription.hasDrawn ? <Pressable accessibilityRole="button" accessibilityState={{ disabled: pending || loading || !statusConfirmed }} disabled={pending || loading || !statusConfirmed} onPress={() => void drawPrescription()} style={({ pressed }) => [styles.primary, { backgroundColor: theme.colors.accent, opacity: pending || loading || !statusConfirmed ? 0.55 : pressed ? 0.85 : 1 }]}>{pending ? <ActivityIndicator color={theme.colors.background} /> : <Text style={[styles.primaryText, { color: theme.colors.background }]}>领取今日处方</Text>}</Pressable> : null}
       </View> : null}
       {apiClient.getSessionGeneration() === ownerGeneration ? <DailyPrescriptionDistribution refreshKey={distributionRefreshKey} /> : null}
       <Pressable accessibilityRole="button" onPress={() => router.push('/prescription-history')} style={({ pressed }) => [styles.history, { backgroundColor: pressed ? theme.colors.accentSoft : theme.colors.surfaceMuted }]}>

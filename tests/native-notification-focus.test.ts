@@ -6,6 +6,7 @@ import React from 'react'
 import Renderer,{act} from 'react-test-renderer'
 import ts from 'typescript'
 import { apiClient } from '@/src/api/client'
+import { SessionReadCache } from '@/src/lib/session-read-cache'
 import { repliesApi } from '@/src/api/replies'
 import { resolveNotificationRoute,notificationWebUrl,navigateResolvedNotification,notificationNavigationKey,isDuplicateNotificationNavigation } from '@/src/lib/notification-route'
 import { notificationPresentation,unreadNotificationOrder } from '@/src/lib/notification-presentation'
@@ -96,6 +97,7 @@ test('actual notification feed presses native deep-link, marks after confirmatio
   'react-native':{ActivityIndicator:'ActivityIndicator',Alert:{alert:(...args:unknown[])=>calls.push(args)},FlatList:RNList,Image:'Image',KeyboardAvoidingView:'KeyboardAvoidingView',Platform:{OS:'android'},Pressable:'Pressable',StyleSheet:{create:(v:unknown)=>v,hairlineWidth:1},Text:'Text',View:'View'},
   'expo-router':{useRouter:()=>({push:(value:unknown)=>calls.push(value)}),useFocusEffect:(effect:React.EffectCallback)=>React.useEffect(effect,[effect])},
   '@/src/api/client':{ApiError:Error,getUserFacingErrorMessage:(e:Error)=>e.message,apiClient:{getSessionGeneration:()=>user==='user-a'?1:2}},
+  '@/src/lib/display-read-cache':{displayReadCache:new SessionReadCache(()=>user==='user-a'?1:2)},
   '@/src/api/profile':{profileApi:{follow:(id:string)=>{followCalls.push(id);return new Promise(resolve=>{finishFollow=resolve})}}},
   '@/src/lib/notification-follow-back':{notificationFollowActor,followReceiptRelation,withNotificationActorRelation},
   '@/src/api/notifications':{notificationsApi:{list:async(_page:number,_size:number,scope:string)=>({notifications:user==='user-a'?(scope==='follow'?followRows:[old,target,system]):[],page:1,hasMore:false,unreadCount:2}),unreadCount:async()=>({count:user==='user-a'?2:0}),markRead:async(id:string)=>{marked.push(id);await new Promise<void>(r=>resolveMark=r)},markAllRead:async()=>{}}},
@@ -155,6 +157,8 @@ test('actual notification feed presses native deep-link, marks after confirmatio
  await act(async()=>tree.update(followElement()))
  const back=()=>find('Pressable').filter(node=>String(node.props.testID).startsWith('notification-follow-back-'))
  assert.equal(back().length,2)
+ assert.doesNotMatch(texts(),/已全部读完|全部已读|条未读/)
+ const header = find('Text').find(node=>node.props.testID==='notification-header-title'); assert.ok(header); assert.equal(header.children.join(''),'关注')
  await act(async()=>{back()[0].props.onPress();back()[1].props.onPress()})
  assert.deepEqual(followCalls,['actor-42'])
  await act(async()=>finishFollow({followed:true,relation:'MUTUAL'}))

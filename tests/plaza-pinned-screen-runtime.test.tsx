@@ -92,6 +92,7 @@ test('real masonry card puts one small outlined pin label to the left of title; 
   const Card=load('src/components/PlazaMasonryCard.tsx',{...base,
     '@/src/components/LiveMedia':{LiveMedia:'LiveMedia'}, '@/src/lib/live-media':{livePhotoId:()=>null},
     '@/src/components/PostLikeButton':{PostLikeButton:'PostLikeButton'},
+    '@/src/lib/use-public-cached-image':{usePublicCachedImage:()=>({displayUri:null,local:false,failCached:()=>false})},
     '@/src/api/client':{apiClient:{getAccessToken:()=>null,getProtectedMediaHeaders:()=>({})}},
     '@/src/lib/post-cover':{postMediaCover:()=>({candidates:[]}),protectedPostCover:()=>null,scopedPostCoverSource:()=>null,staticPostCover:()=>null},
     '@/src/lib/date':{formatServerDate:()=>''},'@/src/lib/user-identity':{profileRouteForUid:()=>''}

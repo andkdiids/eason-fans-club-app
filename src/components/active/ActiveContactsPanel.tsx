@@ -25,6 +25,7 @@ const UNGROUPED_FRIEND_GROUP_ID = '__ungrouped__'
 type ContactGroup = { id: string; name: string; count?: number }
 type ActiveContactsPanelProps = {
   active: boolean
+  scrollTopRequest?: number
   shareText?: string | null
   shareTitle?: string
   shareTask?: PostShareTask | null
@@ -40,7 +41,7 @@ export function ActiveContactsPanel(props: ActiveContactsPanelProps) {
   return <AuthenticatedContactsPanel key={user.id + ':' + sessionGeneration} ownerKey={`${user.id}:${sessionGeneration}`} {...props} />
 }
 
-function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内容', shareTask,ownerKey }: ActiveContactsPanelProps & {ownerKey:string}) {
+function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内容', shareTask,ownerKey,scrollTopRequest = 0 }: ActiveContactsPanelProps & {ownerKey:string}) {
   const theme = useAppTheme()
   const router = useRouter()
   const [cacheScope]=useState(()=>`${ownerKey}:${apiClient.getSessionGeneration()}`)
@@ -59,6 +60,7 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
   const [groupBusy, setGroupBusy] = useState(false)
   const [openingMessageFor, setOpeningMessageFor] = useState<string | null>(null)
   const [listHeight, setListHeight] = useState(0)
+  const [headerHeight, setHeaderHeight] = useState(0)
   const requestSerial = useRef(0)
   const mounted = useRef(true)
   const openingMessageRef = useRef(false)
@@ -66,6 +68,8 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
   const hasLoadedRef = useRef(Boolean(initialDirectory))
   const lastLoadedGroup = useRef<string | null>(null)
   const listRef = useRef<FlatList<ContactDirectoryRow<Friend>>>(null)
+  const handledScrollTop = useRef(0)
+  useEffect(() => { if (active && scrollTopRequest > handledScrollTop.current) { handledScrollTop.current = scrollTopRequest; listRef.current?.scrollToOffset({ offset: 0, animated: true }) } }, [active, scrollTopRequest])
   const accountGeneration = useRef(apiClient.getSessionGeneration())
   const isCurrent = useCallback(() => mounted.current && accountGeneration.current === apiClient.getSessionGeneration(), [])
 
@@ -189,13 +193,13 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
   const directory = useMemo(() => buildContactDirectory(visibleFriends, sortMode), [visibleFriends, sortMode])
   const groupNames = useMemo(() => new Map(groups.map(group => [group.id, group.name])), [groups])
   const searchPending = searchInput.trim() !== searchQuery
-  const showIndex = sortMode === 'az' && !loading && !searchPending && listHeight >= 188 && directory.targets.size > 0
+  const showIndex = sortMode === 'az' && !loading && !searchPending && listHeight >= 188 && headerHeight > 0 && directory.targets.size > 0
   const jumpToLetter = useCallback((letter: ContactIndexLetter) => {
     const offset = directory.targets.get(letter)
     if (offset == null || !isCurrent()) return false
-    listRef.current?.scrollToOffset({ offset, animated: false })
+    listRef.current?.scrollToOffset({ offset: offset + headerHeight, animated: false })
     return true
-  }, [directory.targets, isCurrent])
+  }, [directory.targets, isCurrent, headerHeight])
 
   const openProfile = useCallback((item: Friend) => {
     if (!isCurrent()) return
@@ -209,6 +213,10 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
   [theme.colors.accentSoft, theme.colors.textMuted, groupNames, openingMessageFor, shareText, openProfile, openPrivateMessage])
 
   return <View style={styles.root} testID="active-contacts-panel">
+    <View style={styles.listRegion} onLayout={event => setListHeight(event.nativeEvent.layout.height)}>
+      <FlatList
+        ref={listRef}
+        ListHeaderComponent={<View onLayout={event => setHeaderHeight(event.nativeEvent.layout.height)} testID="contacts-scroll-header">
     {shareText ? <Text numberOfLines={1} style={[styles.shareContext, { color: theme.colors.textMuted }]}>{`分享「${shareTitle}」给一位好友`}</Text> : null}
     {!shareText?<SocialNotificationEntries active={active}/>:null}
     <View style={[styles.searchRow, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
@@ -232,22 +240,20 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
           </Pressable>)}
       </View>
     </View>
-    <View style={styles.listRegion} onLayout={event => setListHeight(event.nativeEvent.layout.height)}>
-      <FlatList
-        ref={listRef}
+        </View>}
         data={directory.rows}
         keyExtractor={(item) => item.key}
         contentContainerStyle={visibleFriends.length ? [styles.list, showIndex && styles.indexInset] : styles.emptyList}
         getItemLayout={(_, index) => {
           const row = directory.rows[index]
-          return { length: row?.height ?? 0, offset: row?.offset ?? 0, index }
+          return { length: row?.height ?? 0, offset: headerHeight + (row?.offset ?? 0), index }
         }}
         initialNumToRender={12}
         maxToRenderPerBatch={10}
         windowSize={7}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={loading ? <ActivityIndicator color={theme.colors.accent} style={styles.spinner} /> : errorMessage ? <ErrorView message={errorMessage} onRetry={() => void load()} /> : <EmptyView message={searchQuery ? '没有找到好友' : '还没有好友'} />}
-        ListFooterComponent={visibleFriends.length && errorMessage ? <Pressable accessibilityRole="button" onPress={() => void load(true)} style={styles.retry}><Text style={{ color: theme.colors.accent }}>刷新失败，点此重试</Text></Pressable> : null}
+        ListFooterComponent={visibleFriends.length && errorMessage ? <ErrorView message={errorMessage} onRetry={() => void load(true)} /> : null}
         onRefresh={() => void load(true)}
         refreshing={refreshing}
         renderItem={renderRow}

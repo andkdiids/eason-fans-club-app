@@ -13,6 +13,8 @@ import { notificationsApi } from '@/src/api/notifications'
 import { PostReviewDeck } from '@/src/components/PostReviewDeck'
 import { usePostReviewAccess } from '@/src/components/usePostReviewAccess'
 import { Screen } from '@/src/components/Screen'
+import { useTabInteraction } from '@/src/components/TabInteractionContext'
+import { ErrorView } from '@/src/components/ErrorView'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { ActiveContactsPanel } from '@/src/components/active/ActiveContactsPanel'
 import { ActiveMessagesPanel } from '@/src/components/active/ActiveMessagesPanel'
@@ -55,6 +57,10 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const requestSerial = useRef(0)
   const [selectedTab, setActiveTab] = useState<ActiveTabKey>('today')
   const activeTab = selectedTab === 'reviews' && !hasReviews ? 'today' : selectedTab
+  const { register } = useTabInteraction()
+  const [friendsScrollTop, setFriendsScrollTop] = useState(0)
+  const tabHandlers = useMemo(() => ({ doublePress: () => { if (activeTab === 'friends') setFriendsScrollTop(value => value + 1) } }), [activeTab])
+  useEffect(() => register('active-syndrome', tabHandlers), [register, tabHandlers])
   const pagerProgress = useSharedValue(activeTabIndex('today'))
   const { width: windowWidth } = useWindowDimensions()
   const [measuredPagerWidth, setMeasuredPagerWidth] = useState(0)
@@ -199,7 +205,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
       </View>
       {review.layoutReady ? <><GestureDetector gesture={headerGesture}><View collapsable={false}><ActiveTabsHeader activeTab={activeTab} onTabChange={onTabChange} pagerProgress={pagerProgress} hasReviews={hasReviews}
         pendingReviews={reviewCount?.scope === review.scope ? reviewCount?.count : undefined} /></View></GestureDetector>
-      {error && overview ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: colors.danger }]}>刷新失败，当前显示上次加载的数据</Text><Text style={{ color: colors.accent }} onPress={() => void reload()}>重试</Text></View> : null}
+      {error && overview ? <ErrorView message="请稍后再试" onRetry={() => void reload()} /> : null}
       <GestureDetector gesture={reviewPagerGesture}><HorizontalPager
         ref={pagerRef}
         testID="active-syndrome-pager"
@@ -229,10 +235,10 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
           <ActiveMessagesPanel active={activeTab === 'chat'} />
         </View>
         <View key="friends" style={{ width, flex: 1 }}>
-          <ActiveContactsPanel active={activeTab === 'friends'} />
+          <ActiveContactsPanel active={activeTab === 'friends'} scrollTopRequest={friendsScrollTop} />
         </View>
         <View key="today" style={{ width, flex: 1 }}>
-          <ActiveTodayPanel overview={overview} loading={loading} error={error} loadErrorCopy={loadErrorCopy} onReload={() => void reload()} onTaskPress={goToTask} />
+          <ActiveTodayPanel active={activeTab === 'today'} overview={overview} loading={loading} error={error} loadErrorCopy={loadErrorCopy} onReload={() => void reload()} onTaskPress={goToTask} />
         </View>
         <View key="new-life" style={{ width, flex: 1 }}>
           <ActiveNewLifePanel overview={overview} dataSource={dataSource} reload={reload} setError={setError} onTaskPress={goToTask} />

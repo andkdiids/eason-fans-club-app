@@ -17,6 +17,7 @@ import { getAngelGiftDrawConfirmation, isAngelGiftDrawConfirmationSkippedToday, 
 import { isAngelGiftDrawLocked, isAngelGiftRevealActive, shouldMountAngelGiftReveal, transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import type { AngelGiftDraw, AngelGiftDrawCount, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
 import { Screen } from '@/src/components/Screen'
+import { ErrorView } from '@/src/components/ErrorView'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 import { BadgeArtwork, BadgeGalleryCard, OwnedBadgeViewer } from '@/src/components/angel-gift/BadgeMaterial'
@@ -654,14 +655,7 @@ export function AngelGiftScreen() {
             </Pressable>)}
           </View> : null}
           {switching ? <View style={styles.themeLoading}><ActivityIndicator color={theme.colors.accent} /></View> : null}
-          {loadError && !page ? (
-            <View style={styles.errorBlock}>
-              <Text style={[styles.sectionHeading, { color: theme.colors.text }]}>{loadError.title}</Text>
-              <Text style={[styles.body, { color: theme.colors.textMuted }]}>{loadError.message}</Text>
-              <ActionButton title="重新加载" onPress={() => void load()} disabled={loading} />
-            </View>
-          ) : null}
-          {loadError && page ? <InlineNotice message={loadError.message} tone="danger" /> : null}
+          {loadError ? <ErrorView title={loadError.title} message={loadError.message} onRetry={() => { if (!loading) void load() }} /> : null}
           {campaign && page && !switching ? (
             <Animated.View style={themeTransitionStyle} onLayout={e => checkDock({ campaignTop: e.nativeEvent.layout.y })}>
               {preview && upcoming && <View>

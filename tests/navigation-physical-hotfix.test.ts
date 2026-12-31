@@ -52,10 +52,10 @@ test('five tab centers use the complete measured bar width at common device widt
   assert.match(bar, /BOTTOM TAB INDICATOR GEOMETRY/)
 })
 
-test('only an already-focused Home or Plaza tab enters exclusive double-tap arbitration', () => {
+test('only an already-focused Home, Plaza or Active Syndrome tab enters exclusive double-tap arbitration', () => {
   const bar = read('src/components/AppTabBar.tsx')
   assert.doesNotMatch(bar, /directTapGesture/)
-  assert.match(bar, /const activeDoubleAction = focused && \(tab\.route === 'home' \|\| tab\.route === 'index'\)/)
+  assert.match(bar, /const activeDoubleAction = focused && \(tab\.route === 'home' \|\| tab\.route === 'index' \|\| tab\.route === 'active-syndrome'\)/)
   assert.match(bar, /onPress=\{activeDoubleAction \? undefined : onSingle\}/)
   assert.match(bar, /activeDoubleAction \? Gesture\.Simultaneous\(activeTapGesture, swipeGesture\) : swipeGesture/)
   assert.match(bar, /Gesture\.Exclusive\(doubleTap, singleTap\)/)

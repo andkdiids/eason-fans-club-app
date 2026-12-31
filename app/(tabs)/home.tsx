@@ -7,6 +7,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { checkinApi } from '@/src/api/checkin'
 import { homeApi } from '@/src/api/home'
+import { displayReadCache, dailyDisplayKey, DAILY_DISPLAY_MAX_AGE } from '@/src/lib/display-read-cache'
 import { pointsApi } from '@/src/api/points'
 import { prescriptionApi } from '@/src/api/prescription'
 import { useAuth } from '@/src/auth/AuthProvider'
@@ -74,7 +75,7 @@ export default function HomeScreen() {
   const [heroSlides, setHeroSlides] = useState<HomeHeroSlide[]>(getCachedGlobalHomeHeroSlides)
   const heroSlidesRef = useRef(heroSlides)
   const pendingHeroSlidesRef = useRef<HomeHeroSlide[] | null>(null)
-  const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(null)
+  const [snapshot, setSnapshot] = useState<HomeReadOnlySnapshot | null>(() => status === 'authenticated' ? displayReadCache.peek<HomeReadOnlySnapshot>(dailyDisplayKey('home'), DAILY_DISPLAY_MAX_AGE) : null)
   const [checkin, setCheckin] = useState<CheckinStatus | null>(null)
   const [prescription, setPrescription] = useState<PrescriptionStatus | null>(null)
   const [points, setPoints] = useState<PointsToday | null>(null)
@@ -178,10 +179,10 @@ export default function HomeScreen() {
     })
     const balanceRequest = ++pointsEpoch.current
     const [homeResult, checkinResult, prescriptionResult] = await Promise.allSettled([
-      section(homeApi.get(), setSnapshot),
-      section(checkinApi.status(), setCheckin),
-      section(prescriptionApi.status(), setPrescription),
-      section(pointsApi.today(), value => { if (balanceRequest === pointsEpoch.current) setPoints(value) }),
+      section(displayReadCache.read(dailyDisplayKey('home'), homeApi.get, 30_000, refresh), setSnapshot),
+      section(displayReadCache.read(dailyDisplayKey('checkin'), checkinApi.status, 0, true), setCheckin),
+      section(displayReadCache.read(dailyDisplayKey('prescription'), prescriptionApi.status, 0, true), setPrescription),
+      section(displayReadCache.read(dailyDisplayKey('points'), pointsApi.today, 0, true), value => { if (balanceRequest === pointsEpoch.current) setPoints(value) }),
     ])
     if (!current()) return
     if (homeResult.status === 'rejected' && checkinResult.status === 'rejected' && prescriptionResult.status === 'rejected') {
@@ -213,6 +214,9 @@ export default function HomeScreen() {
   const createCheckin = useCallback(async () => {
     if (checkinLock.current || !checkin || checkin.checkedToday) return
     checkinLock.current = true
+    displayReadCache.forget(dailyDisplayKey('checkin'))
+    displayReadCache.forget(dailyDisplayKey('points'))
+    displayReadCache.forget(dailyDisplayKey('home'))
     const generation = apiClient.getSessionGeneration()
     const current = () => mounted.current && generation === apiClient.getSessionGeneration()
     pointsEpoch.current += 1
@@ -224,8 +228,9 @@ export default function HomeScreen() {
       const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => checkinApi.create({ moodKey: null, moodType: null, message: '' }), current), current)
       if (!current()) return
       setCheckin(result)
+      displayReadCache.put(dailyDisplayKey('checkin'), result, generation)
       const statsTicket = loadEpoch.current
-      void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) setSnapshot(next) }).catch(() => undefined)
+      void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) { setSnapshot(next); displayReadCache.put(dailyDisplayKey('home'), next, generation) } }).catch(() => undefined)
       void checkinApi.status().then((current) => {
         if (mounted.current && generation === apiClient.getSessionGeneration() && current.checkedToday) setCheckin(current)
       }).catch(() => undefined)
@@ -242,7 +247,7 @@ export default function HomeScreen() {
           if (recovered) {
             syncPoints()
             const statsTicket = loadEpoch.current
-            void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) setSnapshot(next) }).catch(() => undefined)
+            void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) { setSnapshot(next); displayReadCache.put(dailyDisplayKey('home'), next, generation) } }).catch(() => undefined)
           }
         } catch { recovered = false }
       }
@@ -258,6 +263,9 @@ export default function HomeScreen() {
   const drawPrescription = useCallback(async () => {
     if (prescriptionLock.current || !prescription || prescription.hasDrawn) return
     prescriptionLock.current = true
+    displayReadCache.forget(dailyDisplayKey('prescription'))
+    displayReadCache.forget(dailyDisplayKey('points'))
+    displayReadCache.forget(dailyDisplayKey('home'))
     const generation = apiClient.getSessionGeneration()
     const current = () => mounted.current && generation === apiClient.getSessionGeneration()
     pointsEpoch.current += 1
@@ -268,6 +276,7 @@ export default function HomeScreen() {
       const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => prescriptionApi.draw(), current), current)
       if (!current()) return
       setPrescription(result)
+      displayReadCache.put(dailyDisplayKey('prescription'), result, generation)
       syncPoints()
     } catch (error) {
       if (!current()) return
@@ -373,7 +382,7 @@ export default function HomeScreen() {
         <Pressable accessibilityRole="button" onPress={() => router.push('/shun-master')} style={styles.discoveryLink}><Text style={[styles.discoveryLinkText, { color: theme.colors.accent }]}>顺大师　›</Text></Pressable>
       </View>
 
-      {errorMessage ? <View style={styles.error}><Text style={[styles.errorText, { color: theme.colors.danger }]}>{errorMessage}</Text><Pressable onPress={() => void load(true)}><Text style={[styles.retry, { color: theme.colors.accent }]}>重试</Text></Pressable></View> : null}
+      {errorMessage ? <ErrorView message={errorMessage} onRetry={() => void load(true)} /> : null}
     </ScrollView>
     <Modal visible={accountMenu} transparent statusBarTranslucent animationType="fade" onRequestClose={() => setAccountMenu(false)}>
       <Pressable accessibilityLabel="关闭首页账号菜单" onPress={() => setAccountMenu(false)} style={[styles.accountScrim, { backgroundColor: theme.colors.modalScrim }]}>

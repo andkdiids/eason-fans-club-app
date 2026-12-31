@@ -82,7 +82,7 @@ test('all mounted shared roots and card shells consume the canonical provider', 
   const tabBar = read('src/components/AppTabBar.tsx')
   const ecenter = read('src/components/EcenterSheet.tsx')
   assert.match(home, /<HomeHeroCarousel slides=\{heroSlides\}/)
-  assert.match(read('src/components/HomeHeroCarousel.tsx'), /source=\{\{ uri: item\.imageUrl, cache: 'force-cache' \}\}/)
+  assert.match(read('src/components/HomeHeroCarousel.tsx'), /source=\{\{ uri: localUri \|\| source, cache: 'force-cache' \}\}/)
   assert.doesNotMatch(home, /styles\.hero, \{[^}]*theme\.colors/)
   assert.match(home, /styles\.todayTile, \{ backgroundColor: theme\.colors\.surface, borderColor: theme\.colors\.border/)
   assert.match(easMusic, /EasMusicHomeScreen/)

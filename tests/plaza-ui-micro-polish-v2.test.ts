@@ -13,7 +13,7 @@ test('Plaza masonry keeps the canonical post title after the preview and estimat
   assert.match(card, /\{textCopy\.title\}/)
   assert.doesNotMatch(card, /post\.board\?\.name|styles\.board/)
   assert.match(feed, /const topicActivityHeight = post\.activity\?\.type === 'TOPIC_ACTIVITY' \? 45 : 0/)
-  assert.match(feed, /mediaHeight \+ topicActivityHeight \+ \(titleLines \? 8 \+ titleLines \* 19 : 0\) \+ 47/)
+  assert.match(feed, /mediaHeight \+ topicActivityHeight \+ \(titleLines \? 14 \+ titleLines \* 22 : 0\) \+ 47/)
 })
 
 test('Plaza primary actions keep full touch slots and centered, optically aligned glyphs', () => {
