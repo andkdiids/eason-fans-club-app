@@ -13,7 +13,7 @@ export type EasMusicSong = {
   duration?: number | null; coverUrl: string | null; composer?: string | null; lyricist?: string | null
   arranger?: string | null; producer?: string | null; story?: string | null; lyrics?: string | null
   language?: string | null; tags?: string[] | null; era?: string | null; description?: string | null
-  hasPreview?: boolean; liked?: boolean; likeCount?: number; album?: Pick<EasMusicAlbum, 'id' | 'name' | 'artist' | 'releaseYear' | 'coverUrl'>
+  hasPreview?: boolean; fullPlaybackAvailable?: boolean; playbackMode?: 'FULL' | 'PREVIEW'; liked?: boolean; likeCount?: number; album?: Pick<EasMusicAlbum, 'id' | 'name' | 'artist' | 'releaseYear' | 'coverUrl'>
 }
 
 export type EasMusicReview = {
@@ -55,8 +55,8 @@ const query = (values: Record<string, string | number | undefined>) => {
 
 export const easMusicApi = {
   albums: (page = 1, featured = false) => apiClient.get<{ albums: EasMusicAlbum[]; page: number; total: number; totalPages: number }>(`/api/music/albums${query({ page, pageSize: 24, featured: featured ? 1 : undefined })}`),
-  album: (id: string) => apiClient.get<{ album: EasMusicAlbum & { songs: EasMusicSong[] } }>(`/api/music/albums/${encodeURIComponent(id)}`),
-  song: (id: string) => apiClient.get<{ song: EasMusicSong }>(`/api/music/songs/${encodeURIComponent(id)}`),
+  album: (id: string) => apiClient.get<{ album: EasMusicAlbum & { songs: EasMusicSong[] } }>(`/api/music/albums/${encodeURIComponent(id)}`, {authenticated: Boolean(apiClient.getAccessToken())}),
+  song: (id: string) => apiClient.get<{ song: EasMusicSong }>(`/api/music/songs/${encodeURIComponent(id)}`, {authenticated: Boolean(apiClient.getAccessToken())}),
   search: (q: string) => apiClient.get<EasMusicSearchResult>(`/api/music/search${query({ q })}`),
   home: () => Promise.all([
     apiClient.get<{ albums: EasMusicAlbum[] }>('/api/music/albums?page=1&pageSize=8&featured=1'),

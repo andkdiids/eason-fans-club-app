@@ -19,6 +19,7 @@ function harness() {
   let resolveRequest: ((value: any) => void) | null = null
   let waitForMetadata = false
   let failMetadata = false
+  let previewOnly = false
   const native = {
     setIdentity: async (owner: string | null) => { owners.push(owner); if (state.ownerId !== owner) state = { ...state, ownerId: owner, trackId: null, queue: [], playing: false } },
     playQueue: async (tracks: any[], index: number) => { queues.push(tracks); state = { ...state, queue: tracks, index, trackId: tracks[index].id, playing: true } },
@@ -30,6 +31,7 @@ function harness() {
     if (url === '/api/music/listening') return { ok: true, stats: { todaySeconds: 0, totalSeconds: 0, localSeconds: 0, onlineSeconds: 0 } }
     if (failMetadata) throw new Error('网络暂时不可用')
     if (waitForMetadata) return new Promise(resolve => { resolveRequest = resolve })
+    if (previewOnly) return {ok:true,url:'https://media.ecfc.fans/fixture-preview.mp3',isFullPlayback:false}
     const id = url.split('/')[4]; return { ok: true, url: `/api/music/songs/${id}/playback/audio`, isFullPlayback: true }
   } }
   const coordinator=createVoiceAudioCoordinator()
@@ -70,6 +72,7 @@ function harness() {
     switchOwner: async (id: string) => { auth = { ...auth, user: { id } }; await renderer.act(async () => { tree.update(element()); await Promise.resolve() }) },
     delayMetadata: () => { waitForMetadata = true },
     failMetadata: (value: boolean) => { failMetadata = value },
+    previewOnly: (value: boolean) => { previewOnly = value },
     metadataReady: () => { assert.ok(resolveRequest); resolveRequest({ ok: true, url: '/api/music/songs/one/playback/audio', isFullPlayback: true }) },
   }
 }
@@ -80,11 +83,28 @@ test('actual Android provider uses one native queue, keeps background playback a
   assert.equal(h.queues.length, 1); assert.equal(h.player.isPlaying, true)
   assert.equal(h.queues[0][0].uri, 'https://ecfc.fans/api/music/songs/one/playback/audio')
   assert.equal(h.queues[0][0].headers.Authorization, 'Bearer account-token')
+  assert.equal(h.queues[0][0].maxDuration,undefined)
+  assert.equal(h.player.current.playbackMode,'FULL')
   const before = h.commands.length; h.background(); assert.equal(h.commands.length, before)
   await h.renderer.act(async () => { await h.player.seek(40); await h.player.setRepeat('ONE'); await h.player.setShuffle(true) })
   assert.equal(h.player.currentTime, 40); assert.equal(h.player.repeatMode, 'ONE'); assert.equal(h.player.shuffle, true)
   await h.renderer.act(async () => { h.player.stop(); await Promise.resolve() })
   assert.equal(h.player.isPlaying, false)
+  await h.unmount()
+})
+test('preview is capped, full intent refuses a silent downgrade and switching owner clears the old retry', async () => {
+  const h=harness(); await h.mount(); h.previewOnly(true)
+  await h.renderer.act(async()=>{await h.player.play(song)})
+  assert.equal(h.queues[0][0].maxDuration,60)
+  assert.equal(h.queues[0][0].headers,undefined)
+  assert.equal(h.player.current.playbackMode,'PREVIEW')
+  await h.renderer.act(async()=>{await h.player.play({...song,fullPlaybackAvailable:true})})
+  assert.equal(h.queues.length,1)
+  assert.match(h.player.error,/完整音频暂时不可用/)
+  await h.switchOwner('owner-b')
+  assert.equal(h.player.current,null)
+  await h.renderer.act(async()=>{h.player.toggle();await Promise.resolve()})
+  assert.equal(h.queues.length,1)
   await h.unmount()
 })
 test('an in-flight old-account online response cannot start playback after switching accounts', async () => {

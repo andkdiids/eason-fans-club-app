@@ -4,6 +4,18 @@ export type EasMusicPlaybackResponse = {
   isFullPlayback: boolean
 }
 
+/** Existing server-granted capability, never a client grant. */
+export function musicPlaybackActionLabel(song: { fullPlaybackAvailable?: boolean; hasPreview?: boolean }, detail = false) {
+  if (song.fullPlaybackAvailable === true) return '完整播放'
+  return song.hasPreview ? (detail ? '播放试听' : '试听') : (detail ? '播放歌曲' : '播放')
+}
+
+export function requireRequestedMusicPlayback(song: { fullPlaybackAvailable?: boolean }, response: EasMusicPlaybackResponse) {
+  if (song.fullPlaybackAvailable === true && response.isFullPlayback !== true) {
+    throw new Error('完整音频暂时不可用，请刷新后重试')
+  }
+}
+
 export type EasMusicAudioSource = {
   uri: string
   headers?: Record<string, string>

@@ -79,12 +79,12 @@ test('custom profile background remains display-only and falls back through the 
   assert.equal(profileFromRecord({ id: 'user-a', uid: 21, nickname: '用户 A', profile: { backgroundUrl: 'https://cdn.example.test/user-a.jpg' } }).backgroundUrl, 'https://cdn.example.test/user-a.jpg')
 })
 
-test('the bundled Mobile changes target Beta57 code70 with consistent package metadata', () => {
+test('the bundled Mobile changes target Beta58 code71 with consistent package metadata', () => {
   const app = JSON.parse(source('app.json')) as { expo: { version: string; android: { package: string; versionCode: number } } }
   const packageMetadata = JSON.parse(source('package.json')) as { version: string }
   const lockMetadata = JSON.parse(source('package-lock.json')) as { version: string; packages: { '': { version: string } } }
-  assert.equal(app.expo.version, '1.0.0-beta.57')
-  assert.equal(app.expo.android.versionCode, 70)
+  assert.equal(app.expo.version, '1.0.0-beta.58')
+  assert.equal(app.expo.android.versionCode, 71)
   assert.equal(app.expo.android.package, 'fans.ecfc.app')
   assert.equal(packageMetadata.version, app.expo.version)
   assert.equal(lockMetadata.version, app.expo.version)
