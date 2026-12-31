@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
   Alert,
@@ -236,6 +236,7 @@ export function ProfileHero({
   onFollowing,
   onFollowers,
   onAvatarPress,
+  relationActions,
 }: {
   profile: ProfileUiData
   showBack: boolean
@@ -245,6 +246,7 @@ export function ProfileHero({
   onFollowing: () => void
   onFollowers: () => void
   onAvatarPress?: () => void
+  relationActions?: ReactNode
 }) {
   const theme = useAppTheme()
   const [backgroundFailed, setBackgroundFailed] = useState(false)
@@ -258,7 +260,7 @@ export function ProfileHero({
   const uidColor = hasCover ? theme.colors.mediaOverlayMuted : theme.colors.textMuted
   const textShadow = hasCover ? styles.coverTextShadow : undefined
   const bio = profile.bio?.trim() || ''
-  const heroHeight = profileHeroHeight(width, hasCover) + (bio ? 16 + bioMeasuredHeight : 0)
+  const heroHeight = profileHeroHeight(width, hasCover) + (bio ? 16 + bioMeasuredHeight : 0) + (!hasCover && relationActions ? 38 : 0)
 
   useEffect(() => setBackgroundFailed(false), [profile.backgroundUrl])
 
@@ -339,6 +341,7 @@ export function ProfileHero({
           const nextHeight = event.nativeEvent.layout.height
           setBioMeasuredHeight((current) => Math.abs(current - nextHeight) > 0.5 ? nextHeight : current)
         }} style={[styles.heroBio, textShadow, { color: nameColor }]} testID="profile-hero-bio">{bio}</Text> : null}
+        {relationActions ? <View style={styles.heroRelationSlot} testID="profile-hero-relation-slot">{relationActions}</View> : null}
       </View>
     </View>
   )
@@ -352,6 +355,7 @@ export function ProfileRelationActions({
   onUnfollow,
   onMessage,
   remarkTarget,
+  inHero = false,
 }: {
   state: ProfileRelationState | undefined
   loading: boolean
@@ -360,6 +364,7 @@ export function ProfileRelationActions({
   onUnfollow: () => void
   onMessage?: () => void
   remarkTarget?: { uid:number; userId:string }
+  inHero?: boolean
 }) {
   const theme = useAppTheme()
   if (!state || state === 'SELF' || state === 'BLOCKED') return null
@@ -367,10 +372,11 @@ export function ProfileRelationActions({
   const action = state === 'NONE' || state === 'FOLLOWED_BY' ? onFollow : onUnfollow
   const label = presentation.primaryLabel
   const compact = state === 'MUTUAL' && Boolean(remarkTarget)
+  const heroColors = inHero ? { color: '#fff', borderColor: 'rgba(255,255,255,0.64)', backgroundColor: 'rgba(0,0,0,0.46)' } : null
   if (!label) return null
 
   return (
-    <View style={styles.relationActions}>
+    <View style={[styles.relationActions, inHero && styles.heroRelationActions]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={state === 'FOLLOWING' || state === 'MUTUAL' ? '取消关注' : label}
@@ -378,16 +384,16 @@ export function ProfileRelationActions({
         disabled={loading}
         hitSlop={6}
         onPress={action}
-        style={[styles.relationButton, compact && styles.relationButtonCompact, { borderColor: state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.border, opacity: loading ? 0.55 : 1 }]}
+        style={[styles.relationButton, compact && styles.relationButtonCompact, { borderColor: state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.border, opacity: loading ? 0.55 : 1 }, inHero && styles.heroRelationButton, heroColors && { borderColor: heroColors.borderColor, backgroundColor: heroColors.backgroundColor }]}
       >
-        {loading ? <ActivityIndicator color={theme.colors.accent} size="small" /> : <Text style={{ color: state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.text }}>{label}</Text>}
+        {loading && !inHero ? <ActivityIndicator color={theme.colors.accent} size="small" /> : <Text style={{ color: heroColors?.color || (state === 'NONE' || state === 'FOLLOWED_BY' ? theme.colors.accent : theme.colors.text), fontSize: inHero ? 12 : undefined }}>{label}</Text>}
       </Pressable>
       {canMessage && onMessage ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="发送私信" disabled={loading} onPress={onMessage} style={[styles.relationButton, compact && styles.relationButtonCompact, { borderColor: theme.colors.border, opacity: loading ? 0.55 : 1 }]} testID="profile-open-message">
-          <Text style={{ color: theme.colors.text }}>私信</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="发送私信" disabled={loading} onPress={onMessage} style={[styles.relationButton, compact && styles.relationButtonCompact, { borderColor: theme.colors.border, opacity: loading ? 0.55 : 1 }, inHero && styles.heroRelationButton, heroColors && { borderColor: heroColors.borderColor, backgroundColor: heroColors.backgroundColor }]} testID="profile-open-message">
+          <Text style={{ color: heroColors?.color || theme.colors.text, fontSize: inHero ? 12 : undefined }}>私信</Text>
         </Pressable>
       ) : null}
-      {state === 'MUTUAL' && remarkTarget ? <ProfileFriendRemarkAction {...remarkTarget} disabled={loading}/> : null}
+      {state === 'MUTUAL' && remarkTarget ? <ProfileFriendRemarkAction {...remarkTarget} disabled={loading} inHero={inHero}/> : null}
     </View>
   )
 }
@@ -1260,6 +1266,9 @@ export const styles = StyleSheet.create({
   heroMetricDivider: { width: StyleSheet.hairlineWidth, height: 16, marginRight: 10 },
   coverTextShadow: { textShadowColor: 'rgba(0, 0, 0, 0.82)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   heroBio: { marginTop: 14, fontSize: 13, lineHeight: 18, fontWeight: '500', transform: [{ translateY: 4 }] },
+  heroRelationSlot: { alignSelf: 'flex-end', marginTop: 7 },
+  heroRelationActions: { paddingHorizontal: 0, paddingVertical: 0, gap: 6, justifyContent: 'flex-end' },
+  heroRelationButton: { flex: 0, minWidth: 0, minHeight: 32, paddingHorizontal: 10, borderRadius: 5 },
   relationActions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 12 },
   relationButton: { minWidth: 112, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, paddingHorizontal: 16 },
   relationButtonCompact: { flex:1, minWidth:0, paddingHorizontal:6 },

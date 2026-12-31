@@ -112,10 +112,14 @@ test('real masonry card puts one small outlined pin label to the left of title; 
       assert.equal(first.props.testID,'plaza-text-title-'+fixture.id)
       assert.equal(first.findAllByType('Text').find(n=>n.props.testID===label.props.testID),label)
       assert.equal(first.props.numberOfLines,2)
-      const style=label.props.style as Record<string,unknown>[]
+      const outline=first.findAllByType('View').find(n=>n.props.testID==='plaza-pin-outline-'+fixture.id)!
+      assert.ok(outline)
+      assert.equal(outline.findAllByType('Text')[0],label)
+      const style=outline.props.style as Record<string,unknown>[]
       assert.equal(style[0].borderWidth,1)
       assert.equal(style[1].borderColor,theme.colors.accent)
-      assert.equal(style[0].fontSize,9)
+      assert.equal((label.props.style as Record<string,unknown>[])[0].fontSize,10)
+      assert.equal((first.props.style as Record<string,unknown>[])[0].lineHeight,22)
     } else assert.ok(!title.findAllByType('Text').some(n=>String(n.props.testID).includes('plaza-pin-label')))
     await act(()=>invoke(title,'onPress'))
     await act(()=>tree.unmount())

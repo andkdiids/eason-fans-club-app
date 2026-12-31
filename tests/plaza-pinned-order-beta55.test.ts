@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { appendPlazaPinnedPosts, orderPlazaPinnedPosts, plazaPinLabel, plazaPinRank, plazaPinMasonryGroup, plazaPostPinned, refreshPlazaPinnedPosts } from '../src/lib/plaza-pinned'
-import { createMasonryBands, splitMasonryColumns } from '../src/lib/masonry'
+import { createMasonryBands, createOrderedMasonryBands, splitMasonryColumns } from '../src/lib/masonry'
 import { mergeRefreshedPlazaPosts, findMasonryScrollAnchor, resolveMasonryScrollAnchorOffset } from '../src/lib/plaza-refresh'
 
 const pin = (id:string, estimate=120, measured=120) => ({id,isPinned:true,activityPinned:false,estimate,measured})
@@ -85,4 +85,24 @@ test('manual and activity pin cards fill the same pin region without letting nor
  const p3=positions.find(p=>p.id==='p3')!,event=positions.find(p=>p.id==='event')!,next=positions.find(p=>p.id==='next')!
  assert.equal(p3.top,event.top)
  assert.ok(next.top>=Math.max(p3.top+p3.height,event.top+event.height)+10)
+})
+
+test('unpinning fills the odd final pin row, using measured heights without placing an ordinary card above a pin',()=>{
+ const posts=[pin('p1'),activity('p2'),activity('p3'),pin('removed'),normal('ordinary')]
+ const refreshed=refreshPlazaPinnedPosts(posts,[pin('p1'),activity('p2'),activity('p3'),normal('removed'),normal('ordinary')],true)
+ const place=(items:typeof posts)=>createOrderedMasonryBands(orderPlazaPinnedPosts(items),p=>p.measured,p=>p.id,200,10).flatMap(b=>b.placements.map(p=>({...p,top:b.index*200+p.top})))
+ const rows=place(refreshed)
+ const last=rows.find(p=>p.key==='p3')!,demoted=rows.find(p=>p.key==='removed')!
+ assert.equal(last.top,demoted.top)
+ assert.notEqual(last.column,demoted.column)
+ for(const sample of [refreshed,refreshed.map((p,i)=>({...p,measured:[500,30,180,60,240][i]}))]){
+   const result=place(sample)
+   const visual=[...result].sort((a,b)=>a.top-b.top||a.column-b.column).map(p=>p.key)
+   assert.deepEqual(visual,orderPlazaPinnedPosts(sample).map(p=>p.id))
+   assert.equal(new Set(result.map(p=>p.key)).size,sample.length)
+   for(const col of [0,1]){
+     const cards=result.filter(p=>p.column===col).sort((a,b)=>a.top-b.top)
+     for(let i=1;i<cards.length;i++)assert.ok(cards[i].top>=cards[i-1].top+cards[i-1].height+10)
+   }
+ }
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { SymbolView } from 'expo-symbols'
@@ -38,7 +38,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
   const { status: authStatus } = useAuth()
   const review = usePostReviewAccess()
   const { scope: reviewScope, revoke: revokeReview } = review
-  const hasReviews = Boolean(review.scope)
+  const hasReviews = review.layoutHasReviews
   const [reviewCount, setReviewCount] = useState<{ scope: string; count: number } | null>(null)
   const router = useRouter()
   const { voiceRecovery } = useLocalSearchParams<{ voiceRecovery?: string }>()
@@ -131,7 +131,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
       pagerRef.current?.scrollTo({ x: width * activeTabIndex(activeTab, hasReviews), y: 0, animated: false })
     })
     return () => cancelAnimationFrame(frame)
-  }, [activeTab, hasReviews, pagerProgress, pagerRef, selectedTab, width])
+  }, [activeTab, hasReviews, pagerProgress, pagerRef, selectedTab, width, review.layoutReady])
 
   const headerGesture = useMemo(() => Gesture.Pan().enabled(hasReviews).activeOffsetX([-18, 18]).failOffsetY([-12, 12])
     // The gesture callback reads the animated ref on the UI thread after the touch ends.
@@ -197,7 +197,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
           {unreadCount !== null && unreadCount > 0 ? <Text style={[styles.notificationBadge, { backgroundColor: colors.accent }]}>{unreadCount > 99 ? '99+' : unreadCount}</Text> : null}
         </Pressable>
       </View>
-      <GestureDetector gesture={headerGesture}><View collapsable={false}><ActiveTabsHeader activeTab={activeTab} onTabChange={onTabChange} pagerProgress={pagerProgress} hasReviews={hasReviews}
+      {review.layoutReady ? <><GestureDetector gesture={headerGesture}><View collapsable={false}><ActiveTabsHeader activeTab={activeTab} onTabChange={onTabChange} pagerProgress={pagerProgress} hasReviews={hasReviews}
         pendingReviews={reviewCount?.scope === review.scope ? reviewCount?.count : undefined} /></View></GestureDetector>
       {error && overview ? <View style={styles.inlineError}><Text style={[styles.inlineErrorText, { color: colors.danger }]}>刷新失败，当前显示上次加载的数据</Text><Text style={{ color: colors.accent }} onPress={() => void reload()}>重试</Text></View> : null}
       <GestureDetector gesture={reviewPagerGesture}><HorizontalPager
@@ -222,8 +222,8 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
         style={styles.pager}
         contentContainerStyle={styles.pagerContent}
       >
-        {review.scope ? <View key="reviews" style={{ width, flex: 1 }}>
-          {activeTab === 'reviews' ? <PostReviewDeck key={review.scope} scope={review.scope} onDenied={review.revoke} pagerGesture={reviewPagerGesture} /> : null}
+        {hasReviews ? <View key="reviews" style={{ width, flex: 1 }}>
+          {activeTab === 'reviews' ? review.scope ? <PostReviewDeck key={review.scope} scope={review.scope} onDenied={review.revoke} pagerGesture={reviewPagerGesture} /> : <ActivityIndicator color={colors.accent} /> : null}
         </View> : null}
         <View key="chat" style={{ width, flex: 1 }}>
           <ActiveMessagesPanel active={activeTab === 'chat'} />
@@ -237,7 +237,7 @@ export function ActiveSyndromeScreen({ dataSource = growthApi, onTaskPress }: Ac
         <View key="new-life" style={{ width, flex: 1 }}>
           <ActiveNewLifePanel overview={overview} dataSource={dataSource} reload={reload} setError={setError} onTaskPress={goToTask} />
         </View>
-      </HorizontalPager></GestureDetector>
+      </HorizontalPager></GestureDetector></> : <View style={{flex:1,justifyContent:'center',alignItems:'center'}}><ActivityIndicator color={colors.accent} /></View>}
     </View>
   </Screen>
 }

@@ -119,8 +119,8 @@ export const PlazaMasonryCard = memo(function PlazaMasonryCard({ post, columnWid
       testID={`plaza-title-container-${post.id}`}
     >
       <Text numberOfLines={2} ellipsizeMode="tail" style={[styles.title, { color: theme.colors.text }]} testID={`plaza-text-title-${post.id}`}>
-        {pinLabel ? <Text testID={`plaza-pin-label-${post.id}`} style={[styles.pinLabel, { color: theme.colors.accent, borderColor: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}>{pinLabel}</Text> : null}
-        {pinLabel && textCopy.title ? ' ' : null}{textCopy.title}
+        {pinLabel ? <View testID={`plaza-pin-outline-${post.id}`} style={[styles.pinOutline, { width: pinLabel.length * 10 + 10, borderColor: theme.colors.accent, backgroundColor: theme.colors.accentSoft }]}><Text testID={`plaza-pin-label-${post.id}`} style={[styles.pinLabel, { color: theme.colors.accent }]}>{pinLabel}</Text></View> : null}
+        {pinLabel && textCopy.title ? '\u2002' : null}{textCopy.title}
       </Text>
     </Pressable> : null}
     <View style={styles.footer} testID={`plaza-author-action-row-${post.id}`}>
@@ -153,13 +153,14 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   imageFallback: { width: '100%', alignItems: 'center', justifyContent: 'center' },
   imageFallbackText: { fontSize: 11 },
-  titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 8, paddingBottom: 1 },
-  pinLabel: { flexShrink: 0, fontSize: 9, lineHeight: 13, fontWeight: '700', borderWidth: StyleSheet.hairlineWidth, borderRadius: 3, paddingHorizontal: 3, marginTop: 2, includeFontPadding: false },
+  titleRow: { width: '100%', paddingHorizontal: 9, paddingTop: 9, paddingBottom: 5 },
+  pinOutline: { height: 17, borderWidth: StyleSheet.hairlineWidth, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
+  pinLabel: { fontSize: 10, lineHeight: 14, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
   topicActivity: { marginHorizontal: 8, marginTop: 7, paddingHorizontal: 8, paddingVertical: 6, gap: 2, borderRadius: 5 },
   topicActivityLabel: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   topicActivityMeta: { fontSize: 10, lineHeight: 14 },
   textContentArea: { width: '100%', paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  title: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 19, fontWeight: '600', textAlign: 'left' },
+  title: { width: '100%', minWidth: 0, fontSize: 14, lineHeight: 22, fontWeight: '600', textAlign: 'left' },
   textBody: { width: '100%', fontSize: 12, lineHeight: 18, fontWeight: '400', textAlign: 'center' },
   footer: { width: '100%', minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 3, paddingTop: 4, paddingBottom: 3 },
   author: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
