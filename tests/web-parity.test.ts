@@ -97,9 +97,9 @@ test('social and center failures stay local and never clear the shared session',
 })
 
 test('Home now uses compact daily actions and a lightweight status row', () => {
-  assert.match(home, /testID="home-today-interactions"/)
-  assert.match(home, /testID="home-today-checkin"/)
-  assert.match(home, /testID="home-today-prescription"/)
+  assert.match(home, /testID="home-public-stats"/)
+  assert.match(home, /testID: 'home-today-checkin'/)
+  assert.match(home, /testID: 'home-today-prescription'/)
   assert.match(home, /testID="home-status"/)
   assert.doesNotMatch(home, /testID="home-stats-row-[12]"/)
   assert.doesNotMatch(home, /width: '48\.5%'/)

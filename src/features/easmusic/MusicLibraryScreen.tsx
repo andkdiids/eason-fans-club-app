@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
+import { useAuth } from '@/src/auth/AuthProvider'
+import { PlaybackQueueSheet } from './PlaybackQueueSheet'
 import { Screen } from '@/src/components/Screen'
 import { MusicArtwork } from './MusicArtwork'
 import { useAppTheme } from '@/src/theme'
@@ -71,6 +73,7 @@ export function LocalMusicScreen({ onClose }: { onClose?: () => void } = {}) {
 }
 export function EasMusicNowPlayingScreen() {
   const player = useEasMusicPlayer(); const theme = useAppTheme(); const router = useRouter(); const [drag, setDrag] = useState<number | null>(null); const [width, setWidth] = useState(1)
+  const {sessionGeneration}=useAuth(); const [queueSession,setQueueSession]=useState<number|null>(null)
   const progress = Math.max(0, Math.min(1, (drag ?? player.currentTime) / Math.max(1, player.duration)))
   const scrub = (x: number) => Math.max(0, Math.min(player.duration, x / Math.max(width, 1) * player.duration))
   return <Screen><Header title="EasMUSIC · 正在播放" onBack={() => router.back()} /><ScrollView contentContainerStyle={styles.content}>
@@ -86,8 +89,8 @@ export function EasMusicNowPlayingScreen() {
       <View style={styles.actions}><Action title={`循环：${player.repeatMode === 'ONE' ? '单曲' : player.repeatMode === 'ALL' ? '列表' : '关闭'}`} onPress={() => void player.setRepeat(player.repeatMode === 'OFF' ? 'ALL' : player.repeatMode === 'ALL' ? 'ONE' : 'OFF')} /><Action title={`随机：${player.shuffle ? '开启' : '关闭'}`} onPress={() => void player.setShuffle(!player.shuffle)} /><Action title="后退10秒" onPress={() => void player.seek(player.currentTime - 10)} /><Action title="快进10秒" onPress={() => void player.seek(player.currentTime + 10)} /></View>
       {player.error ? <Text accessibilityLiveRegion="polite" style={{ color: theme.colors.text }}>{player.error}</Text> : null}
       <Text style={{ color: theme.colors.textMuted }}>{player.current.source === 'LOCAL' ? '本地歌曲暂无歌词。' : '歌词请查看歌曲资料页。'}</Text>
-      <Text style={[styles.title, { color: theme.colors.text }]}>播放队列 · {player.queue.length}</Text>
-      {player.queue.map((song, index) => <View key={`${song.id}-${index}`} style={[styles.row, { borderColor: theme.colors.border }]}><Text style={{ color: index === player.index ? theme.colors.accent : theme.colors.text }}>{index === player.index ? '▶ ' : `${index + 1}. `}{song.title} · {song.artist}</Text></View>)}
+      <Action title={'播放列表 · '+player.queue.length} onPress={()=>setQueueSession(sessionGeneration)} />
+      <PlaybackQueueSheet visible={queueSession===sessionGeneration} player={player} onClose={()=>setQueueSession(null)} />
     </> : <><Text style={{ color: theme.colors.textMuted }}>尚未选择音乐。</Text><Action title="本地音乐" onPress={() => router.push('/easmusic/local' as never)} /></>}
     <ListeningSummary />
   </ScrollView></Screen>

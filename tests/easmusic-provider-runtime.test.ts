@@ -43,6 +43,7 @@ function harness() {
       if (id === 'react' || id.startsWith('react/')) return require(id)
       if (id === 'react-native') return { Platform: { OS: 'android' }, AppState: { addEventListener: (_: string, fn: typeof appListener) => { appListener = fn; return { remove() {} } } }, View: 'View', Text: 'Text', Pressable: 'Pressable', StyleSheet: { create: (s: any) => s, hairlineWidth: 1 } }
       if (id === './MusicArtwork') return { MusicArtwork: 'MusicArtwork' }
+      if (id === './PlaybackQueueSheet') return { PlaybackQueueSheet: 'PlaybackQueueSheet' }
       if (id === './native') return { musicNative: native, requireMusicNative: () => native }
       if (id === './EasMusicExpoPlayer') return { EasMusicPlayerProvider: 'UnusedExpoProvider', useEasMusicPlayer: () => { throw Error('Android must not create another player') } }
       if (id === '@/src/api/client') return { apiClient, getUserFacingErrorMessage: (e: Error) => e.message }
@@ -170,5 +171,21 @@ test('closing music while metadata is pending cancels the old play and repeated 
   await h.renderer.act(async()=>{h.player.stop();h.player.stop();await Promise.resolve()})
   await h.renderer.act(async()=>{h.metadataReady();await pending})
   assert.equal(h.queues.length,0);assert.equal(h.player.current,null);assert.equal(h.player.isPlaying,false)
+  await h.unmount()
+})
+
+test('selecting an online queue entry resolves only that song through the active playback API', async () => {
+  const h = harness(); await h.mount()
+  const second={...song,id:'two',title:'Synthetic second'}
+  await h.renderer.act(async()=>{await h.player.play(song,[song,second])})
+  assert.equal(h.player.queue.length,2)
+  await h.renderer.act(async()=>{await h.player.selectQueueItem(1)})
+  assert.equal(h.player.current.id,'two')
+  assert.equal(h.queues.at(-1)[0].uri,'https://ecfc.fans/api/music/songs/two/playback/audio')
+  assert.equal(h.queues.at(-1)[0].headers.Authorization,'Bearer account-token')
+  await h.switchOwner('owner-b')
+  const count=h.queues.length
+  await h.renderer.act(async()=>{await h.player.selectQueueItem(1)})
+  assert.equal(h.queues.length,count)
   await h.unmount()
 })
