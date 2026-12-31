@@ -7,8 +7,7 @@ import { useAuth } from '@/src/auth/AuthProvider'
 import { displayReadCache, dailyDisplayKey, DAILY_DISPLAY_MAX_AGE } from '@/src/lib/display-read-cache'
 import { ErrorView } from '@/src/components/ErrorView'
 import { PrescriptionArtwork } from '@/src/components/PrescriptionSleeve'
-import { PrescriptionSaveAction } from '@/src/components/PrescriptionSaveAction'
-import { PrescriptionShareAction } from '@/src/components/PrescriptionShareAction'
+import { PrescriptionActionMenu } from '@/src/components/PrescriptionActionMenu'
 import { Screen } from '@/src/components/Screen'
 import { DailyPrescriptionDistribution } from '@/src/components/DailyPrescriptionDistribution'
 import { PRESCRIPTION_DESIGN_CANVAS } from '@/src/lib/prescription-design'
@@ -115,11 +114,7 @@ export default function DailyPrescriptionScreen() {
         {prescription.draw?.lyric ? <>
           <View style={{ width: artworkWidth, height: artworkHeight, alignSelf: 'center', overflow: 'hidden', borderRadius: 4, marginTop: 12 }}>
             <PrescriptionArtwork draw={prescription.draw} width={artworkWidth} height={artworkHeight} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
-          </View>
-          <View style={styles.actions}>
-            <Text numberOfLines={1} style={[styles.songTitle, { color: theme.colors.text }]}>{prescription.draw.lyric.songTitle}</Text>
-            <PrescriptionSaveAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
-            <PrescriptionShareAction draw={prescription.draw} compact uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
+            <PrescriptionActionMenu draw={prescription.draw} uid={user?.uid} nickname={user?.nickname} avatarUrl={user?.avatarUrl} />
           </View>
         </> : <View style={[styles.placeholder, { backgroundColor: theme.colors.surfaceMuted }]}>
           <View style={[styles.vinyl, { borderColor: theme.colors.textMuted, backgroundColor: theme.isDark ? '#141414' : '#222529' }]}>
@@ -144,7 +139,6 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 14, paddingBottom: 24, gap: 10 }, center: { paddingVertical: 24 },
   header: { marginTop: 3, paddingBottom: 3, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 5 }, eyebrow: { fontSize: 11, lineHeight: 16 }, heading: { marginTop: 3, fontSize: 18, fontWeight: '800' }, date: { fontSize: 11, lineHeight: 16 },
   card: { padding: 12, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8 }, statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, status: { fontSize: 14, fontWeight: '700' }, reward: { fontSize: 13, fontWeight: '700' },
-  actions: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6, flexWrap: 'wrap' }, songTitle: { fontSize: 13, fontWeight: '700', flex: 1, minWidth: 60 },
   placeholder: { borderRadius: 6, marginTop: 10, paddingVertical: 18, alignItems: 'center', gap: 4 }, vinyl: { width: 86, height: 86, borderRadius: 43, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginBottom: 7 }, vinylRidge: { width: 64, height: 64, borderRadius: 32, borderWidth: 2, position: 'absolute' }, vinylLabel: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#E7B750', alignItems: 'center', justifyContent: 'center' }, vinylHole: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#222529' }, placeholderTitle: { fontSize: 14, fontWeight: '700' },
   error: { marginTop: 8, fontSize: 13 }, primary: { minHeight: 44, borderRadius: 7, alignItems: 'center', justifyContent: 'center', marginTop: 12 }, primaryText: { fontSize: 15, fontWeight: '800' },
   history: { minHeight: 58, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 }, historyCopy: { flex: 1, gap: 2 }, historyTitle: { fontSize: 15, fontWeight: '700' },

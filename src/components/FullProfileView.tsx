@@ -116,7 +116,7 @@ export type ProfileIcon = { ios: SFSymbol; android: AndroidSymbol; web: AndroidS
 export const ICON: Record<'back' | 'video' | 'share' | 'settings' | 'edit', ProfileIcon> = {
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
   video: { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' },
-  share: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
+  share: { ios: 'paperplane', android: 'send', web: 'send' },
   settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
   edit: { ios: 'pencil', android: 'edit', web: 'edit' },
 }
