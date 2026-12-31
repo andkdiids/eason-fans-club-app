@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { Screen } from '@/src/components/Screen'
 import { RemoteImage } from '@/src/components/RemoteImage'
 import { ErrorView } from '@/src/components/ErrorView'
@@ -8,7 +8,8 @@ import { EmptyView } from '@/src/components/EmptyView'
 import { GlobalShareButton } from '@/src/components/GlobalShareButton'
 import { useAppTheme } from '@/src/theme'
 import { useAuth } from '@/src/auth/AuthProvider'
-import { getUserFacingErrorMessage } from '@/src/api/client'
+import { apiClient, getUserFacingErrorMessage } from '@/src/api/client'
+import { SessionReadCache } from '@/src/lib/session-read-cache'
 import { getConcertRowTourName } from '@/src/lib/easmusic-concert-row'
 import { easMusicApi, type EasMusicAlbum, type EasMusicCassetteSong, type EasMusicConcert, type EasMusicRatingItem, type EasMusicReview, type EasMusicSong, type EasMusicTour } from '@/src/api/easmusic'
 import { useEasMusicPlayer } from './EasMusicPlayer'
@@ -17,21 +18,36 @@ import { selectCassetteSongs } from './cassette'
 import { EasMusicLivePhotosSection } from './EasMusicCommunity'
 
 type Resource<T> = { data: T | null; loading: boolean; error: string | null; reload: () => void }
+type ResourceSnapshot<T> = { generation:number; authGeneration:number; key:string; data:T|null; loading:boolean; error:string|null }
+// Catalogue data can contain viewer-specific likes and preview availability.
+// Keep short display snapshots in memory, not playback URLs or private files.
+const catalogueCache = new SessionReadCache(() => apiClient.getSessionGeneration())
 function useResource<T>(loader: () => Promise<T>, key: string): Resource<T> {
-  const [data, setData] = useState<T | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const {sessionGeneration:authGeneration}=useAuth()
+  const generation=apiClient.getSessionGeneration()
+  const cacheKey=JSON.stringify(['catalogue',authGeneration,key])
+  const [snapshot,setSnapshot]=useState<ResourceSnapshot<T>|null>(null)
   const [nonce, setNonce] = useState(0)
-  const reload = useCallback(() => setNonce((value) => value + 1), [])
-  useEffect(() => {
+  const current=snapshot?.generation===generation&&snapshot.authGeneration===authGeneration&&snapshot.key===key?snapshot:null
+  const cached=current?null:catalogueCache.peek<T>(cacheKey,60_000)
+  const reload = useCallback(() => {catalogueCache.forget(cacheKey);setNonce(value=>value+1)}, [cacheKey])
+  useFocusEffect(useCallback(() => {
     let active = true
-    setLoading(true); setError(null)
-    void loader().then((value) => { if (active) setData(value) }).catch((cause: unknown) => {
-      if (active) setError(getUserFacingErrorMessage(cause, '加载失败，请稍后重试。'))
-    }).finally(() => { if (active) setLoading(false) })
+    const prior=catalogueCache.peek<T>(cacheKey,60_000)
+    const owner=generation
+    const identity={generation:owner,authGeneration,key}
+    setSnapshot(previous => ({...identity,data:prior ?? (nonce > 0 && previous?.generation===owner && previous.authGeneration===authGeneration && previous.key===key ? previous.data : null),loading:true,error:null}))
+    void catalogueCache.read(cacheKey,loader,15_000).then((data) => {
+      if (active&&apiClient.getSessionGeneration()===owner) setSnapshot({...identity,data,loading:false,error:null})
+    }).catch((cause: unknown) => {
+      if (!active||apiClient.getSessionGeneration()!==owner)return
+      const status=typeof cause==='object'&&cause!==null&&'status' in cause?cause.status:undefined
+      const denied=status===401||status===403||status===404||status===410
+      setSnapshot({...identity,data:denied?null:catalogueCache.peek<T>(cacheKey,60_000),loading:false,error:getUserFacingErrorMessage(cause,'加载失败，请稍后重试。')})
+    })
     return () => { active = false }
-  }, [key, loader, nonce])
-  return { data, loading, error, reload }
+  }, [key, loader, nonce, generation, authGeneration, cacheKey]))
+  return {data:current?current.data:cached,loading:current?.loading??true,error:current?.error??null,reload}
 }
 
 function useIdParam(name: string) {
@@ -168,10 +184,10 @@ export function EasMusicSearchScreen() {
 
 export function EasMusicAlbumScreen() {
   const theme = useAppTheme(); const id = useIdParam('albumId'); const router = useRouter(); const { status } = useAuth(); const [liked, setLiked] = useState<boolean | null>(null); const [busy, setBusy] = useState(false)
-  const loader = useCallback(() => easMusicApi.album(id), [id]); const resource = useResource(loader, id)
+  const loader = useCallback(() => easMusicApi.album(id), [id]); const resource = useResource(loader, "album" + ':' + id)
   const album = resource.data?.album
   useEffect(() => { if (album) setLiked(album.liked ?? false) }, [album])
-  const toggleLike = async () => { if (!album) return; if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可收藏专辑。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } if (busy) return; const next = !liked; setBusy(true); setLiked(next); try { const result = await easMusicApi.albumLike(album.id, next); setLiked(result.liked) } catch (cause) { setLiked(!next); Alert.alert('操作未完成', getUserFacingErrorMessage(cause, '请稍后重试。')) } finally { setBusy(false) } }
+  const toggleLike = async () => { if (!album) return; if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可收藏专辑。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } if (busy) return; const next = !liked; setBusy(true); setLiked(next); try { const result = await easMusicApi.albumLike(album.id, next); setLiked(result.liked); resource.reload() } catch (cause) { setLiked(!next); Alert.alert('操作未完成', getUserFacingErrorMessage(cause, '请稍后重试。')) } finally { setBusy(false) } }
   return <Page title="专辑详情" subtitle={album?.artist}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{({ album: item }) => <>
     <RemoteImage uri={item.coverUrl} label={item.name} style={styles.heroCover} />
     <Text style={[styles.heroTitle, { color: theme.colors.text }]}>{item.name}</Text><Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{item.artist} · {item.releaseYear}{item.language ? ` · ${item.language}` : ''}</Text>
@@ -184,9 +200,9 @@ export function EasMusicAlbumScreen() {
 
 export function EasMusicSongScreen() {
   const theme = useAppTheme(); const id = useIdParam('songId'); const router = useRouter(); const { status } = useAuth(); const player = useEasMusicPlayer(); const [liked, setLiked] = useState(false); const [busy, setBusy] = useState(false)
-  const loader = useCallback(() => easMusicApi.song(id), [id]); const resource = useResource(loader, id); const song = resource.data?.song
+  const loader = useCallback(() => easMusicApi.song(id), [id]); const resource = useResource(loader, "song" + ':' + id); const song = resource.data?.song
   useEffect(() => { if (song) setLiked(song.liked ?? false) }, [song])
-  const toggleLike = async () => { if (!song) return; if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可收藏歌曲。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } if (busy) return; const next = !liked; setLiked(next); setBusy(true); try { setLiked((await easMusicApi.songLike(song.id, next)).liked) } catch (cause) { setLiked(!next); Alert.alert('操作未完成', getUserFacingErrorMessage(cause, '请稍后重试。')) } finally { setBusy(false) } }
+  const toggleLike = async () => { if (!song) return; if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可收藏歌曲。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } if (busy) return; const next = !liked; setLiked(next); setBusy(true); try { setLiked((await easMusicApi.songLike(song.id, next)).liked); resource.reload() } catch (cause) { setLiked(!next); Alert.alert('操作未完成', getUserFacingErrorMessage(cause, '请稍后重试。')) } finally { setBusy(false) } }
   const share = song ? { kind: 'musicSong' as const, songId: song.id, title: song.title, artist: song.artist, summary: song.description, imageUrl: song.coverUrl } : null
   return <Page title="歌曲详情" subtitle={song?.artist} actions={share ? <GlobalShareButton target={share} /> : null}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{({ song: item }) => <>
     <RemoteImage uri={item.coverUrl || item.album?.coverUrl} label={item.title} style={styles.heroCover} /><Text style={[styles.heroTitle, { color: theme.colors.text }]}>{item.title}</Text><Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{item.artist}{item.album?.name ? ` · ${item.album.name}` : ''}{item.releaseYear ? ` · ${item.releaseYear}` : ''}</Text>
@@ -215,7 +231,7 @@ export function EasMusicLiveScreen() {
 
 export function EasMusicTourScreen() {
   const id = useIdParam('tourId'); const router = useRouter(); const params = useLocalSearchParams<{ city?: string }>(); const city = Array.isArray(params.city) ? params.city[0] : params.city
-  const loader = useCallback(() => city ? easMusicApi.tour(id, { city }) : easMusicApi.tour(id), [city, id]); const resource = useResource(loader, `${id}:${city || ''}`)
+  const loader = useCallback(() => city ? easMusicApi.tour(id, { city }) : easMusicApi.tour(id), [city, id]); const resource = useResource(loader, JSON.stringify(['tour',id,city||'']))
   return <Page title="巡演详情" subtitle={resource.data?.tour.name} actions={resource.data ? <GlobalShareButton target={{ kind: 'musicTour', tourId: id, title: resource.data.tour.name, summary: resource.data.tour.subtitle || resource.data.tour.description, imageUrl: resource.data.tour.posterUrl }} /> : null}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{(data) => <>
     {data.tour.posterUrl ? <RemoteImage uri={data.tour.posterUrl} label={data.tour.name} style={styles.heroCover} /> : null}<Text style={styles.heroTitle}>{data.tour.name}</Text>{data.tour.description ? <Text style={styles.body}>{data.tour.description}</Text> : null}
     <Section title="按城市查看"><LinkButton label={city ? `当前：${city} · 查看全部城市` : '查看巡演城市'} muted onPress={() => router.push(`/easmusic/tour/${encodeURIComponent(id)}/cities` as never)} /></Section>
@@ -224,13 +240,13 @@ export function EasMusicTourScreen() {
 }
 
 export function EasMusicTourCitiesScreen() {
-  const id = useIdParam('tourId'); const router = useRouter(); const loader = useCallback(() => easMusicApi.tourCities(id), [id]); const resource = useResource(loader, id)
+  const id = useIdParam('tourId'); const router = useRouter(); const loader = useCallback(() => easMusicApi.tourCities(id), [id]); const resource = useResource(loader, "tour-cities" + ':' + id)
   return <Page title="巡演城市"><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{(data) => <>{data.cities.length ? data.cities.map((city) => <View key={city.city} style={styles.cityRow}><View style={styles.flex}><Text style={styles.rowTitle}>{city.city}</Text><Text style={styles.rowMeta}>{city.firstDate} – {city.lastDate} · {city.count} 场</Text></View><LinkButton label="查看" onPress={() => router.push(`/easmusic/tour/${encodeURIComponent(id)}?city=${encodeURIComponent(city.city)}` as never)} /></View>) : <EmptyView message="暂时没有巡演城市" />}</>}</ResultState></ScrollView></Page>
 }
 
 export function EasMusicConcertScreen() {
   const id = useIdParam('concertId'); const router = useRouter(); const { status } = useAuth(); const [attendance, setAttendance] = useState<Awaited<ReturnType<typeof easMusicApi.attendance>>['attendance']>(null); const [seatInfo, setSeatInfo] = useState(''); const [mood, setMood] = useState(''); const [note, setNote] = useState(''); const [isPublic, setIsPublic] = useState(false); const [saving, setSaving] = useState(false); const [attendanceError, setAttendanceError] = useState<string | null>(null)
-  const loader = useCallback(() => easMusicApi.concert(id), [id]); const resource = useResource(loader, id); const concert = resource.data?.concert
+  const loader = useCallback(() => easMusicApi.concert(id), [id]); const resource = useResource(loader, "concert" + ':' + id); const concert = resource.data?.concert
   useEffect(() => { let active = true; if (status !== 'authenticated') { setAttendance(null); return } void easMusicApi.attendance(id).then((value) => { if (active) { setAttendance(value.attendance); setSeatInfo(value.attendance?.seatInfo || ''); setMood(value.attendance?.mood || ''); setNote(value.attendance?.note || ''); setIsPublic(value.attendance?.isPublic || false) } }).catch((cause: unknown) => { if (active) setAttendanceError(getUserFacingErrorMessage(cause, '现场记录暂时无法加载。')) }); return () => { active = false } }, [id, status])
   const save = async () => { if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可记录这场演出。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } setSaving(true); setAttendanceError(null); try { const saved = await easMusicApi.saveAttendance(id, { seatInfo, mood, note, isPublic }, attendance?.updatedAt); setAttendance(saved.attendance); Alert.alert('已保存', attendance ? '现场记录已更新。' : '演出已加入我的现场。') } catch (cause) { setAttendanceError(getUserFacingErrorMessage(cause, '现场记录未能保存，请稍后重试。')) } finally { setSaving(false) } }
   const remove = () => Alert.alert('删除现场记录？', '此操作会移除你的这条观演记录。', [{ text: '取消' }, { text: '删除', style: 'destructive', onPress: async () => { try { await easMusicApi.removeAttendance(id); setAttendance(null); setSeatInfo(''); setMood(''); setNote('') } catch (cause) { setAttendanceError(getUserFacingErrorMessage(cause, '暂时无法删除，请稍后重试。')) } } }])
@@ -254,9 +270,9 @@ export function EasMusicReviewsScreen() {
 }
 
 export function EasMusicReviewScreen() {
-  const id = useIdParam('reviewId'); const router = useRouter(); const { status } = useAuth(); const loader = useCallback(() => easMusicApi.editorialReview(id), [id]); const resource = useResource(loader, id); const review = resource.data?.review; const [liked, setLiked] = useState(false); const [favorited, setFavorited] = useState(false); const [busy, setBusy] = useState(false)
+  const id = useIdParam('reviewId'); const router = useRouter(); const { status } = useAuth(); const loader = useCallback(() => easMusicApi.editorialReview(id), [id]); const resource = useResource(loader, "review" + ':' + id); const review = resource.data?.review; const [liked, setLiked] = useState(false); const [favorited, setFavorited] = useState(false); const [busy, setBusy] = useState(false)
   useEffect(() => { if (review) { setLiked(review.liked ?? false); setFavorited(review.favorited ?? false) } }, [review])
-  const interact = async (action: 'like' | 'favorite') => { if (!review) return; if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可参与互动。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } if (busy) return; setBusy(true); try { const value = await easMusicApi.editorialInteraction(review.id, action); setLiked(value.liked); setFavorited(value.favorited) } catch (cause) { Alert.alert('操作未完成', getUserFacingErrorMessage(cause, '请稍后重试。')) } finally { setBusy(false) } }
+  const interact = async (action: 'like' | 'favorite') => { if (!review) return; if (status !== 'authenticated') { Alert.alert('请先登录', '登录后即可参与互动。', [{ text: '取消' }, { text: '登录', onPress: () => router.push('/(auth)/login' as never) }]); return } if (busy) return; setBusy(true); try { const value = await easMusicApi.editorialInteraction(review.id, action); setLiked(value.liked); setFavorited(value.favorited); resource.reload() } catch (cause) { Alert.alert('操作未完成', getUserFacingErrorMessage(cause, '请稍后重试。')) } finally { setBusy(false) } }
   return <Page title="专辑鉴赏" subtitle={review?.album.name} actions={review ? <GlobalShareButton target={{ kind: 'musicReview', reviewId: review.id, title: review.title, summary: review.content, imageUrl: review.coverUrl || review.album.coverUrl }} /> : null}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{({ review: item }) => <>
     <RemoteImage uri={item.coverUrl || item.album.coverUrl} label={item.title} style={styles.heroCover} /><Text style={styles.heroTitle}>{item.title}</Text><Text style={styles.rowMeta}>{item.author?.nickname || 'EasMusic'} · {item.album.name} · {item.album.releaseYear}</Text><Text style={styles.body}>{item.content}</Text>
     {item.images?.map((image, index) => <RemoteImage key={`${index}-${image}`} uri={image} label={`${item.title}图片`} style={styles.reviewImage} />)}
