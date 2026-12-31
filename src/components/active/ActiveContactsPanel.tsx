@@ -96,16 +96,21 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
     try {
       // The existing authenticated Web directory endpoint returns the complete
       // scoped snapshot. A paginated subset cannot drive a truthful A–Z index.
-      const response = await phase4Api.friendsDirectory(selectedGroup)
+      const response = await directoryCache.read(cacheScope, selectedGroup, async () => {
+        const result = await phase4Api.friendsDirectory(selectedGroup)
+      if (!isCompleteContactDirectory(result)) throw new Error('通讯录未完整加载，请重试')
+        return result
+      }, refresh)
       if (serial !== requestSerial.current || !isCurrent()) return
-      if (!isCompleteContactDirectory(response)) throw new Error('通讯录未完整加载，请重试')
-      directoryCache.set(cacheScope,selectedGroup,response)
       hasLoadedRef.current = true
       lastLoadedGroup.current = selectedGroup
       setFriends(response.friends)
       setGroups(response.groups)
       setUngroupedCount(response.ungroupedCount)
     } catch (error) {
+      if (serial === requestSerial.current && isCurrent() && error instanceof ApiError && [401,403,404,410].includes(error.status)) {
+        directoryCache.clear(cacheScope);setFriends([]);setGroups([]);setUngroupedCount(0);hasLoadedRef.current=false
+      }
       if (serial === requestSerial.current && isCurrent()) setErrorMessage(getUserFacingErrorMessage(error, '通讯录暂时无法加载'))
     } finally {
       if (serial === requestSerial.current && isCurrent()) {
@@ -120,6 +125,14 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
     // A previously loaded account keeps its visible list when switching tabs.
     void load(false, hasLoadedRef.current && lastLoadedGroup.current === selectedGroup)
   }, [active, load, selectedGroup])
+
+  // Prepare the account-scoped directory while the pager is on another tab.
+  // Entering Contacts shares the same pending request instead of starting over.
+  useEffect(() => {
+    if (active || selectedGroup !== null || hasLoadedRef.current) return
+    const timer = setTimeout(() => { if (isCurrent()) void load(false, false) }, 350)
+    return () => clearTimeout(timer)
+  }, [active, selectedGroup, isCurrent, load])
 
   useEffect(() => subscribeFriendRemarkChange(generation => {
     if (generation!==accountGeneration.current || !isCurrent()) return
@@ -226,7 +239,7 @@ function AuthenticatedContactsPanel({ active, shareText, shareTitle = '分享内
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.groupRow} style={styles.groupScroll}>
       {[{ id: null, name: '全部', count: undefined }, { id: UNGROUPED_FRIEND_GROUP_ID, name: '未分组', count: ungroupedCount }, ...groups].map(group => (
-        <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedGroup === group.id }} key={group.id || 'all'} onPress={() => { if (selectedGroup !== group.id) { requestSerial.current += 1; setFriends([]); setLoading(true); setSelectedGroup(group.id) } }} style={[styles.groupChip, selectedGroup === group.id && { backgroundColor: theme.colors.accentSoft }]}>
+        <Pressable accessibilityRole="button" accessibilityState={{ selected: selectedGroup === group.id }} key={group.id || 'all'} onPress={() => { if (selectedGroup !== group.id) { requestSerial.current += 1; const cached=directoryCache.get(cacheScope,group.id); setFriends(cached?.friends??[]); if(cached){setGroups(cached.groups);setUngroupedCount(cached.ungroupedCount)} setLoading(!cached); setSelectedGroup(group.id) } }} style={[styles.groupChip, selectedGroup === group.id && { backgroundColor: theme.colors.accentSoft }]}>
           <Text numberOfLines={1} style={{ color: selectedGroup === group.id ? theme.colors.accent : theme.colors.textMuted, fontSize: 13, fontWeight: selectedGroup === group.id ? '700' : '400' }}>{group.name}{typeof group.count === 'number' ? ` ${group.count}` : ''}</Text>
         </Pressable>
       ))}

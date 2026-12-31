@@ -35,6 +35,11 @@ export class SessionReadCache {
     }
   }
   forget(key: string) { this.sync(); this.entries.delete(key); this.pending.delete(key) }
+  forgetPrefix(prefix: string) {
+    this.sync()
+    for (const key of this.entries.keys()) if (key.startsWith(prefix)) this.entries.delete(key)
+    for (const key of this.pending.keys()) if (key.startsWith(prefix)) this.pending.delete(key)
+  }
   read<T>(key: string, load: () => Promise<T>, freshMs = 0, force = false): Promise<T> {
     const generation = this.sync()
     if (!force && freshMs > 0) {

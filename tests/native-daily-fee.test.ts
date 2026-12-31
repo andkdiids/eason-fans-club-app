@@ -19,8 +19,11 @@ const source = (file: string) => readFileSync(file, 'utf8')
 test('native daily registration and prescription open different actual file routes from every entry', () => {
   assert.equal(ECENTER_NATIVE_ROUTES.CHECKIN, '/checkin')
   assert.equal(ECENTER_NATIVE_ROUTES.DAILY_PRESCRIPTION, '/daily-prescription')
-  assert.match(source('app/(tabs)/home.tsx'), /checkin\?\.checkedToday \? router\.push\('\/checkin'\)/)
-  assert.match(source('app/(tabs)/home.tsx'), /prescription\?\.hasDrawn \? router\.push\('\/daily-prescription'\)/)
+  const home = source('app/(tabs)/home.tsx')
+  assert.match(home, /route: '\/checkin' as const, testID: 'home-today-checkin'/)
+  assert.match(home, /route: '\/daily-prescription' as const, testID: 'home-today-prescription'/)
+  assert.match(home, /onPress=\{\(\) => router\.push\(item\.route!\)\}/)
+  assert.doesNotMatch(home, /checkinApi\.create\(|prescriptionApi\.draw\(/)
   assert.match(source('app/prescription-history.tsx'), /router\.push\('\/daily-prescription'\)/)
   assert.match(source('src/lib/active-ui.ts'), /DAILY_PRESCRIPTION: internal\('\/games\/daily-prescription', '\/daily-prescription'\)/)
   assert.equal(typeof resolveTaskNavigation, 'function') // full actual click dispatcher exercised by active-task-navigation.test.ts

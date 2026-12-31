@@ -71,12 +71,12 @@ test('fallback renders immediately for no slides; current cached slides render b
   assert.doesNotMatch(home, /setHeroSlides\(\[\]\).*catch|setHeroSlides\(null\)/)
 })
 
-test('Home keeps the intended Header → Hero → Today order and daily sections', () => {
+test('Home keeps the intended Header → Hero → four status entry order', () => {
   const header = home.indexOf('<View style={styles.header}>')
   const hero = home.indexOf('<HomeHeroCarousel')
-  const today = home.indexOf('>今天</Text>')
+  const today = home.indexOf('testID="home-public-stats"')
   assert.ok(header >= 0 && hero > header && today > hero)
-  for (const id of ['home-today-interactions', 'home-status', 'home-ecenter-open', 'home-anywhere-door']) {
+  for (const id of ['home-public-stats', 'home-status', 'home-ecenter-open', 'home-anywhere-door']) {
     assert.match(home, new RegExp(`testID="${id}"`))
   }
 })
@@ -112,7 +112,7 @@ test('new Hero is prefetched before replacing the visible list; image failure re
 test('managed Expo Home config and the previous Home stays intact', () => {
   assert.match(appConfig, /"android": \{\s*"package": "fans\.ecfc\.app"/)
   assert.ok(statSync('assets/images/home-hero-fallback.png').size > 1000)
-  for (const id of ['home-today-interactions', 'home-status', 'home-ecenter-open', 'home-anywhere-door']) {
+  for (const id of ['home-public-stats', 'home-status', 'home-ecenter-open', 'home-anywhere-door']) {
     assert.match(home, new RegExp(`testID="${id}"`))
   }
   assert.doesNotMatch(home, /今日一句|轻触换一句|homeGreeting|homeDateLabel|homeEditorialLine|heroPager/)

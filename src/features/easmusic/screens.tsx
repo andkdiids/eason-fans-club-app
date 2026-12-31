@@ -13,9 +13,11 @@ import { SessionReadCache } from '@/src/lib/session-read-cache'
 import { getConcertRowTourName } from '@/src/lib/easmusic-concert-row'
 import { easMusicApi, type EasMusicAlbum, type EasMusicCassetteSong, type EasMusicConcert, type EasMusicRatingItem, type EasMusicReview, type EasMusicSong, type EasMusicTour } from '@/src/api/easmusic'
 import { useEasMusicPlayer } from './EasMusicPlayer'
+import { CassetteDeck } from './CassetteDeck'
+import Svg, { Path, Circle } from 'react-native-svg'
 import { musicPlaybackActionLabel } from './playback-source'
 import { EasMusicRatingPanel } from './EasMusicRatingPanel'
-import { selectCassetteSongs } from './cassette'
+import { refreshCassetteSongs, selectCassetteSongs } from './cassette'
 import { EasMusicLivePhotosSection } from './EasMusicCommunity'
 
 type Resource<T> = { data: T | null; loading: boolean; error: string | null; reload: () => void }
@@ -57,13 +59,13 @@ function useIdParam(name: string) {
   return Array.isArray(value) ? value[0] || '' : value || ''
 }
 
-function Page({ title, subtitle, children, actions }: { title: string; subtitle?: string; children: React.ReactNode; actions?: React.ReactNode }) {
+function Page({ title, subtitle, children, actions, root = false }: { title: string; subtitle?: string; children: React.ReactNode; actions?: React.ReactNode; root?: boolean }) {
   const theme = useAppTheme()
   const router = useRouter()
   return <Screen edges={['top']}>
     <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="返回" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/easmusic' as never)} style={styles.back}><Text style={{ color: theme.colors.accent, fontSize: 16 }}>‹ 返回</Text></Pressable>
-      <View style={styles.headerTitle}><Text numberOfLines={1} style={[styles.pageTitle, { color: theme.colors.text }]}>{title}</Text>{subtitle ? <Text numberOfLines={1} style={[styles.pageSubtitle, { color: theme.colors.textMuted }]}>{subtitle}</Text> : null}</View>
+      {!root ? <Pressable accessibilityRole="button" accessibilityLabel="返回" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/easmusic' as never)} style={styles.back}><Text style={{ color: theme.colors.accent, fontSize: 16 }}>‹ 返回</Text></Pressable> : null}
+      <View style={[styles.headerTitle, root&&{alignItems:'flex-start',paddingHorizontal:4}]}><Text numberOfLines={1} style={[styles.pageTitle, { color: theme.colors.text }]}>{title}</Text>{subtitle ? <Text numberOfLines={1} style={[styles.pageSubtitle, { color: theme.colors.textMuted }]}>{subtitle}</Text> : null}</View>
       <View style={styles.headerActions}>{actions}</View>
     </View>
     {children}
@@ -131,25 +133,31 @@ function ConcertRow({ concert, tourName, onPress }: { concert: EasMusicConcert; 
 
 export function EasMusicHomeScreen() {
   const router = useRouter()
-  const player = useEasMusicPlayer()
+  const theme=useAppTheme(); const [dragging,setDragging]=useState(false)
   const [cassette, setCassette] = useState<EasMusicCassetteSong[]>([])
   const loader = useCallback(() => easMusicApi.home(), [])
   const resource = useResource(loader, 'home')
   useEffect(() => { if (resource.data) setCassette(selectCassetteSongs(resource.data.cassette)) }, [resource.data])
-  const refreshCassette = () => { if (resource.data) setCassette(selectCassetteSongs(resource.data.cassette)) }
-  return <Page title="EasMusic" subtitle="音乐资料、试听与现场记录" actions={<Pressable accessibilityRole="button" onPress={() => router.push('/easmusic/search' as never)} style={styles.headerAction}><Text>⌕</Text></Pressable>}>
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.actionGrid}>
-        {[
-          ['专辑', '/easmusic/albums'], ['歌曲榜', '/easmusic/ratings?target=song'], ['专辑榜', '/easmusic/ratings?target=album'],
-          ['我的音乐 · 本地音乐', '/easmusic/local'], ['正在播放', '/easmusic/player'], ['我的评分', '/easmusic/my-ratings'], ['专辑鉴赏', '/easmusic/reviews'], ['现场', '/easmusic/live'], ['我的现场', '/easmusic/my-live'], ['提交现场资料', '/easmusic/contribute'],
-        ].map(([label, path]) => <LinkButton key={path} label={label} muted onPress={() => router.push(path as never)} />)}
+  const refreshCassette = () => { const data = resource.data; if (data) setCassette(previous => refreshCassetteSongs(data.cassette, previous)) }
+  const entries=[
+    {label:'专辑',path:'/easmusic/albums',icon:'M4 5h16v14H4zM8 10h8m-8 4h8'},
+    {label:'歌曲榜',path:'/easmusic/ratings?target=song',icon:'M5 19v-8m7 8V5m7 14v-5M3 20h18'},
+    {label:'专辑榜',path:'/easmusic/ratings?target=album',icon:'M5 19h14M7 19v-5h3v5m2 0V9h3v10m2 0V5h3v14'},
+    {label:'我的音乐',path:'/easmusic/local',icon:'M5 18a2 2 0 1 0 4 0V6l10-2v12a2 2 0 1 1-2-2V8L9 10'},
+    {label:'正在播放',path:'/easmusic/player',icon:'M6 4l14 8-14 8z'},
+    {label:'我的评分',path:'/easmusic/my-ratings',icon:'M12 3l3 6 7 .9-5 5 1.2 7L12 19l-6.2 3 1.2-7-5-5 7-.9z'},
+    {label:'专辑鉴赏',path:'/easmusic/reviews',icon:'M4 5h6l2 2 2-2h6v15h-6l-2-2-2 2H4z'},
+    {label:'现场',path:'/easmusic/live',icon:'M3 18h18M6 18V6m12 12V6M6 6h12M9 10v4m6-4v4'},
+    {label:'我的现场',path:'/easmusic/my-live',icon:'M4 4h16v16H4zM8 14l3 3 5-7'},
+    {label:'提交现场资料',path:'/easmusic/contribute',icon:'M12 4v12m-5-7 5-5 5 5M5 16v4h14v-4'},
+  ]
+  return <Page root title="EasMusic" actions={<Pressable accessibilityRole="button" accessibilityLabel="搜索音乐" onPress={() => router.push('/easmusic/search' as never)} style={[styles.musicSearch,{backgroundColor:theme.colors.surfaceMuted}]}><Svg width={22} height={22} viewBox="0 0 24 24"><Circle cx={10.5} cy={10.5} r={6.5} fill="none" stroke={theme.colors.text} strokeWidth={1.8}/><Path d="M16 16l5 5" stroke={theme.colors.text} strokeWidth={1.8} strokeLinecap="round"/></Svg><Text style={{color:theme.colors.text,fontWeight:'600',fontSize:13}}>搜索</Text></Pressable>}>
+    <ScrollView scrollEnabled={!dragging} removeClippedSubviews={false} contentContainerStyle={styles.musicHome}>
+      <CassetteDeck songs={resource.data?cassette:[]} onDragging={setDragging} onRefresh={refreshCassette} />
+      <View style={[styles.musicNavigation,{borderColor:theme.colors.border,backgroundColor:theme.colors.surface}]}>
+        {entries.map((entry)=><Pressable key={entry.path} accessibilityRole="button" onPress={()=>router.push(entry.path as never)} style={({pressed})=>[styles.musicNavItem,{opacity:pressed?0.65:1}]}><Svg width={24} height={24} viewBox="0 0 24 24"><Path d={entry.icon} fill="none" stroke={theme.colors.accent} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6}/></Svg><Text numberOfLines={1} adjustsFontSizeToFit style={[styles.musicNavLabel,{color:theme.colors.text}]}>{entry.label}</Text></Pressable>)}
       </View>
       <ResultState resource={resource}>{(data) => <>
-        <Section title="磁带试听" action={<Pressable accessibilityRole="button" onPress={refreshCassette}><Text style={styles.link}>换一批</Text></Pressable>}>
-          {cassette.length ? cassette.map((song) => <SongRow key={song.id} song={song} queue={cassette} onPress={() => router.push(`/easmusic/song/${encodeURIComponent(song.id)}` as never)} />) : <EmptyView message="暂时没有可试听片段" />}
-          {cassette.length ? <LinkButton label="播放这一批" muted onPress={() => void player.play(cassette[0], cassette)} /> : null}
-        </Section>
         <Section title="精选专辑" action={<Pressable onPress={() => router.push('/easmusic/albums' as never)}><Text style={styles.link}>全部 ›</Text></Pressable>}>
           {data.albums.length ? data.albums.map((album) => <AlbumRow key={album.id} album={album} onPress={() => router.push(`/easmusic/album/${encodeURIComponent(album.id)}` as never)} />) : <EmptyView message="暂时没有精选专辑" />}
         </Section>
@@ -327,5 +335,6 @@ export function EasMusicPublicCommentsScreen() {
 }
 
 const styles = StyleSheet.create({
+  musicHome:{paddingHorizontal:16,paddingTop:12,paddingBottom:28,gap:12}, musicSearch:{minHeight:44,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:10,borderRadius:8}, musicNavigation:{flexDirection:'row',flexWrap:'wrap',borderWidth:StyleSheet.hairlineWidth,borderRadius:10,paddingVertical:5},musicNavItem:{width:'20%',minHeight:66,alignItems:'center',justifyContent:'center',paddingHorizontal:3,gap:5},musicNavLabel:{fontSize:10,fontWeight:'600'},
   content: { padding: 16, paddingBottom: 28, gap: 12 }, header: { minHeight: 60, paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center' }, back: { minWidth: 66, minHeight: 44, justifyContent: 'center' }, headerTitle: { flex: 1, minWidth: 0, alignItems: 'center' }, pageTitle: { fontSize: 17, fontWeight: '700' }, pageSubtitle: { fontSize: 11, marginTop: 3 }, headerActions: { minWidth: 42, alignItems: 'flex-end' }, headerAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }, section: { marginTop: 14, gap: 9 }, sectionHeading: { minHeight: 35, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, sectionTitle: { fontSize: 18, fontWeight: '700' }, actionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }, linkButton: { minHeight: 42, minWidth: 82, borderRadius: 7, paddingHorizontal: 14, justifyContent: 'center', alignItems: 'center' }, linkText: { fontSize: 13, fontWeight: '700' }, link: { color: '#287DB6', fontSize: 14, fontWeight: '600' }, albumRow: { minHeight: 92, borderWidth: 1, borderRadius: 8, padding: 9, flexDirection: 'row', alignItems: 'center', gap: 12 }, albumCover: { width: 70, height: 70, borderRadius: 5 }, flex: { flex: 1, minWidth: 0 }, rowTitle: { fontSize: 15, fontWeight: '700' }, rowMeta: { fontSize: 12, lineHeight: 18, marginTop: 4 }, songRow: { minHeight: 62, borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 7, flexDirection: 'row', alignItems: 'center' }, songMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }, songCover: { width: 48, height: 48, borderRadius: 4 }, play: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' }, reviewRow: { minHeight: 94, borderWidth: 1, borderRadius: 8, padding: 9, flexDirection: 'row', alignItems: 'center', gap: 11 }, reviewCover: { width: 74, height: 74, borderRadius: 5 }, concertRow: { minHeight: 76, borderWidth: 1, borderRadius: 8, padding: 9, flexDirection: 'row', alignItems: 'center', gap: 10 }, concertCover: { width: 72, height: 72, borderRadius: 5 }, tourRow: { minHeight: 78, borderWidth: 1, borderRadius: 8, padding: 9, flexDirection: 'row', alignItems: 'center', gap: 10 }, tourCover: { width: 74, height: 74, borderRadius: 5 }, heroCover: { width: '100%', aspectRatio: 1, borderRadius: 10, marginBottom: 10 }, heroTitle: { fontSize: 24, fontWeight: '800', marginTop: 8 }, body: { fontSize: 14, lineHeight: 22, marginTop: 8 }, lyrics: { fontSize: 14, lineHeight: 24 }, searchRow: { flexDirection: 'row', gap: 8, alignItems: 'center' }, input: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: 7, paddingHorizontal: 12 }, multiline: { minHeight: 96, textAlignVertical: 'top', paddingTop: 10 }, inlineAction: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }, loading: { minHeight: 90, alignItems: 'center', justifyContent: 'center', gap: 8 }, loadingText: { fontSize: 13 }, inlineError: { color: '#B42318', fontSize: 13, marginVertical: 8 }, ratingInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }, scoreInput: { width: 74, height: 44, borderWidth: 1, borderRadius: 6, textAlign: 'center' }, comment: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth }, commentAuthor: { fontSize: 13, fontWeight: '700' }, reviewImage: { width: '100%', aspectRatio: 1.2, borderRadius: 8, marginTop: 8 }, field: { marginTop: 10, gap: 5 }, fieldLabel: { fontSize: 13, fontWeight: '600' }, dangerButton: { minHeight: 44, justifyContent: 'center', alignItems: 'center', marginTop: 5 }, dangerText: { color: '#B42318', fontWeight: '700' }, cityRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth }, rankingRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth }, score: { fontSize: 16, fontWeight: '800', color: '#287DB6' }, signIn: { paddingVertical: 22, gap: 12 },
 })

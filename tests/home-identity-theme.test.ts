@@ -29,19 +29,10 @@ test('light theme is neutral white while dark mode keeps its separate dark palet
   assert.notEqual(darkColors.background, lightColors.background)
 })
 
-test('home still renders the real prescription and check-in APIs with safe loading/error states', () => {
+test('home uses real status APIs and opens the dedicated check-in and prescription pages', () => {
   const home = readFileSync(resolve('app', '(tabs)', 'home.tsx'), 'utf8')
-  assert.match(home, /prescriptionApi\.status\(\)/)
-  assert.match(home, /prescriptionApi\.draw\(\)/)
-  assert.match(home, /testID="home-today-prescription"/)
-  assert.match(home, /prescription\.draw\?\.lyric\?\.songTitle/)
-  assert.match(home, /prescription\.draw\?\.lyric\?\.text/)
-  assert.match(home, /loading \? '正在读取状态' : '状态暂不可用'/)
-  assert.match(home, /prescriptionError/)
-  assert.match(home, /router\.push\('\/checkin'\)/)
-  assert.match(home, /testID="home-today-checkin"/)
-  assert.match(home, /testID="home-ecenter-open"/)
-  assert.match(home, /home-anywhere-door/)
+  for(const field of ["dailyDisplayKey('checkin'), checkinApi.status","dailyDisplayKey('prescription'), prescriptionApi.status","route: '/daily-prescription' as const, testID: 'home-today-prescription'","route: '/checkin' as const, testID: 'home-today-checkin'","homeDailyStatusLabels(dailyCheckin, dailyPrescription)",'testID="home-ecenter-open"','home-anywhere-door']) assert.ok(home.includes(field),field)
+  assert.ok(!home.includes('home-today-interactions') && !home.includes('styles.todayTile'))
 })
 
 test('home header displays AuthProvider identity beside the theme control without a second profile request', () => {

@@ -1,6 +1,6 @@
 import {useNativePopupBlocker} from '@/src/lib/native-popup-priority'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import Svg, { Circle, Path } from 'react-native-svg'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
@@ -21,8 +21,7 @@ import { useEcenterCenter } from '@/src/components/EcenterSheet'
 import { HomeHeroCarousel } from '@/src/components/HomeHeroCarousel'
 import { Screen } from '@/src/components/Screen'
 import { useTabInteraction } from '@/src/components/TabInteractionContext'
-import { checkinMutationCompleted, isMutationRecoveryCandidate, prescriptionMutationCompleted } from '@/src/lib/mutation-recovery'
-import { createHomeDailyQueue, runHomeDailyMutation } from '@/src/lib/home-daily-queue'
+import { homeDailyStatusLabels } from '@/src/lib/home-daily-status'
 import { useReduceMotion } from '@/src/lib/use-reduce-motion'
 import { areHomeHeroSlidesEqual, forgetCachedGlobalHomeHeroImage, getCachedGlobalHomeHeroSlides, rememberGlobalHomeHeroSlides, type HomeHeroSlide } from '@/src/lib/home-hero'
 import { persistGlobalHomeHeroSlides } from '@/src/lib/home-hero-storage'
@@ -65,10 +64,6 @@ export default function HomeScreen() {
   const themeButtonScale = useSharedValue(1)
   const scrollRef = useRef<ScrollView>(null)
   const loadEpoch = useRef(0)
-  const hasLoaded = useRef(false)
-  const checkinLock = useRef(false)
-  const prescriptionLock = useRef(false)
-  const dailyQueue = useRef(createHomeDailyQueue())
   const pointsEpoch = useRef(0)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; loadEpoch.current += 1; pointsEpoch.current += 1 } }, [])
@@ -83,12 +78,9 @@ export default function HomeScreen() {
   const [accountSwitcher, setAccountSwitcher] = useState(false)
   const safeInsets = useSafeAreaInsets()
   useEffect(() => { setAccountMenu(false); setAccountSwitcher(false) }, [user?.id])
-  const [checkinPending, setCheckinPending] = useState(false)
-  const [prescriptionPending, setPrescriptionPending] = useState(false)
-  useNativePopupBlocker(checkinPending||prescriptionPending||accountMenu||accountSwitcher)
-  const [checkinError, setCheckinError] = useState<string | null>(null)
-  const [prescriptionError, setPrescriptionError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  useNativePopupBlocker(accountMenu||accountSwitcher)
+  const dataOwnerRef = useRef<string | null>(null)
+  const [dataOwner, setDataOwner] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
@@ -152,11 +144,9 @@ export default function HomeScreen() {
 
   const load = useCallback(async (refresh = false) => {
     if (!canLoadAuthenticatedData(status, authReady)) {
-      setLoading(false)
       setRefreshing(false)
       return
     }
-    if (checkinLock.current || prescriptionLock.current) return
     const requestId = ++loadEpoch.current
     // Keep the last successful image visible while the global slide list refreshes independently.
     void homeApi.hero().then(async (slides) => {
@@ -169,10 +159,14 @@ export default function HomeScreen() {
       commitHeroSlides(slides)
     }).catch(() => undefined)
     if (refresh) setRefreshing(true)
-    else if (!hasLoaded.current) setLoading(true)
     setErrorMessage(null)
     const generation = apiClient.getSessionGeneration()
     const current = () => mounted.current && requestId === loadEpoch.current && generation === apiClient.getSessionGeneration()
+    const owner = user?.id ?? null
+    if (dataOwnerRef.current !== owner) {
+      dataOwnerRef.current = owner
+      setCheckin(null); setPrescription(null); setPoints(null); setDataOwner(owner)
+    }
     const section = <T,>(promise: Promise<T>, apply: (value: T) => void) => promise.then(value => {
       if (current()) apply(value)
       return value
@@ -190,10 +184,8 @@ export default function HomeScreen() {
       const reason = firstError && firstError.status === 'rejected' ? firstError.reason : null
       setErrorMessage(reason instanceof ApiError && reason.status === 401 ? '首页数据暂时无法读取，请稍后重试。' : getUserFacingErrorMessage(reason, '首页数据暂时无法加载'))
     }
-    hasLoaded.current = true
-    setLoading(false)
     setRefreshing(false)
-  }, [authReady, commitHeroSlides, status])
+  }, [authReady, commitHeroSlides, status, user?.id])
 
   useEffect(() => {
     heroSlidesRef.current = heroSlides
@@ -203,112 +195,19 @@ export default function HomeScreen() {
     if (canLoadAuthenticatedData(status, authReady)) void load()
   }, [authReady, load, status]))
 
-  const syncPoints = useCallback(() => {
-    const ticket = ++pointsEpoch.current
-    const generation = apiClient.getSessionGeneration()
-    void pointsApi.today().then(value => {
-      if (mounted.current && ticket === pointsEpoch.current && generation === apiClient.getSessionGeneration()) setPoints(value)
-    }).catch(() => undefined)
-  }, [])
-
-  const createCheckin = useCallback(async () => {
-    if (checkinLock.current || !checkin || checkin.checkedToday) return
-    checkinLock.current = true
-    displayReadCache.forget(dailyDisplayKey('checkin'))
-    displayReadCache.forget(dailyDisplayKey('points'))
-    displayReadCache.forget(dailyDisplayKey('home'))
-    const generation = apiClient.getSessionGeneration()
-    const current = () => mounted.current && generation === apiClient.getSessionGeneration()
-    pointsEpoch.current += 1
-    loadEpoch.current += 1
-    setCheckinPending(true)
-    setCheckinError(null)
-    try {
-      // Mood and message are optional in the canonical check-in flow.
-      const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => checkinApi.create({ moodKey: null, moodType: null, message: '' }), current), current)
-      if (!current()) return
-      setCheckin(result)
-      displayReadCache.put(dailyDisplayKey('checkin'), result, generation)
-      const statsTicket = loadEpoch.current
-      void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) { setSnapshot(next); displayReadCache.put(dailyDisplayKey('home'), next, generation) } }).catch(() => undefined)
-      void checkinApi.status().then((current) => {
-        if (mounted.current && generation === apiClient.getSessionGeneration() && current.checkedToday) setCheckin(current)
-      }).catch(() => undefined)
-      syncPoints()
-    } catch (error) {
-      if (!current()) return
-      let recovered = false
-      if (isMutationRecoveryCandidate(error)) {
-        try {
-          const recoveredStatus = await checkinApi.status()
-          if (!current()) return
-          setCheckin(recoveredStatus)
-          recovered = checkinMutationCompleted(recoveredStatus)
-          if (recovered) {
-            syncPoints()
-            const statsTicket = loadEpoch.current
-            void homeApi.get().then(next => { if (current() && statsTicket === loadEpoch.current) { setSnapshot(next); displayReadCache.put(dailyDisplayKey('home'), next, generation) } }).catch(() => undefined)
-          }
-        } catch { recovered = false }
-      }
-      if (current() && !recovered) setCheckinError(getUserFacingErrorMessage(error, '挂号未完成，请稍后重试'))
-    } finally {
-      checkinLock.current = false
-      setCheckinPending(false)
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [checkin, syncPoints])
-
-  const drawPrescription = useCallback(async () => {
-    if (prescriptionLock.current || !prescription || prescription.hasDrawn) return
-    prescriptionLock.current = true
-    displayReadCache.forget(dailyDisplayKey('prescription'))
-    displayReadCache.forget(dailyDisplayKey('points'))
-    displayReadCache.forget(dailyDisplayKey('home'))
-    const generation = apiClient.getSessionGeneration()
-    const current = () => mounted.current && generation === apiClient.getSessionGeneration()
-    pointsEpoch.current += 1
-    loadEpoch.current += 1
-    setPrescriptionPending(true)
-    setPrescriptionError(null)
-    try {
-      const result = await dailyQueue.current.run(() => runHomeDailyMutation(() => prescriptionApi.draw(), current), current)
-      if (!current()) return
-      setPrescription(result)
-      displayReadCache.put(dailyDisplayKey('prescription'), result, generation)
-      syncPoints()
-    } catch (error) {
-      if (!current()) return
-      let recovered = false
-      if (isMutationRecoveryCandidate(error)) {
-        try {
-          const recoveredStatus = await prescriptionApi.status()
-          if (!current()) return
-          setPrescription(recoveredStatus)
-          recovered = prescriptionMutationCompleted(recoveredStatus)
-          if (recovered) syncPoints()
-        } catch { recovered = false }
-      }
-      if (current() && !recovered) setPrescriptionError(getUserFacingErrorMessage(error, '今日处方未完成，请稍后重试'))
-    } finally {
-      prescriptionLock.current = false
-      setPrescriptionPending(false)
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [prescription, syncPoints])
-
   if (status !== 'authenticated') return <Screen><ErrorView title="需要登录" message="登录后即可查看首页。" /></Screen>
 
   const identity = resolveHomeIdentity(user)
-  const balance = points?.currentBalance ?? checkin?.points ?? prescription?.totalPoints ?? null
-  const dailyReward = prescription ? prescription.hasDrawn ? prescription.draw?.points ?? null : null : snapshot?.dailyPrescriptionReward ?? null
+  const accountMatches = dataOwner === (user?.id ?? null)
+  const dailyCheckin = accountMatches ? checkin : null
+  const dailyPrescription = accountMatches ? prescription : null
+  const balance = accountMatches ? points?.currentBalance ?? dailyCheckin?.points ?? dailyPrescription?.totalPoints ?? null : null
+  const labels = homeDailyStatusLabels(dailyCheckin, dailyPrescription)
   const publicStats = [
     { label: 'E院人数', value: formatNumber(snapshot?.memberCount ?? null), icon: 'M4 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M12 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4ZM17 4a3 3 0 0 1 0 6M18 15a4 4 0 0 1 3 4v2' },
-    { label: '今日挂号', value: formatNumber(snapshot?.todayCheckIns ?? null), icon: 'M7 4h10v3H7zM5 6H3v15h18V6h-2M7 14l3 3 7-7' },
+    { label: '今日挂号', value: labels.checkin, route: '/checkin' as const, testID: 'home-today-checkin', icon: 'M7 4h10v3H7zM5 6H3v15h18V6h-2M7 14l3 3 7-7' },
     { label: '今日生日', value: formatNumber(snapshot?.todayBirthdays ?? null), icon: 'M3 20h18v-6H3zM6 14v-5h12v5M8 9V6m4 3V4m4 5V6M3 17c2 2 4 2 6 0 2 2 4 2 6 0 2 2 4 2 6 0' },
-    { label: '今日处方', value: typeof dailyReward === 'number' && dailyReward > 0 ? '+' + formatNumber(dailyReward) : prescription && !prescription.hasDrawn ? '未领取' : '—', icon: 'M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5' },
+    { label: '今日处方', value: labels.prescription, route: '/daily-prescription' as const, testID: 'home-today-prescription', icon: 'M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h5' },
   ]
   return <Screen edges={['top']}>
     <ScrollView
@@ -344,30 +243,19 @@ export default function HomeScreen() {
       <HomeHeroCarousel slides={heroSlides} fallbackSource={HOME_HERO_FALLBACK} onImageLoad={handleHeroImageLoad} onImageError={handleHeroImageError} />
 
       <View style={[styles.publicStats, { borderColor: theme.colors.border, backgroundColor: theme.colors.surface }]} testID="home-public-stats">
-        {publicStats.map((item,index) => <View key={item.label} accessibilityLabel={`${item.label} ${item.value}`} style={[styles.publicStat, index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: theme.colors.border }]}>
-          <Svg accessibilityElementsHidden width={20} height={20} viewBox="0 0 24 24"><Path d={item.icon} fill="none" stroke={theme.colors.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>
-          <Text numberOfLines={1} style={[styles.publicStatLabel, { color: theme.colors.textMuted }]}>{item.label}</Text>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.publicStatValue, { color: theme.colors.text }]}>{item.value}</Text>
-        </View>)}
-      </View>
-      <View style={styles.sectionHead}><Text style={[styles.sectionTitle, { color: theme.colors.text }]}>今天</Text><Text style={[styles.sectionMeta, { color: theme.colors.textMuted }]}>{checkin?.todayValue || prescription?.todayDateKey || ''}</Text></View>
-      <View style={styles.todayRow} testID="home-today-interactions">
-        <Pressable accessibilityRole="button" accessibilityLabel={checkin?.checkedToday ? '查看每日挂号' : '进行每日挂号'} accessibilityState={{ disabled: !checkin || checkinPending }} disabled={!checkin || checkinPending} onPress={() => checkin?.checkedToday ? router.push('/checkin') : void createCheckin()} style={({ pressed }) => [styles.todayTile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, transform: [{ scale: pressed ? 0.97 : 1 }] }]} testID="home-today-checkin">
-          <Text style={[styles.todayEyebrow, { color: theme.colors.textMuted }]}>每日挂号</Text>
-          <Text numberOfLines={2} style={[styles.todayState, { color: theme.colors.text }]}>{checkin?.checkedToday ? '今日已挂号' : checkin ? '今日还未挂号' : loading ? '正在读取状态' : '状态暂不可用'}</Text>
-          {checkinPending ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text numberOfLines={2} style={[styles.todayHint, { color: checkin?.checkedToday ? theme.colors.textMuted : theme.colors.accent }]}>{checkin?.checkedToday ? (checkin.todayCheckIn ? `今日 +${formatNumber(checkin.todayCheckIn.points)} 挂号费` : '查看今日记录 ›') : checkin ? '轻触完成挂号 ›' : '下拉重试'}</Text>}
-          {checkinError ? <Text numberOfLines={2} style={[styles.todayError, { color: theme.colors.danger }]}>{checkinError}</Text> : null}
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={prescription?.hasDrawn ? '查看今日处方' : '领取每日处方'} accessibilityState={{ disabled: !prescription || prescriptionPending }} disabled={!prescription || prescriptionPending} onPress={() => prescription?.hasDrawn ? router.push('/daily-prescription') : void drawPrescription()} style={({ pressed }) => [styles.todayTile, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border, transform: [{ scale: pressed ? 0.97 : 1 }] }]} testID="home-today-prescription">
-          <Text style={[styles.todayEyebrow, { color: theme.colors.textMuted }]}>每日处方</Text>
-          <Text numberOfLines={2} style={[styles.todayState, { color: theme.colors.text }]}>{prescription?.hasDrawn ? prescription.draw?.lyric?.songTitle || '今日处方已领取' : prescription ? '今日处方待领取' : loading ? '正在读取状态' : '状态暂不可用'}</Text>
-          {prescriptionPending ? <ActivityIndicator size="small" color={theme.colors.accent} /> : <Text numberOfLines={2} style={[styles.todayHint, { color: prescription?.hasDrawn ? theme.colors.textMuted : theme.colors.accent }]}>{prescription?.hasDrawn ? prescription.draw?.lyric?.text || '查看完整处方 ›' : prescription ? '轻触领取处方 ›' : '下拉重试'}</Text>}
-          {prescriptionError ? <Text numberOfLines={2} style={[styles.todayError, { color: theme.colors.danger }]}>{prescriptionError}</Text> : null}
-        </Pressable>
+        {publicStats.map((item,index) => {
+          const style = [styles.publicStat, index > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: theme.colors.border }]
+          const content = <>
+            <Svg accessibilityElementsHidden width={20} height={20} viewBox="0 0 24 24"><Path d={item.icon} fill="none" stroke={theme.colors.accent} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" /></Svg>
+            <Text numberOfLines={1} style={[styles.publicStatLabel, { color: theme.colors.textMuted }]}>{item.label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.publicStatValue, { color: theme.colors.text }]}>{item.value}</Text>
+          </>
+          return item.route ? <Pressable key={item.label} testID={item.testID} accessibilityRole="button" accessibilityLabel={item.label + ' ' + item.value} onPress={() => router.push(item.route!)} style={({pressed}) => [...style, {opacity:pressed?0.65:1}]}>{content}</Pressable> : <View key={item.label} accessibilityLabel={item.label + ' ' + item.value} style={style}>{content}</View>
+        })}
       </View>
       <Pressable accessibilityRole="button" onPress={() => router.push('/points-history')} style={[styles.statusRow, { borderBottomColor: theme.colors.border }]} testID="home-status">
         <Text numberOfLines={1} style={[styles.statusText, { color: theme.colors.textMuted }]}>医保余额 <Text style={{ color: theme.colors.text }}>{balance === null ? '—' : formatNumber(balance)}</Text></Text>
-        <Text numberOfLines={1} style={[styles.statusText, { color: theme.colors.textMuted }]}>今日 <Text style={{ color: theme.colors.text }}>{points ? `+${formatNumber(points.todayEarned)}` : '—'}</Text>　›</Text>
+        <Text numberOfLines={1} style={[styles.statusText, { color: theme.colors.textMuted }]}>今日 <Text style={{ color: theme.colors.text }}>{accountMatches && points ? `+${formatNumber(points.todayEarned)}` : '—'}</Text>　›</Text>
       </Pressable>
 
       <Pressable accessibilityRole="button" onPress={openEcenter} style={({ pressed }) => [styles.ecenterEntry, { borderBottomColor: theme.colors.border, opacity: pressed ? 0.68 : 1 }]} testID="home-ecenter-open">
@@ -420,12 +308,6 @@ const styles = StyleSheet.create({
   sectionHead: { marginTop: 19, marginBottom: 9, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   sectionTitle: { fontSize: 18, fontWeight: '800' },
   sectionMeta: { fontSize: 11 },
-  todayRow: { flexDirection: 'row', gap: 8 },
-  todayTile: { flex: 1, minWidth: 0, minHeight: 136, borderWidth: 1, borderRadius: 11, padding: 12, justifyContent: 'space-between' },
-  todayEyebrow: { fontSize: 11, fontWeight: '700' },
-  todayState: { fontSize: 15, lineHeight: 20, fontWeight: '700', marginTop: 5 },
-  todayHint: { fontSize: 11, lineHeight: 16, fontWeight: '600', marginTop: 6 },
-  todayError: { fontSize: 10, lineHeight: 14, marginTop: 4 },
   statusRow: { minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   statusText: { fontSize: 12 },
   ecenterEntry: { minHeight: 74, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth },

@@ -7,6 +7,7 @@ import { env } from '@/src/config/env'
 import { useAuth } from '@/src/auth/AuthProvider'
 import { useAppTheme } from '@/src/theme'
 import { MusicArtwork } from './MusicArtwork'
+import { PlaybackQueueSheet } from './PlaybackQueueSheet'
 import type { EasMusicSong } from '@/src/api/easmusic'
 import { requireRequestedMusicPlayback, resolveEasMusicAudioSource } from './playback-source'
 import { musicNative, requireMusicNative, type ListeningStats, type LocalMusicTrack, type MusicNativeState, type NativeMusicTrack } from './native'
@@ -14,12 +15,13 @@ import { syncListeningQueue } from './listening-sync'
 import { musicPlaybackError } from './music-library'
 import { EasMusicPlayerProvider as ExpoPlayerProvider, useEasMusicPlayer as useExpoPlayer } from './EasMusicExpoPlayer'
 
-type PlayerState = {
+export type PlayerState = {
   current: (EasMusicSong & { source?: 'ONLINE' | 'LOCAL' }) | null
   queue: EasMusicSong[]; index: number; isPlaying: boolean; isBuffering: boolean; currentTime: number; duration: number; error: string | null
   repeatMode: string; shuffle: boolean; stats: ListeningStats | null; syncError: string | null
   play(song: EasMusicSong, queue?: EasMusicSong[]): Promise<void>
   playLocal(song: LocalMusicTrack, queue?: LocalMusicTrack[]): Promise<void>
+  selectQueueItem(index: number): Promise<void>
   toggle(): void; next(): Promise<void>; previous(): Promise<void>; stop(): void
   seek(seconds: number): Promise<void>; setRepeat(mode: string): Promise<void>; setShuffle(value: boolean): Promise<void>
   refreshStats(): Promise<void>
@@ -192,12 +194,33 @@ function NativePlayerProvider({ children }: PropsWithChildren) {
     try { await ready.current; if (!mounted.current || serial !== generation.current || identity !== ownerRef.current) return; const tracks = queue?.length ? queue : [song]; const nativeOwner = identity ?? (await requireMusicNative().getState()).ownerId ?? null; if (!mounted.current || serial !== generation.current || identity !== ownerRef.current) return; await requireMusicNative().playQueue(tracks, Math.max(0, tracks.findIndex(item => item.id === song.id)), nativeOwner); await refresh() }
     catch (cause) { setError(getUserFacingErrorMessage(cause, '本地文件不可用，请重新选择文件授权。')) }
   }, [refresh])
+  const selectQueueItem = useCallback(async (index: number) => {
+    if (!Number.isInteger(index)) return
+    const target=state.queue?.[index]
+    if (!target) return
+    const serial=generation.current, identity=ownerRef.current
+    const current=()=>mounted.current&&serial===generation.current&&identity===ownerRef.current
+    if (target.source==='ONLINE') {
+      const resolved=state.queue.filter(track=>track.source==='ONLINE').map(track=>onlineSongs.current.find(song=>song.id===track.id) || songFromNative(track))
+      const song=resolved.find(item=>item.id===target.id)
+      if (song&&current()) await play(song,resolved)
+      return
+    }
+    try {
+      const library=await requireMusicNative().getLibrary()
+      if (!current()) return
+      const byId=new Map(library.map(track=>[track.id,track]))
+      const queue=state.queue.filter(track=>track.source==='LOCAL').flatMap(track=>{const row=byId.get(track.id);return row?[row]:[]})
+      const song=byId.get(target.id)
+      if (song&&current()) await playLocal(song,queue)
+    } catch(cause) { if(current())setError(getUserFacingErrorMessage(cause,'本地音乐暂时不可用')) }
+  },[state.queue,play,playLocal])
   const active = state.queue?.[state.index] || state.queue?.find(item => item.id === state.trackId)
   const current = active ? songFromNative(active) : null
   const value = useMemo<PlayerState>(() => ({
     current, queue: (state.queue || []).map(songFromNative), index: state.index, isPlaying: state.playing, isBuffering: state.buffering || preparing,
     currentTime: state.position, duration: state.duration, error: error || state.error, stats, syncError: state.rejectedEventCount ? `有 ${state.rejectedEventCount} 条与其他设备重叠的记录未重复计入，原记录已保留在本机。` : syncError, repeatMode: state.repeatMode, shuffle: state.shuffle,
-    play, playLocal, toggle: () => { if (error && retryOnline.current) { void play(retryOnline.current.song, retryOnline.current.queue); return } if ((state.error || error) && active?.source === 'ONLINE') { const song = onlineSongs.current.find(item => item.id === active.id); if (song) { void play(song, onlineSongs.current); return } } void (state.playing?voiceAudioCoordinator.userMusicAction():voiceAudioCoordinator.startMusic('easmusic')).then(()=>command(state.playing ? 'pause' : 'resume')).then(() => refreshStats()) },
+    play, playLocal, selectQueueItem, toggle: () => { if (error && retryOnline.current) { void play(retryOnline.current.song, retryOnline.current.queue); return } if ((state.error || error) && active?.source === 'ONLINE') { const song = onlineSongs.current.find(item => item.id === active.id); if (song) { void play(song, onlineSongs.current); return } } void (state.playing?voiceAudioCoordinator.userMusicAction():voiceAudioCoordinator.startMusic('easmusic')).then(()=>command(state.playing ? 'pause' : 'resume')).then(() => refreshStats()) },
     next: () => voiceAudioCoordinator.startMusic('easmusic').then(()=>command('next')), previous: () => voiceAudioCoordinator.startMusic('easmusic').then(()=>command('previous')), stop: () => {
       const serial = ++generation.current; const identity = ownerRef.current
       onlineSongs.current = []; retryOnline.current = null; setPreparing(false); setError(null)
@@ -207,13 +230,13 @@ function NativePlayerProvider({ children }: PropsWithChildren) {
         .then(async () => { if (stillCurrent()) { await command('stop'); if (stillCurrent()) await refreshStats() } })
     },
     seek: seconds => voiceAudioCoordinator.userMusicAction().then(()=>command('seek', Math.max(0, Math.min(state.duration, seconds)))), setRepeat: mode => command('repeat', mode), setShuffle: flag => command('shuffle', flag), refreshStats,
-  }), [current, state, preparing, error, stats, syncError, play, playLocal, active, command, refreshStats])
+  }), [current, state, preparing, error, stats, syncError, play, playLocal, selectQueueItem, active, command, refreshStats])
   return <PlayerContext.Provider value={value}>{children}{error || state.error ? <View accessibilityLiveRegion="polite" style={{ position: 'absolute', bottom: 90, left: 12, right: 12, padding: 12, backgroundColor: '#153A51', borderWidth: 1, borderColor: '#93C5FD', zIndex: 100 }}><Text style={{ color: '#FFFFFF' }}>{error || state.error}</Text><Pressable accessibilityRole="button" onPress={() => { setError(null); void command('pause') }} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: '#BAE6FD' }}>暂停播放</Text></Pressable></View> : null}</PlayerContext.Provider>
 }
 function ExpoCompatibility({ children }: PropsWithChildren) {
   const legacy = useExpoPlayer()
   return <PlayerContext.Provider value={{ ...legacy, repeatMode: 'OFF', shuffle: false, stats: null, syncError: null, refreshStats: async () => undefined,
-    playLocal: async () => undefined, seek: async () => undefined, setRepeat: async () => undefined, setShuffle: async () => undefined }}>{children}</PlayerContext.Provider>
+    playLocal: async () => undefined, selectQueueItem: async (index) => {const song=legacy.queue[index];if(song)await legacy.play(song,legacy.queue)}, seek: async () => undefined, setRepeat: async () => undefined, setShuffle: async () => undefined }}>{children}</PlayerContext.Provider>
 }
 export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   return Platform.OS === 'android' ? <NativePlayerProvider>{children}</NativePlayerProvider>
@@ -226,6 +249,8 @@ export function useEasMusicPlayer() {
 }
 export function EasMusicMiniPlayer() {
   const player = useEasMusicPlayer(); const theme = useAppTheme(); const router = useRouter()
+  const {sessionGeneration}=useAuth()
+  const [queueSession,setQueueSession]=useState<number|null>(null)
   if (!player.current) return null
   return <View style={[styles.mini, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
     <Pressable accessibilityRole="button" accessibilityLabel="打开正在播放" onPress={() => router.push('/easmusic/player' as never)} style={styles.song}>
@@ -234,7 +259,9 @@ export function EasMusicMiniPlayer() {
     </Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel={player.isPlaying ? '暂停音乐' : '继续音乐'} onPress={player.toggle} style={styles.control}><Text style={{ color: theme.colors.accent }}>{player.isPlaying ? 'Ⅱ' : '▶'}</Text></Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel="下一首" onPress={() => void player.next()} style={styles.control}><Text style={{ color: theme.colors.accent }}>›|</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="播放列表" onPress={()=>setQueueSession(sessionGeneration)} style={styles.control}><Text style={{color:theme.colors.accent,fontSize:22}}>≡</Text></Pressable>
     <Pressable accessibilityRole="button" accessibilityLabel="停止音乐" onPress={player.stop} style={styles.control}><Text style={{ color: theme.colors.textMuted }}>×</Text></Pressable>
+    <PlaybackQueueSheet visible={queueSession===sessionGeneration} onClose={()=>setQueueSession(null)} player={player} />
   </View>
 }
 const styles = StyleSheet.create({ mini: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, minHeight: 58 }, song: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }, cover: { width: 40, height: 40 }, songText: { flex: 1, minWidth: 0 }, control: { minWidth: 44, minHeight: 48, alignItems: 'center', justifyContent: 'center' } })

@@ -15,7 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
+import { ApiError, apiClient, getUserFacingErrorMessage } from '@/src/api/client'
 import { useProfileAvatarActions, type ProfileAvatarAction } from '@/src/components/useProfileAvatarActions'
 import { badgesApi } from '@/src/api/badges'
 import { profileApi, type ProfilePostCollection, type ProfilePostCollectionKind } from '@/src/api/profile'
@@ -33,6 +33,7 @@ import { shareGlobalTarget } from '@/src/lib/global-share-native'
 import { buildGlobalSharePayload } from '@/src/lib/global-share'
 import { postDetailRoute } from '@/src/lib/post-detail-navigation'
 import { subscribePostMutations } from '@/src/lib/post-mutation-events'
+import { SessionReadCache } from '@/src/lib/session-read-cache'
 import { settleCollectionList } from '@/src/lib/profile-collection-load'
 import {
   classifyProfileLoadFailure,
@@ -46,6 +47,7 @@ import {
   profileTabs,
   profileTileFromSalonItem,
   profileTileFromModuleItem,
+  profileTileFromModuleCover,
   profileTileFromPost,
   profileWallColumnCount,
   profileWallRowAspectRatio,
@@ -243,25 +245,46 @@ async function hydratePostIds(postIds: string[]): Promise<ProfileWallTile[]> {
 }
 
 async function hydrateModuleItems(items: Record<string, unknown>[], module: 'posts' | 'favorites') {
-  return hydratePostIds(items.flatMap((item) => {
+  const direct = new Map<string, ProfileWallTile>()
+  const ids = [...new Set(items.flatMap(item => {
     const target = profileTileFromModuleItem(item, module)
+    const tile = profileTileFromModuleCover(item, module)
+    if (tile) direct.set(tile.postId, tile)
     return target ? [target.postId] : []
-  }))
+  }))]
+  const missing = ids.filter(id => !direct.has(id))
+  if (missing.length) for (const tile of await hydratePostIds(missing)) direct.set(tile.postId, tile)
+  return ids.flatMap(id => direct.has(id) ? [direct.get(id)!] : [])
 }
 
+// Private display snapshots stay in bounded memory, fenced to the active API
+// generation. Other people's modules must be authorized anew before rendering.
+const ownProfileCache = new SessionReadCache(() => apiClient.getSessionGeneration())
+const OWN_PROFILE_CACHE_AGE = 60 * 60_000
+let postSnapshotRevision = 0
+subscribePostMutations(() => { postSnapshotRevision++; ownProfileCache.forgetPrefix('posts:') })
+const profileHeaderKey = (target: string) => `profile:${target}`
+const profileContentKey = (target: string, id: ProfileContentId) => `posts:${target}:${id}`
+
 export function FullProfileView({ uid, showBack = false }: { uid: number; showBack?: boolean }) {
+  const { user, sessionGeneration } = useAuth()
+  return <SessionProfileView key={profileTargetKey(uid, user?.id, user?.uid === uid) + ':' + sessionGeneration} uid={uid} showBack={showBack} />
+}
+
+function SessionProfileView({ uid, showBack = false }: { uid: number; showBack?: boolean }) {
   const theme = useAppTheme()
   const router = useRouter()
   const { setRootOverlay } = useRootOverlayPortal()
   const { user, sessionGeneration } = useAuth()
   const { width: windowWidth } = useWindowDimensions()
   const isSelf = user?.uid === uid
-  const [profile, setProfile] = useState<ProfileUiData | null>(null)
   const targetKey = profileTargetKey(uid, user?.id, isSelf) + ':' + sessionGeneration
-  const [loadedTargetKey, setLoadedTargetKey] = useState<string | null>(null)
-  const loadedTargetKeyRef = useRef<string | null>(null)
+  const [cachedProfile] = useState(() => isSelf ? ownProfileCache.peek<ProfileUiData>(profileHeaderKey(targetKey), OWN_PROFILE_CACHE_AGE) : null)
+  const [profile, setProfile] = useState<ProfileUiData | null>(cachedProfile)
+  const [loadedTargetKey, setLoadedTargetKey] = useState<string | null>(cachedProfile ? targetKey : null)
+  const loadedTargetKeyRef = useRef<string | null>(cachedProfile ? targetKey : null)
   const profileMatchesCurrentTarget = loadedTargetKey === targetKey && profileMatchesTarget(profile, uid, isSelf, user?.id)
-  const [profileLoading, setProfileLoading] = useState(true)
+  const [profileLoading, setProfileLoading] = useState(!cachedProfile)
   const [refreshing, setRefreshing] = useState(false)
   const [profileError, setProfileError] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
@@ -271,7 +294,11 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const [postSection, setPostSection] = useState<ProfilePostSectionId>('published')
   const [selectedMuseumCollection, setSelectedMuseumCollection] = useState<ProfileCollectionId | null>(null)
   const [selectedPostCollection, setSelectedPostCollection] = useState<ProfilePostCollection | null>(null)
-  const [content, setContent] = useState<Record<ProfileContentId, ContentState>>(initialContent)
+  const [content, setContent] = useState<Record<ProfileContentId, ContentState>>(() => {
+    const initial = initialContent()
+    if (cachedProfile) for (const id of ['published', 'salon'] as const) initial[id] = ownProfileCache.peek<ContentState>(profileContentKey(targetKey, id), OWN_PROFILE_CACHE_AGE) ?? initial[id]
+    return initial
+  })
   const [groupLists, setGroupLists] = useState<Record<ProfilePostCollectionKind, GroupPreview[]>>({ OWN_POSTS: [] })
   const [groupListStatus, setGroupListStatus] = useState<Record<ProfilePostCollectionKind, ContentState['status']>>({ OWN_POSTS: 'idle' })
   const [publicGroupLists, setPublicGroupLists] = useState<GroupPreview[]>([])
@@ -295,6 +322,8 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   const [pagerWidth, setPagerWidth] = useState(windowWidth)
   const currentPageRef = useRef(0)
   const profileRequestRef = useRef(0)
+  const contentRequestRef = useRef(new Map<ProfileContentId, number>())
+  const contentRequestSequence = useRef(0)
   const socialRequestRef = useRef(0)
   const groupRequestRef = useRef<Record<ProfilePostCollectionKind, number>>({ OWN_POSTS: 0 })
   const publicLibrariesRequestRef = useRef(0)
@@ -320,16 +349,28 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       setContent((current) => ({ ...current, history: { ...emptyContent(), status: 'loaded' } }))
       return
     }
+    const seq = ++contentRequestSequence.current
+    contentRequestRef.current.set(id, seq)
+    const generation = apiClient.getSessionGeneration()
+    const revision = postSnapshotRevision
+    const canCache = isSelf && !preview && !append && page === 1 && (id === 'published' || id === 'salon')
+    const currentRequest = () => apiClient.getSessionGeneration() === generation && contentRequestRef.current.get(id) === seq
+    const cached = canCache ? ownProfileCache.peek<ContentState>(profileContentKey(targetKey, id), OWN_PROFILE_CACHE_AGE) : null
     if (append) setLoadingMore(true)
-    else setContent((current) => ({ ...current, [id]: { ...current[id], status: 'loading', error: null } }))
+    else {
+      setLoadingMore(false)
+      setContent((current) => ({ ...current, [id]: current[id].status === 'loaded' && (isSelf || loadedTargetKeyRef.current === targetKey) ? { ...current[id], error: null } : cached ?? { ...current[id], status: 'loading', error: null } }))
+    }
     try {
       if (id === 'drafts') {
         const response = await phase4Api.draft()
+        if (!currentRequest()) return
         setContent((current) => ({ ...current, drafts: { ...emptyContent(), status: 'loaded', draft: response.draft, total: response.draft ? 1 : 0 } }))
         return
       }
       if (id === 'badges') {
         const response = isSelf ? await badgesApi.collection({ preview }) : await badgesApi.publicCollection(uid, { preview })
+        if (!currentRequest()) return
         const badges = profileBadgesFromCollection(response.items || [], isSelf)
         setContent((current) => ({
           ...current,
@@ -339,6 +380,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       }
       if (id === 'prescriptions') {
         const response = await prescriptionApi.history(page, { limit: preview ? 3 : 20 })
+        if (!currentRequest()) return
         setContent((current) => {
           const previous = current.prescriptions
           const allRecords = append ? [...previous.prescriptions, ...response.records] : response.records
@@ -354,12 +396,18 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
 
       const module = id === 'favorites' ? 'favorites' : id === 'salon' ? 'salon' : 'posts'
       const response = await profileApi.module(uid, module, page)
+      if (!currentRequest()) return
       const tiles = module === 'salon'
         ? ((response.items || []) as Record<string, unknown>[]).flatMap((item) => {
             const tile = profileTileFromSalonItem(item)
             return tile ? [tile] : []
           })
         : await hydrateModuleItems((response.items || []) as Record<string, unknown>[], module)
+      if (!currentRequest()) return
+      if (canCache && revision === postSnapshotRevision) ownProfileCache.put(profileContentKey(targetKey, id), {
+        ...emptyContent(), status: 'loaded', tiles, page: response.pagination?.page || page,
+        hasMore: Boolean(response.pagination?.hasMore), total: response.pagination?.total, previewOnly: false,
+      } satisfies ContentState, generation)
       setContent((current) => {
         const previous = current[id]
         const allTiles = append ? [...previous.tiles, ...tiles] : tiles
@@ -378,15 +426,18 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           },
         }
       })
-    } catch {
+    } catch (error) {
+      if (!currentRequest()) return
+      const denied = error instanceof ApiError && [401, 403, 404, 410].includes(error.status)
+      if (denied) ownProfileCache.forget(profileContentKey(targetKey, id))
       setContent((current) => ({
         ...current,
-        [id]: { ...current[id], status: current[id].tiles.length || current[id].badges.length || current[id].prescriptions.length ? 'loaded' : 'error', error: '内容暂时无法加载，请重试。', previewOnly: preview ? current[id].previewOnly : false },
+        [id]: { ...(denied ? emptyContent() : current[id]), status: !denied && (current[id].status === 'loaded' || current[id].tiles.length || current[id].badges.length || current[id].prescriptions.length) ? 'loaded' : 'error', error: '内容暂时无法加载，请重试。', previewOnly: preview ? current[id].previewOnly : false },
       }))
     } finally {
-      if (append) setLoadingMore(false)
+      if (append && currentRequest()) setLoadingMore(false)
     }
-  }, [isSelf, uid])
+  }, [isSelf, uid, targetKey])
 
   useEffect(() => subscribePostMutations((event) => {
     if (event.type === 'deleted') {
@@ -559,16 +610,23 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   }, [isSelf])
 
 
-  const loadProfile = useCallback(async (asRefresh = false) => {
+  const loadProfile = useCallback(async (asRefresh = false, silent = false) => {
     const requestId = ++profileRequestRef.current
-    if (asRefresh) setRefreshing(true)
-    else setProfileLoading(true)
+    const generation = apiClient.getSessionGeneration()
+    const warmMount = loadedTargetKeyRef.current === targetKey
+    if (asRefresh && !silent) setRefreshing(true)
+    else if (!warmMount) setProfileLoading(true)
     setProfileError(null)
     if (!asRefresh) setNotFound(false)
+    if (isSelf && (!asRefresh || profileRefreshViewRef.current.activeTab === 'works')) void loadContent('published')
     try {
       const raw = isSelf ? (await profileApi.me()).profile : findPublicProfileByUid((await profileApi.lookup(uid)).results, uid)
-      if (requestId !== profileRequestRef.current) return
+      if (requestId !== profileRequestRef.current || generation !== apiClient.getSessionGeneration()) return
       if (!raw) {
+        ownProfileCache.forget(profileHeaderKey(targetKey))
+        ownProfileCache.forgetPrefix('posts:' + targetKey + ':')
+        contentRequestRef.current.clear()
+        setContent(initialContent())
         setProfile(null)
         setNotFound(true)
         return
@@ -579,9 +637,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       const previouslyLoadedTargetKey = loadedTargetKeyRef.current
       loadedTargetKeyRef.current = targetKey
       setLoadedTargetKey(targetKey)
-      if (isSelf) next.relationshipState = 'SELF'
+      if (isSelf) {
+        next.relationshipState = 'SELF'
+        ownProfileCache.put(profileHeaderKey(targetKey), next, generation)
+      }
 
-      if (asRefresh) {
+      if (asRefresh || warmMount) {
         // Preserve last verified same-target relationship while refreshing, without
         // granting a new account or different profile the previous controls.
         setProfile(current => !isSelf && current?.id === next.id && previouslyLoadedTargetKey === targetKey
@@ -589,6 +650,10 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
           : next)
         void loadSocial(next)
         const currentView = profileRefreshViewRef.current
+        if (currentView.activeTab === 'works') {
+          if (!isSelf) void loadContent('published')
+          if (isSelf && warmMount && !asRefresh) void loadContent('drafts')
+        }
         if (currentView.activeTab === 'collections') {
           if (currentView.selectedMuseumCollection) {
             void loadContent(currentView.selectedMuseumCollection)
@@ -601,7 +666,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       }
 
       setProfile(next)
-      setContent(initialContent())
+      if (!isSelf) setContent(initialContent())
       setGroupLists({ OWN_POSTS: [] })
       setGroupListStatus({ OWN_POSTS: 'idle' })
       setPublicGroupLists([])
@@ -619,16 +684,18 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       currentPageRef.current = 0
       setActiveTab('works')
       void loadSocial(next)
-      void loadContent('published')
+      if (!isSelf) void loadContent('published')
       if (isSelf) void loadContent('drafts')
       else void loadPublicLibraries()
     } catch (error) {
-      if (requestId !== profileRequestRef.current) return
+      if (requestId !== profileRequestRef.current || generation !== apiClient.getSessionGeneration()) return
       const failure = classifyProfileLoadFailure(error instanceof ApiError ? error.status : null, error instanceof ApiError ? error.code : null)
       setProfileError(failure === 'not-found' ? '用户不存在或不可见。' : '个人主页暂时无法加载，请重试。')
-      if (!asRefresh) setProfile(null)
+      const denied = error instanceof ApiError && [401,403,404,410].includes(error.status)
+      if (denied) { ownProfileCache.forget(profileHeaderKey(targetKey)); ownProfileCache.forgetPrefix('posts:' + targetKey + ':'); contentRequestRef.current.clear(); setProfile(null); setContent(initialContent()) }
+      else if (!asRefresh && !warmMount) setProfile(null)
     } finally {
-      if (requestId === profileRequestRef.current) {
+      if (requestId === profileRequestRef.current && generation === apiClient.getSessionGeneration()) {
         setProfileLoading(false)
         setRefreshing(false)
       }
@@ -639,10 +706,12 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
   useEffect(() => {
     void loadProfile()
     const groupRequestCounters = groupRequestRef.current
+    const contentRequests = contentRequestRef.current
     return () => {
       profileRequestRef.current += 1
       socialRequestRef.current += 1
       groupRequestCounters.OWN_POSTS += 1
+      contentRequests.clear()
     }
   }, [loadProfile])
 
@@ -652,7 +721,7 @@ export function FullProfileView({ uid, showBack = false }: { uid: number; showBa
       didFocusProfile.current = true
       return undefined
     }
-    void loadProfile(true)
+    void loadProfile(true, true)
     return undefined
   }, [loadProfile]))
 

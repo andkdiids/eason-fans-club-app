@@ -1,0 +1,1 @@
+export function isCassetteDrop(bounds:{x:number;y:number;width:number;height:number},x:number,y:number){return [bounds.x,bounds.y,bounds.width,bounds.height,x,y].every(Number.isFinite)&&bounds.width>0&&bounds.height>0&&x>=bounds.x&&x<=bounds.x+bounds.width&&y>=bounds.y&&y<=bounds.y+bounds.height}

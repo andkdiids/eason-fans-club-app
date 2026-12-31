@@ -99,16 +99,17 @@ test('home adapter preserves real numbers and does not invent missing stats', ()
   assert.equal(normalizeHomeReadOnlySnapshot({ ok: false, data: { siteStats: { memberCount: 99 } } }).memberCount, null)
 })
 
-test('home keeps read-only bootstrap requests and uses the canonical daily mutations only on action', async () => {
+test('home uses the read-only cache and routes daily actions to dedicated mutation screens', async () => {
   const source = await readFile('app/(tabs)/home.tsx', 'utf8')
-  assert.match(source, /homeApi\.get\(\)/)
-  assert.match(source, /checkinApi\.status\(\)/)
-  assert.match(source, /prescriptionApi\.status\(\)/)
-  assert.match(source, /pointsApi\.today\(\)/)
-  assert.match(source, /const createCheckin = useCallback\(async \(\) =>/)
-  assert.match(source, /checkinApi\.create\(\{ moodKey: null, moodType: null, message: '' \}\)/)
-  assert.match(source, /const drawPrescription = useCallback\(async \(\) =>/)
-  assert.match(source, /prescriptionApi\.draw\(\)/)
+  assert.match(source, /displayReadCache\.read\(dailyDisplayKey\('home'\), homeApi\.get, 30_000, refresh\)/)
+  assert.match(source, /displayReadCache\.read\(dailyDisplayKey\('checkin'\), checkinApi\.status, 0, true\)/)
+  assert.match(source, /displayReadCache\.read\(dailyDisplayKey\('prescription'\), prescriptionApi\.status, 0, true\)/)
+  assert.match(source, /displayReadCache\.read\(dailyDisplayKey\('points'\), pointsApi\.today, 0, true\)/)
+  assert.doesNotMatch(source, /checkinApi\.create\(|prescriptionApi\.draw\(/)
+  const checkin = await readFile('app/checkin.tsx', 'utf8')
+  const prescription = await readFile('app/daily-prescription.tsx', 'utf8')
+  assert.match(checkin, /mutationLock\.current = true[\s\S]*?await checkinApi\.create\(/)
+  assert.match(prescription, /mutationLock\.current = true[\s\S]*?await prescriptionApi\.draw\(\)/)
 })
 
 test('center is an interactive pan sheet and supports Android back close', async () => {
