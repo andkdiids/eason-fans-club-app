@@ -316,7 +316,6 @@ export default function CheckinScreen() {
             </Pressable>
             </> : null}
           </> : loading ? <ActivityIndicator color={theme.colors.accent} style={{ paddingVertical: 14 }} /> : <ErrorView message="请稍后再试" onRetry={() => void load()} />}
-          <Pressable accessibilityRole="button" onPress={() => router.push('/checkin-history')} style={[styles.historyLink, { borderTopColor: theme.colors.border }]}><Text style={[styles.link, { color: theme.colors.accent }]}>查看挂号历史与月历</Text><Text style={[styles.link, { color: theme.colors.accent }]}>›</Text></Pressable>
         </View>
         {apiClient.getSessionGeneration() === ownerGeneration ? <CheckinMessagesPanel refreshKey={messagesRefreshKey} todayKey={checkin?.todayValue} /> : null}
       </ScrollView>
@@ -345,5 +344,5 @@ const styles = StyleSheet.create({
   customMoodActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 8 }, secondaryButton: { minHeight: 42, paddingHorizontal: 14, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   messageLabel: { fontSize: 14, fontWeight: '700' }, completedMessage: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth }, completedMessageValue: { marginTop: 4, fontSize: 13, lineHeight: 20 }, messageInput: { minHeight: 72, marginTop: 7, padding: 9, borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, fontSize: 14, textAlignVertical: 'top' },
   primaryButton: { minHeight: 44, marginTop: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 7 }, primaryText: { color: '#fff', fontWeight: '700' },
-  historyLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 42, marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth }, link: { fontSize: 12, fontWeight: '600' },
+  link: { fontSize: 12, fontWeight: '600' },
 })

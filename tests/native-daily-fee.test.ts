@@ -33,6 +33,14 @@ test('native daily registration and prescription open different actual file rout
   assert.match(source('app/daily-prescription.tsx'), /router\.push\('\/prescription-history'\)/)
 })
 
+test('checkin history has one entry in the top bar without an extra card footer', () => {
+  const screen = source('app/checkin.tsx')
+  assert.equal((screen.match(/router\.push\('\/checkin-history'\)/g) || []).length, 1)
+  assert.match(screen.slice(screen.indexOf('style={styles.topBar}'), screen.indexOf('<ScrollView contentContainerStyle')), /router\.push\('\/checkin-history'\)/)
+  assert.doesNotMatch(screen, /historyLink/)
+  assert.match(screen, /router\.push\('\/points-history'\)/)
+})
+
 test("Market canonical Ecenter label updates without altering server display eligibility", () => {
   const enabled = includeRequiredMobileEcenterFeatures([{ featureKey: 'STICKERS', href: '/stickers', label: '表情包商店', hidden: true, isEnabled: false }]).find(feature => feature.featureKey === 'STICKERS')!
   assert.equal(enabled.label, '跳蚤市场')
