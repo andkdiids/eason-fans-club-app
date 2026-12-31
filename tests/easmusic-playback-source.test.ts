@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveEasMusicAudioSource } from '../src/features/easmusic/playback-source'
+import { musicPlaybackActionLabel, requireRequestedMusicPlayback, resolveEasMusicAudioSource } from '../src/features/easmusic/playback-source'
 
 const apiBaseUrl = 'https://ecfc.fans'
+
+test('only the private capability selects the full action, and an unavailable full source cannot silently become preview', () => {
+  assert.equal(musicPlaybackActionLabel({hasPreview: true}, true), '播放试听')
+  assert.equal(musicPlaybackActionLabel({fullPlaybackAvailable: true, hasPreview: true}, true), '完整播放')
+  assert.equal(musicPlaybackActionLabel({fullPlaybackAvailable: false, hasPreview: true}), '试听')
+  const preview = {ok:true,url:'https://media.ecfc.fans/previews/fixture.mp3',isFullPlayback:false}
+  assert.doesNotThrow(()=>requireRequestedMusicPlayback({fullPlaybackAvailable:false},preview))
+  assert.throws(()=>requireRequestedMusicPlayback({fullPlaybackAvailable:true},preview), /完整音频暂时不可用/)
+  assert.doesNotThrow(()=>requireRequestedMusicPlayback({fullPlaybackAvailable:true},{...preview,isFullPlayback:true}))
+})
 
 test('public preview URLs stay direct and never receive account credentials', () => {
   assert.deepEqual(resolveEasMusicAudioSource({

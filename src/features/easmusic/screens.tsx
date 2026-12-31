@@ -13,6 +13,7 @@ import { SessionReadCache } from '@/src/lib/session-read-cache'
 import { getConcertRowTourName } from '@/src/lib/easmusic-concert-row'
 import { easMusicApi, type EasMusicAlbum, type EasMusicCassetteSong, type EasMusicConcert, type EasMusicRatingItem, type EasMusicReview, type EasMusicSong, type EasMusicTour } from '@/src/api/easmusic'
 import { useEasMusicPlayer } from './EasMusicPlayer'
+import { musicPlaybackActionLabel } from './playback-source'
 import { EasMusicRatingPanel } from './EasMusicRatingPanel'
 import { selectCassetteSongs } from './cassette'
 import { EasMusicLivePhotosSection } from './EasMusicCommunity'
@@ -107,7 +108,7 @@ function SongRow({ song, onPress, queue }: { song: EasMusicSong; onPress: () => 
       <RemoteImage uri={song.coverUrl} label={song.title} style={styles.songCover} />
       <View style={styles.flex}><Text numberOfLines={1} style={[styles.rowTitle, { color: theme.colors.text }]}>{song.title}</Text><Text numberOfLines={1} style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{song.artist}{song.album?.name ? ` · ${song.album.name}` : ''}</Text></View>
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel={`${song.hasPreview ? '试听' : '播放'}${song.title}`} onPress={() => void player.play(song, queue)} style={styles.play}><Text style={{ color: theme.colors.accent }}>▶</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${musicPlaybackActionLabel(song)}${song.title}`} onPress={() => void player.play(song, queue)} style={styles.play}><Text style={{ color: theme.colors.accent }}>▶</Text>{song.fullPlaybackAvailable === true ? <Text numberOfLines={1} style={{color:theme.colors.textMuted,fontSize:10}}>完整播放</Text> : null}</Pressable>
   </View>
 }
 
@@ -206,7 +207,7 @@ export function EasMusicSongScreen() {
   const share = song ? { kind: 'musicSong' as const, songId: song.id, title: song.title, artist: song.artist, summary: song.description, imageUrl: song.coverUrl } : null
   return <Page title="歌曲详情" subtitle={song?.artist} actions={share ? <GlobalShareButton target={share} /> : null}><ScrollView contentContainerStyle={styles.content}><ResultState resource={resource}>{({ song: item }) => <>
     <RemoteImage uri={item.coverUrl || item.album?.coverUrl} label={item.title} style={styles.heroCover} /><Text style={[styles.heroTitle, { color: theme.colors.text }]}>{item.title}</Text><Text style={[styles.rowMeta, { color: theme.colors.textMuted }]}>{item.artist}{item.album?.name ? ` · ${item.album.name}` : ''}{item.releaseYear ? ` · ${item.releaseYear}` : ''}</Text>
-    <View style={styles.actionGrid}><LinkButton label={item.hasPreview ? '播放试听' : '播放歌曲'} onPress={() => void player.play(item)} /><Pressable accessibilityRole="button" disabled={busy} onPress={() => void toggleLike()} style={styles.inlineAction}><Text style={styles.link}>{liked ? '♥ 已收藏' : '♡ 收藏歌曲'} · {item.likeCount || 0}</Text></Pressable></View>
+    <View style={styles.actionGrid}><LinkButton label={musicPlaybackActionLabel(item, true)} onPress={() => void player.play(item)} /><Pressable accessibilityRole="button" disabled={busy} onPress={() => void toggleLike()} style={styles.inlineAction}><Text style={styles.link}>{liked ? '♥ 已收藏' : '♡ 收藏歌曲'} · {item.likeCount || 0}</Text></Pressable></View>
     {player.error ? <Text style={styles.inlineError}>{player.error}</Text> : null}
     <Section title="歌曲信息">{[["专辑", item.album?.name], ["作曲", item.composer], ["作词", item.lyricist], ["编曲", item.arranger], ["制作", item.producer], ["语言", item.language], ["风格", item.tags?.join('、')]].filter(([, value]) => Boolean(value)).map(([label, value]) => <Text key={label} style={[styles.body, { color: theme.colors.text }]}>{label}：{value}</Text>)}{item.story || item.description ? <Text style={[styles.body, { color: theme.colors.text }]}>{item.story || item.description}</Text> : null}</Section>
     {item.lyrics ? <Section title="歌词"><Text selectable style={[styles.lyrics, { color: theme.colors.text }]}>{item.lyrics}</Text></Section> : null}

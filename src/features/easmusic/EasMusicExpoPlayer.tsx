@@ -10,7 +10,7 @@ import { RemoteImage } from '@/src/components/RemoteImage'
 import { useAppTheme } from '@/src/theme'
 import { useAuth } from '@/src/auth/AuthProvider'
 import type { EasMusicSong } from '@/src/api/easmusic'
-import { resolveEasMusicAudioSource } from '@/src/features/easmusic/playback-source'
+import { requireRequestedMusicPlayback, resolveEasMusicAudioSource } from '@/src/features/easmusic/playback-source'
 
 type MusicPlayerState = {
   current: EasMusicSong | null
@@ -41,12 +41,14 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   const requestId = useRef(0)
 
   const play = useCallback(async (song: EasMusicSong, nextQueue?: EasMusicSong[]) => {
+    const currentRequest = ++requestId.current
     await voiceAudioCoordinator.startMusic('easmusic')
+    if (currentRequest !== requestId.current) return
     const items = nextQueue?.length ? nextQueue : [song]
     const nextIndex = Math.max(0, items.findIndex((item) => item.id === song.id))
-    const currentRequest = ++requestId.current
     setError(null)
-    setCurrent(song)
+    pauseAudio(player)
+    setCurrent(null)
     setQueue(items)
     setIndex(nextIndex)
     try {
@@ -55,6 +57,7 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
         { authenticated: authStatus === 'authenticated' },
       )
       if (currentRequest !== requestId.current) return
+      requireRequestedMusicPlayback(song, result)
       const source = resolveEasMusicAudioSource({
         response: result,
         apiBaseUrl: env.apiBaseUrl,
@@ -73,6 +76,7 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
         setError('暂时无法播放这首歌曲，请稍后重试。')
         return
       }
+      setCurrent({...song, playbackMode: result.isFullPlayback ? 'FULL' : 'PREVIEW'})
       player.play()
     } catch (cause) {
       if (currentRequest !== requestId.current) return
@@ -88,6 +92,7 @@ export function EasMusicPlayerProvider({ children }: PropsWithChildren) {
   }, [index, play, queue])
 
   const voiceMusicIdentity=(user?.id??'')+':'+sessionGeneration
+  useLayoutEffect(()=>{ requestId.current += 1; pauseAudio(player); setCurrent(null); setQueue([]); setIndex(0); setError(null) },[player,voiceMusicIdentity])
   const musicState=useRef({id:current?.id,playing:status.playing,buffering:status.isBuffering,identity:voiceMusicIdentity})
   useLayoutEffect(()=>{musicState.current={id:current?.id,playing:status.playing,buffering:status.isBuffering,identity:voiceMusicIdentity}},[current?.id,status.playing,status.isBuffering,voiceMusicIdentity])
   useEffect(()=>voiceAudioCoordinator.registerMusic({suspend:async()=>{
