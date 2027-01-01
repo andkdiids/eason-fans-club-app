@@ -11,8 +11,8 @@ import { useRouter } from 'expo-router'
 import { angelGiftApi } from '@/src/api/angel-gift'
 import { ApiError, getUserFacingErrorMessage } from '@/src/api/client'
 import { angelGiftErrorPresentation } from '@/src/lib/angel-gift-error'
-import { canAffordAngelGiftDraw, canSwitchAngelGiftCampaign, isAngelGiftCampaignBound, isDefinitiveAngelGiftDrawRejection, visibleAngelGiftCampaigns, type PendingAngelGiftDraw } from '@/src/lib/angel-gift-batch'
-import { clearPendingAngelGiftDraw, readPendingAngelGiftDraw, savePendingAngelGiftDraw } from '@/src/lib/angel-gift-pending'
+import { canAffordAngelGiftDraw, canSwitchAngelGiftCampaign, isAngelGiftCampaignBound, isConfirmedVoidedAngelGiftDraw, isDefinitiveAngelGiftDrawRejection, visibleAngelGiftCampaigns, type PendingAngelGiftDraw } from '@/src/lib/angel-gift-batch'
+import { clearMatchingPendingAngelGiftDraw, clearPendingAngelGiftDraw, readPendingAngelGiftDraw, savePendingAngelGiftDraw } from '@/src/lib/angel-gift-pending'
 import { getAngelGiftDrawConfirmation, isAngelGiftDrawConfirmationSkippedToday, saveAngelGiftDrawConfirmationSkipToday, type AngelGiftDrawConfirmation } from '@/src/lib/angel-gift-draw-confirmation'
 import { isAngelGiftDrawLocked, isAngelGiftRevealActive, shouldMountAngelGiftReveal, transitionAngelGiftReveal, type AngelGiftRevealEvent, type AngelGiftRevealPhase } from '@/src/lib/angel-gift-reveal'
 import type { AngelGiftDraw, AngelGiftDrawCount, AngelGiftHistoryItem, AngelGiftPageData, AngelGiftVisibleBadge } from '@/src/types/angel-gift'
@@ -468,7 +468,19 @@ export function AngelGiftScreen() {
     } catch (error) {
       if (!screenMounted.current || authUserRef.current !== userId) return
       skipRequested.current = false
-      if (!recovery && error instanceof ApiError && isDefinitiveAngelGiftDrawRejection(error.code)) {
+      if (error instanceof ApiError && isConfirmedVoidedAngelGiftDraw(error.status, error.code)) {
+        try {
+          await clearMatchingPendingAngelGiftDraw(userId, request)
+          const current = await readPendingAngelGiftDraw(userId)
+          if (screenMounted.current && authUserRef.current === userId) {
+            setPendingDraw(current)
+            setActionError('上次执药已撤销并退款，请重新选择执药。')
+            void load(true)
+          }
+        } catch {
+          if (screenMounted.current && authUserRef.current === userId) setPendingError('无法清理上次执药状态，请重新进入核对。')
+        }
+      } else if (!recovery && error instanceof ApiError && isDefinitiveAngelGiftDrawRejection(error.code)) {
         try { await clearPendingAngelGiftDraw(userId); setPendingDraw(null) } catch { setPendingError('无法清除上次抽取状态，请重新进入后核对。') }
         setActionError(getUserFacingErrorMessage(error, '结果暂未确认，请稍后重试。'))
       } else {

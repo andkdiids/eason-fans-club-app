@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { ApiError, type ApiClient } from '@/src/api/client'
 import { createAngelGiftApi } from '@/src/api/angel-gift'
-import { canAffordAngelGiftDraw, canSwitchAngelGiftCampaign, createPendingDrawRepository, isAngelGiftCampaignBound, isDefinitiveAngelGiftDrawRejection, parsePendingAngelGiftDraw, UNOWNED_BADGE_COLOR_MATRIX, visibleAngelGiftCampaigns } from '@/src/lib/angel-gift-batch'
+import { canAffordAngelGiftDraw, canSwitchAngelGiftCampaign, createPendingDrawRepository, isConfirmedVoidedAngelGiftDraw, isAngelGiftCampaignBound, isDefinitiveAngelGiftDrawRejection, parsePendingAngelGiftDraw, UNOWNED_BADGE_COLOR_MATRIX, visibleAngelGiftCampaigns } from '@/src/lib/angel-gift-batch'
 import { shouldAnimateCollectorFoil } from '@/src/lib/angel-gift-material'
 import type { AngelGiftDrawCount } from '@/src/types/angel-gift'
 
@@ -210,4 +210,29 @@ test('collection motion uses only public server metadata or an official poster a
   const client={get:async()=>({ok:true,data:fixture})} as unknown as ApiClient
   const result=await createAngelGiftApi(client).status()
   assert.deepEqual(result.campaign?.collection.visibleBadges.map(v=>[v.id,v.motion===true]),[['public-poster',true],['hidden',false],['wrong-origin',false],['public-flag',true]])
+})
+
+test('voided receipts clear only an exact persisted request, never a generic conflict or a different account', async () => {
+  const memory=new Map<string,string>()
+  const repository=createPendingDrawRepository({getItemAsync:async k=>memory.get(k)??null,setItemAsync:async(k,v)=>{memory.set(k,v)},deleteItemAsync:async k=>{memory.delete(k)}},async id=>id)
+  const prior={campaignId:'a',idempotencyKey:'old-void-ten',drawCount:10 as const}
+  const fresh={...prior,idempotencyKey:'fresh'}
+  await repository.save('a',prior)
+  await repository.save('b',fresh)
+  assert.equal(isConfirmedVoidedAngelGiftDraw(409,'IDEMPOTENCY_KEY_INVALID'),false)
+  assert.equal(isConfirmedVoidedAngelGiftDraw(503,'DRAW_RESULT_VOIDED'),false)
+  assert.equal(isConfirmedVoidedAngelGiftDraw(409,'DRAW_RESULT_VOIDED'),true)
+  let draws=0
+  const client={post:async(path:string)=>{if(path.endsWith('/draw-result'))throw new ApiError(409,'DRAW_RESULT_VOIDED','voided');draws++;return response([draw(0)])}} as unknown as ApiClient
+  await assert.rejects(()=>createAngelGiftApi(client).committed(prior),(e:unknown)=>e instanceof ApiError&&isConfirmedVoidedAngelGiftDraw(e.status,e.code))
+  assert.equal(draws,0)
+  assert.equal(await repository.clearMatching('a',fresh),false)
+  assert.deepEqual(await repository.read('a'),prior)
+  assert.equal(await repository.clearMatching('a',prior),true)
+  assert.equal(await repository.read('a'),null)
+  assert.deepEqual(await repository.read('b'),fresh)
+  assert.equal(draws,0)
+  await repository.save('a',fresh)
+  assert.equal(await repository.clearMatching('a',prior),false)
+  assert.deepEqual(await repository.read('a'),fresh)
 })
