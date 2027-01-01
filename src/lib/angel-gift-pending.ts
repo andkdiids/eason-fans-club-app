@@ -21,3 +21,7 @@ export async function savePendingAngelGiftDraw(userId: string, pending: PendingA
 export async function clearPendingAngelGiftDraw(userId: string) {
   await repository.clear(userId)
 }
+
+export async function clearMatchingPendingAngelGiftDraw(userId: string, expected: PendingAngelGiftDraw) {
+  return repository.clearMatching(userId, expected)
+}

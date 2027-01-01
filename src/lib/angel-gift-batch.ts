@@ -33,6 +33,11 @@ export function isDefinitiveAngelGiftDrawRejection(code: string) {
   return ['INSUFFICIENT_POINTS', 'DAILY_LIMIT_REACHED', 'TOTAL_LIMIT_REACHED', 'CAMPAIGN_NOT_FOUND', 'CAMPAIGN_DRAFT', 'CAMPAIGN_NOT_STARTED', 'CAMPAIGN_PAUSED', 'CAMPAIGN_ENDED', 'INVALID_PRIZE_POOL', 'NO_ENABLED_PRIZES', 'UNSUPPORTED_PRIZE_TYPE', 'INVALID_DRAW_COUNT'].includes(code)
 }
 
+/** Only an authenticated terminal response for the original receipt can clear recovery. */
+export function isConfirmedVoidedAngelGiftDraw(status: number, code: string) {
+  return status === 409 && code === 'DRAW_RESULT_VOIDED'
+}
+
 export function canAffordAngelGiftDraw(balance: number, unitCost: number, remaining: number | null, count: AngelGiftDrawCount) {
   return Number.isSafeInteger(balance) && Number.isSafeInteger(unitCost) && unitCost > 0 && Number.isSafeInteger(unitCost * count)
     && balance >= unitCost * count && (remaining === null || remaining >= count)
@@ -43,5 +48,12 @@ export function createPendingDrawRepository(store: { getItemAsync: (key: string)
     read: async (userId: string) => parsePendingAngelGiftDraw(await store.getItemAsync(await keyFor(userId))),
     save: async (userId: string, pending: PendingAngelGiftDraw) => store.setItemAsync(await keyFor(userId), JSON.stringify(pending)),
     clear: async (userId: string) => store.deleteItemAsync(await keyFor(userId)),
+    clearMatching: async (userId: string, expected: PendingAngelGiftDraw) => {
+      const key = await keyFor(userId)
+      const current = parsePendingAngelGiftDraw(await store.getItemAsync(key))
+      if (!current || current.campaignId !== expected.campaignId || current.drawCount !== expected.drawCount || current.idempotencyKey !== expected.idempotencyKey) return false
+      await store.deleteItemAsync(key)
+      return true
+    },
   }
 }
